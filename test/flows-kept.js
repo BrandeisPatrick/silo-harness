@@ -3,8 +3,8 @@
 // Run: npm run build && node test/flows-kept.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { gives } = require('./support/flow-app.js');
-const { data, cwd, start, run, mine, runName, suite } = require('./support/flow-cli.js');
+const { gives, stuck } = require('./support/flow-app.js');
+const { data, cwd, start, run, record, mine, runName, suite, write } = require('./support/flow-cli.js');
 const { check, same } = require('./support/check.js');
 
 const root = path.join(data, 'runs', 'flows');
@@ -56,4 +56,33 @@ suite(async ({ script, settings }) => {
   check('… beside the line with how many', same(log().filter((l) => l.event === 'retention' && l.count).map((l) => l.count), [{ runs: 2 }]));
   r = await start(['--from', '1d'], 'audit').ended;
   check('the log is whole', r.code === 0 && !r.err, r.err);
+
+  // ---------- What a person let through ----------
+  settings();
+  mine('try', '## Try\nTry it.\n');
+  script.Try = stuck('No access.');
+  const through = runName(await run('--flow', 'try'));
+  r = await run('--resume', through, '--approve');
+  check('somebody let through what could not be done', r.code === 0, r);
+  const answered = again(through, name(2018, 1));
+
+  // ---------- Several at once ----------
+  const stay = [again(signed, name(2018, 2)), again(waits, name(2018, 3)), answered];
+  const over = again(done, name(2018, 4));
+  write(path.join(cwd, 'claims.txt'), '1\n2\n3\n');
+  r = await run('--flow', 'claim', '--each', 'number=@claims.txt');
+  check('runs that are started together remove what is over, and none that is signed, waits, or has an answer of somebody', r.code === 4 && stay.every(has) && !has(over), [r.err, stay.map(has), has(over)]);
+
+  // ---------- The oldest of them is gone on from ----------
+  const from = again(done, name(2018, 5));
+  mine('note', '## Write\nWrite.\n\n## Add\nAdd.');
+  script.Add = gives('added');
+  r = await run('--flow', 'note', '--keep', from);
+  check('it is there until the new run has all it keeps of it', r.code === 0 && r.err.includes(`Kept from the run ${from}: Write`) && !has(from), r.err);
+  const text = (await record(/^([\d-]+-[0-9a-f]{6}) {2}/m.exec(r.err)?.[1])).out;
+  check('… whose record misses nothing then', text.includes(`kept from the run ${from}`) && text.includes('written'), text);
+  settings({ retention: { runsDays: 30 } });
+  const letGo = again(through, name(2017, 1), 100);
+  await run('--flow', 'note');
+  check('by age it goes too, and the log says that it was let through, not signed', !has(letGo) && log().find((l) => l.run === letGo)?.change === 'let through', log().filter((l) => l.run === letGo));
 });

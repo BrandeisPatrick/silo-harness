@@ -4,6 +4,7 @@
 // Run: npm run build && node test/flows-go-on.js
 const fs = require('node:fs');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { flowApp, call, gives, approves, refuses, stuck, textOf, projectDir } = require('./support/flow-app.js');
 const { check, done, same, waitFor } = require('./support/check.js');
@@ -50,6 +51,13 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     return fs.readFileSync(file, 'utf8');
   };
 
+  /** The files each part of a step read, as the record has them */
+  const read = (id, step) => {
+    const { readRecord } = require('../dist/main/flows/index.js');
+    return readRecord(path.join(t.tmp, 'data', 'flows', id), { now: 1, by: 'test' }).steps.find((s) => s.step === step).parts.map((p) => p.read?.map((r) => `${r.file} ${r.sha256.slice(0, 6)}`).join());
+  };
+  const holds = (n, text) => `contracts/${n} ${createHash('sha256').update(text).digest('hex').slice(0, 6)}`;
+
   // ---------- "Legal signs too", once everything is read ----------
   let second;
   {
@@ -79,6 +87,8 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     check('and the letter is written then', same(more(before), { Letter: 2 }) && fs.existsSync(path.join(t.project, 'letter.md')), more(before));
     const text = record(second);
     check('the record names the run it goes on from, what was kept, and who did it when', text.includes(`| Goes on from | the run ${id}`) && text.includes('| Kept from it | List, Read, Sort |') && /#### Round 1, entry 2 \(C-2\): done, kept from the run \d/.test(text) && (text.match(/- By: mock \(/g) ?? []).length === 6, text.slice(0, 6000));
+    const files = ids.map((n) => holds(n, `the text of ${n}`));
+    check('… and which files were read for it, there and not here', same(read(second, 'Read'), files) && text.includes(`Read, in the run ${id}:`) && t.journal(second)[0].reads === true && !t.journal(second).some((f) => f.t === 'read' && f.step === 'Read'), read(second, 'Read'));
     check('that of the one before says where it went on', new RegExp(`It went on as the run ${second}, with the changed flow`).test(record(id)));
   }
 
@@ -96,6 +106,7 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     const was = t.journal(second).find((f) => f.t === 'signed').at;
     check('whoever signs sees that they did before, and what is not done again', same(at.signoff.before, { by, at: was, done: ['Letter'] }), at.signoff);
     check('… on the phone too', same(require('../dist/main/remote/sanitize.js').remoteSignoff(at, at.signoff).before, at.signoff.before));
+    check('… with the files that were read there', same(read(third, 'Read'), read(second, 'Read')), read(third, 'Read'));
     check('what was done in the first run is said to be of the first run', /kept from the run \d/.test(record(third)) && t.journal(third).find((f) => f.t === 'kept' && f.step === 'Read').units[0].run === t.journal(second)[0].after.run, t.journal(third)[1]);
     await t.sign(third, true);
     await waitFor(() => t.run(third).signoff?.step === 'Legal', 15000, 'the lawyer is asked again');
@@ -168,8 +179,11 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     t.flow('contracts', (HEAD + LIST + READ + SORT + SIGN).replace('description:', 'model: portkey:other\ndescription:'));
     const model = await goOn(id);
     check('so it is with another model', !model.kept.length && /it was done by mock, and would be by other now/.test(model.first.why), model.first);
-    // A file one of them read is another by now, though its date is old
+    // (what it held is written down: a new date alone is no news)
+    fs.writeFileSync(path.join(contracts, 'C-3'), 'the text of C-3');
     flow(LIST, READ, SORT, SIGN, LEGAL);
+    check('a file that was only saved again is as it was', kept(await goOn(id)) === 'List,Read 3/3,Sort', await goOn(id));
+    // A file one of them read is another by now, though its date is old
     const file = path.join(contracts, 'C-2');
     fs.writeFileSync(file, 'the new text of C-2');
     fs.utimesSync(file, new Date(2020, 1, 1), new Date(2020, 1, 1));
@@ -184,6 +198,25 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     t.app.store.delete(gone);
     const less = await goOn(next);
     check('one whose session is deleted is done anew', kept(less) === 'List,Read 2/3' && less.first.entry === 'C-1' && /its session is deleted/.test(less.first.why), less);
+  }
+
+  // ---------- A run from before Silo wrote down what is read ----------
+  {
+    fs.writeFileSync(path.join(contracts, 'C-2'), 'the text of C-2');
+    const id = await first(LIST, READ, SORT, SIGN);
+    await t.until(id, 'waiting');
+    await t.quit();
+    const file = path.join(t.tmp, 'data', 'flows', id, 'journal.jsonl');
+    const lines = t.journal(id).filter((f) => f.t !== 'read').map(({ reads: _, ...f }) => `${JSON.stringify(f)}\n`);
+    fs.writeFileSync(file, lines.join(''));
+    t.open();
+    flow(LIST, READ, SORT, SIGN, LEGAL);
+    check('all of it can be kept', kept(await goOn(id)) === 'List,Read 3/3,Sort', await goOn(id));
+    fs.writeFileSync(path.join(contracts, 'C-3'), 'the text of C-3');
+    check('there a new date has to do, and it is read anew', (await goOn(id)).first.why === 'contracts/C-3 changed since it was read', await goOn(id));
+    const next = await go(id);
+    await t.until(next, 'waiting');
+    check('the record does not say that nothing was read: nobody wrote it down', same(read(next, 'Read').map((r) => !!r), [false, false, true]) && record(next).includes(`Which files it read, nobody wrote down: the run ${id} is from before Silo did.`), read(next, 'Read'));
   }
 
   // ---------- One could not be done, and what follows is made entry by entry ----------

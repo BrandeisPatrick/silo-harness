@@ -69,6 +69,29 @@ suite(async ({ script, settings }) => {
   check('… in words', /flow contract: Sign of contracts-kit 0\.1\.2: approved by a person/.test(cli('audit').out), cli('audit').out);
   check('… and in the CSV', /(^|,)plugin(,|\n)/.test(cli('audit', '--csv').out.split('\n')[0]) && /contracts-kit 0\.1\.2/.test(cli('audit', '--csv').out));
   check('the start of a step names it too', audit('run.start').filter((l) => l.origin === 'flow').every((l) => l.plugin === 'contracts-kit 0.1.2') && audit('run.start').length > 0, audit('run.start'));
+
+  // ---------- Going on with the flow of another version ----------
+  const kit = (v, question) => {
+    version(v);
+    write(path.join(src, 'check.sh'), `echo checked by ${v}\n`);
+    write(path.join(src, 'flows/contract.md'), flow('contract', `## Read\nRead it.\n\n## Check\n- run: sh "\${CLAUDE_PLUGIN_ROOT}/check.sh"\n\n## Sign\n- person: legal\n${question}`));
+    return cli('plugin', fs.existsSync(path.join(env.SILO_HARNESS_CONFIG_DIR, 'plugins', 'contracts-kit')) ? 'update' : 'install', 'contracts-kit', '--yes');
+  };
+  r = kit('0.2.0', 'Is it right?');
+  check('another version, with a script', r.code === 0 && /0\.2\.0/.test(r.out + r.err), r);
+  const was = JSON.parse((await run('--flow', 'contract', '--yes', '--mode', 'bypass', '--json')).out);
+  check('its script runs', was.state === 'waiting' && /checked by 0\.2\.0/.test((await record(was.run)).out), was);
+  kit('0.2.1', 'Is it right, and all of it?');
+  r = await run('--flow', 'contract', '--yes', '--mode', 'bypass', '--keep', was.run);
+  // (the run before is named first)
+  const next = /^([\d-]+-[0-9a-f]{6}) {2}/m.exec(r.err)?.[1];
+  check('before it starts it says which version each goes by', r.code === 4 && r.err.includes('The run before went by contracts-kit 0.2.0, and this one goes by contracts-kit 0.2.1'), r.err);
+  check('… keeps what is the same, and runs the script of the new version', r.err.includes(`Kept from the run ${was.run}: Read`) && r.err.includes('Check: it names a file of its plugin, which has another version now'), r.err);
+  rec = JSON.parse((await record(next, '--json')).out).record;
+  check('the record has both versions, exactly', rec.plugin.version === '0.2.1' && rec.goesOnFrom.run === was.run && rec.goesOnFrom.plugin.name === 'contracts-kit' && rec.goesOnFrom.plugin.version === '0.2.0' && /^[0-9a-f]{40,}$/.test(rec.goesOnFrom.plugin.hash), rec.goesOnFrom);
+  check('… and says it of the step that was kept', part('Read').installed === 'contracts-kit 0.2.0' && part('Read').keptFrom === was.run && part('Check').installed === undefined && /0\.2\.1/.test(part('Check').result), [part('Read'), part('Check')]);
+  check('… as text too', /\| Goes on from \| the run [\w-]+ of .*, whose flow was changed since\. That one went by contracts-kit 0\.2\.0, /.test((await record(next)).out), (await record(next)).out.slice(0, 1500));
+
   const other = runName(second);
   cli('plugin', 'disable', 'contracts-kit');
   check('a plugin that is off is said to be', (await run('--resume', other)).err.includes('This run goes by contracts-kit 0.1.2, which is off now.'), (await run('--resume', other)).err);
