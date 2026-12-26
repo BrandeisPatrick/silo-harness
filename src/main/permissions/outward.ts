@@ -8,7 +8,7 @@ import { isLoopback } from '../platform';
 import { guardCommand } from './command-guard';
 import { oneLook } from './disk';
 import { changesElsewhere, type Ground, withKnownFolders } from './outward-places';
-import { gitWords, operands } from './paths';
+import { gitWords, MANY_REASON, operands } from './paths';
 import type { Simple } from './shell-line';
 import { spelledLine } from './shell-values';
 
@@ -31,6 +31,8 @@ const ELSEWHERE = new Set([
   'deletes a broad path',
   'recursive delete of a broad path',
   'deletes outside the working directory',
+  // (nobody looked at the last of them)
+  MANY_REASON,
 ]);
 /** Programs that are there to reach somebody or something else */
 const SENDS: Record<string, string> = {
@@ -172,7 +174,7 @@ const MOST_ALONE = 200;
 const MOST_ALIASES = 10;
 
 /** Of those: what is about a place on this computer */
-const ABOUT_PLACES = new Set(['deletes a broad path', 'recursive delete of a broad path', 'deletes outside the working directory']);
+const ABOUT_PLACES = new Set(['deletes a broad path', 'recursive delete of a broad path', 'deletes outside the working directory', MANY_REASON]);
 
 export interface Outward extends Ground {
   /** Where on this computer it works says nothing: only whether it reaches somebody or something else */

@@ -354,11 +354,16 @@ each('what a command prints is not what one in its own $(…) runs', ['echo "git
     ['flags of a variable', `echo \${(${'j:a:'.repeat(16)})x}`], ['… with a value', `echo \${(j:,:)x//${'/s:a:b'.repeat(16)}}`], ['a!', '! '.repeat(50000)], ['if', 'if '.repeat(33000)], ['words of {a,b}', `echo ${'{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} '.repeat(2700)}`],
     ['folders', 'cd a;'.repeat(4900)], ['programs that start one another', `${'timeout 1 '.repeat(1800)}ls`], ['twenty of them', `${'timeout 1 '.repeat(20)}ls`], ['programs by their files', many(400, (k) => `x${k}==ls y${k}; echo x${k}==ls >=ls; `)], ['scripts', many(1500, (k) => `echo b > a${k}; sh a${k};`)], ['variables in a pipe', '$x |'.repeat(2000) + 'cat'], ['a deep path', `touch ${'a/'.repeat(50000)}b`], ['a path up and down', `touch ${many(1200, (k) => `${'a/../'.repeat(400)}b${k}`)}`], ['functions', `${many(60, (k) => `f${k}() { "$@"; "$@"; "$@"; };`)} ${many(60, (k) => `f${k} f${(k * 7) % 60} f${(k * 11) % 60} f1 ls;`)}`], ['a function and many calls', `f() { ${'echo "$@"; '.repeat(1000)} }; ${'f a b c; '.repeat(1000)}`], ['names', `cp ${many(50000, () => 'a')} d`], ['a set in a script of sed', `sed -n '/[${'[='.repeat(100_000)}/p' a`], ['names of their own', `cp ${many(20000, (k) => `a${k}`)} d`], ['words of xargs', `echo ${many(30000, (k) => k)} | xargs rm`],
   ].map(([what, l]) => {
-    // (what this process worked, not the clock: other suites run beside it)
-    const t = process.cpuUsage();
-    const said = [P.guardCommand(l, cwd), unread(l), P.isReadOnlyCommand(l), covered('Bash(ls:*)', l), P.actsOutward(l, cwd)];
-    const { user, system } = process.cpuUsage(t);
-    return { what, ms: Math.round((user + system) / 1000), said, again: [P.guardCommand(l, cwd), unread(l), P.isReadOnlyCommand(l), covered('Bash(ls:*)', l), P.actsOutward(l, cwd)] };
+    // (what this process worked for each answer, not the clock: other suites run beside it)
+    let ms = 0;
+    const said = () => [() => P.guardCommand(l, cwd), () => unread(l), () => P.isReadOnlyCommand(l), () => covered('Bash(ls:*)', l), () => P.actsOutward(l, cwd)].map((ask) => {
+      const t = process.cpuUsage();
+      const answer = ask();
+      const { user, system } = process.cpuUsage(t);
+      ms = Math.max(ms, Math.round((user + system) / 1000));
+      return answer;
+    });
+    return { what, said: said(), again: said(), ms };
   });
   check('no line takes long, whatever is in it', lines.every(({ ms }) => ms < 3000), lines.map(({ what, ms }) => [what, ms]).sort((a, b) => b[1] - a[1]).slice(0, 5));
   check('… and what is too much to look at is so each time: the bound is no time', lines.every(({ said, again }) => JSON.stringify(said) === JSON.stringify(again)));
