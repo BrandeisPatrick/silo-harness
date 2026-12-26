@@ -92,6 +92,7 @@
 - **One press too many.** A second ⌘↵, or one held down, no longer allows the next card before you could read it, and does not send a half-written message ([details](docs/reference.md#approval-cards)).
 - **A key on the first screen.** "Use an API key" opens the form that adds a provider, the lines fit a narrow window, and where Ollama is not installed the button is "Get Ollama" instead of one that starts nothing.
 - **A way on without Ollama.** "Use another model" offers "Add a provider…" while only one is set up.
+- **Undo for documents.** A turn that changed a Word or Excel file or a flow has the card with Undo and Review too, and the question names exactly the files that go back ([details](docs/reference.md#undoing-changes)).
 - **A new provider asks for its model.** It is "Ready" only once one is chosen, an error without a model has the button "Choose a model", and an error goes once you choose a model that works.
 - **Building a plan takes ⌘↵.** As every other card; Enter in an empty chat bar no longer builds it ([details](docs/reference.md#plans)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).

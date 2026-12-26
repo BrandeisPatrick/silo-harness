@@ -192,7 +192,7 @@ function deniedNoun(keys: Set<string>, n: number): string {
 
 // ---------- A change of a file never shares a line with another kind of call ----------
 
-export const CHANGES = new Set(['edit_file', 'write_file']);
+export const CHANGES = new Set(['edit_file', 'write_file', 'edit_document', 'write_document', 'flow_write']);
 
 /**
  * Which calls of a run fold into one line, as lists of indexes: a stretch of calls that change no file, or the changes

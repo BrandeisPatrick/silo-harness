@@ -24,6 +24,8 @@ export interface ConfirmOptions {
   quote?: { text: string; label?: string; mono?: boolean };
   /** What it acts on, as a short list under the description */
   items?: string[];
+  /** Further lists under that one, each with its own words */
+  more?: { text: string; items: string[] }[];
   /** A choice the confirmation offers; after a confirm, `checked` holds the answer */
   checkbox?: { label: string; checked: boolean };
   /** Something to know, not to decide: no Cancel */

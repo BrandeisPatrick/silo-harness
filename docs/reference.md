@@ -338,7 +338,7 @@ In the Diff pane, point at a changed line and press **Undo** at its end: that ch
 
 **Rewind** on a message (or `Esc` `Esc` for the last one) takes the conversation back to it and undoes the agent's file edits since then. What commands changed stays. A file that something else changed after the agent (you in an editor, another session, a command) is listed before you confirm and stays as it is; tick **Put them back too** and what it holds then goes to the Trash first. After a crash the interrupted run's edits can be rewound too. A Word, Excel, PowerPoint or PDF file is put back too. What another binary file or one over 2 MB held is not kept, and the notice says that it could not be restored.
 
-**Undo** on the card of changed files under a turn puts these files back as they were before that turn, after asking. The conversation stays, and the agent reads that the files are as before. It is there for the newest turn that changed files, and covers what the agent wrote with its file tools, not what a command it ran changed. A file that something else changed since stays, as with Rewind.
+**Undo** on the card of changed files under a turn puts these files back as they were before that turn, after asking: the question names every file it will change, Word and Excel files and [flows](flows.md) included. The conversation stays, and the agent reads that the files are as before. It is there for the newest turn that changed files, and covers what the agent wrote with its file tools, not what a command it ran changed. A file that something else changed since stays, as with Rewind.
 
 ## Pull requests
 

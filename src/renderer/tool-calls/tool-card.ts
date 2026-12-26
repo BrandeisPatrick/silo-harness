@@ -549,11 +549,15 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       if (res.ok) setArg(agentArgFromResult(name, a, res.result));
       card.outcome = callOutcome(name, res);
       el.dataset.outcome = card.outcome;
-      if (card.outcome === 'ok' && (isEdit(name) || isWrite(name))) {
-        const st = editRows ? diffStats(editRows) : { added: typeof a.content === 'string' ? fileLines(a.content).length : 0, removed: 0 };
+      // Where a flow went is known from its result alone
+      const flow = name === 'flow_write' ? /^(?:Written|Created): (.+)$/m.exec(res.result)?.[1] : undefined;
+      if (flow) el.dataset.path = fileKey(flow);
+      if (card.outcome === 'ok' && (isEdit(name) || isWrite(name) || flow)) {
+        const text = flow ? a.text : a.content;
+        const st = editRows ? diffStats(editRows) : { added: typeof text === 'string' ? fileLines(text).length : 0, removed: 0 };
         card.diff = { added: st.added, removed: st.removed };
         Object.assign(el.dataset, { added: String(st.added), removed: String(st.removed) });
-        card.created = isWrite(name) && /^Created\b/.test(res.result);
+        card.created = !isEdit(name) && /^Created\b/.test(res.result);
         if (card.created) el.dataset.created = 'true';
       }
       if (failed || denied) {

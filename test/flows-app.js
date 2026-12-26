@@ -166,7 +166,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     check('one card: the steps, the limits, what acts outside', card.name === 'flow_write' && /1\. Do/.test(card.detail) && /\$1, 5 min/.test(card.detail) && /Acts outside[^\n]*Out/.test(card.detail) && /made\.md/.test(card.detail), card.detail);
     t.app.runtime.respondApproval(card.id, true);
     const said = (await wrote).at(-1);
-    check('written, with what to look at by line', /^Written:/.test(said) && /no person signs before it/.test(said) && fs.readFileSync(path.join(inProject, 'made.md'), 'utf8').trim() === text.trim(), said);
+    check('written, with what to look at by line', /^Created:/.test(said) && /no person signs before it/.test(said) && fs.readFileSync(path.join(inProject, 'made.md'), 'utf8').trim() === text.trim(), said);
     check('the file is in the Diff pane like any change', Object.keys(t.app.store.get(s).changes ?? {}).some((f) => f.endsWith('made.md')), t.app.store.get(s).changes);
     const missing = (await say(s, { content: 'ok' }, call('flow_start', { name: 'made' }))).at(-1);
     check('without the answers it is not started, and nobody is asked', /Not started/.test(missing) && /What\?/.test(missing) && t.events.filter((e) => e.sid === s && e.type === 'approval_request').length === 1, missing);

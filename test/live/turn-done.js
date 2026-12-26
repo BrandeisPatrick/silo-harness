@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, until } = require('./rig.js');
+const { launch, checker, cardSeen, until } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 (async () => {
@@ -108,6 +108,7 @@ const { askUserReply } = require('../support/mock-model.js');
     await app.send('Ask me');
     await app.waitFor(`Boolean(document.querySelector('.question-card'))`, 15_000, 'the question');
     await ev(`document.querySelector('.question-card [role="radio"], .question-card .q-option')?.click()`);
+    await cardSeen();
     await app.key('Enter', { meta: true }).catch(() => undefined);
     await app.waitIdle();
     await app.settle();
@@ -128,6 +129,59 @@ const { askUserReply } = require('../support/mock-model.js');
     const after = await cards();
     check('5: the cards are the same after a reload', JSON.stringify(after.map((t) => t.replace(/ Undo\b/, ''))) === JSON.stringify(before.map((t) => t.replace(/ Undo\b/, ''))) && /Undone/.test(after[1]), { before, after });
     check('5: so are the answers', (await said()) === 'Which countries need rates? Germany', await said());
+
+    // ---- 6: documents and flows are files of a turn like any other ----
+    const ask = () => ev(`document.querySelector('#confirm-dialog').open ? document.querySelector('#confirm-dialog .confirm-text').innerText.replace(/\\s+/g, ' ').trim() : ''`);
+    const allow = async (n) => {
+      for (let i = 0; i < n; i++) {
+        await app.waitFor(`Boolean(document.querySelector('.approval:not(.done):not(.decided) .btn.primary'))`, 15_000, 'a card');
+        await app.click('.approval:not(.done):not(.decided) .btn.primary');
+        await app.settle();
+      }
+      await app.waitIdle();
+      await app.settle();
+    };
+    const undo = async () => {
+      await ev(`[...document.querySelectorAll('#messages > .turn-changes .undo')].at(-1).click()`);
+      await app.waitFor(`document.querySelector('#confirm-dialog')?.open === true`, 5000, 'the question');
+      await app.settle();
+    };
+    const docx = fs.readFileSync(path.join(__dirname, '../fixtures/office/pandoc.docx'));
+    fs.writeFileSync(file('offer.docx'), docx);
+    const flow = '---\nname: weekly\ndescription: A weekly note.\nlimits: $1, 5 min\n---\n\n## Write\nWrite the note.\n';
+    state.replies.push(
+      { toolCalls: [{ id: 'd1', name: 'read_file', args: { path: 'offer.docx' } }, { id: 'd2', name: 'load_tools', args: { groups: ['documents', 'flows'] } }] },
+      { toolCalls: [{ id: 'd3', name: 'edit_document', args: { path: 'offer.docx', edits: [{ old_text: 'within 30 days', new_text: 'within 45 days' }] } }] },
+      { content: 'The offer has the new term.' },
+    );
+    await app.send('Give them 45 days');
+    await allow(1);
+    check('6: a turn that changed a document alone names it in its line and on its card, with Undo', /^Edited offer\.docx/.test(await head()) && /^1 file changed Undo Review offer\.docx/.test((await cards()).at(-1)), [await head(), (await cards()).at(-1)]);
+    await both('document');
+    await undo();
+    check('6: the question names the document', /offer\.docx/.test(await ask()), await ask());
+    await app.click('#confirm-ok');
+    await until(() => fs.readFileSync(file('offer.docx')).equals(docx), 5000);
+    check('6: the document is back, byte for byte', fs.readFileSync(file('offer.docx')).equals(docx));
+
+    state.replies.push(
+      { toolCalls: [{ id: 'e1', name: 'read_file', args: { path: 'offer.docx' } }, { id: 'e2', name: 'flow_write', args: { text: flow } }] },
+      { toolCalls: [{ id: 'e3', name: 'edit_document', args: { path: 'offer.docx', edits: [{ old_text: 'within 30 days', new_text: 'within 60 days' }] } }] },
+      { toolCalls: [{ id: 'e4', name: 'read_file', args: { path: 'README.md' } }] },
+      { toolCalls: [{ id: 'e5', name: 'edit_file', args: { path: 'README.md', old_string: 'Shop', new_string: 'Store' } }] },
+      { content: 'The offer, the flow and the readme are changed.' },
+    );
+    await app.send('And a flow, and the readme');
+    await allow(3);
+    check('6: the card has all three', /^3 files changed/.test((await cards()).at(-1)) && /weekly\.md/.test((await cards()).at(-1)), (await cards()).at(-1));
+    fs.writeFileSync(file('README.md'), '# Mine\n');
+    await undo();
+    const said6 = await ask();
+    check('6: what goes back is what the undo will do, what I changed since stays, each under its own words', /go back.*offer\.docx.*weekly\.md \(new, so it is removed\).*later changes.*README\.md.*Put them back too/.test(said6), said6);
+    await both('undo-documents');
+    await app.click('#confirm-ok');
+    await until(() => fs.readFileSync(file('offer.docx')).equals(docx), 5000);
+    check('6: … and that is what happened', fs.readFileSync(file('offer.docx')).equals(docx) && !fs.existsSync(file('.silo-harness/flows/weekly.md')) && fs.readFileSync(file('README.md'), 'utf8') === '# Mine\n');
     check('no page errors', app.errors().length === 0, app.errors());
   } catch (err) {
     check(`crashed: ${err.stack}`, false);
