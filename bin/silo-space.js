@@ -27,7 +27,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
       ...(useMine.length ? [`reads yours     ${useMine.join(', ')}`] : []),
       `sessions        ${c.sessions}${c.runs ? `, and ${c.runs} of silo run and editors` : ''}`,
       ...(c.flowRuns.runs ? [`flows           ${flowRunsText(c.flowRuns)}`, `                to keep their records: silo --space ${name} flow record --all ${name}-flows`] : []),
-      `keys            ${some([...c.keys, ...(c.keysInFiles ? [`${c.keysInFiles} in its files`] : [])])}`,
+      `keys            ${some([...c.keys, ...c.keysInFiles.map((k) => `${k} (in its files)`), ...c.filesUnread.map((f) => `those in ${f}, which cannot be read`)])}`,
       `sign-ins        ${some(c.signIns)}`,
       `settings        ${some(c.settings)}`,
       ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
@@ -79,7 +79,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     const { auditDir, keepLog, KEPT, LOG_KEPT } = load('records/index.js');
     const { outerDataDir, spaceDataDir } = load('platform/index.js');
     const keeps = load('config/index.js').keepsLog() && contents.auditDays ? path.join(auditDir(outerDataDir()), KEPT) : null;
-    if (!json()) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted; its folder goes to the Trash, with its ${[...(keeps ? [] : ['audit log']), 'usage totals', ...(contents.flowRuns.runs ? ['runs of flows'] : [])].join(', ').replace(/, ([^,]+)$/, ' and $1')}.${keeps ? ' Its audit log stays.' : ''}`].join('\n')}\n\n`);
+    if (!json()) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted${contents.filesUnread.length ? `, but for keys in ${contents.filesUnread.join(' and ')}, which cannot be read` : ''}; its folder goes to the Trash, with its ${[...(keeps ? [] : ['audit log']), 'usage totals', ...(contents.flowRuns.runs ? ['runs of flows'] : [])].join(', ').replace(/, ([^,]+)$/, ' and $1')}.${keeps ? ' Its audit log stays.' : ''}`].join('\n')}\n\n`);
     const canAsk = process.stdin.isTTY && process.stdout.isTTY && !json();
     if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
       if (!canAsk) fail('nothing was removed. Add --yes to remove it.');

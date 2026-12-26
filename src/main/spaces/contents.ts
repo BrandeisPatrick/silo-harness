@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SpaceInfo } from '../../shared/spaces';
-import { isRecord, keychainName, readJson, readSpace, spaceDataDir, spaceFolder, workedIn } from '../platform';
+import { isRecord, readJson, readSpace, spaceDataDir, spaceFolder, workedIn } from '../platform';
 import { readRecords } from '../workspace';
+import { fileKeys } from './file-keys';
 
 export interface SpaceContents {
   space: SpaceInfo;
@@ -21,8 +22,9 @@ export interface SpaceContents {
   usageDays: number;
   /** The names of the keys the Keychain keeps for it */
   keys: string[];
-  /** Keys that are in its files themselves */
-  keysInFiles: number;
+  /** The fields of its settings files that hold a key themselves, and those files that cannot be read (file-keys.ts) */
+  keysInFiles: string[];
+  filesUnread: string[];
   signIns: string[];
   /** settings.json, skills, agents, prompts, mods, plugins, flows: those there are, each with how many */
   settings: string[];
@@ -64,24 +66,6 @@ function measure(dir: string): { files: number; bytes: number } {
     sum.bytes += fs.lstatSync(p, { throwIfNoEntry: false })?.size ?? 0;
   }
   return sum;
-}
-
-/** Fields whose value is a key, wherever they are in a settings file */
-const KEY_FIELD = /^(apiKey|providerApiKey|virtualKey)$|(_KEY|_TOKEN|_SECRET|_PASSWORD)$/i;
-
-function keysOf(file: string, found: Set<string>): number {
-  let inFile = 0;
-  const walk = (v: unknown, depth: number): void => {
-    if (!isRecord(v) || depth > 6) return;
-    for (const [k, x] of Object.entries(v)) {
-      const name = keychainName(x);
-      if (name) found.add(name);
-      else if (typeof x === 'string') inFile += KEY_FIELD.test(k) && x.trim() && !/^\$\{/.test(x) ? 1 : 0;
-      else walk(x, depth + 1);
-    }
-  };
-  walk(json(file), 0);
-  return inFile;
 }
 
 /**
@@ -133,8 +117,7 @@ const counted = (n: number, one: string, many = `${one}s`): string[] => (n ? [`$
 export function spaceContents(name: string, countRuns: (dataDir: string) => SpaceContents['flowRuns']): SpaceContents {
   const folder = spaceFolder(name);
   const data = spaceDataDir(name);
-  const keys = new Set<string>();
-  const keysInFiles = ['settings.json', path.join('data', 'config.json')].reduce((n, f) => n + keysOf(path.join(folder, f), keys), 0);
+  const { keychain, held, unread } = fileKeys(folder);
   const sessionsIn = (dir: string) => list(dir).filter((e) => e.isFile() && e.name.endsWith('.json')).length;
   const days = (what: string, name: RegExp) => list(path.join(data, what)).filter((e) => name.test(e.name)).length;
   const folders = (what: string) => list(path.join(folder, what)).filter((e) => e.isDirectory() && !e.name.startsWith('.')).length;
@@ -148,8 +131,9 @@ export function spaceContents(name: string, countRuns: (dataDir: string) => Spac
     flowRuns: countRuns(data),
     auditDays: days('audit', /^\d{4}-\d{2}-\d{2}\.jsonl$/),
     usageDays: days('usage', /^\d{4}-\d{2}-\d{2}\.json$/),
-    keys: [...keys].sort(),
-    keysInFiles,
+    keys: keychain,
+    keysInFiles: held,
+    filesUnread: unread,
     signIns,
     settings: [
       ...(fs.existsSync(path.join(folder, 'settings.json')) ? ['settings.json'] : []),
@@ -163,6 +147,6 @@ export function spaceContents(name: string, countRuns: (dataDir: string) => Spac
     ],
     files: measure(path.join(folder, 'Silo')).files,
     worksIn: workedIn(name).filter((d) => !d.startsWith(folder + path.sep)),
-    ...goneOf(name, keys, signIns),
+    ...goneOf(name, new Set([...keychain, ...held]), signIns),
   };
 }

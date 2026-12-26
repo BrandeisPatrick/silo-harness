@@ -179,5 +179,50 @@ const cut = silo(['space', 'remove', 'empty', '--yes', '--receipt', same1], { NO
 r = silo(['space', 'remove', 'empty', '--yes', '--receipt', same1]);
 check('a receipt that a removal cut off in the middle left empty is written by the next', cut.code === null && r.code === 0 && json(same1).space === 'empty', [cut, r]);
 
+// ---------- Keys that are in its files ----------
+silo(['space', 'new', 'files']);
+const text = (o) => JSON.stringify(o, null, 2);
+write(box('files', 'settings.json'), text({
+  keychain: false,
+  theme: 'dark',
+  providers: { gw: { type: 'openrouter', apiKey: 'sk-IN-FILE-1', model: 'm' }, ref: { type: 'openrouter', apiKey: '${MY_KEY}', headers: { 'x-api-key': 'IN-FILE-2', 'x-title': 'claims' } }, there: { type: 'openrouter', apiKey: 'keychain:there' } },
+  portkey: { virtualKey: 'IN-FILE-3' },
+  webSearch: { apiKey: 'IN-FILE-4' },
+  network: { proxy: 'http://ada:IN-FILE-5@proxy.example:8080' },
+  env: { ACME_TOKEN: 'IN-FILE-6', FLAG: 'on' },
+  hooks: { PreToolUse: [{ matcher: 'bash', hooks: [{ type: 'http', url: 'https://x.example', headers: { Authorization: 'Bearer IN-FILE-7' } }] }] },
+}));
+write(box('files', 'data/config.json'), text({ mcpServers: { db: { command: 'db', args: ['--at', 'postgres://u:IN-FILE-8@db.example/x'], env: { APIKEY: 'IN-FILE-9', MODE: 'read' } } }, maxTurns: 12 }));
+write(box('files', 'settings.json.tmp-1-2'), '{"apiKey":"IN-FILE-10"}');
+const shown = silo(['space', 'show', 'files']).out;
+r = remove('files');
+const inTrash = trashed().find((d) => /files/.test(d));
+const inside = (f) => fs.readFileSync(path.join(inTrash, f), 'utf8');
+const names = ['env.ACME_TOKEN', 'hooks.PreToolUse.0.hooks.0.headers.Authorization', 'mcpServers.db.args.1', 'mcpServers.db.env.APIKEY', 'network.proxy', 'portkey.virtualKey', 'providers.gw.apiKey', 'providers.ref.headers.x-api-key', 'webSearch.apiKey'];
+check('keys in its settings files are not in the Trash', r.code === 0 && !/IN-FILE/.test(inside('settings.json') + inside('data/config.json')) && !fs.existsSync(path.join(inTrash, 'settings.json.tmp-1-2')), [r, inside('settings.json'), inside('data/config.json')]);
+check('… the rest of the files is as it was', json(path.join(inTrash, 'settings.json')).env.FLAG === 'on' && json(path.join(inTrash, 'settings.json')).providers.ref.apiKey === '${MY_KEY}' && json(path.join(inTrash, 'data/config.json')).maxTurns === 12 && json(path.join(inTrash, 'data/config.json')).mcpServers.db.args[0] === '--at', inside('settings.json'));
+check('… the receipt says which, without them', same(r.receipt.deleted.keys, ['there', ...names]) && r.receipt.notes.some((t) => t.includes('taken out') && t.includes('providers.gw.apiKey')) && !/IN-FILE/.test(JSON.stringify(r.receipt) + r.out), r.receipt);
+check('… and so does what is listed before', /providers\.gw\.apiKey \(in its files\)/.test(shown) && !/IN-FILE/.test(shown), shown);
+// One that cannot be read
+silo(['space', 'new', 'torn']);
+write(box('torn', 'settings.json'), '{ "providers": { "gw": { "apiKey": "sk-TORN" ');
+r = remove('torn');
+check('a file that cannot be read: it says that keys in it may still be in the Trash', r.code === 0 && r.receipt.notes.some((t) => /settings\.json could not be read: keys .* may still be in the Trash/.test(t)) && /but for keys in settings\.json/.test(r.out), r);
+// One that is a link to a file of yours elsewhere, as people keep their dotfiles: only the link goes
+silo(['space', 'new', 'linked']);
+const mine = write(path.join(home, 'dotfiles/acme.json'), text({ webSearch: { apiKey: 'MINE' } }));
+fs.rmSync(box('linked', 'settings.json'), { force: true });
+fs.symlinkSync(mine, box('linked', 'settings.json'));
+r = remove('linked');
+check('a settings file that is a link to one of yours is not changed', r.code === 0 && json(mine).webSearch.apiKey === 'MINE' && !r.receipt.deleted.keys.length, r);
+// One that cannot be written: the space stays
+make('fixed');
+write(box('fixed', 'data/config.json'), text({ webSearch: { apiKey: 'sk-FIXED' } }));
+const fixed = write(path.join(tmp, 'fixed.js'), `const fs = require('fs'); const mv = fs.renameSync; fs.renameSync = (a, b) => { if (String(b).endsWith('config.json')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }); return mv(a, b); };`);
+r = remove('fixed', { NODE_OPTIONS: `--require=${fixed}` });
+check('a key that cannot be taken out: the space stays, and it says which file', r.code === 1 && /data\/config\.json/.test(r.err) && /again/.test(r.err) && fs.existsSync(box('fixed', 'space.json')) && !/deleted already .*webSearch/.test(silo(['space', 'show', 'fixed']).out), [r, silo(['space', 'show', 'fixed']).out]);
+r = remove('fixed');
+check('… and the next try takes it', r.code === 0 && same(r.receipt.deleted.keys, ['a', 'b', 'webSearch.apiKey']) && !/FIXED/.test(fs.readFileSync(path.join(trashed().find((d) => /fixed/.test(d)), 'data/config.json'), 'utf8')), r);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 done();

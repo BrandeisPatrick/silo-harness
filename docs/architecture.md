@@ -159,8 +159,8 @@ plugins/       installing them (docs/plugins.md): what a link means (source.ts),
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
                the protocol's words (content.ts)
-spaces/        one closed place per customer (docs/spaces.md, below): what one holds (contents.ts), removing one with its receipt
-               (remove.ts), opening its window (open.ts); without Electron, since the silo command uses them; setup.ts:
+spaces/        one closed place per customer (docs/spaces.md, below): what one holds (contents.ts; file-keys.ts: the keys that are in
+               its settings files themselves), removing one with its receipt (remove.ts), opening its window (open.ts); without Electron, since the silo command uses them; setup.ts:
                setupSpaces (the File and Dock menus, the window's spaces.* RPCs)
 records/       what is kept beside the conversations (docs/records.md). The audit log: what it is told of an app (audit.ts, from the
                events and changes there are; a feature with more to say notes it through the 'audit' service), a changed setting
