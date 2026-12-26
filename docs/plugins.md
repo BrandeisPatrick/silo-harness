@@ -90,7 +90,7 @@ silo plugin new my-setup      # a folder that installs, with a sentence in each 
 silo plugin check my-setup    # what is wrong with it, with file and line
 ```
 
-`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
+`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 

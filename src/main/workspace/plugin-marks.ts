@@ -87,6 +87,12 @@ const all = (p: MarkedPlugin): string => `the plugin's files ${(p.hash ?? '').sl
 /** Whether a text names the plugin's folder at all: by its variable, or by where it is on the disk */
 const namesFolder = (text: string, p: MarkedPlugin): boolean => /PLUGIN_ROOT/.test(text) || (!!p.name && text.toLowerCase().includes(`plugins/${p.name.toLowerCase()}`));
 
+/** The files of the plugin a text names by its folder, by their paths in it. `whole`: it is one path, or an option with one (--config=…). */
+export function filesNamed(text: string, whole = false): string[] {
+  const one = whole ? WHOLE.exec(text.replace(/^--?[\w-]+=/, ''))?.[1] : undefined;
+  return one !== undefined ? [one] : WORDS.flatMap((w) => [...text.matchAll(w)].map((m) => m[1]));
+}
+
 /**
  * The marks of what a text names, joined; '' when it names nothing of the plugin's. `whole`: it is one path and no line
  * of a shell, so a space in it is part of the name.

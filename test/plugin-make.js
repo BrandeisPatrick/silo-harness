@@ -92,6 +92,43 @@ fs.mkdirSync(path.join(tmp, 'empty'));
 check('3: a folder that is no plugin, and one that is not there', silo('check', 'empty').code === 1 && /There is no plugin/.test(silo('check', 'empty').out) && silo('check', 'none').code === 1 && silo('check').code === 2);
 check('3: nothing is installed or left by a check', same(silo('list', '--json').json().plugins.map((p) => p.name), ['acme-setup', 'base', 'customer']) && !fs.readdirSync(path.join(config, 'plugins')).some((n) => n.startsWith('.fetch-')));
 
+// What its files name that is not there
+const lost = tree(path.join(tmp, 'lost'), {
+  '.claude-plugin/plugin.json': { name: 'lost', version: '1.0.0', userConfig: { style: { type: 'string', title: 'Style' }, token: { type: 'string', title: 'Token', sensitive: true } } },
+  'settings.json': '{\n  "tools": {\n    "off": ["browser_*", "Bash", "nosuch"]\n  },\n  "agentModels": {\n    "revewer": "ollama:m"\n  },\n  "permissions": {\n    "deny": ["web_serch", "web_fetch", "Bash(${CLAUDE_PLUGIN_ROOT}/gone.sh:*)"]\n  }\n}\n',
+  'INSTRUCTIONS.md': 'Hello.\nWrite in ${user_config.stile}.\n${user_config.style} and ${user_config.token}\n',
+  'agents/reviewer.md': '---\nname: reviewer\ndescription: d\ntools:\n  - Read\n  - Raed\n  - brwser_click\n  - NotebookEdit\n  - mcp__any\nmodel: sonet\nskills: look, none\n---\nReview.\n',
+  'agents/other.md': '---\nname: other\ndescription: d\nmodel: ghost:small\n---\nReview ${user_config.nope}.\n',
+  'agents/notes.md': 'Some notes.\n',
+  'skills/look/SKILL.md': '---\nname: look\ndescription: d\nallowed-tools: Read, Baash(git *)\n---\nLook.\n',
+  'flows/ship.md': '---\nname: ship\ndescription: d\n---\n## Look\n- agent: reviewer\nLook.\n\n## Again\n- agent: revewer\nLook.\n',
+  'flows/none.md': '---\nname: none\ndescription: d\n---\nJust text.\n',
+  'hooks/hooks.json': '{\n  "hooks": {\n    "PreToolUse": [\n      { "matcher": "Bsh", "hooks": [\n        { "type": "command", "command": "\\"${CLAUDE_PLUGIN_ROOT}/hooks/gaurd.sh\\" now" },\n        { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/x.js", "${user_config.gone}"] }\n      ] },\n      { "matcher": "Edit|Write|NotebookEdit", "hooks": [{ "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/guard.sh" }] }\n    ]\n  }\n}\n',
+  'hooks/guard.sh': 'echo $CLAUDE_PLUGIN_OPTION_STILE $CLAUDE_PLUGIN_OPTION_STYLE\n',
+  '.mcp.json': '{\n  "mcpServers": {\n    "one": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/server.js"] },\n    "two": { "command": "node", "args": ["run.js", "--config=${CLAUDE_PLUGIN_ROOT}/two.json"], "cwd": "${CLAUDE_PLUGIN_ROOT}/hooks" },\n    "three": { "command": "npx", "args": ["-y", "some-server"], "env": { "DB": "${CLAUDE_PLUGIN_ROOT}/new.db" } }\n  }\n}\n',
+});
+s = silo('check', 'lost', '--json');
+const names = s.json().findings;
+const line = (file, n, re, bad = true) => names.some((f) => f.file === file && f.line === n && re.test(f.text) && f.wrong === bad);
+const of = (file) => names.filter((f) => f.file === file);
+check('3: a script of a hook that is not there, with the one that was meant, and one that may not run', s.code === 1 && line('hooks/hooks.json', 5, /no hooks\/gaurd\.sh in the plugin\. Did you mean "hooks\/guard\.sh"/) && line('hooks/hooks.json', 6, /no hooks\/x\.js/) && line('hooks/hooks.json', 8, /hooks\/guard\.sh may not be run as a program: chmod \+x/), of('hooks/hooks.json'));
+check('3: … a file of a server: by its folder, by the folder it starts in, in an option; and one it may make itself', line('.mcp.json', 3, /no server\.js/) && line('.mcp.json', 4, /no hooks\/run\.js|no two\.json/) && of('.mcp.json').filter((f) => f.wrong).length === 3 && line('.mcp.json', 5, /no new\.db/, false), of('.mcp.json'));
+check('3: a setting it does not ask for, wherever it is named', line('INSTRUCTIONS.md', 2, /\$\{user_config\.stile\}.* Did you mean "style"/) && line('agents/other.md', 6, /user_config\.nope/) && line('hooks/hooks.json', 6, /user_config\.gone/) && line('hooks/guard.sh', 1, /OPTION_STILE.* Did you mean "CLAUDE_PLUGIN_OPTION_STYLE"/, false) && line('INSTRUCTIONS.md', 3, /is a secret/, false) && names.filter((f) => /asks for no such/.test(f.text)).length === 4, names.filter((f) => /setting/.test(f.text)));
+check('3: tools nobody knows: of an agent, a skill, a rule, tools.off, a hook', line('agents/reviewer.md', 6, /tools: there is no tool "Raed"\. Did you mean "Read"/) && line('agents/reviewer.md', 7, /"brwser_click"\. Did you mean "browser_click"/) && line('agents/reviewer.md', 8, /NotebookEdit is a tool of Claude Code/, false) && line('skills/look/SKILL.md', 4, /"Baash"\. Did you mean "Bash"/) && line('settings.json', 9, /permissions\.deny: .*"web_serch"\. Did you mean "web_search"/) && line('settings.json', 3, /tools\.off: .*"nosuch"/) && line('hooks/hooks.json', 4, /"Bsh" fits no tool.* Did you mean "Bash"/) && names.filter((f) => /no tool/.test(f.text)).length === 6, names.filter((f) => /tool/.test(f.text)));
+check('3: an agent with a model nobody has, and one that a flow or a setting names and nobody brings', line('agents/reviewer.md', 10, /"sonet" is no model\. Did you mean "sonnet"/) && line('agents/other.md', 4, /provider "ghost"/) && line('flows/ship.md', 10, /"revewer" is no agent of lost.* Did you mean "reviewer"/) && line('settings.json', 6, /agentModels: "revewer"/, false) && line('agents/reviewer.md', 11, /skills: "none"/, false) && line('agents/notes.md', 1, /Not read as an agent/, false), names.filter((f) => /^(?:agents|flows)/.test(f.file)));
+check('3: a flow without a step, and a rule\'s file', line('flows/none.md', 6, /The flow has no steps/) && line('settings.json', 9, /no gone\.sh/), of('flows/none.md'));
+const $schema = (what) => `https://agent-plugins.org/schemas/1.1.0/${what}.schema.json`;
+tree(path.join(tmp, 'open'), { 'plugin.json': { $schema: $schema('plugin'), name: 'open', version: '1.0.0', description: 'd' }, 'hooks.json': { $schema: $schema('hooks'), hooks: { Stop: [{ command: './stop.sh' }, { command: 'node', args: ['${PLUGIN_ROOT}/a.js', 'b.js'] }] } }, 'mcp.json': { $schema: $schema('mcp'), mcpServers: { s: { type: 'stdio', command: './serve', args: ['main.py'] } } } });
+s = silo('check', 'open', '--json');
+check('3: … in the open format too', s.code === 1 && ['stop.sh', 'a.js', 'b.js', 'serve', 'main.py'].every((f) => s.json().findings.some((x) => x.wrong && x.text.startsWith(`there is no ${f} in`))), s.json().findings);
+const { BROUGHT_TOOLS } = require(path.join(projectDir, 'dist/main/plugins/check-names.js'));
+const { builtInToolNames } = require(path.join(projectDir, 'dist/main/agent/index.js'));
+const sources = fs.readdirSync(path.join(projectDir, 'src/main'), { recursive: true }).filter((f) => f.endsWith('.ts')).map((f) => fs.readFileSync(path.join(projectDir, 'src/main', f), 'utf8')).join('\n');
+// (a tool of one word could be anything's name there: those are all built in)
+const defined = [...new Set([...sources.matchAll(/^\s*name: '([a-z]+(?:_[a-z]+)+)'/gm)].map((m) => m[1]))];
+const knows = [...builtInToolNames(), ...BROUGHT_TOOLS].filter((t) => t.includes('_') && t !== 'load_tools');
+check('3: the tools it knows are those there are', defined.length > 40 && same(knows.sort(), defined.sort()), [defined.filter((t) => !knows.includes(t)), knows.filter((t) => !defined.includes(t))]);
+
 // ---------- 4. The same questions in the terminal ----------
 const more = tree(path.join(tmp, 'more'), { '.claude-plugin/plugin.json': { name: 'more', version: '1.0.0' }, 'settings.json': { maxTurns: 90, permissionMode: 'acceptEdits', theme: 'dark' }, 'guard.sh': 'one\n' });
 s = silo('install', './more', '--yes');
