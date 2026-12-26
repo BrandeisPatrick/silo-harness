@@ -8,7 +8,7 @@ import { diskOf, git } from '../machines';
 import { isOfficePath } from '../office';
 import { decodeText, encodeText, isBinary, machinePath, onMachine, type TextEncoding, trashCopy } from '../platform';
 import { undoPart } from './change-parts';
-import { officeText } from './office-text';
+import { type Lines, officeLines } from './office-text';
 import { MAX_COPY } from './copies';
 import { asLeft, isKept, markOf, MAX_SNAPSHOT, originalMark, originalOf, readNow, realFile as canon, replaceFile, setLeft, type Snapshot, snapshotOf } from './snapshots';
 
@@ -37,7 +37,7 @@ const asText = (file: string, buf: Buffer, documents = MAX_SNAPSHOT): Text => {
 };
 
 /** The text to compare and to show of one side: null when it has none */
-const shown = async (file: string, t: NonNullable<Text>): Promise<string | null> => (t.office ? officeText(file, t.office) : t.text);
+const shown = async (file: string, t: NonNullable<Text>): Promise<Lines | null> => (t.office ? officeLines(file, t.office) : { text: t.text });
 
 function readText(file: string, documents = MAX_SNAPSHOT): Text {
   try {
@@ -63,7 +63,7 @@ async function contentOf(file: string, documents = MAX_SNAPSHOT): Promise<Text> 
 
 export const textOf = async (file: string): Promise<string | null | undefined> => {
   const c = await contentOf(file);
-  return c && shown(file, c);
+  return c && ((await shown(file, c))?.text ?? null);
 };
 
 export function splitLines(s: string): string[] {
@@ -210,16 +210,16 @@ export async function gitNumstat(top: string): Promise<Map<string, { additions: 
 }
 
 /** A file's text in the last commit ('' when it is not there), null when it has none */
-async function gitHeadContent(top: string, rel: string): Promise<string | null> {
+async function gitHeadContent(top: string, rel: string): Promise<Lines | null> {
   const bytes = isOfficePath(rel);
   try {
     const said = await git(['show', `HEAD:${rel.split(path.sep).join('/')}`], top, { bytes });
-    if (!bytes) return isBinary(Buffer.from(said, 'utf8')) ? null : said;
+    if (!bytes) return isBinary(Buffer.from(said, 'utf8')) ? null : { text: said };
     const was = asText(rel, Buffer.from(said, 'latin1'), MAX_COPY);
     return was ? await shown(rel, was) : null;
   } catch (err) {
     // (more than git is let say: it is there, and has no text here)
-    return /maxBuffer/.test((err as Error).message) ? null : '';
+    return /maxBuffer/.test((err as Error).message) ? null : { text: '' };
   }
 }
 
@@ -245,7 +245,7 @@ async function repositoryFor(session: TrackedSession, cwd: string, abs: string):
 }
 
 /** What stood in a session's file and what does now, to compare; null when one of the two has no text */
-async function sidesOf(abs: string, snap: Snapshot, current: Text): Promise<[string, string] | null> {
+async function sidesOf(abs: string, snap: Snapshot, current: Text): Promise<[Lines, Lines] | null> {
   if (!isKept(snap) || current === null) return null;
   let before: Text;
   try {
@@ -254,12 +254,12 @@ async function sidesOf(abs: string, snap: Snapshot, current: Text): Promise<[str
   } catch {
     return null;
   }
-  const [a, b] = await Promise.all([before, current].map((t) => (t ? shown(abs, t) : t === null ? null : '')));
-  return typeof a === 'string' && typeof b === 'string' ? [a, b] : null;
+  const [a, b] = await Promise.all([before, current].map((t) => (t ? shown(abs, t) : t === null ? null : { text: '' })));
+  return a && b ? [a, b] : null;
 }
 
 /** `current`: the file's text now (contentOf). `sides`: both texts, for the counts; without them the entry has none */
-function sessionEntry(session: TrackedSession, cwd: string, abs: string, snap: Snapshot, current: Text, sides: [string, string] | null): ChangeEntry | null {
+function sessionEntry(session: TrackedSession, cwd: string, abs: string, snap: Snapshot, current: Text, sides: [Lines, Lines] | null): ChangeEntry | null {
   const exists = current !== undefined;
   if (!isKept(snap)) {
     // unknown baseline: show it as modified if it exists, deleted otherwise, without counts
@@ -267,17 +267,17 @@ function sessionEntry(session: TrackedSession, cwd: string, abs: string, snap: S
   }
   if (snap.original === null && !snap.copy) {
     if (!exists) return null; // created and removed again
-    const { additions } = countDiff('', sides?.[1] ?? '');
+    const { additions } = countDiff('', sides?.[1].text ?? '');
     return { path: abs, relPath: relTo(session, cwd, abs), status: 'added', additions, deletions: 0, source: 'session' };
   }
-  if (!exists) return { path: abs, relPath: relTo(session, cwd, abs), status: 'deleted', additions: 0, deletions: splitLines(sides?.[0] ?? '').length, source: 'session' };
+  if (!exists) return { path: abs, relPath: relTo(session, cwd, abs), status: 'deleted', additions: 0, deletions: splitLines(sides?.[0].text ?? '').length, source: 'session' };
   if (current === null) {
     // Not text, or too large: it is as it was when the session itself put it back (Revert)
     if (snap.wrote && snap.wrote === originalMark(snap)) return null;
     return { path: abs, relPath: relTo(session, cwd, abs), status: 'modified', additions: 0, deletions: 0, source: 'session' };
   }
   if (snap.copy ? current.office && markOf(current.office) === originalMark(snap) : current.text === snap.original && (current.encoding === 'latin1') === Boolean(snap.latin1)) return null;
-  const { additions, deletions } = countDiff(...(sides ?? ['', ''] as const));
+  const { additions, deletions } = countDiff(sides?.[0].text ?? '', sides?.[1].text ?? '');
   return { path: abs, relPath: relTo(session, cwd, abs), status: 'modified', additions, deletions, source: 'session' };
 }
 
@@ -312,7 +312,7 @@ export async function listChanges(session: TrackedSession, rawCwd: string): Prom
         } else if (isOfficePath(f.abs)) {
           // (to git it is binary, without lines to count)
           const [was, now] = await Promise.all([gitHeadContent(top, path.relative(top, f.abs)), textOf(f.abs)]);
-          if (was !== null && now !== null) ({ additions, deletions } = countDiff(was, now ?? ''));
+          if (was !== null && now !== null) ({ additions, deletions } = countDiff(was.text, now ?? ''));
         } else {
           const s = stats.get(f.abs);
           if (s) ({ additions, deletions } = s);
@@ -354,17 +354,18 @@ export async function diffOf(session: TrackedSession, rawCwd: string, absPath: s
     const sides = await sidesOf(abs, snap, now);
     const entry = sessionEntry(session, cwd, abs, snap, now, sides) ?? { path: abs, relPath: relTo(session, cwd, abs), status: 'modified' as const, additions: 0, deletions: 0, source: 'session' as const };
     const others = await othersIn(snap, abs).catch(() => true);
-    return { ...entry, original: sides?.[0] ?? '', current: sides?.[1] ?? '', binary: !sides || undefined, ...inside, ...(others ? { others: true as const } : {}) };
+    return { ...entry, original: sides?.[0].text ?? '', current: sides?.[1].text ?? '', binary: !sides || undefined, ...inside, ...trackedIn(sides?.[0], sides?.[1]), ...(others ? { others: true as const } : {}) };
   }
   const top = await repositoryFor(session, cwd, abs);
   const rel = path.relative(top, abs);
   const original = await gitHeadContent(top, rel);
   const current = now && (await shown(abs, now));
   const binary = current === null || original === null;
-  const status: ChangeEntry['status'] = now === undefined ? 'deleted' : original !== '' ? 'modified' : 'added';
-  const counts = binary ? { additions: 0, deletions: 0 } : countDiff(original, current ?? '');
-  return { path: abs, relPath: relTo(session, cwd, abs), status, ...counts, source: 'git', original: binary ? '' : original, current: binary ? '' : current ?? '', binary: binary || undefined, ...inside };
+  const status: ChangeEntry['status'] = now === undefined ? 'deleted' : original?.text !== '' ? 'modified' : 'added';
+  const counts = binary ? { additions: 0, deletions: 0 } : countDiff(original.text, current?.text ?? '');
+  return { path: abs, relPath: relTo(session, cwd, abs), status, ...counts, source: 'git', original: binary ? '' : original.text, current: binary ? '' : current?.text ?? '', binary: binary || undefined, ...inside, ...(binary ? {} : trackedIn(original, current)) };
 }
+const trackedIn = (was?: Lines, now?: Lines | null): Pick<ChangeDiff, 'tracked'> => (was?.tracked || now?.tracked ? { tracked: { original: was?.tracked ?? {}, current: now?.tracked ?? {} } } : {});
 
 /** Whether the file may hold work that is not the session's own */
 const othersIn = async (snap: Snapshot, abs: string): Promise<boolean> => snap.others === true || !asLeft(snap, await readNow(abs));

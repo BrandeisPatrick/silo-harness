@@ -63,6 +63,15 @@ export interface ChangeEntry {
   committed?: boolean;
 }
 
+/** A piece of a line of a Word document: text as it stands, or text that somebody added or took out as a tracked change */
+export interface TrackedPart {
+  text: string;
+  change?: 'ins' | 'del';
+  by?: string;
+}
+/** The lines of a text that have tracked changes, by their number from 1, in their pieces */
+export type TrackedLines = Record<number, TrackedPart[]>;
+
 export interface ChangeDiff extends ChangeEntry {
   /** Content before the session's first change ('' for an added file or when git has no base) */
   original: string;
@@ -72,6 +81,8 @@ export interface ChangeDiff extends ChangeEntry {
   binary?: boolean;
   /** A Word, Excel or PowerPoint file: original and current are the text in it, not lines that can be written back */
   inside?: true;
+  /** The tracked changes in the lines of a Word document. The texts have marks for them, which somebody may have typed too */
+  tracked?: { original: TrackedLines; current: TrackedLines };
   /** It may hold changes by something else since the session first wrote it (a session from before 0.24 cannot tell) */
   others?: true;
 }

@@ -1,7 +1,7 @@
 // A Word document as text, a line for each paragraph: headings with #, lists with the numbers Word shows, tables, and in
 // the text the marks for what was added and deleted, for comments, notes and pictures.
 
-import { asMarked, changed, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
+import { asMarked, changed, dayOf, drawnText, flatRow, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
 import { attr, below, els, first, isEl, textIn, type El } from './xml';
 import type { Zip } from './zip';
 
@@ -186,7 +186,7 @@ export interface DocxText {
   editors: string[];
 }
 
-/** `signs`: with those for the preview (parts.ts) where a model reads ~~, {++ and {-- */
+/** `signs`: with those that no text can hold (parts.ts) where a model reads ~~, {++, {-- and the lines of a table */
 export function readDocx(zip: Zip, main: string, signs = false): DocxText {
   const doc = tree(zip, main);
   const rels = relsOf(zip, main);
@@ -419,7 +419,7 @@ export function readDocx(zip: Zip, main: string, signs = false): DocxText {
   const edges = (['header', 'footer'] as const).flatMap((type) => {
     const texts = rels.filter((r) => r.type === type && !r.external).map((r) => {
       const root = tree(zip, r.target);
-      return root ? oneLine(blocks(root, relsOf(zip, r.target)).join(' ')) : '';
+      return root ? oneLine(blocks(root, relsOf(zip, r.target)).filter((l) => l !== '\x06').map(flatRow).join(' ')) : '';
     });
     return [...new Set(texts.filter(Boolean))].map((t) => `${type === 'header' ? 'Header' : 'Footer'}: ${t}`);
   });

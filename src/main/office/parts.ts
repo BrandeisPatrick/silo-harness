@@ -17,7 +17,7 @@ export interface Rel {
 
 /** Signs that no XML can hold, but for tabs and line ends, as they stand in a file or as a number: &#1; */
 const NONE = /[\x00-\x08\x0b\x0c\x0e-\x1f]|&#(?:x0*(?:[0-8bcef]|1[\da-f])|0*(?:[0-8]|1[124-9]|2\d|3[01]));/gi;
-/** Text is put together with some of these for the preview, so that nothing in a file can pass for one: they are taken out first */
+/** Text is put together with some of these for the preview and the Diff pane, so that nothing in a file can pass for one: they are taken out first */
 const clean = (xml: string): El => parse(xml.replace(NONE, ''));
 
 const dirOf = (part: string): string => part.slice(0, part.lastIndexOf('/') + 1);
@@ -90,8 +90,8 @@ export function properties(zip: Zip): { title: string; author: string } {
 /** Struck-out text while it is put together, between two signs that no file holds (clean) */
 export const struck = (s: string): string => (s.trim() ? `\x01${s}\x02` : s);
 /**
- * Runs beside each other as one, and the spaces at its ends outside of the marks. A model reads ~~ there. The preview gets
- * the signs (`signs`), for each line its own, since ~~ may be what somebody typed.
+ * Runs beside each other as one, and the spaces at its ends outside of the marks. A model reads ~~ there. The preview and
+ * the Diff pane get the signs (`signs`), for each line its own, since ~~ may be what somebody typed.
  */
 export const asMarked = (s: string, signs = false): string => {
   const whole = s.replace(/\x02(\s*)\x01/g, '$1');
@@ -100,7 +100,7 @@ export const asMarked = (s: string, signs = false): string => {
 };
 const eachLine = (s: string, of: (line: string, i: number) => string): string => s.split('\n').map((l, i) => l && of(l, i)).join('\n');
 
-/** A tracked change for the preview: `who` is its place in the list of who made any. A line after the first begins with a small letter */
+/** A tracked change with signs: `who` is its place in the list of who made any. A line after the first begins with a small letter */
 export const changed = (s: string, kind: 'ins' | 'del', who: number): string => {
   const [first, more] = kind === 'ins' ? ['I', 'i'] : ['D', 'd'];
   let begun = false;
@@ -217,10 +217,19 @@ export function drawnText(zip: Zip, el: El, rels: Rel[]): string[] {
   return out.filter(Boolean);
 }
 
-/** Rows of cells as a Markdown table. For the preview (`signs`) a cell begins with \x07 and a line in it ends with \x06, since | and <br> may be typed */
+/** A line of a table with signs, where it stands in another line: its cells with | between them */
+export const flatRow = (line: string): string => line.replace(/^\x07/, '').replace(/\x07/g, ' | ');
+/**
+ * Rows of cells as a Markdown table. With `signs` a cell begins with \x07 and a line in it ends with \x06, since | and <br>
+ * may be typed; the line under the head is \x06 alone.
+ */
 export function tableText(rows: string[][], signs = false): string[] {
   const width = Math.max(...rows.map((r) => r.length));
-  if (signs) return rows.map((r) => Array.from({ length: width }, (_, i) => `\x07${(r[i] ?? '').replace(/^\x07/gm, '').replace(/\x07/g, ' | ').replace(/\n/g, '\x06')}`).join(''));
+  if (signs) {
+    const cell = (s = '') => `\x07${s.split('\n').filter((l) => l !== '\x06').map(flatRow).join('\x06')}`;
+    const [first, ...more] = rows.map((r) => Array.from({ length: width }, (_, i) => cell(r[i])).join(''));
+    return [first, '\x06', ...more];
+  }
   const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => (r[i] ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>')).join(' | ')} |`;
   return [line(rows[0]), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)];
 }

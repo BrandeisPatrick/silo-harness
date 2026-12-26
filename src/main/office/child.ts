@@ -2,8 +2,10 @@
 // the answer goes out on standard output. Such a file is a stranger's data, so it is taken apart here, away from the
 // app: with a memory limit, a time limit, none of the app's environment and no word of where the file is.
 
+import type { TrackedLines } from '../../shared/types';
 import { readCsv } from './csv';
 import { editDocument, type TextEdit } from './docx-edit';
+import { linesToCompare } from './docx-lines';
 import { readDocx } from './docx-read';
 import { fromTemplate, newDocx } from './docx-write';
 import { pageOf } from './html';
@@ -54,6 +56,8 @@ export interface OfficeAnswer {
   text?: string;
   /** What of the file a reading showed; of `about` all there is, none of it shown */
   shown?: Shown[];
+  /** The lines of `text` that have tracked changes, in their pieces */
+  tracked?: TrackedLines;
   /** Of the picture in `bytes` */
   mime?: string;
   title?: string;
@@ -161,13 +165,12 @@ function about(ext: string, bytes: Buffer): OfficeAnswer {
 }
 
 /** Everything in it, a line each */
-function whole(ask: Extract<OfficeAsk, { do: 'text' }>, bytes: Buffer): string {
+function whole(ask: Extract<OfficeAsk, { do: 'text' }>, bytes: Buffer): OfficeAnswer {
   const zip = open(bytes, ask.ext);
   const { kind, main } = openOffice(zip, ask.ext);
-  if (kind === 'xlsx') return linesOfXlsx(zip, main, ask.room).join('\n');
-  if (kind === 'pptx') return readPptx(zip, main).slides.map((s, i) => `--- slide ${i + 1} ---\n${s}`).join('\n').slice(0, ask.room);
-  const d = readDocx(zip, main);
-  return [...d.head.filter((l) => /^(Header|Footer): /.test(l)).map((l) => `[${l}]`), ...d.lines].join('\n').slice(0, ask.room);
+  if (kind === 'xlsx') return { text: linesOfXlsx(zip, main, ask.room).join('\n') };
+  if (kind === 'pptx') return { text: readPptx(zip, main).slides.map((s, i) => `--- slide ${i + 1} ---\n${s}`).join('\n').slice(0, ask.room) };
+  return linesToCompare(zip, main, ask.room);
 }
 
 function preview(ext: string, bytes: Buffer): string {
@@ -276,7 +279,7 @@ export function work(ask: OfficeAsk, files: Buffer[]): OfficeAnswer {
     if (ask.do === 'about') return about(ask.ext, files[0]);
     if (ask.do === 'image') return image(ask, files[0]);
     if (ask.do === 'preview') return { text: preview(ask.ext, files[0]) };
-    return { text: whole(ask, files[0]) };
+    return whole(ask, files[0]);
   } catch (err) {
     return { error: err instanceof OfficeError ? err.message : DAMAGED };
   }
