@@ -14,7 +14,7 @@ import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 
-export type SectionId = 'general' | 'model' | 'instructions' | 'tools' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'hooks' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
+export type SectionId = 'general' | 'model' | 'instructions' | 'tools' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'flows' | 'hooks' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
 
 export interface SectionInfo {
   id: SectionId;
@@ -40,6 +40,7 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'mcp', title: 'MCP servers', icon: 'plug', group: 1 },
   { id: 'skills', title: 'Skills', icon: 'sparkles', group: 1 },
   { id: 'agents', title: 'Agents', icon: 'sub-session', group: 1 },
+  { id: 'flows', title: 'Flows', icon: 'list-checks', group: 1 },
   { id: 'hooks', title: 'Hooks', icon: 'zap', group: 1 },
   { id: 'usage', title: 'Usage', icon: 'gauge', group: 2 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
@@ -47,6 +48,12 @@ export const SECTIONS: SectionInfo[] = [
   // Customize, Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
   { id: 'pages', title: 'Pages', icon: 'list', group: 3, searchOnly: true },
 ];
+
+/** A description up to the end of its first sentence, for a row's one line ('' for none) */
+export function firstSentence(text: string): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
+}
 
 /** Names openSettings takes that are pages: it opens the page */
 export const PAGE_SECTIONS = ['customize', 'scheduled', 'dreaming'] as const;
@@ -477,4 +484,3 @@ export function relativeDays(ms: number, now = Date.now()): string {
   const words = `${v} ${unit[0]}${v === 1 ? '' : 's'}`;
   return diff >= 0 ? `in ${words}` : `${words} ago`;
 }
-

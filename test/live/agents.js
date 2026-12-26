@@ -79,14 +79,14 @@ const js = (v) => JSON.stringify(v);
     await app.openSettings('agents');
     const row = (n) => `document.querySelector('#sp-row-agent-project-${n}')`;
     await app.waitFor(row('release'), 5000, 'the rows');
-    const model = (n) => ev(`document.querySelector('#agent-project-${n}-model').innerText.trim()`);
-    check('each agent with the model its file asks for', js(await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model))) === js(['haiku', 'Same as the session', 'sonnet']), await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model)));
+    const model = (n) => ev(`((a) => (a.hidden ? '' : a.innerText.trim()))(${row(n)}.querySelector('.sp-part-aside'))`);
+    check('each agent with the model its file asks for, and none where it is the session\'s', js(await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model))) === js(['haiku', '', 'sonnet']), await Promise.all(['code-reviewer', 'docs-writer', 'release'].map(model)));
     check('what is wrong with a file is said', /no such tool here: Teleport/.test(await ev(`${row('release')}.innerText`)));
     const gone = `${row('release')}.querySelector('.sp-agent-missing')?.innerText.trim()`;
     await app.waitFor(gone, 8000, 'the word on its model');
     check('a model that is not there is said, with what it uses', (await ev(gone)) === 'sonnet not found, uses claude-opus-5-5', await ev(gone));
     check('… and for no other', (await ev(`[...document.querySelectorAll('.sp-agent-missing')].filter((x) => x.innerText.trim()).length`)) === 1);
-    check("the app's own are there, under their own title", /Built-in\s*Explore/.test(await ev(`document.querySelector('#sp-sec-agents').innerText`)));
+    check("the app's own are there, under their own title", /Built in\s*Explore/.test(await ev(`document.querySelector('#sp-sec-agents').innerText`)));
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'agents-settings'));
 
@@ -103,7 +103,7 @@ const js = (v) => JSON.stringify(v);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'agents-edit'));
     await app.key('Escape');
-    check('Escape closes one nobody typed in, and goes back to its button', !(await ev(`!!${form}`)) && (await focus()) === 'Edit code-reviewer', await focus());
+    check('Escape closes one nobody typed in, and goes back to its name', !(await ev(`!!${form}`)) && (await focus()) === 'code-reviewer', await focus());
     await app.key('Enter');
     await app.waitFor(`${form} && document.activeElement?.id === 'agent-form-name'`, 5000, 'the form by keyboard');
     const was = file('code-reviewer');
@@ -120,6 +120,7 @@ const js = (v) => JSON.stringify(v);
 
     // A new one, for the project
     await app.click('#agents-new');
+    await ev(`[...document.querySelectorAll('#sp-sec-agents [role="menuitem"]')].find((b) => /^New agent/.test(b.innerText)).click()`);
     await app.waitFor(form, 5000, 'the new form');
     await formBtn('Create');
     await app.waitFor(`/Give it a name/.test(${form}.innerText)`, 5000, 'what is missing');
@@ -151,9 +152,16 @@ const js = (v) => JSON.stringify(v);
     await app.waitFor(`document.querySelector('#sp-row-agent-user-Scout')`, 5000, 'the copy in the list');
     check('a copy is one of yours', /Yours\s*Scout/.test(await ev(`document.querySelector('#sp-sec-agents').innerText`)));
 
-    // (the list is long by now, and a picker closes when the page under it scrolls: that is told with the next frame)
-    await ev(`new Promise((then) => { ${row('code-reviewer')}.scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(then)); })`);
-    await app.click('#agent-project-code-reviewer-model');
+    // Another model for a project's agent, here only: in its form
+    await ev(`${row('code-reviewer')}.querySelector('.sp-open').click()`);
+    const picker = '#agent-project-code-reviewer-model';
+    await app.waitFor(`document.querySelector('${picker}')`, 5000, 'its form');
+    // (a picker closes when the page under it scrolls: that is told with the next frame)
+    const pick = async () => {
+      await ev(`new Promise((then) => { document.querySelector('${picker}').scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(then)); })`);
+      await app.click(picker);
+    };
+    await pick();
     const items = () => ev(`[...document.querySelectorAll('.sp-picker-item')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`);
     await app.waitFor(`[...document.querySelectorAll('.sp-picker-item')].some((i) => /claude-haiku-4-5/.test(i.innerText)) && !/Asking/.test(document.querySelector('.sp-picker-pop').innerText)`, 8000, 'the lists');
     const choices = await items();
@@ -166,10 +174,12 @@ const js = (v) => JSON.stringify(v);
     await ev(`${row('docs-writer')}.querySelector('input[type=checkbox]').click()`);
     await app.waitFor(`oc.getConfig().then((c) => (c.agentsOff ?? []).join() === 'docs-writer')`, 5000, 'the switch');
     check('turned off', await ev(`${row('docs-writer')}.classList.contains('sp-off')`));
-    await app.click('#agent-project-code-reviewer-model');
+    await pick();
     await ev(`document.querySelector('.sp-picker-item').click()`);
     await app.waitFor(`oc.getConfig().then((c) => !Object.keys(c.agentModels ?? {}).length)`, 5000, 'the way back');
     check('its file again: nothing stored', (await model('code-reviewer')) === 'haiku');
+
+    await app.key('Escape');
 
     // The limits on sub-sessions, under Advanced
     await ev(`document.querySelector('#sp-sec-agents .sp-page-advanced .sp-disclosure').click()`);
@@ -194,7 +204,7 @@ const js = (v) => JSON.stringify(v);
     // ---------- Try it ----------
     await app.openSettings('agents');
     await app.waitFor(`document.querySelector('#sp-row-agent-user-Scout')`, 5000, 'the rows again');
-    await ev(`document.querySelector('#sp-row-agent-user-Scout .sp-icon-btn').click()`);
+    await ev(`document.querySelector('#sp-row-agent-user-Scout .sp-open').click()`);
     await app.waitFor(form, 5000, 'Scout');
     await formBtn('Try it');
     await app.waitFor(`!document.querySelector('#settings').open`, 8000, 'Settings to close');

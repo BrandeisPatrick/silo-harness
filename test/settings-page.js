@@ -23,7 +23,7 @@ const { check, done } = require('./support/check.js');
   // --- sections ---------------------------------------------------------------
   const nav = m.SECTIONS.filter((s) => !s.searchOnly);
   const groups = [0, 1, 2].map((g) => nav.filter((s) => s.group === g).map((s) => s.id).join());
-  check('seventeen pages in three groups in the navigation', nav.length === 17 && groups.join(' | ') === 'general,model,instructions,tools,permissions,appearance | browser,remote,plugins,mods,mcp,skills,agents,hooks | usage,history,developer', groups);
+  check('eighteen pages in three groups in the navigation', nav.length === 18 && groups.join(' | ') === 'general,model,instructions,tools,permissions,appearance | browser,remote,plugins,mods,mcp,skills,agents,flows,hooks | usage,history,developer', groups);
   check('Customize, Scheduled and Dreaming are pages, not sections; a search-only Pages section stands for them', !m.SECTIONS.some((s) => s.id === 'scheduled' || s.id === 'dreaming') && m.SECTIONS.filter((s) => s.searchOnly).map((s) => s.id).join() === 'pages' && !m.isSectionId('pages') && !m.isSectionId('scheduled') && JSON.stringify(m.PAGE_SECTIONS) === JSON.stringify(['customize', 'scheduled', 'dreaming']));
   check('Context, Configuration files and About are pages no more', ['context', 'files', 'about'].every((id) => !m.isSectionId(id)));
   check('… and each lands where its rows are now', JSON.stringify(['context', 'files', 'about'].map((t) => m.landingFor(t))) === JSON.stringify([{ section: 'model', row: 'autoCompact' }, { section: 'developer', row: 'file-user' }, { section: 'developer', row: 'cli' }]), ['context', 'files', 'about'].map((t) => m.landingFor(t)));
@@ -98,7 +98,9 @@ const { check, done } = require('./support/check.js');
   check('… a background says so', /draws behind the whole window/.test(m.useSheet({ state: 'off', manifest: { name: 'B' }, wants: [] }, 'background').warnings[0]));
   check('a mod id from a name', m.deriveModId('Word count!') === 'word-count' && m.deriveModId('9 lives') === 'lives' && m.deriveModId('x') === 'x-mod' && m.deriveModId('') === '');
   check('mod ids are validated like the manifest', m.validModId('word-count') && !m.validModId('Word') && !m.validModId('a') && !m.validModId('1abc'));
-  check('an SVG icon file is used as is; names and paths out are not', m.modIconFile('icon.svg') === 'icon.svg' && m.modIconFile('gauge') === null && m.modIconFile('../x.svg') === null);
+
+  // --- The one line of a row ----------------------------------------------------------
+  check('the first sentence of a description', m.firstSentence('Reviews code. Use it after an edit.') === 'Reviews code.' && m.firstSentence(' Uses v1.2\nof it ') === 'Uses v1.2 of it' && m.firstSentence('') === '');
 
   // --- settings.json state chip -------------------------------------------------------
   const f = (o) => ({ scope: 'project', path: '/p', exists: true, applied: false, trusted: false, keys: [], invalid: [], ...o });

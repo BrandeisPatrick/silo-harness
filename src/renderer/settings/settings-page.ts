@@ -27,7 +27,9 @@ import { hooksSection } from './hooks-section.js';
 import { instructionsSection } from './instructions-section.js';
 import { toolsSection } from './tools-section.js';
 import { pluginsSection } from './plugins-section.js';
-import { pagesSection, remoteSection, skillsSection } from './feature-sections.js';
+import { pagesSection, remoteSection } from './feature-sections.js';
+import { flowsSection } from './flows-section.js';
+import { skillsSection } from './skills-section.js';
 import { appearanceSection, historySection, mcpSection } from './info-sections.js';
 import { usageSection } from './usage-section.js';
 import { developerSection } from './developer-section.js';
@@ -385,6 +387,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       mcpSection(ctx, document.getElementById('mcp-section')!),
       skillsSection(ctx),
       agentsSection(ctx),
+      flowsSection(ctx),
       hooksSection(ctx),
       pluginsSection(ctx),
       usageSection(ctx),
@@ -539,7 +542,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       r.classList.remove('flash');
       void r.offsetWidth;
       r.classList.add('flash');
-      const focusable = el.matches('input, select, textarea, button') ? el : r.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea');
+      const focusable = el.matches('input, select, textarea, button') ? el : r.querySelector<HTMLElement>('.sp-open, input:not([type=hidden]), select, textarea');
       focusable?.focus({ preventScroll: true });
     });
   }
@@ -628,7 +631,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     if (!query) return;
     const t = e.target as HTMLElement;
     const r = t.closest<HTMLElement>('.sp-row.hit');
-    if (!r || t.closest('input, select, textarea, button, a, label, .sp-row-control, .sp-mod-detail')) return;
+    if (!r || t.closest('input, select, textarea, button:not(.sp-open), a, label, .sp-row-control, .sp-part-detail')) return;
     goTo(r);
   });
 

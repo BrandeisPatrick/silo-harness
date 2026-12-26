@@ -141,15 +141,16 @@ What the prompt says of permissions and of text from outside stays, whatever the
 
 ## Settings → Agents
 
-Every agent of the project on screen, yours, your plugins' and the app's own, with the model it runs on, a switch, and what is wrong with its file.
+Every agent of the project on screen, yours, your plugins' and the app's own, with its model when it is not the session's, a switch, and what is wrong with its file.
 
-- **New agent** asks for a name, when to use it, the instructions, the tools, the model, the permission mode and whether it works in a worktree of its own, and writes the file: for you into `~/.silo-harness/agents`, for this project beside the agents it has (else into `.silo-harness/agents`).
+- **New** → **New agent…** asks for a name, when to use it, the instructions, the tools, the model, the permission mode and whether it works in a worktree of its own, and writes the file: for you into `~/.silo-harness/agents`, for this project beside the agents it has (else into `.silo-harness/agents`).
+- **Import…** reads an agent's file into the form, also one written for Claude Code. Nothing is saved before you press Create.
 - **A click on one** opens the same form. Only the lines you changed are written; what the form does not show (`effort`, `skills`, `hooks`, comments) stays in the file. A file that somebody changed meanwhile is not overwritten.
 - **Copy** makes one of your own from any of them, also from one of the app or a plugin, which cannot be changed in place.
 - **Try it** saves what you typed and opens a new session that runs as the agent, in this folder, or in a worktree when its file asks for one. As with `/agent`, only your own file may loosen the permission mode.
 
 - **Off:** the model is not told of it, and it does not start. Saved as `agentsOff`, a list of names.
-- **Model:** the one in the list goes before the file's, and is saved as `agentModels`, e.g. `{ "code-reviewer": "ollama:qwen3:8b" }`, or `"inherit"` for the session's.
+- **Model for you**, in the form of a project's agent, and **Model** in that of a plugin's or the app's: it goes before the file's, and is saved as `agentModels`, e.g. `{ "code-reviewer": "ollama:qwen3:8b" }`, or `"inherit"` for the session's.
 
 Both can be set in your `settings.json`; a project's may set `agentsOff` only.
 
