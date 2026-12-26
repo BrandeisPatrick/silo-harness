@@ -228,6 +228,74 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   check('4: … and nothing is said when they are nowhere, or one place was changed', same([edit(plain, all, false).notes, edit(plain, [{ old_text: 'Acme pays', new_text: 'He pays' }]).notes, edit(plain, [{ old_text: 'Acme', new_text: 'Acme Ltd', all: true }], false).notes], [[], [], []]));
 }
 
+// ---- 4. Fields that Word works out itself ----
+{
+  const char = (type, more = '') => `<w:fldChar w:fldCharType="${type}"${more}/>`;
+  const code = (s) => `<w:instrText xml:space="preserve"> ${s} </w:instrText>`;
+  const r = (inside) => `<w:r>${inside}</w:r>`;
+  const field = (what, result, more = '') => `${r(char('begin', more))}${r(code(what))}${r(char('separate'))}${result}${r(char('end'))}`;
+  const simple = (what, result) => `<w:fldSimple w:instr=" ${what} ">${result}</w:fldSimple>`;
+  const boxOf = (inside) => `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>${inside}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+  const today = para(run('Today is ') + field('DATE \\@ "d MMMM"', run('3 ') + run('March')) + run(' and so on'));
+  const links = (inside) => field('HYPERLINK \\l "a"', inside);
+  const CASES = [
+    // [what, the document, old, new, the fields that are named]
+    ['a date', today, '3 March', '4 March', 'DATE'],
+    ['… taken out with the words around it', today, 'Today is 3 March and so on', 'Now', 'DATE'],
+    ['… named with a word beside it that changes', today, 'Today is 3 March', 'It is 3 March', ''],
+    ['… and the words behind it', today, '3 March and', '3 March or', ''],
+    ['a sum in a table', `<w:tbl><w:tr><w:tc>${para(field('=SUM(ABOVE) \\# "0.00"', run('30.00')))}</w:tc></w:tr></w:tbl>`, '30.00', '35.00', '=SUM(ABOVE)'],
+    ['a short field', para(run('Page ') + simple('PAGE \\* MERGEFORMAT', run('2'))), 'Page 2', 'Page 3', 'PAGE'],
+['one in another', para(`${r(char('begin'))}${r(code('IF'))}${field('MERGEFIELD Sex', run('f'))}${r(code('= "f" "Ms" "Mr"'))}${r(char('separate'))}${run('Ms')}${r(char('end'))}${run(' Lee')}`), 'Ms Lee', 'Mrs Lee', 'IF'],
+    ['a table of contents, its second line', para(`${r(char('begin'))}${r(code('TOC \\o "1-3"'))}${r(char('separate'))}${links(run('Scope') + run(' ') + field('PAGEREF _1', run('1')))}`) + para(links(run('Price') + run(' ') + field('PAGEREF _2', run('2')))) + para(r(char('end'))) + para(run('Scope of it')), 'Price', 'Prices', 'TOC'],
+    ['… and the text behind it', para(field('TOC', run('Scope'))) + para(run('Price')), 'Price', 'Prices', ''],
+    ['a link', para(run('See ') + links(run('the page'))), 'the page', 'our page', ''],
+    ['… and the number of a page in one', para(links(run('Scope ') + field('PAGEREF _1', run('1')))), 'Scope 1', 'Scope 2', 'PAGEREF'],
+    ['a box of a form to write in', para(field('FORMTEXT', run('Ann'))), 'Ann', 'Bo', ''],
+    ['one that is locked', para(field('DATE', run('3 March'), ' w:fldLock="1"')), '3 March', '4 March', ''],
+    ['a text box in one', para(field('SHAPE', boxOf(para(run('in the box'))))), 'in the box', 'in a box', ''],
+    ['one that somebody deleted', para(`<w:del w:id="5" w:author="Berta">${field('DATE', '<w:r><w:delText>3 March</w:delText></w:r>').replaceAll('instrText', 'delInstrText')}</w:del>${run('4 March')}`), '4 March', '5 March', ''],
+    ['one whose end is missing, in another part', para(run('x')), 'Draft', 'Final', '', { parts: { 'word/header1.xml': `<w:hdr xmlns:w="${W}">${para(run('Draft'))}</w:hdr>`, 'word/header2.xml': `<w:hdr xmlns:w="${W}">${para(r(char('begin')) + r(code('PAGE')) + r(char('separate')) + run('1'))}</w:hdr>` }, rels: `<Relationship Id="rId1" Type="${R}/header" Target="header2.xml"/><Relationship Id="rId2" Type="${R}/header" Target="header1.xml"/>` }],
+    ['all of it in one run', para(r(`<w:t>At </w:t>${char('begin')}${code('TIME')}${char('separate')}<w:t>10:00</w:t>${char('end')}<w:t> sharp</w:t>`)), '10:00', '11:00', 'TIME'],
+    ['… and the words in the same run', para(r(`<w:t>At </w:t>${char('begin')}${code('TIME')}${char('separate')}<w:t>10:00</w:t>${char('end')}<w:t> sharp</w:t>`)), '10:00 sharp', '10:00 about', ''],
+    ['one that an add-in fills', para(field('ADDIN ZOTERO_ITEM {&quot;a&quot;:1}', run('(Lee 2020)'))), 'Lee 2020', 'Lee 2021', 'ADDIN'],
+  ];
+  for (const [what, body, old, now, named, more] of CASES) {
+    const outs = [true, false].map((track) => edit(docx(body, more), [{ old_text: old, new_text: now }], track));
+    const by = named === 'ADDIN' ? 'an add-in of Word fills' : 'Word works out itself';
+    const says = (o) => (named ? o.notes?.length === 1 && o.notes[0].startsWith(`The change is in a field that ${by} (${named}), and is gone `) && /⌘⇧F9/.test(o.notes[0]) : same(o.notes, []));
+    check(`4: a change in a field: ${what}: ${named || 'nothing to say'}`, outs.every(says), outs.map((o) => o.error ?? o.notes));
+  }
+  const two = edit(docx(today + para(run('on ') + simple('CREATEDATE', run('3 March'))) + para(field('DATE', run('3 March')))), [{ old_text: '3 March', new_text: '4 March', all: true }]);
+  check('4: several fields are named in one line', two.notes?.length === 2 && two.notes[0].startsWith('Changes are in fields that Word works out itself (DATE, CREATEDATE), and are gone '), two.notes ?? two.error);
+
+  // What is written right behind a field is behind it, not in it, and what is written before it before
+  const place = (body, old, now, track) => {
+    const out = edit(docx(body), [{ old_text: old, new_text: now }], track);
+    if (out.error) return out.error;
+    let deep = 0;
+    const where = [];
+    const go = (el) => {
+      for (const k of els(el)) {
+        if (k.tag === 'w:fldChar') deep += { begin: 1, end: -1 }[k.attrs.find(([n]) => n === 'w:fldCharType')[1]] ?? 0;
+        if (k.tag === 'w:t') where.push(`${k.kids.join('')}${deep ? '!' : ''}`);
+        deep += k.tag === 'w:fldSimple' ? 1 : 0;
+        go(k);
+        deep -= k.tag === 'w:fldSimple' ? 1 : 0;
+      }
+    };
+    go(parse(Zip.read(out.bytes).text('word/document.xml')));
+    return [...where, ...out.notes.map(() => 'told')].join('|');
+  };
+  for (const track of [true, false]) {
+    const t = track ? ', tracked' : '';
+    const fields = [field('PAGE', run('30')), simple('PAGE', run('30')), field('PAGE', run('30')).replace(/<\/w:r><w:r>/g, '')];
+    const got = fields.flatMap((f) => [place(para(run('Total ') + f), 'Total 30', 'Total 30 euros', track), place(para(run('Total ') + f + run('.')), 'Total 30.', 'Total 30 euros.', track), place(para(run('Total ') + f), 'Total 30', 'Total of 30', track), place(para(f), '30', 'Page 30', track)]);
+    const want = ['Total |30!| euros', 'Total |30!| euros|.', 'Total |of |30!', 'Page |30!'];
+    check(`4: words right behind a field are behind it, and those before it before${t}`, same(got, [...want, ...want, ...want]), got);
+  }
+}
+
 // ---- 5. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
@@ -304,13 +372,14 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
     const other = (name) => `<w:${name} w:id="${++id}" w:author="${one(['Berta', 'Carl'])}" w:date="2026-01-02T03:04:05Z">`;
     for (let i = 1 + upTo(4); i > 0; i--) {
       const n = 1 + upTo(4);
-      const kind = upTo(10);
+      const kind = upTo(11);
       xml += between();
       if (kind < 5) xml += runs(n);
       else if (kind === 5) xml += `<w:hyperlink w:anchor="there">${runs(n)}</w:hyperlink>`;
       else if (kind === 6) xml += `${other('ins')}${runs(n)}</w:ins>`;
       else if (kind === 7) xml += `${other('del')}${runs(n, true)}</w:del>`;
       else if (kind === 8) xml += `<w:smartTag w:element="place">${runs(n)}</w:smartTag>`;
+      else if (kind === 9) xml += `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DATE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${runs(n)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
       else xml += `<w:sdt><w:sdtPr><w:alias w:val="field"/></w:sdtPr><w:sdtContent>${runs(n)}</w:sdtContent></w:sdt>`;
     }
     const props = `${one(['', '', '<w:pStyle w:val="Heading1"/>', '<w:jc w:val="center"/>', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'])}${maybe(0.1) ? `<w:rPr>${other('ins')}</w:ins></w:rPr>` : ''}`;
@@ -332,12 +401,30 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   };
 
   const signs = (s) => s.replace(/[’]/g, "'").replace(/[“”]/g, '"');
+  /** What stands in the fields that Word works out, once all is accepted; a paragraph that begins in one is a line */
+  const inFields = (bytes) => {
+    let [out, deep] = ['', 0];
+    const go = (el) => {
+      for (const k of els(el)) {
+        if (k.tag === 'w:del') continue;
+        if (k.tag === 'w:p' && deep) out += PARAGRAPH;
+        if (k.tag === 'w:fldChar') deep += { begin: 1, end: -1 }[k.attrs[0][1]] ?? 0;
+        if (k.tag === 'w:fldChar') out += '|';
+        else if (deep && k.tag === 'w:t') out += k.kids.join('');
+        else if (deep && /^w:(tab|br|noBreakHyphen)$/.test(k.tag) && !k.attrs.length) out += '-';
+        go(k);
+      }
+    };
+    go(parse(Zip.read(bytes).text('word/document.xml')));
+    return out;
+  };
   const count = (texts, s) => texts.reduce((n, t) => n + signs(t).split(signs(s)).length - 1, 0);
   const changed = (texts, old, now) => texts.flatMap((t) => signs(t).split(signs(old)).join(signs(now)).split(PARAGRAPH));
   const [firstSeed, many] = [Number(process.argv[3] ?? 1), Number(process.argv[4] ?? 600)];
   const wrong = [];
   let made = 0;
   let refused = 0;
+  let inField = 0;
   for (let seed = firstSeed; seed < firstSeed + many; seed++) {
     state = seed * 7919;
     ends = [];
@@ -383,10 +470,14 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
     const [plainly, accepted, rejected] = [out[0].map(signs), out[1].map(signs), out[2]];
     if (!same(plainly, target) || !same(accepted, target)) wrong.push({ seed, edits, target, plainly, accepted });
     else if (!same(rejected, start)) wrong.push({ seed, edits, start, rejected });
-    const tracked = edit(bytes, edits).bytes;
+    const { bytes: tracked, notes } = edit(bytes, edits);
+    // (a change that another one takes back is told all the same, and a paragraph that begins before a field's last space)
+    const told = notes.some((n) => n.includes('Word works out itself (DATE)'));
+    if (told !== (inFields(bytes) !== inFields(tracked)) && !(told && (edits.length > 1 || edits[0].new_text.endsWith('\n')))) wrong.push({ seed, edits, notes, before: inFields(bytes), after: inFields(tracked) });
+    if (told) inField++;
     for (const now of [thingsOf(edit(bytes, edits, false).bytes), thingsOf(tracked, { by: ME }), thingsOf(tracked, { by: ME, accept: false })]) if (!same(now, things)) wrong.push({ seed, edits, things, now });
   }
-  check(`6: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
+  check(`6: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, all else is there, and a change in a field is told (${inField})`, made > many / 2 && !wrong.length && (inField || many < 100), { wrong: wrong.length, refused });
   // (one of them alone: node test/office-edit.js . <seed> 1)
   for (const w of wrong.slice(0, 5)) console.log(JSON.stringify(w, null, 1));
 }
