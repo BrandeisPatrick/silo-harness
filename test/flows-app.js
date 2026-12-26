@@ -246,6 +246,20 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     check('without the answers it says what is missing', /needs an answer/.test((await svc.start({ name: 'asks', cwd: project })).error));
   }
 
+  // ---------- Its file changed while it waits ----------
+  {
+    const file = t.flow('waits', flow('waits', '## Do\nDo it.\n\n## Sign\n- person: you\nGood?'));
+    const { runId: id } = await t.rpc('flows.start', front, 'waits', {});
+    await t.until(id, 'waiting');
+    const { hash, flowNow } = t.run(id).signoff;
+    fs.appendFileSync(file, 'More.\n');
+    await t.rpc('flows.run', id);
+    const now = await waitFor(() => (t.run(id).signoff.flowNow ? t.run(id).signoff : null), 8000, 'the line');
+    check('whoever opens the page reads it there, before an answer', !flowNow && /goes by the flow file as it was .* has changed since/.test(now.flowNow) && now.hash !== hash && now.since === 'Its flow file changed' && t.pushes.some((p) => p.channel === 'flows:run' && p.payload.signoff?.flowNow), now);
+    check('an answer to what was there before does not count', !(await t.rpc('flows.sign', id, { step: 'Sign', hash, approve: true })).ok && t.run(id).state === 'waiting');
+    check('… and one to this does', (await t.sign(id, true)).ok && (await t.until(id, 'done')).state === 'done');
+  }
+
   // ---------- What marks unread ----------
   {
     const rt = t.app.runtime;

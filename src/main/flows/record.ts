@@ -3,7 +3,7 @@
 // user account. Pure.
 
 import { createHash } from 'node:crypto';
-import type { FlowLimits, FlowOthers, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
+import type { FlowLimits, FlowOthers, FlowRelease, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
@@ -25,6 +25,8 @@ export interface RecordPart {
   model?: string;
   provider?: string;
   mode?: PermissionMode;
+  /** The version of the run's plugin that was installed by then, where the run goes by another: its agents, skills and scripts were of this one */
+  installed?: string;
   startedAt: string;
   endedAt?: string;
   /** Seconds the run worked in between: the time it waited for a person or was closed is not in it */
@@ -79,7 +81,9 @@ export interface RecordAnswer {
   others?: FlowOthers[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
-  /** Of the results and changed files that were shown, of the names in `leftOut` and of `uncovered` */
+  /** What they were told when another version of the plugin was installed than the run goes by, or its flow's file had changed */
+  flowNow?: string;
+  /** Of the results and changed files that were shown, of the names in `leftOut`, of `uncovered` and of `flowNow` */
   hash: string;
   answer: 'approved' | 'sent back' | 'not answered';
   at?: string;
@@ -108,6 +112,8 @@ export interface FlowRecord {
   /** What it was started with, in a few words: beside the flow's name it tells the run from the others */
   about?: string;
   description?: string;
+  /** The plugin its flow is from; a run from before this was written down has the name alone */
+  plugin?: { name: string } & Partial<FlowRelease>;
   run: string;
   state: FlowRunState;
   reason?: string;
@@ -310,6 +316,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     flow: run.flow.name,
     ...(run.about ? { about: run.about } : {}),
     ...(run.flow.description ? { description: run.flow.description } : {}),
+    ...(run.flow.plugin ? { plugin: { name: run.flow.plugin, ...run.flow.release } } : {}),
     run: run.id,
     state: run.state,
     ...(run.reason ? { reason: run.reason } : {}),
@@ -335,7 +342,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   });
 }
 
-const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.provider ? { provider: w.provider } : {}), mode: w.mode } : {});
+const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.provider ? { provider: w.provider } : {}), mode: w.mode, ...(w.installed ? { installed: w.installed } : {}) } : {});
 
 function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
@@ -351,6 +358,7 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     ...told,
     ...(out ? { leftOut: out.map((x) => ({ file: x.name, at: stamp(x.at), ...(x.by ? { by: x.by } : {}), ...(x.via ? { via: x.via } : {}) })) } : {}),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
+    ...(e.flowNow ? { flowNow: e.flowNow } : {}),
     hash: e.hash,
     answer: 'not answered',
   };

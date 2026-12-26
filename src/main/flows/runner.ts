@@ -11,12 +11,13 @@ import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
 import { beganAt, titleIn, titleOf } from './about';
 import { WorkClock } from './clock';
-import { type AskWhy, type Fact, Journal, readJournal } from './journal';
+import { type AskWhy, type Fact, flowText, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
 import type { Others } from './meanwhile';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
-import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
+import { flowNow, otherInstalled, pluginOf } from './release';
+import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, onlyFlow, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
 import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
@@ -39,6 +40,8 @@ export type LeaveOut = Pick<Signature, 'step' | 'hash' | 'via'> & { files: strin
 export interface RunNamed {
   name: string;
   about?: string;
+  /** "contracts-kit 0.1.2" */
+  plugin?: string;
   startedAt: number;
 }
 
@@ -277,7 +280,8 @@ export class Runner {
     // From here to the first message nothing waits: the line, the session and its message belong together
     const session = old ?? StepAtWork.newSession(app, state, step, unit, made, mode);
     const by = doneBy(app, session, step.step.kind === 'command');
-    this.write({ t: 'begin', ...id, session, ...(by ? { with: by } : {}) });
+    const other = otherInstalled(state.flow);
+    this.write({ t: 'begin', ...id, session, ...(by || other ? { with: { mode, ...by, ...(other ? { installed: other } : {}) } } : {}) });
     const at = this.at(step, unit, session, old !== undefined);
     this.live.set(session, at);
     this.clock.run(true);
@@ -341,7 +345,7 @@ export class Runner {
   }
 
   private shown(step: string, why: AskWhy, out = this.state.steps.get(step)?.leftOut): Promise<{ shown: Shown; all: Listed[] }> {
-    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: this.others });
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: this.others, flowNow: flowNow(this.state.flow, flowText(this.dir)) });
   }
 
   /** Who else works in the project */
@@ -361,6 +365,11 @@ export class Runner {
     this.write({ t: 'ask', step, why, ...(since ? { since } : {}), ...shown });
   }
 
+  /** What its flow is from, for the line that says it changed */
+  private get from(): string {
+    return this.state.flow.plugin ?? 'Its flow file';
+  }
+
   /** Every file that changed, of what a person is asked to sign now */
   changed(): FlowFileChange[] | null {
     const { ask } = this.state;
@@ -377,7 +386,10 @@ export class Runner {
     if (!ask || this.broken || this.host.now() - this.lookedAt < LOOK_MS) return;
     this.lookedAt = this.host.now();
     const now = await this.shown(ask.step, ask.why);
-    if (epoch !== this.epoch || this.state.ask !== ask || now.shown.hash !== ask.hash) return;
+    if (epoch !== this.epoch || this.state.ask !== ask) return;
+    const was = changedOf(this.dir, ask.hash);
+    // (nothing they signed for is another: whoever looks at it now is told of the version at once, not after their answer)
+    if (now.shown.hash !== ask.hash) return onlyFlow(ask, was, now.shown, now.all) ? void this.wrote(() => this.ask(ask.step, ask.why, now, whatChanged(ask, was, now.shown, now.all, this.from))) : undefined;
     const before = this.beside?.hash === ask.hash ? this.beside.others : ask.others;
     if (JSON.stringify(before) === JSON.stringify(now.shown.others)) return;
     this.beside = { hash: ask.hash, others: now.shown.others };
@@ -531,13 +543,13 @@ export class Runner {
     if (answer.approve && now.shown.hash !== ask.hash) {
       const was = changedOf(this.dir, ask.hash);
       const may = mayLeave(was, now.all);
-      return this.askAgain(ask, { ...now, shown: { ...now.shown, ...(may.length ? { mayLeave: may } : {}) } }, whatChanged(ask, was, now.shown, now.all));
+      return this.askAgain(ask, { ...now, shown: { ...now.shown, ...(may.length ? { mayLeave: may } : {}) } }, whatChanged(ask, was, now.shown, now.all, this.from));
     }
     // (what stood apart may be more by now: nobody signs for it, and the record is to say so)
     const others = JSON.stringify(now.shown.others) === JSON.stringify(ask.others) ? undefined : (now.shown.others ?? []);
     const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}) }));
     if (failed) return failed;
-    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
+    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, plugin: pluginOf(state.flow), change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
     this.pump();
     return { ok: true };
   }

@@ -243,7 +243,11 @@ async function goOn({ app, flows: { runs }, id, cwd, resume = {}, mode, notice, 
     if (!r.ok) notice(r.error ?? 'Look at it again.');
     return !r.ok;
   }
-  if (before.ask && !raise) return true;
+  if (before.ask && !raise) {
+    // (another version of its plugin may be installed than when it was asked)
+    await runs.look(id);
+    return true;
+  }
   const standing = runs.run(id)!.state;
   // What was cut off goes on by itself; what stood still before goes on because the user says so
   if (raise || before.paused || standing === 'failed' || standing === 'stuck') check(runs.resume(id, raise));
@@ -263,7 +267,7 @@ export function nextStep(run: FlowRun): string {
     const asks = run.state === 'waiting' ? `${standingText(run)} ${signoff.text}` : run.reason && run.reason !== signoff.text ? `${run.reason} ${signoff.text}` : signoff.text;
     const why = signoff.why === 'stuck' ? signoff.shows.map((x) => `  ${x.title}: ${clip(x.markdown.replace(/\s+/g, ' ').trim(), 300)}`) : [];
     const leave = signoff.mayLeave ? [`To sign without what a program keeps writing: ${again} --approve ${signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}`] : [];
-    return [asks, ...why, `To go on: ${again} --approve`, ...leave, `To send it back: ${again} --send-back "what is wrong"`].join('\n');
+    return [asks, ...why, ...(signoff.flowNow ? [signoff.flowNow] : []), `To go on: ${again} --approve`, ...leave, `To send it back: ${again} --send-back "what is wrong"`].join('\n');
   }
   if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.raise ? ` --limits ${shellWord(limitsTyped(run.raise))}` : ''}`;
   if (run.state === 'stopped') return standingText(run);

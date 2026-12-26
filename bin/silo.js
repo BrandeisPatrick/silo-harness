@@ -1165,7 +1165,7 @@ function flowOptions(words, flags, given) {
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
 function flowProgress(say, note) {
   return (ev) => {
-    if (ev.type === 'start') note(`${ev.instead ? `${ev.flow}: ${ev.instead}\n` : ''}${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}${ev.about ? ` · ${ev.about}` : ''}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    if (ev.type === 'start') note(`${ev.instead ? `${ev.flow}: ${ev.instead}\n` : ''}${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}${ev.about ? ` · ${ev.about}` : ''}${ev.plugin ? ` (${ev.plugin})` : ''}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
     else if (ev.type === 'step') note(`  ${(FLOW_STATES[ev.state] ?? ev.state).padEnd(12)} ${ev.step}${ev.round > 1 ? `, round ${ev.round}` : ''}${ev.state !== 'running' && ev.seconds ? `  (${seconds(ev.seconds)})` : ''}${ev.note ? `  ${ev.note}` : ''}`);
     else if (ev.type === 'refused') note(`  refused      ${ev.step ? `${ev.step}: ` : ''}${ev.action}`);
     else if (ev.type === 'notice') say(ev.text);

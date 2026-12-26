@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { GoneRun } from '../app';
 import { titleIn } from './about';
 import { type Entry, readJournal, runIds } from './journal';
+import { pluginOf } from './release';
 import { replay, type RunState } from './state';
 
 /** Where `silo run --flow` keeps its runs */
@@ -30,7 +31,7 @@ const signedIn = (journal: readonly Entry[]): GoneRun['signed'] => (journal.some
 
 /** Removes a run, which `say` hears of first */
 function remove(dir: string, state: RunState | null, signed: GoneRun['signed'], say: (run: GoneRun) => void): void {
-  say({ id: path.basename(dir), ...(state ? { flow: titleIn(state), folder: state.cwd } : {}), signed });
+  say({ id: path.basename(dir), ...(state ? { flow: titleIn(state), folder: state.cwd, ...(state.flow.plugin ? { plugin: pluginOf(state.flow) } : {}) } : {}), signed });
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

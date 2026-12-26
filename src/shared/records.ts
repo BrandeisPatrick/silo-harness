@@ -80,6 +80,8 @@ export interface AuditNote {
   value?: string;
   /** Whatever a line counts */
   count?: Record<string, number>;
+  /** A flow's signature, step or run that goes: the plugin the flow is from, with the version the run goes by ("contracts-kit 0.1.2") */
+  plugin?: string;
   /** retention: the hash of the last line that went, which the first one left carries as its `prev` */
   cut?: string;
 }

@@ -16,6 +16,7 @@ import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
+import { pluginOf } from './release';
 import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
 import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
@@ -239,7 +240,8 @@ export class Runs {
   named(id: string): RunNamed | null {
     const state = this.going.get(id)?.now ?? replay(readJournal(this.folderOf(id)));
     const about = state && aboutOf(state.flow, state.words);
-    return state && { name: state.flow.name, ...(about ? { about } : {}), startedAt: state.startedAt };
+    const plugin = state && pluginOf(state.flow);
+    return state && { name: state.flow.name, ...(about ? { about } : {}), ...(plugin ? { plugin } : {}), startedAt: state.startedAt };
   }
 
   run(id: string): FlowRun | null {

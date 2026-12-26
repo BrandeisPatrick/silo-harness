@@ -23,6 +23,8 @@ export interface PluginRecord {
   /** The marketplace's entry for it: part of its manifest */
   entry?: Record<string, unknown>;
   commit?: string;
+  /** What it calls its version, when it does; not there in a record from before this was written down */
+  version?: string;
   /** The files' hash as installed */
   hash: string;
   /** The public key they were signed with (plugins/signature.ts), and the name its marketplace gives that key */
@@ -163,6 +165,7 @@ export function readRecords(dir = pluginsDir()): PluginRecords {
     if (!isEntry(name, r)) continue;
     out[name] = {
       ...versionIn(r),
+      ...(typeof r.version === 'string' && r.version ? { version: r.version } : {}),
       installedAt: Number(r.installedAt) || 0,
       enabled: r.enabled === true,
       ...optionsIn(r),

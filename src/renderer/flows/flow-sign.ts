@@ -248,8 +248,9 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
         ...next.shows.map(result),
         ...(list ? [list] : []),
       );
-      uncovered.textContent = next.uncovered ?? '';
-      uncovered.hidden = !next.uncovered;
+      // (two facts, a line each)
+      uncovered.replaceChildren(...[next.flowNow, next.uncovered].filter((x): x is string => !!x).map((x) => h('span', {}, x)));
+      uncovered.hidden = !uncovered.childElementCount;
       if (!again) sendingBack(false, true);
       sync();
       return true;

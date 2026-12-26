@@ -1699,8 +1699,8 @@
     const files = signFiles(s, mine);
     if (files) body.append(files);
     if (s.others) body.append(signOthers(s.others));
-    $('sign-uncovered').textContent = s.uncovered || '';
-    $('sign-uncovered').hidden = !s.uncovered;
+    $('sign-uncovered').textContent = [s.flowNow, s.uncovered].filter(Boolean).join(' ');
+    $('sign-uncovered').hidden = !$('sign-uncovered').textContent;
     body.scrollTop = 0;
     signLeave(s);
     mine.ending = false;

@@ -53,6 +53,10 @@ const STATE: Record<FlowStepState, string> = {
   stopped: 'stopped',
 };
 
+/** "contracts-kit 0.1.2, commit 1a2b…, files' hash 3c4d…" */
+const pluginText = ({ name, version, commit, hash }: NonNullable<FlowRecord['plugin']>): string =>
+  [line([name, version].filter(Boolean).join(' ')), commit && `commit ${commit}`, hash && `SHA-256 of its files ${hash}`].filter(Boolean).join(', ');
+
 const RUN_STATE: Record<FlowRunState, string> = {
   running: 'at work when this was written',
   waiting: 'waits for a signature',
@@ -73,7 +77,7 @@ function partText(p: RecordPart): string {
   const by = [p.agent ? `agent "${line(p.agent)}"` : '', p.model ? line(p.model) + (p.provider ? ` (${line(p.provider)})` : '') : '', p.mode ? `mode ${modeWords(p.mode).name}` : ''].filter(Boolean).join(', ');
   const entry = p.entry === undefined ? '' : `, entry ${p.entry}${p.of ? ` (${line(p.of)})` : ''}`;
   const who = p.agent || p.model ? `By: ${by}` : by && `In the ${by}`;
-  const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, `Session: ${p.session}`];
+  const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, p.installed && `Installed by then: ${line(p.installed)}. Its agents, skills and scripts are of that version`, `Session: ${p.session}`];
   const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.exit === undefined ? '' : `, exit code ${p.exit}`}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
   if (p.result) out.push(p.outcome === 'failed' || p.outcome === 'stuck' ? 'Why:' : p.exit === undefined ? 'Result:' : 'What it printed:', block(p.result));
   if (p.problems) out.push('Problems:', list(p.problems));
@@ -102,6 +106,7 @@ function answerText(a: RecordAnswer): string {
     ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
     ...(a.others ?? []).map((x) => `Changed meanwhile by ${line(x.by)}, and not signed for: ${x.files.map(code).join(', ')}${x.more ? ` and ${x.more} more` : ''}`),
     a.uncovered ? line(a.uncovered) : '',
+    a.flowNow ? line(a.flowNow) : '',
     `Hash of what was shown: ${a.hash}`,
     a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
     a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',
@@ -119,6 +124,7 @@ export function recordText(r: FlowRecord): string {
   const { usd, tokens, minutes } = r.spent;
   const rows: [string, string | undefined][] = [
     ['Run', r.run],
+    ['Plugin', r.plugin && pluginText(r.plugin)],
     ['State', `${RUN_STATE[r.state]}${r.reason ? `: ${line(r.reason)}` : ''}`],
     ['Started', `${when(r.startedAt)}${r.startedBy ? `, by ${line(r.startedBy)}` : ''}${r.startedFrom ? `, from ${line(r.startedFrom)}` : ''}`],
     ['Ended', r.endedAt && when(r.endedAt)],

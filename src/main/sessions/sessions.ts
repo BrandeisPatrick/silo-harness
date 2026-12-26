@@ -120,9 +120,9 @@ export interface Session {
   dream?: { id: string; waiting?: number };
   /**
    * Set on a session that does a step of a flow: the run, the step, and what it may do at most (agent/flow-wall.ts); not
-   * copied to a fork. For hooks also the flow's name, and the round the step is in.
+   * copied to a fork. For hooks also the flow's name, and the round the step is in; for the audit log the plugin it is from.
    */
-  flow?: { run: string; step: string; may: FlowAccess; name?: string; round?: number };
+  flow?: { run: string; step: string; may: FlowAccess; name?: string; round?: number; plugin?: string };
   /**
    * How long each turn worked, in ms, for the "Worked for 53s" line over its process (the window only; nothing of it
    * reaches a model). Keyed by the place of the turn's user message among the messages the transcript shows as user

@@ -244,6 +244,7 @@ export class Plugins {
         const yes = agreeTo({ root, data: pluginData(s.name, this.dir), pkg, local: this.over(s.name, s.record), record: { options, hash: s.record.hash, agreed, held } }, belowPlugin({ name: s.name, pkg }, this.on()), answers.agree?.[s.name] ?? []);
         record = {
           ...s.record,
+          ...(s.pkg.version ? { version: s.pkg.version } : {}),
           installedAt: same ? old.installedAt : now,
           updatedAt: now,
           enabled: old?.enabled ?? true,

@@ -116,6 +116,7 @@
 - **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
 - **Undo for large files.** A changed file of up to 50 MB can be brought back, before it was 2 MB. One that is larger goes to the Trash first, and the card says so ([details](docs/reference.md#undoing-changes)).
 - **A change of a flow says what is different.** The card begins with it: a signature taken out, another signer, a command, a limit, then the changed lines, with the steps folded. So do the Flow tab, `/flow`, `silo run --flow` and the review of a plugin’s update ([details](docs/flows.md#flows-that-came-with-a-project)).
+- **Which version of a plugin a run goes by.** It stands in the first line of `silo run --flow`, in `silo flow list`, the record and the audit log. A run that waits says at the signature when another version is installed by now, or when its flow file has changed, and the audit log says "rolled back" with both versions ([details](docs/flows.md#signatures)).
 
 ### Fixed
 

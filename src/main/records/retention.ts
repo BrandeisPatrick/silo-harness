@@ -86,7 +86,7 @@ export const retentionAtWork = (): boolean => atWork;
 
 /** The audit log names each run of a flow that goes, and whether somebody signed in it: a number alone answers no question later. `why`: "older than 30 days" */
 export const sayGone = (app: App, why: string) => (run: GoneRun): void =>
-  app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', run: run.id, folder: run.folder, target: run.flow, change: run.signed, reason: why });
+  app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', run: run.id, folder: run.folder, target: run.flow, plugin: run.plugin, change: run.signed, reason: why });
 
 /** Removes what is older than the settings keep, and says how much went */
 export function applyRetention(app: App, now = Date.now()): Record<string, number> {

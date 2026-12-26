@@ -132,7 +132,7 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
 
 export type SiloFlowEvent =
   /** `about`: what the run was started with, in a few words */
-  | { type: 'start'; run: string; flow: string; about?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
+  | { type: 'start'; run: string; flow: string; about?: string; /** The plugin it is from, with its version: "contracts-kit 0.1.2" */ plugin?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** A step began, ended, or goes round again */
   | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
@@ -154,13 +154,15 @@ export interface SiloFlowResult {
   /** For --resume */
   run: string;
   flow: string;
+  /** The plugin it is from, with the version the run goes by: "contracts-kit 0.1.2" */
+  plugin?: string;
   /** What it was started with, in a few words: it tells the run from others of the same flow */
   about?: string;
   /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */
   instead?: string;
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
-  waits?: { step: string; person: string; text: string; uncovered?: string; all?: string } & FlowFiles;
+  waits?: { step: string; person: string; text: string; uncovered?: string; flowNow?: string; all?: string } & FlowFiles;
   steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
   spent: FlowRun['spent'];
   worktree?: FlowRun['worktree'];

@@ -15,6 +15,7 @@ import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
 import { clip, exitOf } from './material';
+import { pluginOf } from './release';
 import { briefOf, type RunState, type StepState, type Unit } from './state';
 
 /** A turn that ends without a result is reminded this often */
@@ -153,11 +154,12 @@ export class StepAtWork {
   static newSession(app: App, state: RunState, s: StepState, unit: Unit, made: Made, run: PermissionMode): string {
     const { step } = s;
     const { mode, may } = worksIn(run, step.may, made.asks);
+    const plugin = pluginOf(state.flow);
     return app.runtime.create({
       cwd: state.cwd,
       origin: 'flow',
       title: titleOf(state, s, unit),
-      flow: { run: state.id, step: step.name, may },
+      flow: { run: state.id, step: step.name, may, ...(plugin ? { plugin } : {}) },
       mode,
       ...(state.sessionId && app.store.get(state.sessionId) ? { parentId: state.sessionId } : {}),
       ...(made.agent ? { agent: made.agent } : {}),

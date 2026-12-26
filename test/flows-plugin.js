@@ -36,7 +36,7 @@ suite(async ({ state, script, settings }) => {
 
   // ---------- Alone, by its own name and by the plugin's ----------
   r = await run('--flow', 'claim', '--yes');
-  check("the plugin's flow runs by its name, up to the signature", r.code === 4 && /claim, /.test(r.err) && !/instead/.test(r.err), r);
+  check("the plugin's flow runs by its name, up to the signature", r.code === 4 && /claim \(claims-kit 1\.0\.0\), /.test(r.err) && !/instead/.test(r.err), r);
   check('… and its agent has the skill of the plugin that it names', /THE KIT READS/.test(asked()) && /Be kind/.test(asked()) && !/not available/.test(r.err), r.err);
   r = await run('--flow', 'claims-kit:claim', '--yes');
   check('… and by the plugin\'s and its own', r.code === 4 && r.out === 'The letter\n', r);
@@ -53,7 +53,7 @@ suite(async ({ state, script, settings }) => {
   r = await run('--flow', 'claim', '--json');
   check('… --json too', JSON.parse(r.out).instead === 'yours, instead of the one of claims-kit', r);
   r = await run('--flow', 'Claims-Kit:claim', '--yes');
-  check("plugin:name is the plugin's", r.code === 4 && !/instead/.test(r.err) && /claims-kit:claim, /.test(r.err), r);
+  check("plugin:name is the plugin's", r.code === 4 && !/instead/.test(r.err) && /claims-kit:claim \(claims-kit 1\.0\.0\), /.test(r.err), r);
   r = await run('--agent', 'reader', 'hello');
   check('… and of an agent', r.err.startsWith('reader: yours, instead of the one of claims-kit\n') && !/instead/.test((await run('--agent', 'claims-kit:reader', 'hello')).err), r);
   let l = cli('plugin', 'list');

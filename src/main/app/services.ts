@@ -127,6 +127,8 @@ export interface FlowsService {
 export interface GoneRun {
   id: string;
   flow?: string;
+  /** The plugin its flow was from, with the version it went by */
+  plugin?: string;
   folder?: string;
   /** Whether a person had a say in it: they approved something, or only ever sent it back */
   signed: 'signed' | 'sent back' | 'not signed';

@@ -140,6 +140,8 @@ You sign what you were shown. If one of those files changes before you sign, you
 
 **What git keeps to itself.** Git does not tell of everything, so Silo looks itself. A file marked with `git update-index --skip-worktree` or `--assume-unchanged` is listed when it changed. So are `.git/config` and the hooks in `.git/hooks`, by their path. Without git, and for files git ignores, a changed file mode counts as a change. Branches and tags that are new, moved or gone are named in the line above the buttons; what is on them is not looked at. In a project on another machine Silo cannot look at the settings and hooks, and says so.
 
+**Another version by now.** A run keeps the text of its flow, so its steps, limits and signatures stay as they were when its file changes or its [plugin](plugins.md) is updated, put back, turned off or removed. A run that waits then says so above the buttons: "This run goes by contracts-kit 0.1.2; installed is 0.1.1." That line is part of what you sign, so nobody signs without it: where it is new, you are asked again. What it means: the agents, skills and scripts of a plugin are not copied into the run, and a step that begins now has those that are installed. The record says at each step when that was another version.
+
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
 
 **A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
@@ -180,11 +182,11 @@ silo flow record --all records
 silo run --flow weekly-report --record record.json
 ```
 
-One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+One file to keep, or to hand over with the work: the flow file as it was, and the plugin it is from with its version, commit and hash; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
 In the app a run that is done or was ended has **Export** at the top of the Flow tab, as Markdown or JSON.
 
-`silo flow list` names every run, the newest first: which flow, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
+`silo flow list` names every run, the newest first: which flow, from which version of a plugin, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
 
 What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 

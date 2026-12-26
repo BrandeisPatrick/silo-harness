@@ -14,6 +14,7 @@ import { configDir, onMachine } from '../platform';
 import { wrongModel } from '../providers';
 import { type AgentFile, agentsOn, byNeeds, fillPluginText, findAgent, type InstalledPlugin, loadAgents, pluginsOn, pluginText, projectFolders } from '../workspace';
 import { allSteps, parseFlow } from './parse';
+import { releaseOf } from './release';
 
 /** Bigger than any flow a person would read */
 const MAX_BYTES = 200_000;
@@ -111,7 +112,7 @@ export const hashOf = ({ raw, agents }: Pick<FlowText, 'raw' | 'agents'>): strin
 /** One text as a flow of this folder (a file that is not written yet, too) */
 export function readFlow(app: App, cwd: string, raw: string, file: string, source: FlowInfo['source'], agents = agentsFor(app, cwd), plugin?: InstalledPlugin): FlowFile {
   const info = parseFlow(raw, { file, source, agents: namesOf(agents), model: (spec) => wrongModel(app.configIn(cwd), spec) });
-  if (plugin) info.plugin = plugin.name;
+  if (plugin) Object.assign(info, { plugin: plugin.name, release: releaseOf(plugin) });
   if (plugin?.first) ownAgents(info, plugin, agents);
   const text = { info, raw, agents: agentsOf(info, agents) };
   return { ...text, hash: hashOf(text), ...(plugin ? { of: plugin } : {}) };

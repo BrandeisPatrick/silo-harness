@@ -83,6 +83,8 @@ export interface DoneBy {
   model?: string;
   provider?: string;
   mode: PermissionMode;
+  /** The version of the run's plugin that was installed by then, where it is not the one the run goes by: its agents, skills and scripts are of this one */
+  installed?: string;
 }
 
 /** One call of a tool: a line for people, and what it was given (cut at some length) */
@@ -126,6 +128,15 @@ export function runIds(root: string): string[] {
     return fs.readdirSync(root).filter((n) => RUN_ID.test(n)).sort().reverse();
   } catch {
     return [];
+  }
+}
+
+/** The flow's text, as it was when the run began ('' when it cannot be read) */
+export function flowText(dir: string): string {
+  try {
+    return fs.readFileSync(path.join(dir, 'flow.md'), 'utf8');
+  } catch {
+    return '';
   }
 }
 

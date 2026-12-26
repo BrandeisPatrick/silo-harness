@@ -36,6 +36,8 @@ export interface Shown extends FlowFiles {
   hash: string;
   /** Which changes the signature does not cover, in words */
   uncovered?: string;
+  /** What is installed, or what the flow's file says, is not what the run goes by (release.ts) */
+  flowNow?: string;
 }
 
 /** A changed file, with what stands for its contents ('' where they do not count) */
@@ -144,9 +146,9 @@ function byOthers(files: Listed[]): FlowOthers[] {
 /**
  * `dir`: the run's folder; `edited`: the files the steps' own tools changed (git may not know them); `skip`: the app's own
  * folders; `out`: files a person left out, which counts only for those git ignores now; `others`: who else may have
- * changed one. `all`: the whole list
+ * changed one; `flowNow`: what is to be said of the version it goes by, which is part of what is signed. `all`: the whole list
  */
-export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: Others }): Promise<{ shown: Shown; all: Listed[] }> {
+export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: Others; flowNow?: string }): Promise<{ shown: Shown; all: Listed[] }> {
   const base = state.base ?? { dirty: {} };
   const listing = listingFor(o.dir, base);
   const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listing, o.edited, o.skip);
@@ -158,12 +160,12 @@ export async function whatIsShown(state: RunState, step: string, why: AskWhy, o:
   const theirs = await othersOf(state, found.filter((f) => !isOut.has(named(state.cwd, f.path))), base, listing, o.others);
   const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)) && !theirs.has(f.path));
   const { shows } = shownFor(state, step, why);
-  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : [])]));
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : []), ...(o.flowNow ? [{ flowNow: o.flowNow }] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
   const without = found.filter((f) => isOut.has(named(state.cwd, f.path))).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
   const apart = found.filter((f) => theirs.has(f.path)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ...(f.ignored === undefined ? {} : { ignored: true as const }), by: theirs.get(f.path)!, sum: '' }));
   const unseen = left.map((f): Listed => ({ name: `${named(state.cwd, f) || '.'}${f.endsWith('/') ? '/' : ''}`, how: 'unseen', sum: '' }));
-  return { shown: { hash, ...told, ...(left.length > NAMED_LEFT ? { left: left.length } : {}), ...(out.length ? { out } : {}), ...(apart.length ? { others: byOthers(apart) } : {}), ...(uncovered ? { uncovered } : {}) }, all: [...all, ...without, ...apart, ...unseen] };
+  return { shown: { hash, ...told, ...(left.length > NAMED_LEFT ? { left: left.length } : {}), ...(out.length ? { out } : {}), ...(apart.length ? { others: byOthers(apart) } : {}), ...(uncovered ? { uncovered } : {}), ...(o.flowNow ? { flowNow: o.flowNow } : {}) }, all: [...all, ...without, ...apart, ...unseen] };
 }
 
 /** Before a person is asked: the whole list, for the page and to say later which of them changed. A line for each file, to be read by hand too. */
@@ -192,17 +194,21 @@ function moved(was: Listed[] | undefined, is: Listed[]): string[] | undefined {
 
 const inWords = (names: string[]): string => `${names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more files` : names.join(' and ')} changed`;
 
-/** What is new since a person was shown it: "a.csv and b.csv changed" */
-export function whatChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): string {
+/** What is new since a person was shown it: "a.csv and b.csv changed". `flow`: what its flow is from, in words */
+export function whatChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[], flow: string): string {
   const names = moved(was, is);
-  return names?.length ? inWords(names) : before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
+  if (names?.length) return inWords(names);
+  return before.flowNow !== now.flowNow ? `${flow} changed` : before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
 }
+
+/** Nothing is new but that another version is installed, or that the flow's file has changed */
+export const onlyFlow = (before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): boolean => before.flowNow !== now.flowNow && before.uncovered === now.uncovered && before.left === now.left && moved(was, is)?.length === 0;
 
 /** The same when all they asked for is that other files are left out than before: '' when nothing else is new */
 export function whatElseChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): string {
   const asked = new Set([...(before.out ?? []), ...(now.out ?? [])].map((x) => x.name));
   const names = moved(was, is)?.filter((n) => !asked.has(n));
-  return names?.length ? inWords(names) : names && before.uncovered === now.uncovered && before.left === now.left ? '' : 'Something changed';
+  return names?.length ? inWords(names) : names && before.uncovered === now.uncovered && before.left === now.left && before.flowNow === now.flowNow ? '' : 'Something changed';
 }
 
 /** So many files are offered at once to be left out: whoever leaves one out has read its name */
