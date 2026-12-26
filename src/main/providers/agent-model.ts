@@ -6,7 +6,8 @@
 import type { AppConfig, SessionModel } from '../../shared/types';
 import { notAllowed } from './allowed';
 import { isEffortLevel } from './effort';
-import { listModels, resolveProvider, withModel } from './providers';
+import { offered } from './offered';
+import { resolveProvider, withModel } from './providers';
 import { namedModel } from '../config';
 
 export interface AgentModelWish {
@@ -21,20 +22,11 @@ export interface AgentModelWish {
 
 /** Claude Code's words for a family of models */
 const FAMILY = /^(haiku|sonnet|opus|fable)$/;
-/** How long a provider's list is used again, and how long to wait for one: the sub-session waits for it too */
-const FRESH_MS = 10 * 60_000;
-const WAIT_MS = 5000;
-const lists = new Map<string, { at: number; models: Promise<string[]> }>();
 
-function modelsOf(cfg: AppConfig, provider: string): Promise<string[]> {
-  const r = resolveProvider(cfg, provider);
-  const key = JSON.stringify([provider, r.baseURL, r.models]);
-  const known = lists.get(key);
-  if (known && Date.now() - known.at < FRESH_MS) return known.models;
-  const models = listModels(r, WAIT_MS);
-  lists.set(key, { at: Date.now(), models });
-  // (one that failed is asked again the next time)
-  models.catch(() => lists.delete(key));
+/** Throws when the service cannot say which it has, and its entry names none */
+async function modelsOf(cfg: AppConfig, provider: string): Promise<string[]> {
+  const { listed, models, error } = await offered(cfg, provider);
+  if (!listed && !resolveProvider(cfg, provider).models.length) throw new Error(error);
   return models;
 }
 

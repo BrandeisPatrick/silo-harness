@@ -48,7 +48,7 @@ Is this what we want to say?
 Put the notes at the top of CHANGELOG.md, word for word.
 ```
 
-At the top: `name` (one word with dashes), `description`, `limits` (`$4, 40 min`, `500k tokens`), `asks` (a name and its question; a default in brackets at the end), `copy: yes` (the run works in a git worktree of its own), `model` (`provider:model`, for all steps). The text before the first `##` is the background: every step reads it.
+At the top: `name` (one word with dashes), `description`, `limits` (`$4, 40 min`, `500k tokens`), `asks` (a name and its question; at the end in brackets a default, or an example that is no answer: "(such as 1042)"), `copy: yes` (the run works in a git worktree of its own), `model` (`provider:model`, for all steps). The text before the first `##` is the background: every step reads it.
 
 A `##` heading is a step. Its settings are the lines `- key: value` right under it, then comes the brief. `###` headings under a `##` run side by side.
 

@@ -116,9 +116,9 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   t.flow('sign', flow('sign', '## Sign\n- person: you\nOk?'));
   await slash('sign');
   await slash('start sign');
-  const two = await slash('stop');
-  check('/flow stop asks which when two are going', /Which one\?/.test(two.card), two);
-  check('and stops the one named', /Stopped "sign" at "Sign"/.test((await slash(`stop ${(await last('sign')).id}`)).notice) && /Stopped/.test((await slash('stop')).notice) && /No flow is running/.test((await slash('stop')).notice));
+  const two = await slash('end');
+  check('/flow end asks which when two are going', /Which one\?/.test(two.card), two);
+  check('and ends the one named', /Ended "sign" at "Sign"/.test((await slash(`end ${(await last('sign')).id}`)).notice) && /Ended/.test((await slash('stop')).notice) && /No flow is running/.test((await slash('stop')).notice));
 
   // ---------- The window ----------
   const other = t.app.runtime.create({ cwd: project }).id;

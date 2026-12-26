@@ -136,7 +136,7 @@ const { check, done } = require('./support/check.js');
 
   // ---------- A run of a flow is one row (run-rows.ts) ----------
   {
-    const { withRuns, followRuns, sessionOfRun, showsRun, runWord, runLine } = await load('run-rows');
+    const { withRuns, withoutSteps, followRuns, sessionOfRun, showsRun, runWord, runLine } = await load('run-rows');
     const step = (id, title, o = {}) => meta(id, { title: `report: ${title}`, origin: 'flow', flow: { run: 'r1', step: title }, parentId: 'q', createdAt: today(10), updatedAt: today(10), ...o });
     const flowList = [...list, step('w1', 'Write', { createdAt: today(10) }), step('c1', 'Check', { createdAt: today(11) }), step('w2', 'Write (round 2)', { createdAt: today(12) })];
     const runOf = (o = {}) => ({ id: 'r1', name: 'report', state: 'running', sessionId: 'q', cwd: '/w', startedAt: today(9), ...o });
@@ -154,6 +154,17 @@ const { check, done } = require('./support/check.js');
     const lone = withRuns(flowList, [runOf({ sessionId: 'empty' })]).find((m) => m.run);
     check('started from a session that is not in the list, the run stands by itself', lone.parentId === undefined && row('run:r1', flowRows([runOf({ sessionId: 'empty' })])).depth === 0);
     check('the runs of a list without any change nothing', withRuns(list, []) === list);
+    // Three claims: each row has what its run was started with, and its steps leave it to the row
+    const claim = (n) => ({ ...runOf({ id: `c${n}`, about: n, sessionId: 'empty' }), name: 'claim' });
+    const draft = (n) => meta(`d${n}`, { title: `claim · ${n}: Draft (round 2)`, origin: 'flow', flow: { run: `c${n}`, step: 'Draft' }, createdAt: today(10), updatedAt: today(10) });
+    const three = [draft('1042'), draft('1043'), meta('own', { title: 'The 1042 letter' })];
+    const names = (runs) => new Map(runs.map((r) => [r.id, `${r.name} · ${r.about}`]));
+    const claims = withRuns(three, [claim('1042'), claim('1043')], { names });
+    check('a run is called by its flow and what it was started with', claims.filter((m) => m.run).map((m) => m.title).join() === 'claim · 1042,claim · 1043', claims.filter((m) => m.run).map((m) => m.title));
+    check('… its steps only by their own names', claims.find((m) => m.id === 'd1042').title === 'Draft (round 2)', claims.find((m) => m.id === 'd1042').title);
+    const search = (q, hits) => withoutSteps(shapeResults(q, [...three, ...claims.filter((m) => m.run)], hits), three).map((r) => r.id).sort().join();
+    check('a search finds the run by its answer, once, not each of its steps', search('1042') === 'own,run:c1042' && search('claim') === 'run:c1042,run:c1043', [search('1042'), search('claim')]);
+    check('… a step by its own name, and one with the words in its conversation', search('1042 draft') === 'd1042' && search('1042', [{ sessionId: 'd1042', role: 'assistant', snippet: 'Claim 1042 is paid.', matchStart: 6, matchEnd: 10, count: 1 }]) === 'd1042,own,run:c1042', search('1042 draft'));
     check('a run without a session of a step has a row while it goes or wants something', withRuns(list, [runOf()]).some((m) => m.run) && withRuns(list, [runOf({ state: 'stuck' })]).some((m) => m.run));
     check('… and once it is over only until it was seen', !withRuns(list, [runOf({ state: 'done' })]).some((m) => m.run) && withRuns(list, [runOf({ state: 'done' })], { unseen: () => true }).some((m) => m.run));
     const noRecord = row('run:r1', flowRows([]));

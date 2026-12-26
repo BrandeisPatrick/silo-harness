@@ -114,6 +114,30 @@ const { check, done } = require('./support/check.js');
   u = unframe('goal', resumeMessage(goal));
   check('a goal the user resumed', u.text === 'Go on with the goal.' && u.note === undefined, u);
 
+  // ---------- what the agent that started a flow hears of the run ----------
+  const { tellStarter } = require(path.join(projectDir, 'dist/main/flows/tell.js'));
+  const news = (over = {}) => {
+    let sent;
+    const run = { id: '20261226-060643-36aca9', flow: { name: 'claim', steps: [] }, about: '1042', state: 'waiting', spent: { tokens: 1200, minutes: 3, usd: 0.41 }, signoff: { step: 'Sign', person: 'claims lead' }, steps: [], ...over };
+    const state = { id: run.id, flow: run.flow, tell: true, sessionId: 's1', words: {}, results: new Map(), steps: [], done: [] };
+    tellStarter({ store: { get: () => ({}) }, runtime: { isRunning: () => false, send: (_id, text) => ((sent = text), { ok: true }) } }, { now: state, run: () => run, told: () => {} }, '/x/flows/r1');
+    return sent;
+  };
+  u = unframe('flow', news());
+  check('a flow that waits: the run by its name, and what for, in a line', u.sender === 'claim · 1042' && u.note === 'waits for you: Sign' && u.run === '20261226-060643-36aca9', u);
+  check('… which opens to the whole text, with the name the tab has', u.text.startsWith('"claim · 1042" waits for a signature on "Sign" (claims lead).') && u.text.includes('Only the user can answer it, in the Flow tab.') && !/\[Flow|Flows panel/.test(u.text), u.text);
+  for (const [state, words] of [['done', 'is done'], ['stuck', 'is stuck'], ['paused', 'is paused'], ['failed', 'ended in an error'], ['stopped', 'was stopped']]) {
+    u = unframe('flow', news({ state, signoff: undefined, reason: '"Check" does not approve.' }));
+    check(`… one that ${words}`, u.sender === 'claim · 1042' && u.note === words, u);
+  }
+  u = unframe('flow', news({ state: 'stuck', about: 'the "red" one (2)' }));
+  check('… with quotes in its name, and a question where it is stuck', u.sender === 'claim · the "red" one (2)' && u.note === 'is stuck', u);
+  u = unframe('flow', '[Flow "claim", run 20261226-060643-36aca9] "claim" waits for a signature on "Sign" (claims lead).\n\nOnly the user can answer it, in the Flows panel. You hear of this run only once.');
+  check('… and one an older version sent, without what it was started with', u.sender === 'claim' && u.note === 'waits for you: Sign', u);
+  u = unframe('flow', '[Flow "claim", run r-1] Something new.');
+  check('… words nobody knows yet: the name and the text', u.sender === 'claim' && u.note === undefined && u.run === 'r-1' && u.text === 'Something new.', u);
+  check("a step's own message is not news of a run", unframe('flow', '[Flow "claim", step "Write"] Look.').run === undefined);
+
   // ---------- the phone page reads every frame above the same way ----------
   const page = fs.readFileSync(path.join(projectDir, 'remote/app.js'), 'utf8');
   const from = page.indexOf('  const FRAME = {');

@@ -19,11 +19,11 @@ export { digestOf, type InstalledFiles, installedFilesPath, isMade, layLocal, LO
 export { byNeeds, dayOf, entryBrings, fillPluginText, freeName, gateFirst, gatePlugins, type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, onlySigned, type PackageOptions, pathInside, type PluginAsked, pluginData, PluginError, pluginRefused, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, type PluginText, pluginValues, type PluginVersion, pluginServers, pluginsOn, pluginText, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, writeRecords } from './plugins';
 export { officeText } from './office-text';
 export { MAX_PART, namesFile, partProblem, PROMPT_PARTS } from './prompt-names';
-export { type Changed, changedSince, markProject, NAMED_LEFT, type ProjectMark } from './since';
-export { contentHash, holds, type Listing } from './listing';
+export { type Changed, changedSince, type Held, heldAt, markProject, NAMED_LEFT, type ProjectMark } from './since';
+export { contentHash, GONE, holds, type Listing } from './listing';
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
 export { expandSlashCommand, findSkill, isSkillOff, loadSkills, ownSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
 export { copiesIn, MAX_COPY } from './copies';
-export { asLeft, isKept, keep, type Kept, keptBytes, type Mark, markOf, readNow, realFile, replaceFile, setLeft, type Snapshot, snapshotOf } from './snapshots';
+export { asLeft, forked, isKept, keep, type Kept, keptBytes, type Mark, markOf, MAX_LOG, readNow, realFile, replaceFile, setLeft, type Snapshot, snapshotOf, type Written } from './snapshots';
 export { createWorktree, INCLUDE_FILE, inWorktree, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo, worktreeNote } from './worktrees';

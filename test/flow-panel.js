@@ -13,13 +13,26 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
 (async () => {
   // The renderer's files are ES modules without a package.json that says so: a copy with one can be imported here
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-flow-model-'));
-  for (const f of ['flows/flow-model.js', 'dom.js', 'icons.js']) {
+  for (const f of ['flows/flow-model.js', 'flows/run-names.js', 'dom.js', 'icons.js']) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.copyFileSync(path.join(projectDir, 'dist/renderer', f), path.join(dir, f));
   }
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   const M = await import(pathToFileURL(path.join(dir, 'flows/flow-model.js')).href);
+  const { runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
   fs.rmSync(dir, { recursive: true, force: true });
+
+  // ---------- What a run is called ----------
+  {
+    const at = (h, d = 26) => new Date(2026, 11, d, h, 5).getTime();
+    const one = (id, about, startedAt = at(14), name = 'claim') => ({ id, name, ...(about ? { about } : {}), startedAt });
+    const names = (...runs) => [...runNames(runs, at(18)).values()];
+    check('a run is called by its flow and its answers', runName(one('a', '1042')) === 'claim · 1042' && names(one('a', '1042'), one('b', '1043'), one('c')).join('|') === 'claim · 1042|claim · 1043|claim', names(one('a', '1042'), one('b', '1043'), one('c')));
+    const [first, second, other] = names(one('a'), one('b', '', at(16)), one('c', '', at(14), 'report'));
+    check('two of one name say when they began, and no other does', /^claim · 0?2:05/.test(first) && /^claim · 0?4:05|16:05/.test(second) && other === 'report', [first, second, other]);
+    const [old] = names(one('a', '1042', at(14, 24)), one('b', '1042'));
+    check('… with the day, when that was not today', /^claim · 1042 · .*24.*:05/.test(old), old);
+  }
 
   const NOW = 1_000_000_000;
   const cards = (pic) => pic.rows.flatMap((r) => ('card' in r ? [r.card] : r.cards));
@@ -84,9 +97,9 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   check('no limits: what was used, without a bar', JSON.stringify(M.meters({ ...run, limits: {} }, NOW, NOW)) === JSON.stringify([{ name: 'Time', text: '9 min', part: null }, { name: 'Cost', text: '$2.10', part: null }]), M.meters({ ...run, limits: {} }, NOW, NOW));
   check('a long limit is in hours', M.meters({ ...run, limits: { minutes: 240 } }, NOW, NOW)[0].text === '9 min of 4h 00m', M.meters({ ...run, limits: { minutes: 240 } }, NOW, NOW)[0]);
   run = auditRun('paused', { now: NOW });
-  check('paused at the cost: more money, counted from where the run is', JSON.stringify(M.goOn(run)) === JSON.stringify({ label: 'Go on with $5 more', limits: { usd: 14 } }), M.goOn(run));
-  check('paused at the time or the tokens: more of that', M.goOn({ ...run, reached: 'minutes', limits: { minutes: 30 } }).label === 'Go on for 10 more minutes' && M.goOn({ ...run, reached: 'tokens', limits: { tokens: 2_000_000 } }).label === 'Go on with 1M more tokens');
-  check('paused without a limit: it just goes on', JSON.stringify(M.goOn({ ...run, reached: undefined })) === '{"label":"Go on"}');
+  check('paused at the cost: up to what it goes on', JSON.stringify(M.goOn(run)) === JSON.stringify({ label: 'Go on up to $14', limits: { usd: 14 } }), M.goOn(run));
+  check('paused at the time or the tokens the same', M.goOn({ ...run, reached: 'minutes', raise: { minutes: 40 } }).label === 'Go on up to 40 minutes' && M.goOn({ ...run, reached: 'tokens', raise: { tokens: 3_200_000 } }).label === 'Go on up to 3.2M tokens');
+  check('paused without a limit: it just goes on', JSON.stringify(M.goOn({ ...run, reached: undefined, raise: undefined })) === '{"label":"Go on"}');
 
   // ---------- Boxes ----------
   pic = M.pictureOf(audit, auditRun('refixing', { now: NOW }), NOW);
@@ -107,8 +120,16 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   c = card(M.pictureOf(audit, run, NOW), 'Pull request');
   check('a stuck step that waits for an answer: its session still opens, and why is said once, by what is to be signed', M.signCard(run) === 'Pull request' && c.mark === 'failed' && c.note === 'stuck' && c.opens.session === 's3' && !M.isOver('stuck') && M.needsYou('stuck'), c);
   const inLook = { ...run, steps: run.steps.map((s) => (s.step === 'Audit tax rates' ? { ...s, state: 'stuck' } : s)), signoff: { ...run.signoff, step: 'Look' } };
-  check('… one in a group: at its stuck step, and the group stands under each other to make room', M.signCard(inLook) === 'Audit tax rates' && M.columnsOf(M.pictureOf(audit, inLook, NOW), 900).across.get('Look') === 1);
-  check('… and a group that did not approve: at its last step', M.signCard({ ...inLook, steps: auditRun('sending', { now: NOW }).steps }) === 'Security review of checkout');
+  const asks = M.pictureOf(audit, inLook, NOW);
+  const row = asks.rows.find((r) => r.group === 'Look');
+  check('… one in a group: the question is the whole group\'s, and stands in none of its steps', M.signCard(inLook) === 'Look' && row.signs && row.time === 'stuck' && cards(asks).every((x) => !x.signs) && card(asks, 'Audit tax rates').note === 'stuck', row);
+  const loose = M.pictureOf(audit, { ...inLook, steps: auditRun('sending', { now: NOW }).steps }, NOW);
+  check('… nor when a group did not approve', loose.rows.find((r) => r.group === 'Look').signs && cards(loose).every((x) => !x.signs));
+  const asked = M.columnsOf(asks, 900);
+  const at = (h) => M.place(asks, asked, (id) => (id === 'Look' ? h : 40));
+  const [bare, full] = [at(0), at(300)];
+  const under = (p) => p.boxes.get('Look').h - bare.boxes.get('Look').h;
+  check('… its steps stay side by side, and the box grows by the question', asked.across.get('Look') === 3 && under(full) === 300 && full.boxes.get('Fix').y - bare.boxes.get('Fix').y === 300 && full.boxes.get('Audit tax rates').y === bare.boxes.get('Audit tax rates').y, [asked.across.get('Look'), under(full)]);
   const failed = { ...run, state: 'failed', signoff: undefined, reason: 'The model did not answer.' };
   check('a failed run is not over: it can be tried again', !M.isOver('failed') && M.needsYou('failed') && M.goOn(failed).label === 'Try again' && M.goOn({ ...failed, state: 'stuck' }).label === 'Go on' && !M.signCard(failed));
   const cut = auditRun('paused', { now: NOW });

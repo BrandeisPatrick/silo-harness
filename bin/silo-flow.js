@@ -20,16 +20,14 @@ module.exports = ({ load, fail, emit, json, table, configJsonFile }) => {
   function list(args, flags) {
     only('list', flags, []);
     if (args.length) fail(`flow list takes no "${args.join(' ')}" ${SEE}`, 2);
-    const { runsIn, stateLine } = load('flows/index.js');
+    const { beganAt, runsIn, stateLine } = load('flows/index.js');
     const { shownPath } = load('platform/index.js');
     const runs = runsIn(dataDir());
-    const two = (n) => String(n).padStart(2, '0');
-    const when = (t) => ((d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`)(new Date(t));
     const cols = [
       { title: 'RUN', get: (r) => r.id },
       { title: 'FLOW', get: (r) => r.name },
       ...(runs.some((r) => r.about) ? [{ title: 'ABOUT', get: (r) => r.about ?? '' }] : []),
-      { title: 'BEGAN', get: (r) => when(r.startedAt) },
+      { title: 'BEGAN', get: (r) => beganAt(r.startedAt) },
       { title: 'STATE', get: stateLine },
       { title: 'FOLDER', get: (r) => shownPath(r.cwd) },
     ];

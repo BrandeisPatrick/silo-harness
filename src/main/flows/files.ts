@@ -14,6 +14,7 @@ import type { FlowInfo } from '../../shared/flows';
 import type { App } from '../app';
 import { contentHash, trustKey } from '../config';
 import { configDir, onMachine } from '../platform';
+import { wrongModel } from '../providers';
 import { type AgentFile, agentsOn, byNeeds, fillPluginText, findAgent, type InstalledPlugin, loadAgents, pluginsOn, pluginText, projectFolders } from '../workspace';
 import { allSteps, parseFlow } from './parse';
 
@@ -104,7 +105,7 @@ function hashOf(raw: string, info: FlowInfo, agents: AgentFile[]): string {
 
 /** One text as a flow of this folder (a file that is not written yet, too) */
 export function readFlow(app: App, cwd: string, raw: string, file: string, source: FlowInfo['source'], agents = agentsFor(app, cwd), plugin?: InstalledPlugin): FlowFile {
-  const info = parseFlow(raw, { file, source, agents: namesOf(agents) });
+  const info = parseFlow(raw, { file, source, agents: namesOf(agents), model: (spec) => wrongModel(app.configIn(cwd), spec) });
   if (plugin) info.plugin = plugin.name;
   if (plugin?.first) ownAgents(info, plugin, agents);
   return { info, raw, hash: hashOf(raw, info, agents), ...(plugin ? { of: plugin } : {}) };

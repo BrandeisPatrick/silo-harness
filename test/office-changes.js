@@ -192,7 +192,7 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
     // A run for a script: as before, by name only
     const alone = { id: 'r', messages: [], turns: [{ at: 0, createdAt: 1, text: '', files: {} }] };
     await noteChange(alone, alone.turns[0], at('large.docx'), Buffer.from('x'), new SessionStore(path.join(tmp, 'run')));
-    check('2b: a run for a script keeps no copies', same(Object.values(alone.changes), [{ original: null, skipped: true, wrote: alone.changes[at('large.docx')].wrote, over: alone.changes[at('large.docx')].over }]) && /No copy of this file was kept/.test(await revertChange(alone, project, at('large.docx')).then(() => '', (e) => e.message)), alone.changes);
+    check('2b: a run for a script keeps no copies', same(Object.values(alone.changes), [{ original: null, skipped: true, wrote: alone.changes[at('large.docx')].wrote, over: alone.changes[at('large.docx')].over, log: alone.changes[at('large.docx')].log }]) && /No copy of this file was kept/.test(await revertChange(alone, project, at('large.docx')).then(() => '', (e) => e.message)), alone.changes);
     for (const n of ['large.docx', 'huge.docx', 'other.bin']) fs.rmSync(at(n));
   }
 

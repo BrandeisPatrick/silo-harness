@@ -10,7 +10,7 @@
     }
   },
   "models": { "title": "acme:acme-small" },
-  "limits": { "usd": 5 },
+  "limits": { "usd": 5, "tokens": 3000000 },
   "permissions": {
     "allow": ["Bash(npm test)", "Bash(npm run lint)"],
     "ask": ["Edit(infra/**)"],

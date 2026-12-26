@@ -10,6 +10,7 @@ import type { McpManager } from '../mcp';
 import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
 import { isRecord, parseArgs, scrub } from '../platform';
 import { errorLine, resolveProvider, summarize } from '../providers';
+import { titleIn } from './about';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
@@ -111,7 +112,8 @@ const whyRefused = (result: string): string => whyNot(scrub(result));
 
 function titleOf(state: RunState, s: StepState, unit: Unit): string {
   const of = [unit.label ? clip(unit.label, 40) : '', s.round > 1 ? `round ${s.round}` : ''].filter(Boolean).join(', ');
-  return `${state.flow.name}: ${s.step.name}${of ? ` (${of})` : ''}`;
+  // (a title has room for 80 letters, and the step is what tells it from its neighbours)
+  return `${clip(titleIn(state), 40)}: ${s.step.name}${of ? ` (${of})` : ''}`;
 }
 
 /** The session this part of the step goes on in, if there is one still */

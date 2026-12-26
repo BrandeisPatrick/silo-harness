@@ -589,6 +589,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
       openTool('flow');
       applyPane();
     },
+    confirm,
     cleanError,
   });
 

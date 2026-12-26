@@ -217,9 +217,15 @@ html:not(.js) img[data-src] { display: none; }
 .lights { position: absolute; left: 1.55%; top: 2.75%; transform: translateY(-50%); display: flex; gap: 3.125%; width: 20%; }
 .lights i { flex: none; width: 4.7%; aspect-ratio: 1; border-radius: 50%; background: var(--text-400); opacity: 0.4; }
 
-/* ---------- It gets better: the loop, then Dreaming and Mods ---------- */
-.better { max-width: var(--wide); margin: 0 auto; padding: 152px var(--gutter) 0; }
-.better > .sub { max-width: var(--read); margin: 16px auto 0; text-align: center; color: var(--text-400); }
+/* ---------- Agents that work together: the flow's file, and beside it the run of that file ---------- */
+.flows, .better { max-width: var(--wide); margin: 0 auto; padding: 152px var(--gutter) 0; }
+.sub { max-width: var(--read); margin: 16px auto 0; text-align: center; color: var(--text-400); text-wrap: balance; }
+.pair { margin-top: 56px; display: grid; grid-template-columns: minmax(0, 13fr) minmax(0, 12fr); gap: 24px; align-items: start; }
+.pair .code pre { font-size: 13px; line-height: 1.6; }
+.pair-pic img { width: 100%; border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shot-shadow); background: var(--bg-200); }
+.after { margin-top: 40px; text-align: center; }
+
+/* ---------- It gets better: the loop, then Dreaming, Mods and Customize ---------- */
 /* The loop: four steps in a row, a chevron in each gap, and under the row a line from the last step back up into
    the first. Below 900 px the steps go round a 2 x 2 square instead: 1 and 2 across the top, 3 under 2, 4 under 1. */
 .loop {
@@ -249,7 +255,7 @@ html:not(.js) img[data-src] { display: none; }
 }
 .loop::before { left: calc((100% - 3 * var(--gap)) / 8 - 3.75px); bottom: 38px; transform: rotate(-45deg); }
 
-/* Dreaming and Mods: wide cards, the words on the left and the picture running out of the right and bottom edges */
+/* Dreaming, Mods and Customize: wide cards, the words on the left and the picture running out of the right and bottom edges */
 .spot { margin-top: 64px; display: grid; gap: 24px; }
 .card.wide { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
 .card.wide .card-text { padding: 56px 8px 56px 56px; min-height: 0; }
@@ -263,7 +269,7 @@ html:not(.js) img[data-src] { display: none; }
 
 /* ---------- Features ---------- */
 .features { max-width: var(--wide); margin: 0 auto; padding: 152px var(--gutter) 0; }
-.better > h2, .features > h2, .start > h2, .mod > h2, .more > h2 {
+.flows > h2, .better > h2, .features > h2, .start > h2, .mod > h2, .more > h2 {
   font: 600 34px/1.15 var(--font-display);
   letter-spacing: -0.02em;
   max-width: var(--read); margin: 0 auto; text-align: center;
@@ -296,6 +302,10 @@ html:not(.js) img[data-src] { display: none; }
   position: absolute; left: 0; top: 0; max-width: none; height: auto;
   width: var(--w); transform: translate(calc(-1 * var(--x)), calc(-1 * var(--y)));
 }
+
+/* The windows of two spaces, one in front of the other */
+.card-pic.two .back { top: 32px; bottom: 0; }
+.card-pic.two .bleed { left: 104px; top: 128px; }
 
 .features > .also-title { margin-top: 152px; }
 .also {
@@ -350,6 +360,7 @@ html:not(.js) img[data-src] { display: none; }
 
 /* ---------- Narrow screens ---------- */
 @media (max-width: 900px) {
+  .pair { grid-template-columns: minmax(0, 1fr); max-width: 640px; margin-left: auto; margin-right: auto; }
   .loop { --gap: 32px; grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 640px; margin-left: auto; margin-right: auto; padding-bottom: 0; }
   .loop::before, .loop::after { display: none; }
   .loop > li:nth-child(3) { grid-area: 2 / 2; }
@@ -383,8 +394,11 @@ html:not(.js) img[data-src] { display: none; }
   .actions { flex-direction: column; align-items: stretch; }
   .window img { border-radius: 8px; }
   .lights { display: none; }
-  .better, .features, .start, .mod, .more { padding-top: 104px; }
-  .better > h2, .features > h2, .start > h2, .mod > h2, .more > h2 { font-size: 30px; }
+  .flows, .better, .features, .start, .mod, .more { padding-top: 104px; }
+  .pair { margin-top: 40px; gap: 16px; }
+  .pair .code pre { font-size: 12px; }
+  .after { margin-top: 32px; }
+  .flows > h2, .better > h2, .features > h2, .start > h2, .mod > h2, .more > h2 { font-size: 30px; }
   .loop { --gap: 24px; margin-top: 40px; }
   .loop > li { padding: 16px 14px 18px; border-radius: 14px; }
   .loop h3 { margin-top: 12px; font-size: 16px; }
@@ -405,6 +419,8 @@ html:not(.js) img[data-src] { display: none; }
   .card-pic { height: 220px; padding-top: 24px; }
   .card-frame { left: 24px; right: 24px; top: 24px; border-radius: 10px 10px 0 0; }
   .card-frame img { width: var(--w-sm, var(--w)); transform: translate(calc(-1 * var(--x-sm, var(--x))), calc(-1 * var(--y-sm, var(--y)))); }
+  .card-pic.two .back { top: 24px; }
+  .card-pic.two .bleed { left: 72px; top: 92px; }
   .features > .also-title { margin-top: 104px; }
   .also { grid-template-columns: 1fr; gap: 28px; margin-top: 32px; }
   .steps > li { padding-left: 40px; }

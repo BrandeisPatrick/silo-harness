@@ -49,8 +49,7 @@ suite(async ({ script }) => {
   const lines = r.out.trimEnd().split('\n');
   const line = (id) => lines.find((l) => l.startsWith(id)) ?? '';
   check('… in words, a line for each', lines.length === 6 && /^RUN +FLOW .*BEGAN +STATE +FOLDER/.test(lines[0]) && /claim .*waits for you, at "Sign"/.test(line(waits)) && /note .*\d{4}-\d\d-\d\d \d\d:\d\d +done/.test(line(done)) && line(done).endsWith('elsewhere'), r.out);
-  // (what a run is about comes with its answers: flows/about.ts)
-  if (fs.existsSync(path.join(__dirname, '../src/main/flows/about.ts'))) check('… with what each is about', /1042/.test(line(signed)) && /1043/.test(line(waits)), r.out);
+  check('… with what each is about', /1042/.test(line(signed)) && /1043/.test(line(waits)), r.out);
   const bad = await Promise.all([list('claim'), list('--cwd', cwd), record('--all'), record('--all', 'a', 'b'), record('--all', path.join(cwd, 'x'), '--cwd', cwd)]);
   check('what they do not take is said: exit 2', bad.every((x) => x.code === 2 && x.err.includes('flow')), bad);
 
@@ -60,7 +59,7 @@ suite(async ({ script }) => {
   const files = fs.readdirSync(folder).sort();
   const read = (id) => fs.readFileSync(path.join(folder, files.find((f) => f.startsWith(id))), 'utf8');
   check('silo flow record --all writes one for each run, by its name and its flow', r.code === 0 && r.out.includes(`Wrote 5 records to ${folder}`) && same(files, [`${app}-claim.md`, `${cut}-note.md`, `${signed}-claim.md`, `${waits}-claim.md`, `${done}-note.md`].sort()), [r, files]);
-  check('… as silo flow record has it', read(signed).startsWith('# claim: the record of a run') && /### Sign: approved/.test(read(signed)) && /### Sign: not answered/.test(read(waits)), read(waits).slice(0, 400));
+  check('… as silo flow record has it', read(signed).startsWith('# claim · 1042: the record of a run') && /### Sign: approved/.test(read(signed)) && /### Sign: not answered/.test(read(waits)), read(waits).slice(0, 400));
   fs.rmSync(path.join(data, 'runs/flows', cut, 'flow.md'));
   r = await record('--all', 'records2', '--json');
   check('one that cannot be written is named, the others are there, and it ends with 1', r.code === 1 && json(r).written.length === 4 && json(r).failed.length === 1 && json(r).failed[0].run === cut && /flow file/.test(json(r).failed[0].error), r);

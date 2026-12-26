@@ -10,6 +10,7 @@ const { check, done, same, eventually } = require('./support/check.js');
 const { setupRemote } = dist('remote/setup.js');
 const { MAX_SIGN } = dist('remote/sanitize.js');
 const { readRecord } = dist('flows/record-file.js');
+const { noteChange } = dist('sessions/index.js');
 const { recordText } = dist('flows/record-text.js');
 
 /** The page's event stream: each list of waiting flows it was sent */
@@ -52,7 +53,7 @@ function lists(base) {
   const text = '## Write\nWrite.\n\n## Sign-off\n- person: Ada\n- gets: Write\n- if not approved: back to Write\nMay this go out?\n\n## Send\n- gets: Write\nSend it.';
   const run = await t.start('letters', text);
   const at = await t.until(run, 'waiting');
-  check('it is in the list of the page, without the text', await eventually(() => same(phone.got.at(-1), [{ run, flow: 'letters', step: 'Sign-off', hash: at.signoff.hash }])), phone.got);
+  check('it is in the list of the page, without the text', await eventually(() => same(phone.got.at(-1), [{ run, flow: 'letters', startedAt: at.startedAt, step: 'Sign-off', hash: at.signoff.hash }])), phone.got);
   const first = await get(`signoff?run=${run}`);
   check('the page gets what is to be signed, whole', first.status === 200 && first.person === 'Ada' && first.text === 'May this go out?' && same(first.shows, at.signoff.shows) && first.hash === at.signoff.hash && first.cut === undefined, first);
   check('and nothing of where it is on the Mac', !JSON.stringify([first, phone.got]).includes(t.tmp), first);
@@ -89,6 +90,16 @@ function lists(base) {
   check('and the page is told of the new one', await eventually(() => phone.got.at(-1)?.[0]?.hash === fresh.hash), phone.got.at(-1));
   check('which can be signed', (await post({ run: made, step: 'Look', hash: fresh.hash, approve: true })).ok === true);
   await t.until(made, 'done');
+
+  // What another session wrote since it was asked for: named at once, and nothing to sign for
+  const beside = await t.start('beside', '## Look\n- person: you\nGood?');
+  await t.until(beside, 'waiting');
+  const chat = t.app.store.create({ title: 'Tidy up' });
+  await noteChange(chat, null, path.join(t.project, 'tidy.txt'), Buffer.from('x'), t.app.store);
+  fs.writeFileSync(path.join(t.project, 'tidy.txt'), 'x');
+  const both = await get(`signoff?run=${beside}`);
+  check('what another session wrote meanwhile stands apart at the first look, and the signature holds', same(both.others, [{ by: 'Tidy up', files: ['tidy.txt'] }]) && !both.files && (await post({ run: beside, step: 'Look', hash: both.hash, approve: true })).ok === true, both);
+  await t.until(beside, 'done');
 
   // Many of them: the first ones and a number, and the whole list when it is asked for
   const many = await t.start('many', '## Make\n- run: mkdir data; for i in $(seq 1 260); do echo $i > data/$i.txt; done; echo three > page.html\n\n## Look\n- person: you\nGood?');
@@ -147,6 +158,12 @@ function lists(base) {
   check('what cannot all be shown is approved on the Mac only', part.cut === true && part.shows[0].markdown.length === third && /more characters on the Mac/.test(part.shows[2].markdown) && refused.status === 409 && /on your Mac/.test(refused.error) && t.run(long).state === 'waiting', refused);
   check('there it can be', (await t.sign(long, true)).ok === true);
   await t.until(long, 'done');
+
+  // ---------- Ended from the phone ----------
+  const ends = await t.start('ends', '## Look\n- person: you\nGood?');
+  await t.until(ends, 'waiting');
+  check('a run that waits can be ended from the phone too', (await post({ run: ends }, 'end-run')).ok === true && t.run(ends).state === 'stopped');
+  check('… and none that waits for nobody', (await post({ run: ends }, 'end-run')).status === 404 && (await post({ run: long }, 'end-run')).status === 404);
 
   check('a run there is not', (await get('signoff?run=../../x')).status === 404 && (await post({ run: 'none', step: 'x', hash: 'x', approve: true })).status === 404);
   const before = await fetch(`${base.replace(/[0-9a-f]{8}\/$/, '00000000/')}api/signoff?run=${run}`);

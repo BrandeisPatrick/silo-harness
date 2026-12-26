@@ -53,7 +53,10 @@ export interface FlowStep {
 export interface FlowAsk {
   name: string;
   question: string;
+  /** The answer when none is given */
   default?: string;
+  /** What one looks like, for the empty field ("a number, such as 1042"): never the answer */
+  example?: string;
 }
 
 /** Where a run stops and asks. Whatever a file leaves out is the app's own limit (settings: flows.limits), never "none". */
@@ -146,6 +149,17 @@ export interface FlowFileChange {
   ignored?: true;
   /** A person left it out of what they sign */
   out?: true;
+  /** Another run of a flow, or another session, wrote it: which. It is not signed for (FlowFiles.others) */
+  by?: string;
+}
+
+/** Files that others changed while the run was at work: whose they are, and the first of them by name */
+export interface FlowOthers {
+  /** "claim · 1042", or the title of a session */
+  by: string;
+  files: string[];
+  /** So many more */
+  more?: number;
 }
 
 /** A file git ignores that a person left out of what they sign: a program keeps writing it, a log for instance */
@@ -172,6 +186,11 @@ export interface FlowFiles {
   out?: FlowLeftOut[];
   /** Files git ignores that changed after somebody was shown them: they may be left out (flows.leaveOut) */
   mayLeave?: string[];
+  /**
+   * Not among all of these, and not signed for: only what another run or session wrote with its file tools, and nothing
+   * else did, this run least of all. As it was when they were asked; a change of these asks nobody again
+   */
+  others?: FlowOthers[];
 }
 
 /** What a person is asked to sign: the run stands still, on disk, until they do */
@@ -202,6 +221,8 @@ export interface FlowRun {
   id: string;
   /** The flow as it was when the run started: the run has a copy of the file */
   flow: FlowInfo;
+  /** What it was started with, in a few words ("1042, urgent"): beside the flow's name it tells the run from the others. None: the flow asks for nothing */
+  about?: string;
   state: FlowRunState;
   /** Why it is paused, stuck or failed, in a sentence */
   reason?: string;
@@ -225,12 +246,16 @@ export interface FlowRun {
   signoff?: FlowSignoff;
   /** state paused at one of the run's own limits: which one. Without it, going on needs no higher limit. */
   reached?: keyof FlowLimits;
+  /** With `reached`: that limit, as much higher as going on takes. The window's button and the printed command name the same. */
+  raise?: FlowLimits;
 }
 
 /** A run in a list: without its flow's text */
 export interface FlowRunSummary {
   id: string;
   name: string;
+  /** As FlowRun.about */
+  about?: string;
   state: FlowRunState;
   sessionId?: string;
   cwd: string;
@@ -255,12 +280,22 @@ export interface FlowsRpc {
   'flows.runs': (sessionId?: string) => FlowRunSummary[];
   /** Runs other sessions of the same project started that stand still until the user does something, newest first */
   'flows.waiting': (sessionId: string) => FlowRunSummary[];
+  /**
+   * Where a run that starts now would stop. The limit in dollars is not among them when no price is known; `unheld` says
+   * so, or which models do not count toward it. null: there is no such flow.
+   */
+  'flows.limits': (sessionId: string, name: string) => { limits: FlowLimits; unheld?: string } | null;
   'flows.run': (runId: string) => FlowRun | null;
   /**
    * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project or a plugin, so the
    * user sees what it runs first, and the same call with that hash as `agreed` starts it.
    */
   'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
+  /** What is at work stops, and goes on where it was with flows.resume */
+  'flows.pause': (runId: string) => { ok: boolean; error?: string };
+  /** What the run was started with, to start the flow once more; null: it is not there any more */
+  'flows.answers': (runId: string) => Record<string, string> | null;
+  /** Ends the run: it cannot go on */
   'flows.stop': (runId: string) => { ok: boolean; error?: string };
   /** Goes on after a pause; `limits` are the new limits for the ones named (not what is added), the others stay */
   'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };

@@ -334,8 +334,12 @@
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
     ended: /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/,
     checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
+    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)\] ([\s\S]*)$/,
+    stands: /^"([^\n]*?)" (?:waits for a signature on "([^\n]*?)" \(|(is done|waits for you|paused|stuck|ended in an error|stopped)\b)/,
     goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
+
+  const STANDS_WORDS = { paused: 'is paused', stuck: 'is stuck', stopped: 'was stopped' };
 
   function unframe(origin, text) {
     const raw = String(text == null ? '' : text);
@@ -353,6 +357,9 @@
       if ((m = FRAME.checks.exec(raw))) return { text: m[2].trim(), note: m[1] };
     } else if (origin === 'goal') {
       if ((m = FRAME.goal.exec(raw))) return { text: m[2].trim(), note: m[1] };
+    } else if (origin === 'flow') {
+      const st = (m = FRAME.flow.exec(raw)) && FRAME.stands.exec(m[3]);
+      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : undefined, sender: st ? st[1] : m[1], run: m[2] };
     }
     return { text: raw };
   }
@@ -383,7 +390,9 @@
       const link = e.target.closest('.sm-link');
       if (!link) return;
       e.preventDefault();
-      switchTo(link.dataset.session);
+      const waits = S.flows.find((w) => w.run === link.dataset.run);
+      if (waits) openSign(waits);
+      else if (link.dataset.session) switchTo(link.dataset.session);
     });
     return { d, words, body };
   }
@@ -395,6 +404,24 @@
     if (shown.note && shown.note !== 'finished a turn') words.append(` · ${shown.note}`);
     body.append(h('div', 'md', markdown(shown.text)));
     return d;
+  }
+
+  /** How a flow this session's agent started stands (tell.ts): "Flow claim · 1042 waits for you: Sign". While it waits, the name opens what is to be signed. */
+  function flowNewsEl(shown) {
+    const { d, words, body } = lineEl('received');
+    const name = h('button');
+    name.type = 'button';
+    name.textContent = shown.sender;
+    name.dataset.run = shown.run;
+    linkRun(name);
+    words.append('Flow ', name, shown.note ? ` ${shown.note}` : '');
+    body.append(h('div', 'md', markdown(shown.text)));
+    return d;
+  }
+
+  function linkRun(name) {
+    name.disabled = !S.flows.some((w) => w.run === name.dataset.run);
+    name.className = name.disabled ? 'sm-name' : 'sm-link';
   }
 
   /** session_send: "Messaging B…", then "Messaged B" or "Message to B not sent"; opens to the message and the outcome */
@@ -429,6 +456,8 @@
 
   function userEl(text, images, origin, from) {
     if (origin === 'session') return receivedEl(text, from);
+    const news = origin === 'flow' ? unframe(origin, text) : null;
+    if (news && news.run) return flowNewsEl(news);
     // The app's own line about other sessions (an exchange paused, src/renderer/origin.ts appNotice): a quiet note
     const notice = origin === 'command' && from === 'sessions' ? /^\[([^\n]*)\]$/.exec(String(text == null ? '' : text).trim()) : null;
     if (notice) return note(notice[1]);
@@ -1512,11 +1541,12 @@
     if (S.localMeta && !list.some((s) => s.id === S.localMeta.id)) list.unshift(S.localMeta);
     if (!list.length) el.list.append(h('li', 'session-empty', 'No sessions yet.'));
     // What waits for the reader comes first
+    const names = flowNames();
     for (const w of S.flows) {
       const li = h('li');
       const b = h('button');
       b.type = 'button';
-      b.append(markEl('waiting'), h('span', 's-main', `<span class="s-title">${esc(w.flow)}</span><span class="s-sub"><span class="waiting">${waitWords(w)}</span>${esc(w.step)}</span>`), h('span', 'badge', 'Flow'));
+      b.append(markEl('waiting'), h('span', 's-main', `<span class="s-title">${esc(names.get(w.run))}</span><span class="s-sub"><span class="waiting">${waitWords(w)}</span>${esc(w.step)}</span>`), h('span', 'badge', 'Flow'));
       b.addEventListener('click', () => {
         closeSheet();
         openSign(w);
@@ -1564,11 +1594,21 @@
   // names what was shown (its hash); when that changed meanwhile, the new text is shown and nothing was signed.
   // ---------------------------------------------------------------------------------------------------------------
 
+  /** "claim · 1042", as the window names a run; two that would be called the same say when they began too */
+  const flowName = (w) => (w.about ? `${w.flow} · ${w.about}` : w.flow);
+  function flowNames() {
+    const twice = (w) => S.flows.filter((x) => flowName(x) === flowName(w)).length > 1;
+    const day = (d) => (d.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' });
+    const began = (d) => d.toLocaleString(undefined, { ...day(d), hour: 'numeric', minute: '2-digit' });
+    return new Map(S.flows.map((w) => [w.run, twice(w) ? `${flowName(w)} · ${began(new Date(w.startedAt))}` : flowName(w)]));
+  }
   const waitWords = (w) => (w.why ? 'Needs a decision' : 'Waits for your signature');
   /** After the text changed under the finger, a tap meant for what stood there before is not taken */
   const SETTLE_MS = 700;
   /** Changed files named at once */
   const SIGN_FILES = 20;
+  /** Of each of the others that changed some meanwhile */
+  const OTHERS_FILES = 6;
 
   /** The open sheet: the run, what is shown (null while it loads), whether an answer is on its way */
   let sign = null;
@@ -1576,6 +1616,7 @@
   function onFlows(list) {
     S.flows = list;
     renderWaits();
+    for (const name of document.querySelectorAll('.session-msg [data-run]')) linkRun(name);
     if (!el.sheet.hidden) renderSheet();
     if (!sign || sign.busy) return;
     const now = list.find((w) => w.run === sign.run);
@@ -1588,7 +1629,7 @@
     el.waits.hidden = !first;
     el.waits.textContent = '';
     if (!first) return;
-    const b = h('button', '', `${icon('flow', 15)}<b>${esc(more.length ? `${more.length + 1} flows` : first.flow)}</b><span class="what">${more.length ? 'wait for you' : waitWords(first).toLowerCase()}</span><span class="chev">${icon('chevron', 14)}</span>`);
+    const b = h('button', '', `${icon('flow', 15)}<b>${esc(more.length ? `${more.length + 1} flows` : flowName(first))}</b><span class="what">${more.length ? 'wait for you' : waitWords(first).toLowerCase()}</span><span class="chev">${icon('chevron', 14)}</span>`);
     b.type = 'button';
     b.addEventListener('click', () => (more.length ? openSheet() : openSign(first)));
     el.waits.append(b);
@@ -1597,13 +1638,13 @@
   function openSign(w) {
     lastFocus = document.activeElement;
     sign = { run: w.run, shown: null, busy: false, over: false, at: 0 };
-    $('sign-title').textContent = w.flow;
+    $('sign-title').textContent = flowNames().get(w.run) ?? flowName(w);
     $('sign-step').textContent = `${w.step} · ${waitWords(w).toLowerCase()}`;
     $('sign-body').innerHTML = '<span class="spinner sm"></span>';
     $('sign-note').value = '';
     $('sign-uncovered').hidden = $('sign-leave').hidden = true;
     signNews('');
-    sendingBack(false);
+    answering('');
     el.sign.hidden = false;
     el.sign.querySelector('.sheet-head .icon-btn').focus({ preventScroll: true });
     loadSign();
@@ -1626,8 +1667,9 @@
   /** Nothing waits here any more: the text stays to be read, without its buttons */
   function signOver(text) {
     sign.over = true;
+    sign.ending = false;
     signNews(text);
-    sendingBack(false);
+    answering('');
   }
 
   async function loadSign() {
@@ -1656,13 +1698,15 @@
     for (const x of s.shows) body.append(h('section', 'sign-result', `<h3>${esc(x.title)}</h3><div class="md">${markdown(x.markdown)}</div>`));
     const files = signFiles(s, mine);
     if (files) body.append(files);
+    if (s.others) body.append(signOthers(s.others));
     $('sign-uncovered').textContent = s.uncovered || '';
     $('sign-uncovered').hidden = !s.uncovered;
     body.scrollTop = 0;
     signLeave(s);
+    mine.ending = false;
     signNews((again && !own) || s.mayLeave ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
     // (a note that was begun stays)
-    sendingBack(!$('sign-note').hidden);
+    answering($('sign-note').hidden ? '' : 'back');
   }
 
   /** Files git ignores: those a program keeps writing may be left out, and what was left out is said */
@@ -1688,6 +1732,15 @@
     }
   }
 
+  /** What others changed meanwhile, by whose it is: nothing they sign for */
+  function signOthers(others) {
+    const line = ({ by, files, more = 0 }) => {
+      const rest = Math.max(0, files.length - OTHERS_FILES) + more;
+      return `<p><span>Changed meanwhile by ${esc(by)}:</span> ${esc(files.slice(0, OTHERS_FILES).join(', '))}${rest ? ` and ${rest.toLocaleString('en-US')} more` : ''}</p>`;
+    };
+    return h('section', 'sign-result sign-others', `${others.slice(0, SIGN_FILES).map(line).join('')}<p><span>You don't sign for these.</span></p>`);
+  }
+
   /** The changed files, those that matter most first; the whole list when it is asked for */
   function signFiles(s, mine) {
     const { files = [], how = {}, folders = [], more = 0, left = 0 } = s;
@@ -1709,7 +1762,7 @@
       all.disabled = true;
       try {
         const r = await api('changed?run=' + encodeURIComponent(mine.run));
-        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.out ? 'left out' : f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
+        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.out ? 'left out' : f.by ? `by ${f.by}` : f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
         all.remove();
       } catch (err) {
         all.disabled = false;
@@ -1720,19 +1773,28 @@
     return el;
   }
 
-  /** The two buttons, or the note with its own two */
-  function sendingBack(on) {
-    const back = on && !sign.over;
+  /** The two buttons; or, sending back, the note with its own two; or, ending the run, the question with its own two */
+  function answering(how) {
     const live = !!sign.shown && !sign.over;
-    $('sign-note').hidden = $('sign-cancel').hidden = $('sign-send').hidden = !back;
-    $('sign-back').hidden = back || !live;
-    $('sign-approve').hidden = back || !live || !!sign.shown.cut;
+    const what = live ? how : '';
+    const ending = what === 'end';
+    if (ending && !sign.ending) {
+      const n = $('sign-news');
+      sign.said = [n.hidden ? '' : n.textContent, n.classList.contains('wrong')];
+      signNews('End this run? It cannot go on after that. What its steps gave stays.');
+    } else if (!ending && sign.ending) signNews(...sign.said);
+    sign.ending = ending;
+    $('sign-note').hidden = what !== 'back';
+    $('sign-cancel').hidden = $('sign-send').hidden = !what;
+    $('sign-send').textContent = sign.ending ? 'End run' : 'Send back';
+    $('sign-back').hidden = $('sign-end').hidden = !!what || !live;
+    $('sign-approve').hidden = !!what || !live || !!sign.shown.cut;
     signSync();
   }
 
   function signSync() {
-    for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
-    $('sign-send').disabled = sign.busy || !$('sign-note').value.trim();
+    for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), $('sign-end'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
+    $('sign-send').disabled = sign.busy || (!sign.ending && !$('sign-note').value.trim());
     $('sign-note').readOnly = sign.busy;
   }
 
@@ -1761,6 +1823,23 @@
       if (err.status === 404) return signOver(err.message);
       signNews(err.message, true);
       if (err.status === 409) loadSign();
+    }
+  }
+
+  async function endRun() {
+    const mine = sign;
+    if (mine.busy) return;
+    mine.busy = true;
+    signSync();
+    try {
+      await api('end-run', { run: mine.run });
+      if (sign === mine) closeSign();
+    } catch (err) {
+      if (sign !== mine) return;
+      mine.busy = false;
+      if (err.status === 404) return signOver(err.message);
+      answering('');
+      signNews(err.message, true);
     }
   }
 
@@ -1984,14 +2063,19 @@
   el.sign.addEventListener('click', (e) => e.target.closest('[data-close]') && closeSign());
   $('sign-approve').addEventListener('click', () => giveSign(true));
   $('sign-back').addEventListener('click', () => {
-    sendingBack(true);
+    answering('back');
     $('sign-note').focus();
   });
-  $('sign-cancel').addEventListener('click', () => sendingBack(false));
+  $('sign-cancel').addEventListener('click', () => answering(''));
+  $('sign-end').addEventListener('click', () => {
+    answering('end');
+    $('sign-cancel').focus();
+  });
   $('sign-note').addEventListener('input', signSync);
   $('sign-foot').addEventListener('submit', (e) => {
     e.preventDefault();
-    giveSign(false);
+    if (sign && sign.ending) endRun();
+    else giveSign(false);
   });
   el.send.addEventListener('click', send);
   el.stop.addEventListener('click', () => S.current && api('stop', { session: S.current }).catch((err) => toast(err.message)));

@@ -42,7 +42,7 @@ const managed = require('./support/managed.js');
   r = await run(['do it']);
   const says = (word, what) => r.err.split('\n').some((l) => l.startsWith(`  ${word}`) && l.includes(what));
   check('the text calls each of them refused, and nothing else', ['secret.txt', 'curl', 'elsewhere.example', 'rm a.txt', 'touch hooked', 'touch made'].every((x) => says('refused', x)) && says('ok', 'read_file a.txt') && !/failed/.test(r.err), r.err);
-  check('… and says at the end what nobody was there to allow apart from what may not be', /1 action was refused, since nobody was there to allow it:\n  touch made\nTo allow next time: --allow "Bash\(touch made:\*\)"\n5 actions were refused:\n  read_file secret\.txt \(your organisation: permissions\.deny: Read\(\/\/\*\*\/secret\.txt\)\)\n/.test(r.err) && /\n  rm a\.txt \(the rule Bash\(rm:\*\)\)\n  touch hooked \(a hook: not on a Friday\)/.test(r.err), r.err);
+  check('… and says at the end what nobody was there to allow apart from what may not be', /1 action was refused, since nobody was there to allow it:\n  touch made\nTo allow next time: --allow 'Bash\(touch made:\*\)'\n5 actions were refused:\n  read_file secret\.txt \(your organisation: permissions\.deny: Read\(\/\/\*\*\/secret\.txt\)\)\n/.test(r.err) && /\n  rm a\.txt \(the rule Bash\(rm:\*\)\)\n  touch hooked \(a hook: not on a Friday\)/.test(r.err), r.err);
 
   r = await run(['--stream', 'do it']);
   const events = r.out.trim().split('\n').map((l) => JSON.parse(l));

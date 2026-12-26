@@ -1,7 +1,7 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { isSkillOff } from '../workspace';
@@ -9,6 +9,7 @@ import { whatItRuns } from './describe';
 import { agree, agreed, bareName, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
+import { askModels, type Held, heldLimits } from './models';
 import { didYouMean, mayStart } from './parse';
 import type { LeaveOut, Signature } from './runner';
 import { answersFor, mistakesOf, type Runs, type Started } from './runs';
@@ -75,14 +76,23 @@ export class Flows implements FlowsService {
     return `There is no flow "${name}" here.${didYouMean(name, names) || (names.length ? ` There are: ${names.join(', ')}.` : '')}`;
   }
 
-  /** What the user agrees to, when this file still needs it */
-  consent(cwd: string, f: FlowFile, mode: PermissionMode): FlowConsent | null {
-    return agreed(this.app, cwd, f) ? null : { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) };
+  /** `mode`: of the session it would start from. Without it nothing is said of one: it is not about to start. */
+  async runsOf(cwd: string, flow: FlowInfo, mode?: PermissionMode, sessionId?: string): Promise<string[]> {
+    return whatItRuns(flow, await this.limits(cwd, flow, sessionId), mode);
   }
 
-  /** `mode`: of the session it would start from. Without it nothing is said of one: it is not about to start. */
-  runsOf(cwd: string, flow: FlowInfo, mode?: PermissionMode): string[] {
-    return whatItRuns(flow, limitsFor(flow.limits, this.app.configIn(cwd).flows?.limits), mode);
+  /** Asks the providers which models they have, for the files that name one. true: the files may read otherwise now */
+  askModels(cwd: string): Promise<boolean> {
+    return askModels(this.app.configIn(cwd), this.list(cwd));
+  }
+
+  /** The limits of a run that starts now, those that can hold, with why the one in dollars cannot */
+  limits(cwd: string, flow: FlowInfo, sessionId?: string): Promise<Held> {
+    return heldLimits(this.app, flow, this.limitsOf(cwd, flow), { cwd, ...(sessionId ? { sessionId } : {}) });
+  }
+
+  private limitsOf(cwd: string, flow: FlowInfo): FlowLimits {
+    return limitsFor(flow.limits, this.app.configIn(cwd).flows?.limits);
   }
 
   look({ name, cwd, answers, sessionId }: { name: string; cwd: string; answers?: Record<string, unknown>; sessionId?: string }): ReturnType<FlowsService['look']> {
@@ -92,7 +102,7 @@ export class Flows implements FlowsService {
     const closed = this.runs.notAllowed(f.info, cwd, sessionId);
     const error = closed || mistakesOf(f.info) || ('error' in said ? said.error : '');
     const agree = toAgreeTo(this.app, cwd, f);
-    return { runs: this.runsOf(cwd, f.info, this.runs.modeFor(sessionId, cwd)), ...(error ? { error } : {}), ...(closed ? { closed: true as const } : {}), ...(agree ? { agree } : {}) };
+    return { runs: whatItRuns(f.info, { limits: this.limitsOf(cwd, f.info) }, this.runs.modeFor(sessionId, cwd)), ...(error ? { error } : {}), ...(closed ? { closed: true as const } : {}), ...(agree ? { agree } : {}) };
   }
 
   async start(input: FlowStart): Promise<Started> {
@@ -107,13 +117,14 @@ export class Flows implements FlowsService {
     const mode = input.mode ?? this.runs.modeFor(input.sessionId, cwd);
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
       if (!input.agreed || input.agreed.length < ENOUGH || !f.hash.startsWith(input.agreed)) {
-        return { ok: false, error: `"${f.info.name}" ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) } };
+        return { ok: false, error: `"${f.info.name}" ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: await this.runsOf(cwd, f.info, mode, input.sessionId) } };
       }
       agree(this.app, cwd, f);
     }
     const title = this.app.store.get(input.sessionId ?? '')?.title;
     const from = input.from ?? (title ? `the session "${title}"${input.tell ? ', by its agent' : ''}` : undefined);
-    return this.runs.start({
+    const { unheld } = await this.limits(cwd, f.info, input.sessionId);
+    const r = await this.runs.start({
       flow: f.info,
       raw: f.raw,
       cwd,
@@ -125,6 +136,7 @@ export class Flows implements FlowsService {
       ...(input.tell ? { tell: true } : {}),
       ...(input.id ? { id: input.id } : {}),
     });
+    return r.ok && unheld ? { ...r, unheld } : r;
   }
 
   run(id: string): FlowRun | null {
@@ -138,6 +150,10 @@ export class Flows implements FlowsService {
   waiting(): FlowRun[] {
     const at = this.runs.list().filter((r) => r.state === 'waiting' || r.state === 'stuck');
     return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
+  }
+
+  opened(id: string): Promise<void> {
+    return this.runs.look(id);
   }
 
   changed(id: string): FlowFileChange[] | null {

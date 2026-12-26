@@ -105,7 +105,7 @@ Is this right?
   const wrote = await t.rpc('flows.record', run, 'json');
   answerPath = mdFile;
   const wroteMd = await t.rpc('flows.record', run);
-  check('the window asks for it and gets the file, JSON or Markdown', same(wrote, { ok: true, file: jsonFile }) && same(wroteMd, { ok: true, file: mdFile }) && same(asked.map((a) => a.name), [`release ${run}.json`, `release ${run}.md`]), { wrote, wroteMd, asked });
+  check('the window asks for it and gets the file, JSON or Markdown', same(wrote, { ok: true, file: jsonFile }) && same(wroteMd, { ok: true, file: mdFile }) && same(asked.map((a) => a.name), [`release the-new-version ${run}.json`, `release the-new-version ${run}.md`]), { wrote, wroteMd, asked });
   answerPath = null;
   check('a closed dialog is no error, and a run that is not there is one', same(await t.rpc('flows.record', run), { ok: true }) && (await t.rpc('flows.record', 'nope')).ok === false);
   answerPath = path.join(t.tmp, 'no', 'such', 'folder.md');

@@ -131,11 +131,13 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
 }
 
 export type SiloFlowEvent =
-  | { type: 'start'; run: string; flow: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
+  /** `about`: what the run was started with, in a few words */
+  | { type: 'start'; run: string; flow: string; about?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** A step began, ended, or goes round again */
   | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
-  | { type: 'notice'; text: string }
+  /** `warn`: a limit that was asked for does not hold (said with --json too) */
+  | { type: 'notice'; text: string; warn?: true }
   | ({ type: 'end' } & SiloFlowResult);
 
 export interface SiloFlowResult {
@@ -152,6 +154,8 @@ export interface SiloFlowResult {
   /** For --resume */
   run: string;
   flow: string;
+  /** What it was started with, in a few words: it tells the run from others of the same flow */
+  about?: string;
   /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */
   instead?: string;
   folder: string;
@@ -165,4 +169,6 @@ export interface SiloFlowResult {
   results: string;
   /** Where its record was written, when one was asked for */
   record?: string;
+  /** What was asked for and does not hold: a limit in dollars for a model whose price is not known */
+  warnings?: string[];
 }

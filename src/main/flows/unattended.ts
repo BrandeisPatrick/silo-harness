@@ -7,11 +7,13 @@ import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
-import { agentSession, isOurs } from '../platform';
+import { agentSession, isOurs, shellWord, siloCommand } from '../platform';
 import { problemLines, standingText } from './describe';
 import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
+import { limitsTyped } from './limits';
 import { lastResult } from './material';
+import { heldLimits } from './models';
 import { mayStart, readLimits } from './parse';
 import type { Flows } from './service';
 import { answersFor } from './runs';
@@ -118,9 +120,9 @@ export function commandUser(): string {
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
-export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): string {
+export async function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): Promise<string> {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${(await flows.runsOf(cwd, f.info, mode)).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {
@@ -140,6 +142,8 @@ export interface Drive {
   /** A step began, ended or goes round again */
   step(s: FlowRun['steps'][number]): void;
   notice(text: string): void;
+  /** A limit that was asked for does not hold: said before the money is spent */
+  warn(text: string): void;
   /** Resolves when the caller ends it */
   halt: Promise<void>;
 }
@@ -155,9 +159,12 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
   const seen = new Map((stood ? runOf(stood).steps : []).filter((s) => s.state !== 'running' && s.state !== 'todo').map((s) => [s.step, `${s.state} ${s.round}`]));
   let begun = false;
   let { signs } = d;
+  let unheld = '';
   const begin = (): void => {
-    if (!begun) d.begun();
+    if (begun) return;
     begun = true;
+    d.begun();
+    if (unheld) d.warn(unheld);
   };
   const off = [
     runs.onChange((r) => {
@@ -196,8 +203,9 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       runs.open(null);
       const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run' });
       if (!r.ok) throw new FlowError(r.error, false);
+      if (r.unheld) d.warn(r.unheld);
       for (const n of r.notes) d.notice(n);
-    } else if (await goOn(d)) rest();
+    } else if (await goOn({ ...d, warn: (text) => (unheld = text) })) rest();
     await Promise.race([rested, d.halt]);
   } finally {
     for (const f of off) f();
@@ -210,14 +218,16 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
 }
 
 /** Takes up a run. true: it is at rest already, so nothing more comes of it. */
-async function goOn({ flows: { runs }, id, resume = {}, mode, notice }: Drive): Promise<boolean> {
+async function goOn({ app, flows: { runs }, id, cwd, resume = {}, mode, notice, warn }: Drive): Promise<boolean> {
   const { limits, bad } = readLimits(resume.limits ?? '');
-  if (bad.length) throw new FlowError(`--limits: "${bad[0]}" does not do. Write "$10, 2 h" or "500k tokens".`);
+  if (bad.length || resume.limits?.trim() === '') throw new FlowError(`--limits: "${bad[0] ?? ''}" does not do. Write '$10, 2 h' or '500k tokens', in single quotes: between others a shell takes the $ away.`);
   const before = replay(readJournal(runs.folderOf(id)))!;
   if (resume.sign && !before.ask) throw new FlowError('Nothing in this run waits for an answer. Go on with it without --approve or --send-back.');
   runs.changeMode(id, mode);
   runs.open(id);
   const raise = Object.keys(limits).length ? limits : undefined;
+  const { unheld } = await heldLimits(app, before.flow, { ...before.limits, ...limits }, { cwd });
+  if (unheld) warn(unheld);
   if (resume.sign) {
     const { step, hash, out = [] } = before.ask!;
     const { leaveOut, ...answer } = resume.sign;
@@ -242,14 +252,11 @@ function check(r: { ok: boolean; error?: string }): void {
   if (!r.ok) throw new FlowError(r.error ?? 'It cannot go on.', false);
 }
 
-/** As one word of a command line */
-const word = (text: string): string => (/^[\w./@%+,:-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`);
-
 /** What to do next, for a run that is not done */
 export function nextStep(run: FlowRun): string {
-  const again = `silo run --resume ${run.id}`;
-  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${run.signoff.mayLeave ? `\nTo sign without what a program keeps writing: ${again} --approve ${run.signoff.mayLeave.map((f) => `--leave-out ${word(f)}`).join(' ')}` : ''}\nTo send it back: ${again} --send-back "what is wrong"`;
-  if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.reached ? ` --limits "${run.reached === 'usd' ? `$${(run.limits.usd ?? 1) * 2}` : run.reached === 'minutes' ? `${(run.limits.minutes ?? 30) * 2} min` : `${(run.limits.tokens ?? 1000) * 2} tokens`}"` : ''}`;
+  const again = siloCommand(`run --resume ${run.id}`);
+  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${run.signoff.mayLeave ? `\nTo sign without what a program keeps writing: ${again} --approve ${run.signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}` : ''}\nTo send it back: ${again} --send-back "what is wrong"`;
+  if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.raise ? ` --limits ${shellWord(limitsTyped(run.raise))}` : ''}`;
   if (run.state === 'stopped') return standingText(run);
   return `${standingText(run)}\nTo try again: ${again}`;
 }

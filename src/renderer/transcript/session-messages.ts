@@ -3,6 +3,7 @@
 //   Received message from Deploy fix ›     a message, a sub-session's report or its first brief (origin 'session')
 //   Messaged Deploy fix ›                  this session's session_send call
 //   Goal check 2 · Not met yet: … ›        what the check of the session's goal (/goal) told the agent
+//   Flow claim · 1042 waits for you: Sign ›  what the agent that started a flow heard of the run; its name opens the Flow tab
 //
 // The sender's (or receiver's) name is a link that opens that session. A line opens to the message, rendered as
 // Markdown; a sent one also says how it was delivered. A received line is still a user message of the transcript
@@ -10,11 +11,11 @@
 // as they do for a bubble. A sent line is the call's ToolCard (tool-groups.ts places it): it is not a .tool, so it
 // never folds into a run of calls, and its approval card attaches to it as to any row.
 
-import type { SessionMeta } from '../../shared/types';
+import type { MessageOrigin, SessionMeta } from '../../shared/types';
 import { bus } from '../bus.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
-import { unframe } from './origin.js';
+import { unframe, type Unframed } from './origin.js';
 import { asArgs, type ToolCard, type ToolResult } from '../tool-calls/index.js';
 
 export interface SessionMessagesDeps {
@@ -24,6 +25,8 @@ export interface SessionMessagesDeps {
   sessions(): SessionMeta[];
   /** Brings a session on screen */
   openSession(id: string): void;
+  /** Shows a run of a flow in the Flow tab */
+  openRun(id: string): void;
   /** transcript.ts addUserRow: puts a user message drawn here into the transcript, with its text and checkpoint */
   addUserRow(el: HTMLElement, text: string, turn?: number): HTMLElement;
 }
@@ -33,7 +36,7 @@ const DELIVERED = /^Delivered to "(.*)" \(([^()\n]+)\)(?::\s*([^\n]*))?/;
 /** The approval card's detail: `Send to session "<title>" (<id>):` */
 const ASKED = /^Send to session "(.*)" \(([^()\n]+)\):/;
 
-export function createSessionMessages({ messages: messagesEl, sessions, openSession, addUserRow }: SessionMessagesDeps) {
+export function createSessionMessages({ messages: messagesEl, sessions, openSession, openRun, addUserRow }: SessionMessagesDeps) {
   const metaOf = (id: string | undefined): SessionMeta | undefined => (id ? sessions().find((m) => m.id === id) : undefined);
 
   /**
@@ -48,16 +51,19 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
     return el;
   }
 
+  function linkTo(el: HTMLElement, title: string): void {
+    el.className = 'session-msg-link';
+    el.setAttribute('role', 'link');
+    el.tabIndex = 0;
+    el.title = title;
+  }
+
   function paintName(el: HTMLElement): void {
     const meta = metaOf(el.dataset.session);
     const title = meta ? meta.title || 'Untitled session' : el.dataset.fallback || 'another session';
     el.textContent = title;
-    if (meta) {
-      el.className = 'session-msg-link';
-      el.setAttribute('role', 'link');
-      el.tabIndex = 0;
-      el.title = `Open “${title}”`;
-    } else {
+    if (meta) linkTo(el, `Open “${title}”`);
+    else {
       el.className = 'session-msg-name';
       el.removeAttribute('role');
       el.removeAttribute('tabindex');
@@ -70,7 +76,7 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
     for (const el of messagesEl.querySelectorAll<HTMLElement>('.session-msg [data-fallback]')) paintName(el);
   });
 
-  // The name opens its session; the line around it does not open or shut for that click
+  // The name opens its session, or its run; the line around it does not open or shut for that click
   function follow(e: Event): void {
     const link = (e.target as HTMLElement).closest<HTMLElement>('.session-msg-link');
     if (!link || !messagesEl.contains(link)) return;
@@ -78,6 +84,7 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
     e.stopPropagation();
     const id = link.dataset.session;
     if (id) openSession(id);
+    else if (link.dataset.run) openRun(link.dataset.run);
   }
   messagesEl.addEventListener('click', follow, true);
   messagesEl.addEventListener('keydown', (e) => {
@@ -112,17 +119,42 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
    */
   function addReceived(raw: string, from?: string, turn?: number): HTMLElement {
     const shown = unframe('session', raw);
-    const wrap = document.createElement('div');
-    wrap.className = 'session-msg received';
-    const { el, words, body } = lineEl('session-msg-line');
+    const { words, add } = receivedLine('', shown.text, turn);
     words.append('Received message from ', nameEl(from, shown.sender ?? ''));
     if (shown.note && shown.note !== 'finished a turn') words.append(` · ${shown.note}`);
-    body.append(markdownEl(shown.text));
+    return add();
+  }
+
+  /** How a flow this session's agent started stands: "Flow claim · 1042 waits for you: Sign". The name opens the run. */
+  function addFlow(shown: Unframed, turn?: number): HTMLElement {
+    const { words, add } = receivedLine(' flow', shown.text, turn);
+    const name = document.createElement('span');
+    name.textContent = shown.sender ?? '';
+    name.dataset.run = shown.run;
+    linkTo(name, 'Show it in the Flow tab');
+    words.append('Flow ', name, shown.note ? ` ${shown.note}` : '');
+    return add();
+  }
+
+  /** The line of a message that came: its words are the caller's; it opens to the text, which Copy copies */
+  function receivedLine(cls: string, text: string, turn?: number): { words: HTMLElement; add(): HTMLElement } {
+    const wrap = document.createElement('div');
+    wrap.className = `session-msg received${cls}`;
+    const { el, words, body } = lineEl('session-msg-line');
+    body.append(markdownEl(text));
     const actions = document.createElement('div');
     actions.className = 'msg-actions';
-    if (shown.text) actions.innerHTML = `<button type="button" class="icon-btn sm msg-copy" aria-label="Copy message" data-tip="Copy">${icon('copy', 14)}</button>`;
+    if (text) actions.innerHTML = `<button type="button" class="icon-btn sm msg-copy" aria-label="Copy message" data-tip="Copy">${icon('copy', 14)}</button>`;
     wrap.append(el, actions);
-    return addUserRow(wrap, shown.text, turn);
+    return { words, add: () => addUserRow(wrap, text, turn) };
+  }
+
+  /** Draws a message that is a line here, not a bubble. null: it is none of these. `before`: first, when it is one. */
+  function addLine(origin: MessageOrigin | undefined, raw: string, from?: string, turn?: number, before?: () => void): HTMLElement | null {
+    const news = origin === 'flow' ? unframe(origin, raw) : null;
+    if (origin !== 'session' && origin !== 'goal' && !news?.run) return null;
+    before?.();
+    return news ? addFlow(news, turn) : origin === 'goal' ? addGoal(raw, turn) : addReceived(raw, from, turn);
   }
 
   /** The check of the session's goal sent the agent on: "Goal check 2 · Not met yet: …", which opens to the whole of it */
@@ -223,8 +255,7 @@ export function createSessionMessages({ messages: messagesEl, sessions, openSess
   }
 
   return {
-    addReceived,
-    addGoal,
+    addLine,
     /** A row of its own for session_send; null for every other tool (tool-groups.ts draws those) */
     ownRow: (name: string, args: unknown): ToolCard | null => (name === 'session_send' ? sentCard(args) : null),
   };

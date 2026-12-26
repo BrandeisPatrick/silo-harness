@@ -5,10 +5,11 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { FlowFileChange, FlowFiles, FlowLeftOut } from '../../shared/flows';
+import type { FlowFileChange, FlowFiles, FlowLeftOut, FlowOthers } from '../../shared/flows';
 import { type Changed, changedSince, contentHash, holds, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
 import type { AskWhy } from './journal';
 import { shownFor } from './material';
+import { type Others, othersOf } from './meanwhile';
 import type { RunState } from './state';
 
 /** More names than anybody reads. The page has the whole list too, and the hash is of all of it */
@@ -132,25 +133,37 @@ function arranged(all: Changed[], cwd: string, edited: Set<string>): { all: List
   };
 }
 
+/** So many files of each of the others are named */
+const NAMED_OTHERS = 20;
+function byOthers(files: Listed[]): FlowOthers[] {
+  const groups = new Map<string, string[]>();
+  for (const f of files) groups.set(f.by!, [...(groups.get(f.by!) ?? []), f.name]);
+  return [...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([by, all]) => ({ by, files: all.slice(0, NAMED_OTHERS), ...(all.length > NAMED_OTHERS ? { more: all.length - NAMED_OTHERS } : {}) }));
+}
+
 /**
  * `dir`: the run's folder; `edited`: the files the steps' own tools changed (git may not know them); `skip`: the app's own
- * folders; `out`: files a person left out, which counts only for those git ignores now. `all`: the whole list
+ * folders; `out`: files a person left out, which counts only for those git ignores now; `others`: who else may have
+ * changed one. `all`: the whole list
  */
-export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[] }): Promise<{ shown: Shown; all: Listed[] }> {
+export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: Others }): Promise<{ shown: Shown; all: Listed[] }> {
   const base = state.base ?? { dirty: {} };
-  const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listingFor(o.dir, base), o.edited, o.skip);
+  const listing = listingFor(o.dir, base);
+  const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listing, o.edited, o.skip);
   const records = readJson<Record<string, string>>(path.join(o.dir, WRITTEN)) ?? {};
   const found = files.filter((f) => !records[f.path] || !holds(f.hash, records[f.path]));
   const follows = new Set(found.filter((f) => f.ignored === undefined).map((f) => named(state.cwd, f.path)));
   const out = (o.out ?? []).filter((x) => !follows.has(x.name));
   const isOut = new Set(out.map((x) => x.name));
-  const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)));
+  const theirs = await othersOf(state, found.filter((f) => !isOut.has(named(state.cwd, f.path))), base, listing, o.others);
+  const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)) && !theirs.has(f.path));
   const { shows } = shownFor(state, step, why);
   const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
-  const without = found.filter((f) => !changed.includes(f)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
+  const without = found.filter((f) => isOut.has(named(state.cwd, f.path))).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
+  const apart = found.filter((f) => theirs.has(f.path)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ...(f.ignored === undefined ? {} : { ignored: true as const }), by: theirs.get(f.path)!, sum: '' }));
   const unseen = left.map((f): Listed => ({ name: `${named(state.cwd, f) || '.'}${f.endsWith('/') ? '/' : ''}`, how: 'unseen', sum: '' }));
-  return { shown: { hash, ...told, ...(left.length > NAMED_LEFT ? { left: left.length } : {}), ...(out.length ? { out } : {}), ...(uncovered ? { uncovered } : {}) }, all: [...all, ...without, ...unseen] };
+  return { shown: { hash, ...told, ...(left.length > NAMED_LEFT ? { left: left.length } : {}), ...(out.length ? { out } : {}), ...(apart.length ? { others: byOthers(apart) } : {}), ...(uncovered ? { uncovered } : {}) }, all: [...all, ...without, ...apart, ...unseen] };
 }
 
 /** Before a person is asked: the whole list, for the page and to say later which of them changed. A line for each file, to be read by hand too. */
@@ -173,7 +186,8 @@ function moved(was: Listed[] | undefined, is: Listed[]): string[] | undefined {
   if (!was) return undefined;
   const sums = (l: Listed[]) => new Map(l.map((f) => [f.name, f.sum]));
   const [old, all] = [sums(was), sums(is)];
-  return [...is.filter((f) => old.get(f.name) !== f.sum), ...was.filter((f) => !all.has(f.name))].filter((f) => f.how !== 'unseen').map((f) => f.name);
+  // (one of others' that came or went is nothing they sign for; one that was theirs to sign and no longer is, or the other way round, is)
+  return [...is.filter((f) => (f.by ? old.get(f.name) : old.get(f.name) !== f.sum)), ...was.filter((f) => !f.by && !all.has(f.name))].filter((f) => f.how !== 'unseen').map((f) => f.name);
 }
 
 const inWords = (names: string[]): string => `${names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more files` : names.join(' and ')} changed`;
@@ -196,5 +210,5 @@ const MAY_LEAVE = 5;
 /** Files git ignores that changed under the eyes of who was to sign. A program may be writing them, and then nobody ever could. */
 export function mayLeave(was: Listed[] | undefined, is: Listed[]): string[] {
   const names = new Set(moved(was, is));
-  return is.filter((f) => f.ignored && !f.out && names.has(f.name)).slice(0, MAY_LEAVE).map((f) => f.name);
+  return is.filter((f) => f.ignored && !f.out && !f.by && names.has(f.name)).slice(0, MAY_LEAVE).map((f) => f.name);
 }

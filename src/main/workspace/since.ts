@@ -12,7 +12,7 @@ import { git, quiet } from '../machines';
 import { onMachine } from '../platform';
 import { gitChangedFiles, gitTop, textOf } from './changes';
 import { allChanged, gitsOwn, movedRefs, refsOf, wentMissing } from './git-own';
-import { contentHash, fileHash, GONE, type Listing, listFiles, touched } from './listing';
+import { contentHash, fileHash, GONE, isIn, type Listing, listFiles, touched } from './listing';
 
 export interface ProjectMark {
   /** The repository; none: there was no git */
@@ -37,6 +37,8 @@ export interface Changed {
   hash: string;
   /** Git ignores it: the outermost folder where it does, by its whole path; '' for a file that lies in none */
   ignored?: string;
+  /** Git's own settings and hooks: they work on whoever uses the repository next */
+  gits?: true;
 }
 
 export interface Since {
@@ -185,8 +187,44 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
   const own = mark.top && mark.own ? await gitsOwn(mark.top) : {};
   for (const f of new Set([...Object.keys(mark.own ?? {}), ...Object.keys(own)])) {
     const before = mark.own![f];
-    if (before !== own[f]) out.push({ path: f, how: !own[f] ? 'deleted' : before ? 'changed' : 'new', hash: own[f] ?? GONE });
+    if (before !== own[f]) out.push({ path: f, how: !own[f] ? 'deleted' : before ? 'changed' : 'new', hash: own[f] ?? GONE, gits: true });
   }
   const not = [uncovered, told && `${told}.`, refs.length ? `what is on branches and tags that are new, moved or gone since the run began: ${counted(refs)}.` : ''].filter(Boolean);
   return { files: out.sort((a, b) => (a.path < b.path ? -1 : 1)), ...(not.length ? { uncovered: `Not covered: ${not.join(' Not covered either: ')}` } : {}), ...(left.length ? { left } : {}), ...(refs.length ? { refs } : {}) };
+}
+
+/** What a file held at the mark, as far as it can be proved. `sha`: contentHash of it, or GONE; `mode`: whether this one is what it had */
+export interface Held {
+  sha: string;
+  mode(now: number): boolean;
+}
+
+/** The mode git, or a tool of the app, makes a file with */
+const made = (runs = false): number => (runs ? 0o777 : 0o666) & ~process.umask();
+
+/** What a changed file held at the mark; undefined: nobody can say for sure, or it is of a kind that is not told by what it holds */
+export async function heldAt(cwd: string, mark: ProjectMark, listing: Listing | undefined, f: Changed): Promise<Held | undefined> {
+  const root = mark.top ?? cwd;
+  if (f.gits || onMachine(root)) return undefined;
+  const rel = path.relative(root, f.path);
+  const none: Held = { sha: GONE, mode: (now) => now === made() };
+  const known = mark.dirty[f.path] ?? listing?.files[rel]?.[1];
+  if (known === GONE) return none;
+  if (known !== undefined) {
+    const [, sha, mode] = /^([0-9a-f]{64}) ([0-7]+)$/.exec(known) ?? [];
+    return sha ? { sha, mode: (now) => now === parseInt(mode, 8) } : undefined;
+  }
+  // (new to git, but it may have been there, ignored, where nobody looked)
+  if (f.how === 'new') return listing && !listing.left.some(([e]) => isIn(rel, e)) ? none : undefined;
+  if (!mark.top || !mark.head) return undefined;
+  try {
+    // "100644 blob <id><tab>path". What a filter makes of it (line ends, git-lfs) is not looked at: then it is not the same,
+    // and not proved. Of the mode git only knows whether it runs; one that git would not have made is not proved either
+    const [, perm, id] = /^(100644|100755) blob ([0-9a-f]+)\t/.exec(await git(['ls-tree', '-z', mark.head, '--', rel], mark.top)) ?? [];
+    if (!id) return undefined;
+    const text = await git(['cat-file', 'blob', id], mark.top, { bytes: true });
+    return { sha: contentHash(Buffer.from(text, 'latin1')), mode: (now) => now === made(perm === '100755') };
+  } catch {
+    return undefined;
+  }
 }

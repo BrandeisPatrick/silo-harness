@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { McpServerConfig } from '../../shared/types';
 import type { AppHost } from '../app';
+import { siloCommand } from '../platform';
 import { type Connection, INVALID_PARAMS, INVALID_REQUEST, NO_METHOD, NOT_FOUND, type Params, RpcError, SIGN_IN } from './connection';
 import { type EditorAbilities, EditorSession } from './session';
 
@@ -143,7 +144,7 @@ export class EditorServer {
         mcpCapabilities: { http: true, sse: true },
         sessionCapabilities: { list: {}, resume: {}, close: {}, delete: {}, additionalDirectories: {} },
       },
-      authMethods: [{ id: 'model', name: 'Choose a model in Silo', description: 'Open Silo and set one up in Settings → Models (or run "silo provider add" in a terminal), then come back here.' }],
+      authMethods: [{ id: 'model', name: 'Choose a model in Silo', description: `Open Silo and set one up in Settings → Models (or run "${siloCommand('provider add')}" in a terminal), then come back here.` }],
     };
   }
 

@@ -46,7 +46,7 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
   el.append(lines, list);
 
   const cards = new Map<string, Drawn>();
-  const groups = new Map<string, { li: HTMLElement; title: HTMLElement; time: HTMLElement; list: HTMLElement }>();
+  const groups = new Map<string, { li: HTMLElement; title: HTMLElement; time: HTMLElement; list: HTMLElement; more: HTMLElement }>();
   let picture: Picture | null = null;
   let placed: Placed | null = null;
   let drewLines = '';
@@ -107,7 +107,9 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
       const title = h('span', { class: 'flow-group-name' });
       const time = h('span', { class: 'flow-time' });
       const inner = h('ol', { class: 'flow-steps' });
-      g = { li: h('li', { class: 'flow-group' }, h('div', { class: 'flow-group-head' }, title, time), inner), title, time, list: inner };
+      const moreEl = h('div', { class: 'flow-more' });
+      sizes.observe(moreEl);
+      g = { li: h('li', { class: 'flow-group' }, h('div', { class: 'flow-group-head' }, title, time), inner, moreEl), title, time, list: inner, more: moreEl };
       groups.set(r.group, g);
     }
     if (g.title.textContent !== r.title) {
@@ -118,6 +120,7 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
     if (g.time.textContent !== r.time) g.time.textContent = r.time;
     if (g.li.dataset.state !== r.mark) g.li.dataset.state = r.mark;
     arrange(g.list, r.cards.map((c) => drawCard(c).li));
+    arrange(g.more, r.signs ? more(r.group).els : []);
     return g.li;
   }
 
@@ -139,7 +142,11 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
       sizes.unobserve(d.more);
       cards.delete(id);
     }
-    for (const id of groups.keys()) if (!ids.has(id)) groups.delete(id);
+    for (const [id, g] of groups) {
+      if (ids.has(id)) continue;
+      sizes.unobserve(g.more);
+      groups.delete(id);
+    }
     el.classList.toggle('live', next.live);
     layout();
   }
@@ -158,7 +165,7 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
       if (li.dataset.shape !== c.shape) li.dataset.shape = c.shape;
     }
     const high = new Map([...cols.cards.keys()].map((id) => [id, cards.get(id)!.main.offsetHeight + cards.get(id)!.more.offsetHeight + 2]));
-    const now = place(picture, cols, (id) => high.get(id) ?? 0);
+    const now = place(picture, cols, (id) => high.get(id) ?? groups.get(id)?.more.offsetHeight ?? 0);
     placed = now;
     const box = (e: HTMLElement, id: string, inside?: string): void => {
       const b = now.boxes.get(id)!;
@@ -220,7 +227,7 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
     layout,
     focus,
     /** Scrolls a card into view, when it is not */
-    reveal: (id: string) => cards.get(id)?.li.scrollIntoView({ block: 'nearest' }),
+    reveal: (id: string) => (cards.get(id)?.li ?? groups.get(id)?.more)?.scrollIntoView({ block: 'nearest' }),
     /** For the live checks: what is drawn where */
     debug: () => placed && { width: placed.width, height: placed.height, boxes: [...placed.boxes.values()], downs: placed.downs.length, loops: placed.loops.map((l) => ({ used: l.used, label: l.label.text, d: l.d })) },
   };

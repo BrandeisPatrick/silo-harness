@@ -78,7 +78,17 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   // ---------- The window ----------
 
   const id = (v: unknown): string => String(v ?? '');
-  app.rpc.handle('flows.list', (sessionId) => flows.list(flows.cwdOf(id(sessionId))));
+  app.rpc.handle('flows.list', (sessionId) => {
+    const cwd = flows.cwdOf(id(sessionId));
+    // (it waits for no service: what one says of its models comes after)
+    void flows.askModels(cwd).then((news) => news && app.push('flows:changed', null));
+    return flows.list(cwd);
+  });
+  app.rpc.handle('flows.limits', async (sessionId, name) => {
+    const cwd = flows.cwdOf(id(sessionId));
+    const f = flows.find(cwd, id(name));
+    return f ? flows.limits(cwd, f.info, id(sessionId)) : null;
+  });
   app.rpc.handle('flows.all', (sessionId) => flows.all(flows.cwdOf(id(sessionId))).map((f) => f.info));
   // (a form is for the project it was opened in, whichever is on screen by the time it is saved)
   const folderOf = (folder: unknown): string => folderNamed(folder) ?? app.config().workingDirectory;
@@ -95,12 +105,18 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   });
   app.rpc.handle('flows.runs', (sessionId) => runs.list(sessionId === undefined ? undefined : id(sessionId)));
   app.rpc.handle('flows.waiting', (sessionId) => flows.waitingBeside(id(sessionId)));
-  app.rpc.handle('flows.run', (runId) => runs.run(id(runId)));
+  app.rpc.handle('flows.run', (runId) => {
+    // (what is new by then comes as an event of the run)
+    void runs.look(id(runId));
+    return runs.run(id(runId));
+  });
   app.rpc.handle('flows.start', async (sessionId, name, answers, agreed) => {
     const session = id(sessionId);
     const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}) });
     return r.ok ? { ok: true, runId: r.runId } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
+  app.rpc.handle('flows.pause', (runId) => runs.pause(id(runId)));
+  app.rpc.handle('flows.answers', (runId) => runs.begunWith(id(runId))?.answers ?? null);
   app.rpc.handle('flows.stop', (runId) => runs.stop(id(runId)));
   app.rpc.handle('flows.resume', (runId, limits) => runs.resume(id(runId), limits));
   app.rpc.handle('flows.sign', (runId, a) => runs.sign(id(runId), { step: id(a?.step), hash: id(a?.hash), approve: a?.approve === true, note: typeof a?.note === 'string' ? a.note : '', ...(Array.isArray(a?.entries) ? { entries: a.entries.filter((n) => Number.isInteger(n) && n >= 0) } : {}) }));
@@ -134,7 +150,8 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     const run = runs.run(id(runId));
     if (!run) return { ok: false, error: 'There is no such run.' };
     const format: RecordFormat = as === 'json' ? 'json' : 'markdown';
-    const name = `${run.flow.name.replace(/[\\/:*?"<>|\s]+/g, '-')} ${run.id}.${format === 'json' ? 'json' : 'md'}`;
+    const plain = (text: string): string => text.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^[.…-]+|-+$/g, '');
+    const name = `${[run.flow.name, run.about ?? '', run.id].map(plain).filter(Boolean).join(' ')}.${format === 'json' ? 'json' : 'md'}`;
     try {
       const file = await (opts.chooseRecord ?? ((n, f) => chooseIn(app, n, f)))(name, format);
       if (!file) return { ok: true };
@@ -178,7 +195,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   runs.onRest((run) => {
     tell(run);
     const now: FlowRun = run.run();
-    if (now.state !== 'stopped') opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
+    if (now.state !== 'stopped' && !run.now.paused?.hand) opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
   });
   app.events.on((_id, ev) => {
     if (untold.size && ev.type === 'run_end' && !ev.continued) setImmediate(() => [...untold].forEach(tell));

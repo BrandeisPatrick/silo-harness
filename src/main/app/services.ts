@@ -103,6 +103,8 @@ export interface FlowsService {
   stop(id: string): { ok: boolean; error?: string };
   /** The runs in which a person has to sign or decide (`signoff`), newest first */
   waiting(): FlowRun[];
+  /** A person gets what waits in this run before them: once this resolves, it names what others changed up to now */
+  opened(id: string): Promise<void>;
   /** Every changed file of what waits in this run; null: nothing waits, or the list is gone */
   changed(id: string): FlowFileChange[] | null;
   /** Signs, or sends back with a note, as the window does. `hash`: of what they were shown. `via`: where, for the record. */
