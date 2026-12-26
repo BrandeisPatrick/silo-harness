@@ -3,7 +3,7 @@
 
 import type { FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
-import type { App, FlowsService } from '../app';
+import type { App, FlowsService, GoneRun } from '../app';
 import { isSkillOff } from '../workspace';
 import { whatItRuns } from './describe';
 import { agree, agreed, bareName, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
@@ -201,8 +201,8 @@ export class Flows implements FlowsService {
     return openRuns(this.runs.root);
   }
 
-  expire(time: number): number {
+  expire(time: number, say: (run: GoneRun) => void): number {
     const commands = commandRuns(this.app.userData);
-    return this.runs.expire(time) + (commands === this.runs.root ? 0 : removeOver(commands, time).length);
+    return this.runs.expire(time, say) + (commands === this.runs.root ? 0 : removeOver(commands, time, say).length);
   }
 }

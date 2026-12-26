@@ -12,12 +12,12 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
-import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
+import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, removePast, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { agentSession, hideKnown, scrub, siloCommand, tilde } from './platform';
-import { mostRuns } from './records';
+import { mostRuns, sayGone } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, withFolder } from './workspace';
 import { callSource, errorLine, errorMessage, inTerminal, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
@@ -591,7 +591,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     },
   });
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root, mostRuns(cfg, KEEP_FLOW_RUNS));
+    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root);
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -610,7 +610,10 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     app.events.on((sid, ev) => refusals.heard(sid, ev));
     const flows = setupFlows(app, { root, who: () => who });
     if (host) host.ready(app);
-    else tidyRecords(app);
+    else {
+      tidyRecords(app);
+      removePast(root, mostRuns(cfg, KEEP_FLOW_RUNS), sayGone(app, `past the newest ${KEEP_FLOW_RUNS}`));
+    }
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
       const file = flowNamed(app, flows, cwd, o.flow ?? '');

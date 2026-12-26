@@ -27,13 +27,11 @@ export class FlowError extends Error {
   }
 }
 
-/** How many runs of flows are kept */
+/** How many runs of flows are kept, beside those that wait and those somebody signed (kept.ts) */
 export const KEEP_FLOW_RUNS = 50;
 
-/** A name for a new run, with its folder; the oldest that are over go, past `most` */
-export function newCommandRun(root: string, most = KEEP_FLOW_RUNS): string {
-  const old = runIds(root).slice(most - 1).filter((id) => ((s) => !s || s.over !== undefined)(replay(readJournal(path.join(root, id)))));
-  for (const id of old) fs.rmSync(path.join(root, id), { recursive: true, force: true });
+/** A name for a new run, with its folder */
+export function newCommandRun(root: string): string {
   const id = newRunId(Date.now());
   fs.mkdirSync(path.join(root, id), { recursive: true, mode: 0o700 });
   return id;

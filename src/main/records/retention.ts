@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
-import type { App, AuditService, FlowsService, HistoryService } from '../app';
+import type { App, AuditService, FlowsService, GoneRun, HistoryService } from '../app';
 import { auditDir, dayFiles, endOf, readLog } from './audit-file';
 import { keptLogs } from './kept-logs';
 
@@ -84,6 +84,10 @@ function removeKept(app: App, before: number): number {
 let atWork = false;
 export const retentionAtWork = (): boolean => atWork;
 
+/** The audit log names each run of a flow that goes, and whether somebody signed in it: a number alone answers no question later. `why`: "older than 30 days" */
+export const sayGone = (app: App, why: string) => (run: GoneRun): void =>
+  app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', run: run.id, folder: run.folder, target: run.flow, change: run.signed, reason: why });
+
 /** Removes what is older than the settings keep, and says how much went */
 export function applyRetention(app: App, now = Date.now()): Record<string, number> {
   const { sessionsDays, auditDays, runsDays } = retentionOf(app.config());
@@ -113,7 +117,7 @@ export function applyRetention(app: App, now = Date.now()): Record<string, numbe
     step('runs', () => add('runs', removeFolders(path.join(app.userData, 'runs'), RUN, ago(runsDays))));
     step('results of cases', () => add('runs', removeFolders(path.join(app.userData, 'runs', 'cases'), RUN, ago(runsDays))));
     step('editor sessions', () => add('runs', removeFolders(path.join(app.userData, 'editor'), EDITOR_SESSION, ago(runsDays))));
-    step('runs of flows', () => add('runs', app.service<FlowsService>('flows')?.expire(ago(runsDays))));
+    step('runs of flows', () => add('runs', app.service<FlowsService>('flows')?.expire(ago(runsDays), sayGone(app, `older than ${runsDays} ${runsDays === 1 ? 'day' : 'days'}`))));
   }
   if (Object.keys(count).length) app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', count: { ...count } });
   // (this has a line of its own: removeDays)

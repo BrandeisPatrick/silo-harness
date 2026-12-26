@@ -32,7 +32,7 @@ silo audit --from 7d
 | A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
 | A session deleted, restored, or removed for good | Its id. |
 | A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. Where your organisation keeps the log on, also where the space's own log went and the hash of its last line. |
-| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
+| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. A run of a flow has a line of its own: its name, whether somebody signed in it, and why it went. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo cases`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 
@@ -74,12 +74,12 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 |---|---|---|
 | `sessionsDays` | Sessions nothing was written in, with their sub-sessions, to the trash. They come back from Settings → History | Kept |
 | `trashDays` | What is in the trash, for good; `0` deletes at once. The same setting as `historyTrashDays`, over which it goes | 30 days |
-| `runsDays` | Runs of `silo run`, conversations of `silo acp`, results of [`silo cases`](cases.md#what-is-kept), and runs of flows that are over, for good. With it the days decide, not the number | The newest 50, 200 and 300, and all of the app's flows |
+| `runsDays` | Runs of `silo run`, conversations of `silo acp`, results of [`silo cases`](cases.md#what-is-kept), and runs of flows that are over, for good. With it the days decide, not the number | The newest 50, 200 and 300, and all of the app's flows. Of the runs of `silo run --flow` also every one that waits, or that somebody signed or sent back: such a run never goes because there are many |
 | `auditDays` | Days of the audit log, and the kept log of a removed space once its last day is that old | Kept |
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run`, `silo cases` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
+It is done shortly after the app opens and once a day; `silo run`, `silo cases` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, one for each run of a flow, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
 
 ## Usage
 

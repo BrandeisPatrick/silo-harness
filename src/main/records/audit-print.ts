@@ -80,6 +80,7 @@ function said(l: AuditLine): [string, string] {
     case 'tool':
       return [`${l.tool}${target ? ` ${target}` : ''}`, decided(l)];
     case 'retention':
+      if (l.run) return [`flow${target ? ` ${target}` : ''}`, `the run ${l.run} removed, ${[l.change, l.reason].filter(Boolean).join(', ')}`];
       return ['removed as too old', [counted(l.count), l.target && `the log of the space ${l.target}`].filter(Boolean).join(', ')];
     case 'mode':
       return ['mode', `now ${l.value}`];

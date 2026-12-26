@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowAsk, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
-import type { App } from '../app';
+import type { App, GoneRun } from '../app';
 import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
 import { onMachine } from '../platform';
@@ -226,8 +226,8 @@ export class Runs {
   }
 
   /** Removes the runs that were over before `time` (retention) */
-  expire(time: number): number {
-    const gone = removeOver(this.root, time);
+  expire(time: number, say?: (run: GoneRun) => void): number {
+    const gone = removeOver(this.root, time, say);
     for (const id of gone) {
       this.past.delete(id);
       this.going.delete(id);
