@@ -246,7 +246,7 @@ export function listDesc(r: Row, whole: string): void {
   const text = String(whole ?? '').replace(/\s+/g, ' ').trim();
   const first = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
   r.setDesc(first);
-  if (first !== text) r.descEl.append(h('span', { class: 'sp-desc-rest' }, text.slice(first.length)));
+  if (first !== text) r.descEl.append(h('span', { class: 'sp-unseen' }, text.slice(first.length)));
 }
 
 /** Characters of a path a row's description shows before it is cut in the middle */

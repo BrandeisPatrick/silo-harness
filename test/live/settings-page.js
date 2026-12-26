@@ -120,7 +120,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
                 const r = d.closest('.sp-row');
                 d.dispatchEvent(new PointerEvent('pointerenter'));
                 const over = (d.title || r.title).trim();
-                return { row: r.dataset.row, list: /\\bsp-(agent|skill|mod|plug|tool)\\b/.test(r.className), whole: over.length >= d.textContent.trim().length && !over.startsWith('/') };
+                return { row: r.dataset.row, list: /\\bsp-(agent|skill|mod|plug|tool|part)\\b/.test(r.className), whole: over.length >= d.textContent.trim().length && !over.startsWith('/') };
               });
               shut.reverse().forEach((b) => b.click());
               return out;

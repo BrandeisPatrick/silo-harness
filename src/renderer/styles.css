@@ -409,6 +409,7 @@ kbd {
 /* The space this window is in, before the title on every page: its name, and the one place its colour is used */
 .space-mark { display: flex; align-items: center; gap: 7px; flex: none; max-width: 220px; height: 18px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--border); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
 .shell.page-open:not(.page-detail) .space-mark { border-right-color: transparent; }
+.space-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-width: 0; margin-left: 6px; font-size: var(--fs-ui); font-weight: 400; color: var(--text-400); vertical-align: baseline; }
 .space-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .space-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
 .session-title {

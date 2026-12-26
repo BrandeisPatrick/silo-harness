@@ -81,10 +81,10 @@ dialog.dialog.settings-dialog {
 .sp-row-desc { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; max-width: 560px; }
 /* What a setting does is there to be read, so it wraps. A line of a list, somebody else's words, stays one line, and so
    does a path: ui.ts shows the whole of a cut one when it is hovered */
-.sp-card .sp-row:is(.sp-agent, .sp-skill, .sp-mod, .sp-tool) > .sp-row-text > .sp-row-desc,
+.sp-card .sp-row:is(.sp-agent, .sp-skill, .sp-mod, .sp-tool, .sp-part) > .sp-row-text > .sp-row-desc,
 .sp-card .sp-row:not(.full) > .sp-row-text > .sp-row-desc.sp-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .sp-row-meta { font-family: var(--mono); font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-desc-rest, .sp-row.bare > .sp-row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sp-unseen, .sp-row.bare > .sp-row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sp-row.bare > .sp-row-control { flex: 1 1 auto; max-width: none; justify-content: flex-start; }
 .sp-row.sp-muted-row .sp-row-name { color: var(--text-200); }
 .sp-row-desc.sp-path, .sp-path { font-family: var(--mono); font-size: var(--fs-code); }
