@@ -137,6 +137,7 @@ silo provider test
 
 | Command | What it does |
 | --- | --- |
+| `silo .`, `silo <folder>` | Opens the window with that folder; when it is open already, that window works there ([below](#open-a-folder)). |
 | `provider list` | Every provider; `*` marks the one in use. |
 | `provider add <name> --type <type> [--base-url URL] [--key-env VAR \| --key-stdin \| --key-command CMD] [--model ID] [--models a,b] [--header K=V]… [--label TEXT] [--context-window N] [--max-output N] [--virtual-key VK] [--portkey-config ID] [--portkey-provider SLUG] [--num-ctx N] [--think auto\|on\|off] [--use] [--replace]` | Adds a named provider to your settings.json. `--use` also selects it. |
 | `provider remove <name>` | Removes it (and the choice of it, if it was the one in use). |
@@ -156,6 +157,8 @@ silo provider test
 | `usage [--since 30d] [--by project,model,day,purpose] [--csv]` | What the model calls of all sessions came to ([usage](records.md#usage)). |
 | `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set, what your organisation locked) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
 | `doctor --policy` | What your [organisation's settings](enterprise.md) hold here, with each lock tried. Exit code 0 when all of them hold. |
+
+<a id="open-a-folder"></a>**Open a folder.** `silo .` starts the app with the folder you are in. While its window is open, that window comes to the front: a session with nothing in it yet moves to the folder, one with a conversation stays as it is and a new one works there, and one that works there already is left alone. A folder that one of your [spaces](spaces.md) has worked in opens in that space's window, and with more than one the command asks for `--space <name>`. There is one window to a data folder, so starting the app a second time brings the first one forward too. A word that is neither a folder nor a command is answered with what to type instead, and a sentence with `silo run`.
 
 Every command but `run`, `cases` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, 5 for what your organisation does not allow, with a one-line reason.
 

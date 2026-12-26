@@ -123,6 +123,12 @@ export function spaceAsked(argv: readonly string[]): string | undefined {
   return argv[i] === '--space' ? (argv[i + 1] ?? '') : argv[i].slice('--space='.length);
 }
 
+/** The folder the window was started to open, `silo <folder>` (--folder=<path>); null without one, or when it is not there */
+export function folderAsked(argv: readonly string[]): string | null {
+  const dir = argv.find((a) => a.startsWith('--folder='))?.slice('--folder='.length) ?? '';
+  return path.isAbsolute(dir) && fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory() ? dir : null;
+}
+
 const gitVars = (git: SpaceGit | undefined): Record<string, string> => ({
   ...(git?.name ? { GIT_AUTHOR_NAME: git.name, GIT_COMMITTER_NAME: git.name } : {}),
   ...(git?.email ? { GIT_AUTHOR_EMAIL: git.email, GIT_COMMITTER_EMAIL: git.email } : {}),

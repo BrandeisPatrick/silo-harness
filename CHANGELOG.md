@@ -11,6 +11,7 @@
 - **The rail shows what has something in it.** Tasks, Plan, Outputs and Sub-sessions come once there is one, and a mod you turn on brings its panel into view; a mod's own panel can do the same with `ui.setEmpty` ([details](docs/mods.md)).
 - **Outputs has what the session wrote.** What was uncommitted in the folder before it is no longer in that list, only in the Diff pane ([details](docs/reference.md#mods)).
 - **The same keys in every form.** `↵` in a one-line field and `⌘↵` anywhere do what the main button does, `Esc` asks before what you typed is gone ([details](docs/reference.md#keyboard)).
+- **`silo .` opens a folder.** In the window that is open, or a new one, and in the space the folder belongs to; a word the command does not know is answered with what to type ([details](docs/configure.md#open-a-folder)).
 - **What waits for you is one key away.** `⌘J` goes to the next session that waits, and `⌘K` lists those first, then those that ended in an error ([details](docs/reference.md#keyboard)).
 - **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
 - **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).

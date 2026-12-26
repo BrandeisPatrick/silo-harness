@@ -4,9 +4,9 @@
 import { app as electron, dialog, Menu, type MenuItemConstructorOptions, nativeImage, type NativeImage } from 'electron';
 import fs from 'node:fs';
 import type { SpaceInfo, SpaceShown } from '../../shared/spaces';
-import type { App } from '../app';
+import { type App, openFolder } from '../app';
 import { cleanSpaceOutput } from '../tools';
-import { createSpace, findSpace, listSpaces, noteWorkedIn, outerConfigDir, SPACE_COLOURS, spaceName, spacesDir, tempDir } from '../platform';
+import { createSpace, findSpace, folderAsked, listSpaces, noteWorkedIn, outerConfigDir, SPACE_COLOURS, spaceName, spacesDir, tempDir } from '../platform';
 import { openWindow } from './open';
 import { sendRemoved } from './remove';
 
@@ -65,8 +65,6 @@ export function setupSpaces(app: App, setMenu: (file: MenuItemConstructorOptions
   };
   const refresh = (): void => {
     const all = listSpaces();
-    // From the first space on, two windows of one place would be easy to open: a second start brings this one forward
-    if (all.length && !electron.hasSingleInstanceLock()) electron.requestSingleInstanceLock();
     const now = JSON.stringify(all);
     if (now !== before) build(all);
     before = now;
@@ -98,9 +96,12 @@ export function setupSpaces(app: App, setMenu: (file: MenuItemConstructorOptions
   };
   watch();
 
-  electron.on('second-instance', () => {
+  electron.on('second-instance', (_e, _argv, _cwd, given) => {
+    const folder = folderAsked([`--folder=${String((given as { folder?: unknown } | null)?.folder ?? '')}`]);
+    if (folder) openFolder(app, folder);
     const w = app.window();
-    if (!w) return;
+    // (on a Mac the app stays when its window is closed: a new one, as for a click on its icon)
+    if (!w) return void electron.emit('activate');
     if (w.isMinimized()) w.restore();
     w.show();
     electron.focus({ steal: true });

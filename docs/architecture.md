@@ -10,8 +10,8 @@ names the rest of the app imports from it; its `setup.ts`, where it has one, is 
 setup files import (`setupX(app)`).
 
 ```
-index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/space-at-launch.ts, config/carry-over.ts and
-               config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
+index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/space-at-launch.ts, config/carry-over.ts,
+               config/one-window.ts and config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
 cases-run.ts   the cases of a folder, run or listed (`silo cases`, below)
@@ -66,7 +66,7 @@ browser/       the Browser pane's main-process side and the browser_* tools (bel
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
                set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), what a model costs (prices.ts), the files' hooks (hooks-source.ts), an organisation's
                file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), migrate.ts, Full
-               reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
+               reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts, one-window.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
                alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
@@ -191,6 +191,10 @@ children get too, and Git's name and address; the app calls it in config/space-a
 to it), `defaultWorkDir()`, `tempDir()` and the Keychain's service name answer for that space, so no feature filters by
 customer: the folders are apart. `outerConfigDir()` and `outerDataDir()` are the ones outside every space, for the few that
 need them (`useMine`, the guard, the list of spaces). A space that is not there is an error, never your own folders.
+
+There is one window to a data folder: config/one-window.ts ends a second start, which hands its folder to the first
+(`silo <folder>`: bin/silo-open.js → spaces/open.ts → `--folder=<path>` → app/open-folder.ts). It stands after
+carry-over.ts, because the lock is a file in the data folder, and an older version's is moved only to where none is.
 
 A window of a space is another process of the app (spaces/open.ts), with a single-instance lock on its data folder; without
 any space there is no lock, as before. Each process leaves a note in `<space>/running/`, so that a space in use is not

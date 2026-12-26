@@ -5,10 +5,11 @@
 import { setAppDataDir } from './permissions';
 import './config/space-at-launch';
 import './config/carry-over';
+import './config/one-window';
 import './config/reset-at-launch';
 import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, nativeImage, nativeTheme, net, Notification, powerMonitor, protocol, session, shell, systemPreferences, webContents } from 'electron';
 import path from 'node:path';
-import { envOf, projectFolder, spaceName } from './platform';
+import { envOf, folderAsked, projectFolder, spaceName } from './platform';
 import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore, myServers } from './mcp';
@@ -405,6 +406,9 @@ app.whenReady().then(() => {
   // What a reset moved aside at this launch (or one before that could not finish) goes to the Trash
   void finishReset(app.getPath('userData'), (line) => console.log(line));
   schedules.start();
+  // `silo <folder>` (bin/silo-open.js)
+  const folder = folderAsked(process.argv);
+  if (folder) a.updateConfig({ workingDirectory: folder });
   createWindow();
   app.on('activate', () => {
     if (!win) createWindow();

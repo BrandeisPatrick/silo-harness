@@ -9,6 +9,7 @@ export { createClosing } from './closing';
 export { setupCommit } from './commit';
 export { setupFolders } from './folders';
 export { setupMachines } from './machines';
+export { openFolder } from './open-folder';
 export { networkStatus, setupNetwork, windowNetwork } from './network';
 export { checkPolicy } from './policy-check';
 export { checkReach } from './reach';

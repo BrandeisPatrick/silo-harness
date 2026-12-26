@@ -57,6 +57,7 @@ const PLACES = {
   'config/config.ts': ['data home work', 'config.json is the space\'s; the home folder is only never a project'],
   'config/hooks-source.ts': ['config', MOVES],
   'config/managed-file.ts': ['mac', 'the organisation\'s settings: one file for the whole Mac, over every space\'s settings too, on purpose'],
+  'config/one-window.ts': ['data', 'one window to a data folder: the lock is in the space\'s own'],
   'config/reset-at-launch.ts': ['data', MOVES],
   'config/reset.ts': ['config home tmp', 'a reset in a space is of the space only; home and temp say where a data folder may be'],
   'config/settings-file.ts': ['config home', 'settings.json is the space\'s, and no other is read below it; the rest is a ~'],

@@ -52,6 +52,7 @@ const HELP = {
   main: `silo: configure Silo Harness and run its agent from the command line.
 
 Usage: silo <command> [options]
+       silo <folder>                 open the window with that folder: silo .
 
 Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
@@ -386,7 +387,7 @@ function parseArgs(argv) {
       if (LIST_FLAGS.has(name)) flags[name].push(value);
       else flags[name] = value;
       if (name === 'model') models.push(value);
-    } else fail(`unknown option --${name} (see --help)`, 2);
+    } else fail(name === 'print' ? 'to run the agent once, without the window: silo run "<what to do>"' : `unknown option --${name} (see --help)`, 2);
   }
   return { pos, flags, models };
 }
@@ -1684,22 +1685,7 @@ function enterAsked(cmd, flags) {
   }
 }
 
-/** The app: its own program when this command is inside it, the checkout's Electron otherwise */
-function openSpaceWindow() {
-  const root = path.join(__dirname, '..');
-  const { openWindow } = load('spaces/index.js');
-  const name = load('platform/index.js').currentSpace().name;
-  if (path.basename(root) === 'app.asar') return openWindow(name, { exe: fs.realpathSync(process.execPath) });
-  let exe;
-  try {
-    exe = require(path.join(root, 'node_modules', 'electron'));
-  } catch {
-    fail('the window needs the app, which is not here (in a checkout, run npm install)');
-  }
-  return openWindow(name, { exe, root });
-}
-
-/** What a command in a file of its own gets of this one (silo-space.js, silo-flow.js, silo-audit.js, silo-doctor.js) */
+/** What a command in a file of its own gets of this one (silo-space.js, silo-flow.js, silo-audit.js, silo-doctor.js, silo-open.js) */
 const SHARED = { load, fail, emit, json: () => JSON_OUT, askYesNo, appVersion, configJsonFile, settingsFile, effective, providerRows, keyText, displayValue, getPath, table, count, SUMS, tellUnread, onlyFlags };
 
 /** Subcommands of provider, config and plugin that change something */
@@ -1716,8 +1702,9 @@ async function main(argv) {
   }
   if (flags.space !== undefined && !cmd && !flags.help) {
     enterAsked(cmd, flags);
-    await openSpaceWindow();
-    return emit('', { space: load('platform/index.js').currentSpace().name });
+    const { name } = load('platform/index.js').currentSpace();
+    await require('./silo-open.js')(SHARED).openWindow(name);
+    return emit('', { space: name });
   }
   if (flags.help || !cmd || cmd === 'help') {
     const topic = cmd === 'help' ? [sub, rest[0]].filter(Boolean).join(' ') : [cmd, sub].filter(Boolean).join(' ');
@@ -1738,7 +1725,7 @@ async function main(argv) {
   if (cmd === 'audit') return require('./silo-audit.js')(SHARED).auditCmd(pos.slice(1), flags);
   if (cmd === 'usage') return usageCmd(pos.slice(1), flags);
   if (cmd === 'doctor') return require('./silo-doctor.js')(SHARED).doctorCmd(sub, flags);
-  fail(`unknown command "${cmd}" (see: silo --help)`, 2);
+  return require('./silo-open.js')(SHARED).other(pos);
 }
 
 main(process.argv.slice(2)).catch((err) => {

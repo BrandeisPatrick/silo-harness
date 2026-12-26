@@ -29,7 +29,7 @@ const ENTRY = ['renderer.ts', 'artifact-viewer.ts'];
 /** src/main's entries: the app, one run without the window (silo run), an editor's panel (silo acp), and what the last two share */
 const MAIN_ENTRY = ['index.ts', 'run.ts', 'acp.ts', 'headless.ts', 'cases-run.ts', 'case-try.ts'];
 /** The entry's first imports, run before anything reads config or a data folder */
-const LAUNCH_SIDE_EFFECT = ['config/space-at-launch.ts', 'config/carry-over.ts', 'config/reset-at-launch.ts'];
+const LAUNCH_SIDE_EFFECT = ['config/space-at-launch.ts', 'config/carry-over.ts', 'config/one-window.ts', 'config/reset-at-launch.ts'];
 /** One-line re-exports left at src/main's top level while a stage is half done; empty when the migration ends */
 const SHIMS = [];
 /** src/shared files that still import ./types: the type cycle SH1 breaks by splitting types.ts; empty after it */
