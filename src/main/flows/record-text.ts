@@ -6,6 +6,7 @@ import { modeWords } from '../permissions';
 import { titleOf } from './about';
 import { limitsText } from './limits';
 import type { FlowRecord, RecordAction, RecordAnswer, RecordCommit, RecordPart, RecordRead, RecordStep } from './record';
+import { sameAccount } from './signers';
 
 /** More backticks than the text has in a row, and at least `least` */
 function ticksFor(text: string, least: number): string {
@@ -110,6 +111,10 @@ function stepText(s: RecordStep, i: number): string {
   return out.join('\n\n');
 }
 
+const SAID_BY = { organisation: "as the organisation's settings say", settings: 'as the settings of that account say (flows.signers)', flow: 'as the flow says' };
+/** Two words for who signs are two people only where somebody has said whose they are */
+const maySignText = ({ may, person }: RecordAnswer): string => (!may ? '' : may !== 'any' ? `May sign: ${may.who.map(line).join(', ')}, ${SAID_BY[may.by]}` : person && person !== 'you' ? `Nobody had said which accounts may sign as ${line(person)}` : '');
+
 function answerText(a: RecordAnswer): string {
   const shown = a.shown.map((s) => `${line(s.title)}${s.round === undefined ? '' : ` (round ${s.round})`}`).join(', ');
   const facts = [
@@ -123,7 +128,10 @@ function answerText(a: RecordAnswer): string {
     a.uncovered ? line(a.uncovered) : '',
     a.flowNow ? line(a.flowNow) : '',
     `Hash of what was shown: ${a.hash}`,
-    a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
+    a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via === 'case' ? ', by a case in its copy of the project and not by a person' : a.via ? `, on a ${a.via}` : ''}` : '',
+    maySignText(a),
+    a.otherThan ? `Not by who signed ${a.otherThan.map((s) => `"${line(s)}"`).join(' or ')}: the flow wants somebody else` : '',
+    a.sameAs ? line(sameAccount(a.sameAs)) : '',
     a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',
     a.note ? `Note:${said(a.note)}` : '',
   ];

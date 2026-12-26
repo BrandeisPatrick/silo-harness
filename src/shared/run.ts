@@ -162,7 +162,7 @@ export interface SiloFlowResult {
   instead?: string;
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
-  waits?: { step: string; person: string; text: string; uncovered?: string; flowNow?: string; all?: string } & FlowFiles;
+  waits?: { step: string; person: string; text: string; uncovered?: string; flowNow?: string; mayNot?: string; twice?: string; all?: string } & FlowFiles;
   steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
   spent: FlowRun['spent'];
   worktree?: FlowRun['worktree'];

@@ -693,7 +693,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(now.about ? { about: now.about } : {}),
       ...(now.flow.instead ? { instead: now.flow.instead } : {}),
       folder: cwd,
-      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(signoff.flowNow ? { flowNow: signoff.flowNow } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
+      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(signoff.flowNow ? { flowNow: signoff.flowNow } : {}), ...(signoff.mayNot ? { mayNot: signoff.mayNot } : {}), ...(signoff.twice ? { twice: signoff.twice } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),
       spent: now.spent,
       ...(now.worktree ? { worktree: now.worktree } : {}),

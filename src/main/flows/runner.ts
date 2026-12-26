@@ -3,7 +3,7 @@
 // anywhere goes on from its journal. Nothing here asks a model what to do.
 
 import path from 'node:path';
-import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowOthers, FlowRun } from '../../shared/flows';
+import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowMaySign, FlowOthers, FlowRun, FlowSignoff } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
 import { limitIsTheirs } from '../agent';
 import { type App, type AuditService, makeWorktree } from '../app';
@@ -18,6 +18,7 @@ import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
 import { flowNow, otherInstalled, pluginOf } from './release';
 import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, onlyFlow, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
+import { maySign, sameAccount, signedBy, signerOf, whyNotSign } from './signers';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
 import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
@@ -29,12 +30,12 @@ export interface Signature {
   note?: string;
   /** Sent back: only these entries of the step it goes back to (from 0) */
   entries?: number[];
-  /** Not at this computer */
-  via?: 'phone';
+  /** Not at this computer; or a case signs it, in its copy of the project (docs/cases.md) */
+  via?: 'phone' | 'case';
 }
 
 /** All the files that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
-export type LeaveOut = Pick<Signature, 'step' | 'hash' | 'via'> & { files: string[] };
+export type LeaveOut = Pick<Signature, 'step' | 'hash'> & { files: string[]; via?: 'phone' };
 
 /** What a run is called, and when it began */
 export interface RunNamed {
@@ -119,7 +120,25 @@ export class Runner {
     const run = runOf(this.state);
     const minutes = Math.round(this.clock.ms() / 600) / 100;
     if (run.signoff && this.beside?.hash === run.signoff.hash) run.signoff.others = this.beside.others;
+    if (run.signoff) Object.assign(run.signoff, this.whoSigns());
     return { ...run, spent: { ...run.spent, minutes }, ...(this.broken && !this.over ? { state: 'paused' as const, reason: this.broken } : {}) };
+  }
+
+  /** For whoever sits here: why they may not sign what waits, or that they signed before, as somebody else */
+  private whoSigns(): Pick<FlowSignoff, 'mayNot' | 'twice'> {
+    const { state } = this;
+    if (state.ask?.why !== 'sign') return {};
+    const { step } = state.ask;
+    const who = this.host.who();
+    const mayNot = whyNotSign(state, step, this.may(step), who);
+    if (mayNot) return { mayNot };
+    const as = (name: string): string => signerOf(state.steps.get(name)!.step);
+    const before = signedBy(state, step, who).filter((name) => as(name) !== as(step));
+    return before.length ? { twice: sameAccount(before) } : {};
+  }
+
+  private may(step: string): FlowMaySign | null {
+    return maySign(this.state.steps.get(step)!.step, this.host.app.configIn(this.state.cwd).flows?.signers);
   }
 
   /** The sessions at work now */
@@ -536,6 +555,14 @@ export class Runner {
     const { state } = this;
     const ask = state.ask!;
     const note = (answer.note ?? '').trim();
+    const may = ask.why === 'sign' ? this.may(ask.step) : null;
+    if (answer.approve && ask.why === 'sign' && answer.via !== 'case') {
+      const mayNot = whyNotSign(state, ask.step, may, this.host.who());
+      if (mayNot) {
+        this.noteSigned(ask, 'refused', answer.via);
+        return no(mayNot);
+      }
+    }
     const { epoch } = this;
     const now = await this.shown(ask.step, ask.why);
     // (somebody else was quicker, or the run was stopped meanwhile)
@@ -548,11 +575,17 @@ export class Runner {
     }
     // (what stood apart may be more by now: nobody signs for it, and the record is to say so)
     const others = JSON.stringify(now.shown.others) === JSON.stringify(ask.others) ? undefined : (now.shown.others ?? []);
-    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}) }));
+    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}), ...(ask.why === 'sign' ? { may: may ?? 'any' } : {}) }));
     if (failed) return failed;
-    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, plugin: pluginOf(state.flow), change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
+    this.noteSigned(ask, answer.approve ? 'approved' : 'sent back', answer.via);
     this.pump();
     return { ok: true };
+  }
+
+  /** For the audit log, a try that was refused too */
+  private noteSigned(ask: NonNullable<RunState['ask']>, change: 'approved' | 'sent back' | 'refused', via: Signature['via']): void {
+    const { state } = this;
+    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, plugin: pluginOf(state.flow), change, value: ask.hash, from: via });
   }
 
   /** What they were shown is no longer all of it: they are asked for what there is now, and hear what changed */
@@ -566,6 +599,8 @@ export class Runner {
     if (wrong) return no(wrong);
     const { state, epoch } = this;
     const ask = state.ask!;
+    const mayNot = ask.why === 'sign' ? whyNotSign(state, ask.step, this.may(ask.step), this.host.who()) : '';
+    if (mayNot) return no(mayNot);
     const names = [...new Set(answer.files.map((f) => named(state.cwd, path.resolve(state.cwd, f))))];
     const before = ask.out ?? [];
     const out = names.map((name): FlowLeftOut => before.find((x) => x.name === name) ?? { name, at: this.host.now(), ...this.by(), ...(answer.via ? { via: answer.via } : {}) });

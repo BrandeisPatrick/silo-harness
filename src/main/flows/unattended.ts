@@ -187,7 +187,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       if (r.id !== id) return;
       const { state, signoff } = r.run();
       if (!signs || state !== 'waiting' || !signoff) return rest();
-      void runs.sign(id, { step: signoff.step, hash: signoff.hash, approve: true }).then((a) => {
+      void runs.sign(id, { step: signoff.step, hash: signoff.hash, approve: true, via: 'case' }).then((a) => {
         if (a.ok) return;
         // (something else writes into what is signed, and might for ever)
         signs = false;
@@ -267,7 +267,7 @@ export function nextStep(run: FlowRun): string {
     const asks = run.state === 'waiting' ? `${standingText(run)} ${signoff.text}` : run.reason && run.reason !== signoff.text ? `${run.reason} ${signoff.text}` : signoff.text;
     const why = signoff.why === 'stuck' ? signoff.shows.map((x) => `  ${x.title}: ${clip(x.markdown.replace(/\s+/g, ' ').trim(), 300)}`) : [];
     const leave = signoff.mayLeave ? [`To sign without what a program keeps writing: ${again} --approve ${signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}`] : [];
-    return [asks, ...why, ...(signoff.flowNow ? [signoff.flowNow] : []), `To go on: ${again} --approve`, ...leave, `To send it back: ${again} --send-back "what is wrong"`].join('\n');
+    return [asks, ...why, ...[signoff.flowNow, signoff.mayNot, signoff.twice].filter((x) => x !== undefined), ...(signoff.mayNot ? [] : [`To go on: ${again} --approve`, ...leave]), `To send it back: ${again} --send-back "what is wrong"`].join('\n');
   }
   if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.raise ? ` --limits ${shellWord(limitsTyped(run.raise))}` : ''}`;
   if (run.state === 'stopped') return standingText(run);

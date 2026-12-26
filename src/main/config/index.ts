@@ -16,6 +16,7 @@ export { agreeTo, belowPlugin, hasSettings, limitsOf, pluginLayer, type PluginVa
 export { namedModel, PRESETS, PROVIDER_TYPES, providerNameProblem, providerNames, validateProviderEntry } from './provider-presets';
 export { envChanges } from './env-changes';
 export { finishReset, keepsLog, resetNotices, setupReset } from './reset';
+export { ACCOUNT, accountsFor, type Signers } from './signers';
 export { SUBAGENT_LIMITS, subagentLimits, subagentMode } from './subagent-limits';
 export { worktreeSetupOf } from './worktree-setup';
 export { checkSetting, contentHash, type EnvOwner, SECRET_FIELDS, settableFields, SettingsLayer, settingsLayer, trustKey, userSettingsPath } from './settings';

@@ -33,6 +33,10 @@ export interface FlowStep {
   model?: string;
   /** kind person: who signs, in the file's words ("head of sales") */
   person?: string;
+  /** …and the accounts the file names for it, in brackets after that */
+  signers?: string[];
+  /** kind person: earlier signatures, whose account may not sign this one */
+  otherThan?: string[];
   /** kind command: the command line; it is approved when it exits with 0 */
   command?: string;
   /** Steps whose results it gets, whole. None written: the step before it. */
@@ -203,6 +207,12 @@ export interface FlowFiles {
   others?: FlowOthers[];
 }
 
+/** The accounts that may sign something, and who said so */
+export interface FlowMaySign {
+  who: string[];
+  by: 'organisation' | 'settings' | 'flow';
+}
+
 /** What a person is asked to sign: the run stands still, on disk, until they do */
 export interface FlowSignoff extends FlowFiles {
   step: string;
@@ -217,6 +227,10 @@ export interface FlowSignoff extends FlowFiles {
   uncovered?: string;
   /** Another version of its plugin is installed than the run goes by, or its flow's file has changed since: in a sentence. Part of what is signed */
   flowNow?: string;
+  /** The account the app runs in may not approve it: who has to, and why, in a sentence or two. It can still be sent back */
+  mayNot?: string;
+  /** That account gave an earlier signature of this run, as somebody else: in a sentence */
+  twice?: string;
   /** What changed after it was shown before, in a few words: "a.csv changed" */
   since?: string;
   /** Of all that is shown: a signature for anything else is refused, and changed files ask again */

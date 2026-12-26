@@ -3,7 +3,7 @@
 // user account. Pure.
 
 import { createHash } from 'node:crypto';
-import type { FlowLimits, FlowOthers, FlowRelease, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
+import type { FlowLimits, FlowMaySign, FlowOthers, FlowRelease, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
@@ -12,6 +12,7 @@ import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
 import { exitOf, shownFor, toldFiles } from './material';
 import { type Base, named, type Shown } from './signature';
+import { signedBy } from './signers';
 import { apply, replay, runOf, type RunState } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
@@ -116,7 +117,13 @@ export interface RecordAnswer {
   answer: 'approved' | 'sent back' | 'not answered';
   at?: string;
   by?: string;
-  via?: 'phone';
+  via?: 'phone' | 'case';
+  /** A signature: the accounts that might have given it, and who said so; 'any': nobody had said. Not there in a run from before this was written down */
+  may?: FlowMaySign | 'any';
+  /** Its step wants another account than the one that signed these */
+  otherThan?: string[];
+  /** Earlier signatures of this run that the same account gave */
+  sameAs?: string[];
   note?: string;
   /** Sent back: only these entries, from 1 */
   entries?: number[];
@@ -304,6 +311,10 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         if (last?.step !== e.step || last.answer !== 'not answered') break;
         if (e.others) last.others = e.others;
         if (!last.others?.length) delete last.others;
+        if (last.what === 'signature') {
+          const [before, { otherThan }] = [e.approve && e.by ? signedBy(state, e.step, e.by) : [], state.steps.get(e.step)!.step];
+          Object.assign(last, { ...(e.may ? { may: e.may } : {}), ...(otherThan ? { otherThan } : {}), ...(before.length ? { sameAs: before } : {}) });
+        }
         Object.assign(last, { answer: e.approve ? 'approved' : 'sent back', at: stamp(e.at), ...(e.by ? { by: e.by } : {}), ...(e.via ? { via: e.via } : {}), ...(e.note ? { note: e.note } : {}), ...(e.entries ? { entries: e.entries.map((n) => n + 1) } : {}) });
         break;
       }

@@ -22,13 +22,27 @@ const HOW = ['changed', 'new', 'deleted'];
 
 /**
  * Who sits here, as far as the app can tell: the name of the user account. Nobody proves more to it than that, and the
- * record says so.
+ * record says so. An account without a name (a container's) has its number: a variable that says who one is can say
+ * anything.
  */
 export function localUser(): string {
+  let name: string;
   try {
-    return os.userInfo().username;
+    name = os.userInfo().username;
   } catch {
-    return process.env.USER ?? '';
+    name = `uid ${process.getuid?.() ?? '?'}`;
+  }
+  return mapped() ? `${name}${MAPPED}` : name;
+}
+
+/** On Linux anybody can start a program as whatever account they like, in a user namespace of their own (`unshare`): the name is worth nothing there */
+export const MAPPED = ' (user namespace)';
+function mapped(): boolean {
+  if (process.platform !== 'linux') return false;
+  try {
+    return !/^\s*0\s+0\s+4294967295\s*$/.test(fs.readFileSync('/proc/self/uid_map', 'utf8'));
+  } catch {
+    return false;
   }
 }
 

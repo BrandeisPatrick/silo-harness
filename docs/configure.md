@@ -633,6 +633,8 @@ Without one, or when it cannot be used, the session's own model does it; Setting
 
 `flows.limits` (in your own file only; default `{ "usd": 5, "minutes": 60 }`): where a run of a [flow](flows.md#limits) stops and asks, for what its file leaves out; `tokens` too, if you want.
 
+`flows.signers` (in your own file only; default none): which accounts may sign as what in a flow, as `"flows": { "signers": { "finance director": ["mriedel"] } }`: the word the flow has after `person:`, and names as `id -un` prints them. `"*"` is for every other word ([who may sign](flows.md#who-may-sign)).
+
 `worktrees.setup` (a command, default none): runs in each new git worktree before the session's first message there, as `"worktrees": { "setup": "npm ci" }`. In a project's file it counts once you trust the file, which names it; `/worktree setup` wins over both files ([worktrees](reference.md#git-worktrees)).
 
 `timingLog` (on unless set to `false`; `SILO_TIMING=1` in the environment forces it on) appends each run's timing, numbers only, to `timing/timing.jsonl` in the app's data folder; `/timing` shows the last run's without it, and `/report` the whole session's from its history log. See [latency.md](latency.md).

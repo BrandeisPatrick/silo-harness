@@ -79,6 +79,7 @@
 - **Documents it writes.** It makes Word, Excel and PDF files, also from your own template, and changes a contract as tracked changes in your name. The card says how many places change, whether a file is replaced and whether it is open in Word ([details](docs/reference.md#word-excel-and-powerpoint)).
 - **What changed in a document.** The Diff pane compares the text of a Word, Excel or PowerPoint file, and Revert brings the file back ([details](docs/reference.md#undoing-changes)).
 - **Two skills for reports and numbers.** `/source-report` writes a report with a numbered list of its sources, and `/check-spreadsheet` looks for what is wrong in a workbook ([details](docs/skills.md#writing-a-good-skill)).
+- **Who may sign in a flow.** An organisation, you or the flow can name the accounts: `flows.signers`, or `person: finance director (mriedel)`. Anybody else sees the page without Approve, and who has to sign. `other than: Finance signs` wants another account than that step had, and where one account signs as two people, the page and the record say so ([details](docs/flows.md#who-may-sign)).
 
 ### Improved
 

@@ -28,7 +28,8 @@ function unsigned(flow: FlowInfo): string[] {
   });
 }
 
-const signer = (s: FlowStep): string => s.person || 'you';
+const signer = (s: FlowStep): string => `${s.person || 'you'}${s.signers ? ` (${s.signers.join(', ')})` : ''}`;
+const othersText = (s: FlowStep): string => (s.otherThan ? `not who signed ${and(s.otherThan)}` : 'also who signed before');
 const backText = (b: FlowStep['back']): string => (b ? `back to ${b.to}${b.max ? `, at most ${b.max} ${b.max === 1 ? 'time' : 'times'}` : ''}` : 'it goes nowhere');
 const getsText = (s: FlowStep): string => (s.gets ? and(s.gets) : 'the step before it');
 const givesText = (g: FlowStep['gives']): string => (!g ? 'its text' : 'list' in g ? `a list of ${g.list.join(', ')}` : `one of ${g.oneOf.join(', ')}`);
@@ -45,12 +46,13 @@ function signatures(was: FlowInfo, now: FlowInfo): string[] {
     else if (next.kind !== 'person') out.push(`"${old.name}" is no signature any more: ${stepLine(next, now).slice(next.name.length + 2)}`);
     else {
       if (signer(old) !== signer(next)) out.push(`"${next.name}": ${signer(next)} signs now, not ${signer(old)}`);
+      if (!same(old.otherThan, next.otherThan)) out.push(`"${next.name}" may be signed by ${othersText(next)} now; before: ${othersText(old)}`);
       if (!same(old.onlyIf, next.onlyIf)) out.push(`"${next.name}" is asked ${onlyText(next)} now; before: ${onlyText(old)}`);
       if (!same(old.gets, next.gets)) out.push(`"${next.name}" is shown ${getsText(next)} now; before: ${getsText(old)}`);
       if (!same(old.back, next.back)) out.push(`"${next.name}", sent back: ${backText(next.back)}; before: ${backText(old.back)}`);
     }
   }
-  for (const [name, next] of b) if (next.kind === 'person' && a.get(name)?.kind !== 'person') out.push(`A new signature: "${next.name}" (${signer(next)})${next.onlyIf ? `, ${onlyText(next)}` : ''}`);
+  for (const [name, next] of b) if (next.kind === 'person' && a.get(name)?.kind !== 'person') out.push(`A new signature: "${next.name}" (${signer(next)})${next.otherThan ? `, ${othersText(next)}` : ''}${next.onlyIf ? `, ${onlyText(next)}` : ''}`);
   const before = unsigned(was);
   const open = unsigned(now).filter((name) => !before.some((n) => key(n) === key(name)));
   if (open.length) out.push(`${and(open.map((n) => `"${n}"`))} ${open.length > 1 ? 'act' : 'acts'} outside, and no person signs before ${open.length > 1 ? 'them' : 'it'}`);

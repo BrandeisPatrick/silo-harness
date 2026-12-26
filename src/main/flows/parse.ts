@@ -3,12 +3,13 @@
 // once. Whoever starts a flow checks mayStart first.
 
 import type { FlowAccess, FlowAsk, FlowInfo, FlowLimits, FlowProblem, FlowStep, FlowStepKind } from '../../shared/flows';
+import { ACCOUNT } from '../config';
 import { didYouMean, type FmValue, isRecord, parseFrontmatter } from '../platform';
 
 export { didYouMean };
 
 const TOP_KEYS = ['name', 'description', 'limits', 'asks', 'copy', 'model'];
-const STEP_KEYS = ['agent', 'person', 'run', 'gets', 'gives', 'each', 'may', 'if not approved', 'only if', 'model'];
+const STEP_KEYS = ['agent', 'person', 'run', 'gets', 'gives', 'each', 'may', 'if not approved', 'only if', 'model', 'other than'];
 /** What a step may do, in the file's words */
 const MAY: Record<string, FlowAccess> = { look: 'look', 'run commands': 'commands', 'change files': 'files', 'act outside': 'outside' };
 /** Keys that say who does a step and what comes out of it: with ### steps under it, they belong there */
@@ -234,7 +235,8 @@ class Steps {
 
     const step: FlowStep = { name: p.name, line: p.line, kind, brief, may: kind === 'command' ? this.commandMay(p) : this.may(p, group) };
     if (kind === 'agent' && v('agent')) step.agent = v('agent');
-    if (kind === 'person') step.person = v('person');
+    if (kind === 'person') Object.assign(step, this.signs(p, at));
+    else if (p.set['other than']) bad(line('other than'), `"other than" goes with "person": it says who may not sign "${p.name}".`);
     if (kind === 'command') step.command = v('run');
     const model = v('model') ?? group?.set.model?.text;
     if (kind === 'agent' && model) step.model = model;
@@ -263,6 +265,22 @@ class Steps {
     this.words(p, step);
     if (p.kids.length) step.steps = p.kids.map((k) => this.step(k, at, p));
     return step;
+  }
+
+  /** "finance director (mriedel, jdoe)": what they sign as, and the accounts that may */
+  private signs(p: Part, at: number): Pick<FlowStep, 'person' | 'signers' | 'otherThan'> {
+    const { text, line } = p.set.person!;
+    const m = /^(.*?)\s*\(([^()]*)\)$/.exec(text);
+    const names = m ? [...new Set(m[2].split(',').map((n) => n.trim()).filter(Boolean))] : [];
+    const accounts = names.length > 0 && names.every((n) => ACCOUNT.test(n));
+    if (!accounts && /[(（]/.test(text)) this.bad(line, 'person: nobody is held to what stands in brackets here. Only names of accounts count there, such as "finance director (mriedel, jdoe)".', true);
+    const others = (p.set['other than']?.text ?? '')
+      .split(',')
+      .filter((n) => n.trim())
+      .map((n) => this.before(n, at, p.set['other than']!.line, 'other than'))
+      .filter((x): x is Part => x !== null);
+    for (const x of others) if (!x.set.person) this.bad(p.set['other than']!.line, `other than: nobody signs "${x.name}". Name an earlier step with "person:".`);
+    return { person: accounts ? m![1] || names.join(', ') : text, ...(accounts ? { signers: names } : {}), ...(others.length ? { otherThan: [...new Set(others.map((x) => x.name))] } : {}) };
   }
 
   private may(p: Part, group: Part | null): FlowAccess {

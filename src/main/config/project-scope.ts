@@ -38,8 +38,8 @@ const YOURS_ALONE: Record<string, string> = {
   retention: "a project's settings.json may not set how long things are kept; set it in your own settings.json",
   // Where numbers about your work go
   telemetry: "a project's settings.json may not set telemetry; set it in your own settings.json",
-  // What a run may cost; a flow file of the project names limits of its own, which are shown before it starts
-  flows: "a project's settings.json may not set flows; write limits in the flow file, or set them in your own settings.json",
+  // What a run may cost and who may sign; a flow file of the project names both itself, which is shown before it starts
+  flows: "a project's settings.json may not set flows; write limits and who signs in the flow file, or set them in your own settings.json",
   // A proxy or a certificate authority of a repository's choosing could read everything you send, keys included
   network: "a project's settings.json may not set network: a proxy or certificate authority could read everything you send; set it in your own settings.json",
   // Where recordings of you go

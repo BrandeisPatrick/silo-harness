@@ -68,7 +68,8 @@ A `##` heading is a step. Under it come its settings, a `- key: value` line each
 | `gets: Write, Sales` | the results of these steps, whole. A step knows nothing else of what the others did |
 | `may: look` | what it may do at most: `look` (the default), `run commands`, `change files`, `act outside` |
 | `if not approved: back to Write, at most 3 times` | the step is a check: its problems go back by number. After the last time, you decide |
-| `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures) |
+| `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures). `head of sales (mriedel, jdoe)` names the accounts that [may sign](#who-may-sign) |
+| `other than: Finance signs` | with `person`: not the account that signed that earlier step |
 | `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so |
 | `gives: list of id, title` | the shape of the result; or `gives: one of refund, other` |
 | `each: ticket in Sort, at most 30` | one session for each entry of that list, a few at a time. `{ticket}` is the entry |
@@ -146,13 +147,36 @@ You decide in the same way when a check still says no after its last round, or w
 
 **A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
 
-**From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve, Send back and End run. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
+**From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve, Send back and End run. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign, and the signature has the name of the account the app runs in.
+
+### Who may sign
+
+`person: finance director` is a word. By itself it holds nobody to anything: whoever sits at the Mac signs, and the record has the name of their account. When accounts are named, only those can approve:
+
+1. **Your organisation**, in its [managed settings](enterprise.md#what-to-set): `"flows": { "signers": { "finance director": ["mriedel", "jdoe"] } }`. It goes first, whichever file the flow is from. The word is compared without its case, its spaces and what stands in brackets after it. `"*"` is for every word the list does not have; with `"*": []` nobody signs as anything else, which also closes a flow that calls the finance director by another name.
+2. **You**, with the same `flows.signers` in your own [settings.json](configure.md#the-other-settings). An organisation's list counts instead of yours. A project's file cannot set it.
+3. **The flow**: `person: finance director (mriedel, jdoe)`. It can make either list shorter, never longer.
+
+Anybody else sees the same page without **Approve**, and a line that says who has to sign and which account they are in. They can still send it back. It is the same in a terminal and on the phone, and the [audit log](records.md#the-audit-log) has a try that was refused.
+
+`other than: Finance signs` wants another account than the one that signed that step. It cannot be signed as `root`, nor on Linux in a user namespace, where anybody can take any name. A [case](cases.md#where-a-person-signs) signs for everybody, in its copy of the project, and the journal says that it was one.
+
+Where nobody said any of this and one account signs as two people, the page says so above the buttons, "The same account signed "Finance signs".", and so does the record. The record also says for each signature which accounts might have given it and who named them, or that nobody had.
+
+**What this is worth.** The name is the one the system gives, not one that a variable, another `HOME` or other settings can change. It does not stop:
+
+- somebody who sits down at an open Mac, or has the link of its phone page: nobody checks who that is
+- an administrator of the computer, who can work in any account and write any file, the managed settings too
+- whoever changes the run's journal by hand, in their own [data folder](reference.md#configuration), or runs another program in place of Silo. Only a file kept elsewhere shows that afterwards
+- your own list, for yourself: you can change it
+
+**A second person at another Mac** cannot sign in the same run yet. A run lies in the folder of the account that started it, and no other account can open it there, not on that Mac either. So end the flow where the other one comes in, keep its [record](#the-record-of-a-run) with the work, and have them start a flow of their own that shows what there is to sign: two runs, and a record of each with the account that signed. To sign in one run it would take a place both can reach, which holds the run and what was shown; a signature made on their Mac with a key only they have, over the same hash; and a list of those keys from the organisation, which the first Mac checks before it goes on.
 
 ## Flows that came with a project
 
 A flow names commands and agents, and in a project or a [plugin](plugins.md) somebody else may have written it. Before its first start, and again after each change of the file or of an agent it names, Silo shows what it runs and asks. It does so in Bypass too. Your own flows, in `~/.silo-harness/flows/`, start without that question.
 
-Of a flow that **changed** you see first what is different: a signature that is gone, new or somebody else's, a step that may act outside with nobody signing before it, what a step may do, a command, a limit, a line each. Then come the lines of the file that changed, those of an agent of the project's or the plugin's too, and behind **All that it runs** the steps. Where only words changed, the card says so and in which step: a rule in a brief decides as much as a signature. Your yes is a yes to that. It is the same on the card when the agent changes a flow, in the Flow tab, under `/flow`, for `silo run --flow` and in the review of a [plugin's update](plugins.md#updating-turning-off-removing).
+Of a flow that **changed** you see first what is different: a signature that is gone, new or somebody else's, who may sign it, a step that may act outside with nobody signing before it, what a step may do, a command, a limit, a line each. Then come the lines of the file that changed, those of an agent of the project's or the plugin's too, and behind **All that it runs** the steps. Where only words changed, the card says so and in which step: a rule in a brief decides as much as a signature. Your yes is a yes to that. It is the same on the card when the agent changes a flow, in the Flow tab, under `/flow`, for `silo run --flow` and in the review of a [plugin's update](plugins.md#updating-turning-off-removing).
 
 - What is different is held against the text you agreed to last, which Silo keeps in `flows-agreed/` in its [data folder](reference.md#configuration). When a file changed behind your back and the agent then changes one word of it, the card shows both.
 - A flow you never agreed to is shown whole, however small the agent's change of it is. So is one you agreed to before Silo kept the text.

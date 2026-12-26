@@ -118,6 +118,8 @@ export interface RemoteSignoff extends RemoteWait, FlowFiles {
   shows: FlowSignoff['shows'];
   uncovered?: string;
   flowNow?: string;
+  mayNot?: string;
+  twice?: string;
   since?: string;
   cut?: true;
 }
@@ -156,5 +158,5 @@ export function remoteSignoff(run: FlowRun, s: FlowSignoff): RemoteSignoff {
   };
   const text = fit(s.text);
   const shows = s.shows.map((x) => ({ title: x.title, markdown: fit(x.markdown) }));
-  return { ...remoteWait(run, s), person: s.person, text, shows, ...toldFiles(s), ...(s.uncovered ? { uncovered: s.uncovered } : {}), ...(s.flowNow ? { flowNow: s.flowNow } : {}), ...(s.since ? { since: s.since } : {}), ...(short ? { cut: true } : {}) };
+  return { ...remoteWait(run, s), person: s.person, text, shows, ...toldFiles(s), ...(s.uncovered ? { uncovered: s.uncovered } : {}), ...(s.flowNow ? { flowNow: s.flowNow } : {}), ...(s.mayNot ? { mayNot: s.mayNot } : {}), ...(s.twice ? { twice: s.twice } : {}), ...(s.since ? { since: s.since } : {}), ...(short ? { cut: true } : {}) };
 }
