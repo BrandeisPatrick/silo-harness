@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
 import { errorMessage, type ToolCall } from '../providers';
-import { localPart, projectFolder, refusalIn } from '../platform';
+import { localPart, notRun, projectFolder, refusalIn, wasNotRun } from '../platform';
 import { policy } from '../config';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
@@ -13,7 +13,7 @@ import { offBy, refusedByRule, toolOff } from './tools-off';
 import { byHook, type Decisions } from './decided';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
-import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
+import { plainReason, TIMED_OUT } from './approval-keys';
 import type { Allowed } from './approvals';
 import { type DecisionHost, hookCall, permissionHooks } from './decision-hooks';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
@@ -242,7 +242,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     // An organisation that asks, by a rule or a hook, wants the user's own answer: no hook's yes stands for it
     const theirs = (pre?.permission === 'ask' && pre.permissionBy === 'managed') || askedByManaged(host, name, args, localPart(ctx.cwd));
     const answer = await host.inLane(async (): Promise<ApprovalResult> => {
-      if (ctx.signal?.aborted) return { ok: false, message: INTERRUPTED };
+      if (ctx.signal?.aborted) return { ok: false, message: notRun(ctx.signal) };
       const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
       allowed = said ? true : byRule ? 'rule' : 'card';
       return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id);
@@ -323,7 +323,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
 
     // PostToolUse / PostToolUseFailure: what they say reaches the model with the result.
     const extra: string[] = hookContext.length ? [`${HOOK_NOTE_PREFIX}context: PreToolUse]\n${hookContext.join('\n\n')}`] : [];
-    const interrupted = result.content.startsWith('Tool call was interrupted') || !!ctx.signal?.aborted;
+    const interrupted = wasNotRun(result.content) || !!ctx.signal?.aborted;
     const outcome: Outcome = host.outcomeOf(ok, interrupted, result.content, timing);
     const postAt = performance.now();
     const after = seen();
@@ -368,9 +368,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {
     host.decisions.take(call.id);
-    unrun(INTERRUPTED, { ok: false, by: 'stop' }, 'skipped');
+    const content = notRun(ctx.signal);
+    unrun(content, { ok: false, by: 'stop' }, 'skipped');
     timing?.done('stopped');
-    return { content: INTERRUPTED };
+    return { content };
   };
   return { args, finish, skip };
 }

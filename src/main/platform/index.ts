@@ -24,7 +24,7 @@ export { hideKnown, remember, scrub } from './secrets';
 export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, noteSettingsEnv, otherSpaceFolders, otherSpaces, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, settingsEnv, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
 export { noteRunning, runningIn } from './space-running';
 export { type AllowedSite, isThisMac, parseSite, siteFor, sitesOf } from './sites';
-export { appClosed, stoppedBy } from './stopped';
+export { appClosed, CLOSED_ON, notAnswered, notRun, stoppedBy, wasNotRun } from './stopped';
 export { allCrlf, asCrlf, BOM, decodeText, encodeText, isBinary, type TextEncoding } from './text-file';
 export { trashCopy, trashItem, trashStandIn } from './trash';
 export { projectFolder, worktreeOf, type WorktreePath, WORKTREES_DIR } from './worktree-path';

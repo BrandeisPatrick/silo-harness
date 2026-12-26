@@ -15,6 +15,8 @@ export interface ActivityCall {
   url?: string;
   /** A denied call did not happen: it is left out of the words and counted on its own */
   denied?: boolean;
+  /** It never ran (the run was stopped or the app closed before the user answered): left out like a denied one */
+  notRun?: boolean;
   /** It was tried and failed (a command that exited non-zero) */
   failed?: boolean;
   /** The lines an edit or a write added and removed */
@@ -123,6 +125,8 @@ export interface ActivityWords {
   phrases: string[];
   /** Calls that were denied */
   denied: number;
+  /** Calls that never ran */
+  notRun: number;
 }
 
 /** The present form of each phrase's leading verb: "ran a command" → "running a command" */
@@ -155,6 +159,7 @@ export function activityWords(input: (ActivityCall | string)[], opts: ActivityOp
   const calls = input.map((c) => (typeof c === 'string' ? { name: c } : c));
   const kinds = new Map<string, { kind: Kind; n: number; targets: Set<string> }>();
   let denied = 0;
+  const notRun = calls.filter((c) => c.notRun && !c.denied);
   /** The kinds of the denied calls, to name them when nothing else happened */
   const deniedKeys = new Set<string>();
   for (const c of calls) {
@@ -164,6 +169,7 @@ export function activityWords(input: (ActivityCall | string)[], opts: ActivityOp
       deniedKeys.add(k.startsWith('mcp:') ? k : DENIED[k] ? k : 'other');
       continue;
     }
+    if (c.notRun) continue;
     const kind = kindOf(c);
     let k = kinds.get(kind.key);
     if (!k) kinds.set(kind.key, (k = { kind, n: 0, targets: new Set() }));
@@ -175,10 +181,10 @@ export function activityWords(input: (ActivityCall | string)[], opts: ActivityOp
   }
   const phrases = [...kinds.values()].map(({ kind, n }) => (n === 1 ? kind.one : kind.many(n))).map((ph) => (present ? presentPhrase(ph) : ph));
   let text: string;
-  if (!phrases.length) text = denied ? `denied ${deniedNoun(deniedKeys, denied)}` : '';
+  if (!phrases.length) text = denied ? `denied ${deniedNoun(deniedKeys, denied)}` : notRun.length ? countOf(notRun, 'not run') : '';
   else if (phrases.length <= MAX_KINDS) text = phrases.join(', ');
   else text = `${phrases.slice(0, MAX_KINDS - 1).join(', ')} and ${phrases.length - (MAX_KINDS - 1)} more`;
-  return { text: text.charAt(0).toUpperCase() + text.slice(1), phrases, denied: phrases.length ? denied : 0 };
+  return { text: text.charAt(0).toUpperCase() + text.slice(1), phrases, denied: phrases.length ? denied : 0, notRun: phrases.length || denied ? notRun.length : 0 };
 }
 
 /** "a command", "2 edits", "a call to figma"; "N calls" when the denied calls were of different kinds */
@@ -226,7 +232,7 @@ export interface ChangedFile {
 export function changedFiles(calls: readonly ActivityCall[]): ChangedFile[] {
   const files = new Map<string, ChangedFile>();
   for (const c of calls) {
-    if (!CHANGES.has(c.name) || !c.path || c.denied || c.failed) continue;
+    if (!CHANGES.has(c.name) || !c.path || c.denied || c.notRun || c.failed) continue;
     const f = files.get(c.path) ?? { path: c.path, created: c.created === true, added: 0, removed: 0 };
     f.added += c.added ?? 0;
     f.removed += c.removed ?? 0;
@@ -235,8 +241,8 @@ export function changedFiles(calls: readonly ActivityCall[]): ChangedFile[] {
   return [...files.values()];
 }
 
-/** "2 commands failed", "1 edit denied"; calls of different kinds are "calls" */
-function countOf(calls: readonly ActivityCall[], what: 'failed' | 'denied'): string {
+/** "2 commands failed", "1 edit denied", "1 command not run"; calls of different kinds are "calls" */
+function countOf(calls: readonly ActivityCall[], what: 'failed' | 'denied' | 'not run'): string {
   const keys = new Set(calls.map((c) => (CHANGES.has(c.name) ? 'edit_file' : kindOf(c).key)));
   const only = keys.size === 1 ? [...keys][0] : '';
   const noun = only.startsWith('mcp:') ? undefined : (DENIED[only] ?? { read_file: ['a read', 'reads'], search: ['a search', 'searches'], page: ['a page', 'pages'] }[only]);
@@ -263,9 +269,11 @@ export function turnPhrases(calls: readonly ActivityCall[]): string[] {
   }
   const failed = calls.filter((c) => c.failed && !c.denied);
   const denied = calls.filter((c) => c.denied);
+  const notRun = calls.filter((c) => c.notRun && !c.denied);
   if (failed.length) out.push(countOf(failed, 'failed'));
   if (denied.length) out.push(countOf(denied, 'denied'));
-  const rest = calls.filter((c) => !c.failed && !c.denied && !(CHANGES.has(c.name) && c.path));
+  if (notRun.length) out.push(countOf(notRun, 'not run'));
+  const rest = calls.filter((c) => !c.failed && !c.denied && !c.notRun && !(CHANGES.has(c.name) && c.path));
   const weight = (c: ActivityCall): number => {
     const { key } = kindOf(c);
     return key === 'command' ? 0 : LOOKS.has(key) ? 2 : 1;

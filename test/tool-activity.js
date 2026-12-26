@@ -101,6 +101,11 @@ const { check, done } = require('./support/check.js');
   check('files of one kind keep their verb', turn([edit('a', 1, 0), edit('b', 1, 1)]).join() === 'edited 2 files +2 −1');
   check('failures of different kinds are calls; a failed or denied edit changed nothing', turn([{ name: 'bash', failed: true }, edit('a', 0, 0, { failed: true }), edit('b', 0, 0, { denied: true })]).join() === '2 calls failed,1 edit denied', turn([{ name: 'bash', failed: true }, edit('a', 0, 0, { failed: true }), edit('b', 0, 0, { denied: true })]));
 
+  // ---------- What never ran is not told as run ----------
+  const never = { name: 'bash', notRun: true };
+  check('a call that never ran is left out of what was done, and counted', say([never]) === '1 command not run' && say([never, never]) === '2 commands not run' && say(['bash', never]) === 'Ran a command' && activityWords(['bash', never]).notRun === 1, [say([never]), activityWords(['bash', never])]);
+  check('… in the finished turn too, an edit as well', turn(['read_file', never, edit('a.ts', 0, 0, { notRun: true })]).join() === '2 calls not run,read a file' && turn([edit('a.ts', 0, 0, { notRun: true })]).join() === '1 edit not run', turn(['read_file', never]));
+
   // ---------- The present tense: the heading of a live run's opened list ----------
   const now = (calls) => groupSummary(calls, { tense: 'present' });
   check('present: one command', now(['bash']) === 'Running a command', now(['bash']));

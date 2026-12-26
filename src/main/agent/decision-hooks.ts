@@ -8,9 +8,9 @@ import type { AgentEvent, AppConfig, PermissionMode, SessionGoal } from '../../s
 import type { HookEvent } from '../../shared/hooks';
 import type { McpTools } from '../mcp';
 import { claudeToolInput, claudeToolName, type HookEngine, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
-import { localPart } from '../platform';
+import { localPart, notRun } from '../platform';
 import type { ApprovalResult } from '../tools';
-import { INTERRUPTED, plainReason } from './approval-keys';
+import { plainReason } from './approval-keys';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { byHook, type Decisions } from './decided';
@@ -57,7 +57,7 @@ export async function permissionHooks(host: DecisionHost, call: { name: string; 
   host.emit({ type: 'hook_status', text: `Asking a hook about ${call.name}…` });
   const out = await host.fireHook('PermissionRequest', { ...fields, silo_card: card }, { ...opts, signal });
   host.emit({ type: 'hook_status', text: null });
-  if (signal?.aborted) return { ok: false, message: INTERRUPTED };
+  if (signal?.aborted) return { ok: false, message: notRun(signal) };
   if (out?.block || out?.permission === 'deny') {
     const why = whyNot(out);
     host.decisions.note(call.id, byHook(false, out));

@@ -38,9 +38,6 @@ export function browserFacts(detail: string, b: BrowserApproval): BrowserFacts {
   };
 }
 
-/** What a call stopped while it waited gets back. */
-export const INTERRUPTED = 'Tool call was interrupted before it produced a result.';
-
 /** A shell result that ran out of time (tools/shell.ts), for a timing record's outcome. */
 export const TIMED_OUT = /killed \(timeout after \d+ ms\)/;
 

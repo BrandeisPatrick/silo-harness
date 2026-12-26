@@ -35,7 +35,7 @@ import type { AnsweredFrom } from '../../shared/records';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
 import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
-import { onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
+import { notRun, onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
@@ -943,7 +943,7 @@ export class Agent {
         this.stopTurnClock();
         this.currentTurn = this.callContext = null;
         this.shownArgs.clear();
-        this.repairTail();
+        this.repairTail(reason === 'error' ? undefined : notRun(signal)); // (the calls that began have all ended: schedule.ts)
         // Stopped while the model wrote: the text the user has read stays, and the model reads why it ends there
         const cut = signal.aborted ? this.thoughts.cut() : null;
         if (cut) for (const m of [cut, { role: 'user', content: STOPPED_NOTE } as const]) this.store.append(this.session, m);
@@ -1263,9 +1263,9 @@ export class Agent {
 
   /**
    * Make sure every tool call of the last assistant turn has a tool result, so the next request is well-formed.
-   * A stop between two calls of the same turn leaves the later ones unanswered.
+   * A stop between two calls of the same turn leaves the later ones unanswered: `why` says that they never began.
    */
-  private repairTail(): void {
+  private repairTail(why = 'Tool call was interrupted before it produced a result.'): void {
     const msgs = this.session.messages;
     let i = msgs.length - 1;
     while (i >= 0 && msgs[i].role !== 'assistant') i--;
@@ -1273,7 +1273,7 @@ export class Agent {
     if (!last || last.role !== 'assistant' || !last.tool_calls?.length) return;
     const answered = new Set(msgs.slice(i + 1).flatMap((m) => (m.role === 'tool' ? [m.tool_call_id] : [])));
     for (const call of last.tool_calls) {
-      if (!answered.has(call.id)) this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: 'Tool call was interrupted before it produced a result.' });
+      if (!answered.has(call.id)) this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: why });
     }
   }
 

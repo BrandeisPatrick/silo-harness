@@ -747,7 +747,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .tool-meta:empty { display: none; }
 /* Auto mode's safety check of the call is running (check_status): said quietly beside the command, which has not run yet */
 .tool-check { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
-.tool.denied .tool-verb { text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
+:is(.tool.denied, .tool.not-run) .tool-verb { text-decoration: line-through; text-decoration-color: color-mix(in srgb, currentColor 50%, transparent); }
 .meta-err { color: var(--danger); }
 .git-add { color: var(--git-add); }
 .git-del { color: var(--git-del); }

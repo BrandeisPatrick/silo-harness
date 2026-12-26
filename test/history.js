@@ -9,7 +9,7 @@ const { createHistory, RECOVERED_NOTICE } = require(path.join(projectDir, 'dist/
 const { replayConversation, missingToolResults, INTERRUPTED_RESULT } = require(path.join(projectDir, 'dist/main/history/replay.js'));
 const { parseLog, HistoryLog } = require(path.join(projectDir, 'dist/main/history/log.js'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
-const { rewindSession } = require(path.join(projectDir, 'dist/main/sessions'));
+const { rewindSession, toTranscript } = require(path.join(projectDir, 'dist/main/sessions'));
 const { startMock } = require('./support/mock-model.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
@@ -474,6 +474,42 @@ const DAY = 24 * 60 * 60 * 1000;
   choice = () => null;
   check('6: a cancelled export returns null', (await h.app.invokeRpc('history.export', [X, 'markdown'])) === null);
   close(h);
+
+  // ---- 6b: what never ran is told so: the app closed, or the run was stopped, while a card or a question was open ----
+  {
+    const ud = path.join(tmp, 'ud-open-card');
+    let o = open(ud);
+    const id = o.rt.foregroundId();
+    const results = (x) => x.store.get(id).messages.filter((m) => m.role === 'tool').map((m) => m.content);
+    state.replies.push({ content: '', toolCalls: [call('bash', { command: 'touch one.txt' }), call('bash', { command: 'touch two.txt' })] });
+    o.rt.send(id, 'two commands');
+    await waitFor(() => o.rt.live(id).approvals.length === 1, 5000, 'the card');
+    // The app goes: a copy of its folder is what the next start finds
+    fs.cpSync(ud, `${ud}-crash`, { recursive: true });
+    const c = open(`${ud}-crash`);
+    check('6b: the app closed while a card was open: the model reads that it did not run, and why', same(results(c), ['Not run. The app closed before you answered.', 'Not run. The app closed first.']), results(c));
+    const rows = toTranscript(c.store.get(id)).filter((i) => i.role === 'tool');
+    check('6b: … and neither row is done', rows.length === 2 && rows.every((r) => r.ok === false), rows);
+    check('6b: … the log still replays to the session', same(replayConversation(recordsOf(c, id)).messages, c.store.get(id).messages));
+    close(c);
+    o.rt.stop(id);
+    await waitFor(() => !o.rt.isRunning(id), 5000, 'the stop');
+    check('6b: stopped instead: neither ran', same(results(o), ['Not run. The run was stopped first.', 'Not run. The run was stopped first.']) && !fs.existsSync(path.join(project, 'one.txt')), results(o));
+    const ends = o.sent.filter(([, ev]) => ev?.type === 'tool_end').map(([, ev]) => [ev.ok, ev.halted]);
+    check('6b: … and the call says so as it ends', same(ends, [[false, 'skipped']]), ends);
+
+    state.replies.push({ content: '', toolCalls: [call('ask_user', { questions: [{ question: 'Which one?', header: 'One', options: [{ label: 'A', description: 'a' }, { label: 'B', description: 'b' }], multiSelect: false }] })] });
+    o.rt.send(id, 'ask me');
+    await waitFor(() => (o.rt.live(id).questions ?? []).length === 1, 5000, 'the question');
+    fs.cpSync(ud, `${ud}-question`, { recursive: true });
+    const asked = open(`${ud}-question`);
+    check('6b: a question that was open was not answered', results(asked).at(-1) === 'Not answered. The app closed first.', results(asked));
+    close(asked);
+    o.rt.stop(id);
+    await waitFor(() => !o.rt.isRunning(id), 5000, 'the stop');
+    check('6b: … nor was it when the run was stopped', results(o).at(-1) === 'Not answered. The run was stopped first.', results(o));
+    close(o);
+  }
 
   // ---- 7: the log is the user's alone (mode 600): a new one is made so, an older one is brought to it ----
   {

@@ -44,7 +44,7 @@ function callsOf(nodes: HTMLElement[]): ActivityCall[] {
   });
   return rows
     .filter((r) => !r.hidden && r.dataset.tool)
-    .map((r) => ({ name: r.dataset.tool!, path: r.dataset.path, url: r.dataset.url, created: r.dataset.created === 'true', denied: r.classList.contains('denied'), failed: r.dataset.outcome === 'failed', added: Number(r.dataset.added) || 0, removed: Number(r.dataset.removed) || 0, server: r.dataset.server }));
+    .map((r) => ({ name: r.dataset.tool!, path: r.dataset.path, url: r.dataset.url, created: r.dataset.created === 'true', denied: r.classList.contains('denied'), notRun: r.dataset.outcome === 'not-run', failed: r.dataset.outcome === 'failed', added: Number(r.dataset.added) || 0, removed: Number(r.dataset.removed) || 0, server: r.dataset.server }));
 }
 
 export function createTurnFold({ messages: messagesEl, config, changes }: TurnFoldDeps) {

@@ -44,9 +44,9 @@ export interface ToolCard {
   running: boolean;
   /**
    * How the call ended, for a folded run's summary: failed (an error, or a command that exited non-zero), denied (the
-   * user or the mode said no), interrupted (the run ended first)
+   * user or the mode said no), not-run (it never began), interrupted (the run ended first)
    */
-  outcome: 'running' | 'ok' | 'failed' | 'denied' | 'interrupted';
+  outcome: 'running' | 'ok' | 'failed' | 'denied' | 'not-run' | 'interrupted';
   /** Lines a write or an edit added and removed, once it went through */
   diff?: { added: number; removed: number };
   /** An MCP call that failed because its server needs sign-in or is down */
@@ -320,10 +320,17 @@ function deniedResult(r: string): boolean {
   return /^Not permitted/.test(r) || isDeniedResult(r) || hookDenied(r);
 }
 
+/** The call never ran: the run was stopped, or the app closed, before its card was answered or its turn came (FAILED_RESULT in src/main/sessions) */
+function notRunResult(r: string): boolean {
+  return /^Not run[.:]/.test(r);
+}
+
 /** A refusal (the user or a hook denied it, or the mode does not allow it) is not a failure; a command that exited non-zero is. */
 function callOutcome(name: string, res: ToolResult): ToolCard['outcome'] {
   const r = res.result;
   if (deniedResult(r)) return 'denied';
+  if (!res.ok && notRunResult(r)) return 'not-run';
+  if (!res.ok && /^Tool call was interrupted/.test(r)) return 'interrupted';
   if (!res.ok) return 'failed';
   if (name === 'bash') {
     const code = bashParts(r).code;
@@ -340,6 +347,8 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
   const r = res.result;
   const agent = res.ok ? agentToolMeta(name, a, r) : null;
   if (deniedResult(r)) parts.push('<span>denied</span>');
+  else if (!res.ok && notRunResult(r)) parts.push('<span>not run</span>');
+  else if (callOutcome(name, res) === 'interrupted' && !res.ok) parts.push('<span>interrupted</span>');
   else if (!res.ok) parts.push('<span class="meta-err">error</span>');
   else if (agent) parts.push(agent.err ? `<span class="meta-err">${escapeHtml(agent.text)}</span>` : escapeHtml(agent.text));
   else {
@@ -541,7 +550,8 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       }
       // Refused is not failed: the row keeps its own icon, says "denied" and stays closed
       const denied = deniedResult(res.result);
-      const failed = !res.ok && !denied;
+      const notRun = !res.ok && !denied && notRunResult(res.result);
+      const failed = !res.ok && !denied && !notRun;
       const status = el.querySelector<HTMLElement>('.tool-status')!;
       status.className = `tool-status ${failed ? 'err' : 'ok'}`;
       if (failed) status.innerHTML = icon('circle-alert');
@@ -560,8 +570,9 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         card.created = !isEdit(name) && /^Created\b/.test(res.result);
         if (card.created) el.dataset.created = 'true';
       }
-      if (failed || denied) {
+      if (failed || denied || notRun) {
         el.classList.toggle('denied', denied);
+        el.classList.toggle('not-run', notRun);
         // The row already says "Denied" (its approval's answer): the words written for the model would only repeat it
         // An MCP call that failed because of its server: one line with what fixes it (the model's text follows as is)
         const problem = failed && mcpCall ? mcpProblem(res.result) : null;
@@ -572,7 +583,7 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
           if (names) names.after(mcpProblemLine(problem));
           else body.prepend(mcpProblemLine(problem));
         }
-        if (!(denied && decided && !decided.ok && /Not permitted: the user denied/.test(res.result))) body.appendChild(outBlock(clip(stripCwd(res.result)), denied ? 'note' : 'error'));
+        if (!(denied && decided && !decided.ok && /Not permitted: the user denied/.test(res.result))) body.appendChild(outBlock(clip(stripCwd(res.result)), failed ? 'error' : 'note'));
         if (failed) el.open = true;
       } else if (name === 'read_file' && documentRead(res.result) !== null) {
         body.appendChild(outBlock(clip(res.result.replace(/^\[[^\n]*\n/, ''))));
