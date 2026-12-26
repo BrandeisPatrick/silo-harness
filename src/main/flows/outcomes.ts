@@ -17,6 +17,12 @@ export interface StepOutcome {
   sessions: string[];
 }
 
+/** Where the run waits for a person to sign, and the steps after it; null: it does not */
+export function waitsAt(root: string, run: string): { step: string; after: string[] } | null {
+  const state = replay(readJournal(path.join(root, run)));
+  return state?.ask?.why === 'sign' ? { step: state.ask.step, after: state.flow.steps.slice(state.at + 1).map((s) => s.name) } : null;
+}
+
 export function outcomesOf(root: string, run: string): StepOutcome[] {
   const state = replay(readJournal(path.join(root, run)));
   const outsOf = (s: StepState): Out[] => (s.phase === 'skipped' ? [] : s.units.flatMap((u) => (u.out ? [u.out] : [])));

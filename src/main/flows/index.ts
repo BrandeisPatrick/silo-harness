@@ -5,7 +5,7 @@ export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
 export { ownFlows } from './files';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
 export { commandRuns } from './kept';
-export { outcomesOf, type StepOutcome } from './outcomes';
+export { outcomesOf, type StepOutcome, waitsAt } from './outcomes';
 export { CHANGED, changedOf } from './signature';
 export { toldFiles } from './material';
 export { commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './unattended';

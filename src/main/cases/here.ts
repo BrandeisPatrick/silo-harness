@@ -107,6 +107,22 @@ export function whyNever(flow: FlowInfo, name: string, expected: CaseValue): str
   return `The step "${step.name}" gives a text and no word that can be expected. Use contains, or let the step give one of a few words (gives: one of …).`;
 }
 
+/** What is wrong with the case for this flow, each with the setting it is in, and a name under it; and the answers it starts with */
+export function fitsFlow(flow: FlowInfo, c: CaseInfo): { answers: Record<string, string>; wrong: { text: string; key: string; name?: string }[] } {
+  const wrong: { text: string; key: string; name?: string }[] = [];
+  const given = flowAnswers(flow, c);
+  const answers = 'answers' in given ? given.answers : {};
+  if ('problem' in given) wrong.push({ text: given.problem, key: given.at });
+  const signs = flow.steps.findIndex((s) => s.kind === 'person' && !s.onlyIf);
+  if (c.sign && !flow.steps.some((s) => s.kind === 'person')) wrong.push({ text: `The flow "${flow.name}" has no step that a person signs.`, key: 'sign' });
+  for (const [name, v] of Object.entries(c.expect ?? {})) {
+    const at = flow.steps.findIndex((s) => stepsOf([s]).some((x) => sameName(x.name, name)));
+    const text = signs >= 0 && at > signs && !c.sign ? `The step "${name}" comes after "${flow.steps[signs].name}", which a person signs, and there the case ends. With sign: approve it goes on.` : whyNever(flow, name, v);
+    if (text) wrong.push({ text, key: 'expect', name });
+  }
+  return { answers, wrong };
+}
+
 const typeOf = (v: CaseValue): Record<string, unknown> => (Array.isArray(v) ? { type: 'array', ...(v.length ? { items: typeOf(v[0]) } : {}) } : { type: yesOrNo(v) === null ? typeof v : 'boolean' });
 
 /** The shape a plain run answers in, when the case expects fields and has no schema of its own: the names, never the values */
@@ -128,15 +144,11 @@ export function readyCase(app: App, cwd: string, file: CaseFile, cfg: AppConfig)
     const flow = flows?.named(cwd, c.flow) ?? list.find((f) => sameName(f.name, c.flow!));
     if (!flow) bad(`There is no flow "${c.flow}" here.${didYouMean(c.flow, list.map((f) => f.name)) || (list.length ? ` There are: ${listed(list.map((f) => f.name))}.` : '')}`, 'flow');
     else {
-      const given = flowAnswers(flow, c);
-      if ('problem' in given) bad(given.problem, given.at);
-      const answers = 'answers' in given ? given.answers : {};
+      const { answers, wrong } = fitsFlow(flow, c);
       const looked = flows!.look({ name: flow.name, cwd, answers });
-      if ('answers' in given && looked.error) bad(looked.error, Object.keys(c.answers).length ? 'answers' : 'flow');
-      for (const [name, v] of Object.entries(c.expect ?? {})) {
-        const why = whyNever(flow, name, v);
-        if (why) bad(why, 'expect', name);
-      }
+      const strange = Object.keys(c.answers).find((k) => !flow.asks.some((a) => a.name === k));
+      if (looked.error && !wrong.some((w) => w.key !== 'expect' && w.key !== 'sign')) bad(looked.error, Object.keys(c.answers).length ? 'answers' : 'flow', strange);
+      for (const w of wrong) bad(w.text, w.key, w.name);
       if (looked.agree) asks.flow = { name: flow.name, runs: looked.runs, how: looked.agree };
       work.flow = { name: flow.name, answers };
     }

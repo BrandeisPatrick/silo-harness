@@ -56,6 +56,8 @@ export interface RunHost {
   ready(app: AppHost): void;
   /** Its MCP servers are there or not, and the work begins. Throws an Error when it must not. */
   begin(app: AppHost): void;
+  /** A flow goes on past what a person has to sign, which this one approves: "the case claim-1042 (sign: approve)" */
+  signs?: string;
 }
 
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
@@ -569,7 +571,7 @@ export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.tes
 export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => void = () => {}, signal?: AbortSignal, host?: RunHost): Promise<SiloFlowResult> {
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
   // (looked at before a project's env block is in force)
-  const who = commandUser();
+  const who = host?.signs ?? commandUser();
   if (o.sign && agentSession()) throw new SiloRunError('A person signs. Run this in a terminal of your own.', true);
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
@@ -657,6 +659,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       cwd,
       mode,
       start,
+      ...(host?.signs ? { signs: true } : {}),
       ...(o.resume ? { resume: { sign: o.sign, limits: o.limits } } : {}),
       begun,
       step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),

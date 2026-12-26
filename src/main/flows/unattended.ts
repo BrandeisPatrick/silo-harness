@@ -121,6 +121,8 @@ export interface Drive {
   id: string;
   cwd: string;
   start?: { file: FlowFile; answers: Record<string, string> };
+  /** What a person has to sign is approved as it comes, and the run goes on: a case that says so (docs/cases.md) */
+  signs?: boolean;
   resume?: { sign?: { approve: boolean; note?: string; leaveOut?: string[] }; limits?: string };
   /** The permission mode of the run; one that is resumed goes on in it */
   mode: PermissionMode;
@@ -143,6 +145,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
   // What a step was like when it was last told of; what was cut off is told of again
   const seen = new Map((stood ? runOf(stood).steps : []).filter((s) => s.state !== 'running' && s.state !== 'todo').map((s) => [s.step, `${s.state} ${s.round}`]));
   let begun = false;
+  let { signs } = d;
   const begin = (): void => {
     if (!begun) d.begun();
     begun = true;
@@ -162,7 +165,18 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
         if (s.state !== 'todo') d.step(s);
       }
     }),
-    runs.onRest((r) => r.id === id && rest()),
+    runs.onRest((r) => {
+      if (r.id !== id) return;
+      const { state, signoff } = r.run();
+      if (!signs || state !== 'waiting' || !signoff) return rest();
+      void runs.sign(id, { step: signoff.step, hash: signoff.hash, approve: true }).then((a) => {
+        if (a.ok) return;
+        // (something else writes into what is signed, and might for ever)
+        signs = false;
+        d.notice(a.error ?? '');
+        rest();
+      });
+    }),
   ];
   try {
     if (d.start) {

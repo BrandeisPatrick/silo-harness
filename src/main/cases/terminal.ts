@@ -73,7 +73,7 @@ export function hooksLine(r: CasesResult): string {
   return out.length ? `Hooks that did not run, since they call or send to somebody: ${out.join(', ')}.` : '';
 }
 
-/** Why its tries did not pass, and what was switched off, also when they did: it passed without having done that */
+/** Why its tries did not pass; and where they ended and what was switched off, also when they did: it passed without having done that */
 function outcomeLines(o: CaseOutcome, column: string | undefined): string[] {
   const good = o.tries.filter((t) => t.state === 'passed').length;
   const state = stateOf(o);
@@ -81,8 +81,9 @@ function outcomeLines(o: CaseOutcome, column: string | undefined): string[] {
   // (each reason once, with how often)
   const whys = new Map<string, number>();
   for (const t of o.tries) if (t.state !== 'passed') whys.set(t.why ?? '', (whys.get(t.why ?? '') ?? 0) + 1);
+  const ended = new Set(o.tries.flatMap((t) => (t.ended ? [`  ${t.ended}`] : [])));
   // (the arguments of a server's tool are for the report)
-  return [head, ...[...whys].map(([why, n]) => `  ${n > 1 ? `${n} times: ` : ''}${why}`), ...new Set(switchedOff(o).map((x) => `  Switched off: ${x.tool}${x.what && !x.tool.startsWith('mcp__') ? ` ${x.what}` : ''}`))];
+  return [head, ...[...whys].map(([why, n]) => `  ${n > 1 ? `${n} times: ` : ''}${why}`), ...ended, ...new Set(switchedOff(o).map((x) => `  Switched off: ${x.tool}${x.what && !x.tool.startsWith('mcp__') ? ` ${x.what}` : ''}`))];
 }
 
 export function brokenLines(r: Pick<CasesResult, 'broken'>): string[] {
@@ -105,7 +106,7 @@ export function resultText(r: CasesResult, dir: string): string {
       out.push(`${pad(c.name, wide)}${cells.join('')}${t.some + t.failed ? `   ${t.critical ? `${t.critical} critical` : '(not critical)'}` : ''}`);
     });
   }
-  const told = r.columns.flatMap((c) => c.outcomes.filter((o) => stateOf(o) !== 'passed' || switchedOff(o).length).map((o) => ({ o, lines: outcomeLines(o, r.columns.length > 1 ? c.name : undefined) })));
+  const told = r.columns.flatMap((c) => c.outcomes.filter((o) => stateOf(o) !== 'passed' || switchedOff(o).length || o.tries.some((t) => t.ended)).map((o) => ({ o, lines: outcomeLines(o, r.columns.length > 1 ? c.name : undefined) })));
   for (const passed of [false, true]) for (const { o, lines } of told) if ((stateOf(o) === 'passed') === passed) out.push('', ...lines);
   const broken = brokenLines(r);
   if (broken.length) out.push('', ...broken);

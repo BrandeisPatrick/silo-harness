@@ -11,7 +11,7 @@ import { builtInToolNames, judge, type JudgedWork } from './agent';
 import type { AppHost } from './app';
 import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
 import { settingsLayer } from './config';
-import { outcomesOf } from './flows';
+import { outcomesOf, waitsAt } from './flows';
 import type { HookEngine } from './hooks';
 import { isOfficePath, MAX_OFFICE_BYTES } from './office';
 import { parseRule } from './permissions';
@@ -44,6 +44,8 @@ interface Came {
   cwd: string;
   files: string[];
   steps?: ReturnType<typeof outcomesOf>;
+  /** The flow waits for a signature (CaseTry.ended) */
+  ended?: string;
   /** For the script: the whole of it */
   result: SiloRunResult | SiloFlowResult;
 }
@@ -75,6 +77,14 @@ function whyCut(r: SiloRunResult, c: CaseInfo): Came['cut'] {
     default:
       return { why: firstLine(r.error ?? '') || 'It did not come to an end.', ran: true };
   }
+}
+
+/** Where a flow waits for a signature, and what was not tried for it; none: that was its last step */
+function endedAt(root: string, run: string): string | undefined {
+  const at = waitsAt(root, run);
+  if (!at?.after.length) return undefined;
+  const names = at.after.map((n) => `"${n}"`);
+  return `Ended at "${at.step}": ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} were` : `${names[0]} was`} not tried (sign: approve in the case goes on past it).`;
 }
 
 function whyFlowCut(r: SiloFlowResult, c: CaseInfo): Came['cut'] {
@@ -114,6 +124,7 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
   let main = '';
   const host: RunHost = {
     keep: job.keep,
+    ...(c.sign ? { signs: `the case ${c.name} (sign: approve)` } : {}),
     of: job.of,
     ready: (app) => {
       app.provide('tool-swap', outside.swap);
@@ -156,6 +167,7 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
       cwd: r.worktree?.path ?? cwd,
       files: r.waits?.files ?? [],
       steps,
+      ended: endedAt(job.keep, r.run),
       result: r,
     };
   } else {
@@ -251,6 +263,7 @@ export async function tryCase(job: TryJob, signal: AbortSignal): Promise<CaseTry
   const all: CaseTry = {
     state: 'passed',
     checks: [],
+    ...(came.ended ? { ended: came.ended } : {}),
     answer: clip(came.answer, MAX_ANSWER),
     seconds,
     ...(came.usd === undefined ? {} : { usd: came.usd }),

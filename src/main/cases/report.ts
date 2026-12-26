@@ -64,6 +64,7 @@ function tryPart(t: CaseTry, title: string, open: boolean): string {
   const checks = t.checks.map((c) => `<li><span class="${c.ok === null ? 'some' : c.ok ? 'passed' : 'failed'}">${words(c.ok)}</span><span>${esc(c.what)}</span>${c.why ? `<span class="why">${esc(c.why)}</span>` : ''}</li>`).join('');
   const notes = [
     ...(t.checks.length || !t.why ? [] : [t.why]),
+    ...(t.ended ? [t.ended] : []),
     ...(t.off ?? []).map((x) => `Switched off, so it was not done: ${x.tool} ${x.what}`),
     ...(t.leftOut ?? []).map((x) => `This hook did not run: ${x}`),
     ...(t.stoodIn?.length ? [`Answered by a stand-in: ${t.stoodIn.join(', ')}`] : []),

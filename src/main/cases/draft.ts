@@ -67,6 +67,7 @@ export function caseText(c: Pick<CaseSave, 'asked' | 'files' | 'should'>, from: 
     '# A model judges that. Words the answer must have are surer: take away the # and write them here.',
     '# contains: [words the answer must have]',
     ...(words.length ? ['# expect:', ...words] : []),
+    ...(flow?.flow.steps.some((s) => s.kind === 'person') ? ['# It ends where a person signs. To go on past it, in its copy of the project:', '# sign: approve'] : []),
     `from: ${inline(`the session "${oneLine(from.title)}", ${new Date().toISOString().slice(0, 10)}`)}`,
   ];
   return `---\n${top.join('\n')}\n---\n${flow ? '' : `${c.asked.trim()}\n`}`;

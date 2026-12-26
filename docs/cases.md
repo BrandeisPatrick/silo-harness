@@ -82,6 +82,7 @@ What is asked is the text under the second `---`. Between the lines:
 | Key | |
 | --- | --- |
 | `flow` | the [flow](flows.md) that has to do it, with `answers` for what it asks at the start (`answers:`, then `  week: 12` on a line each). A flow needs no text; what is there goes along as the starting material |
+| `sign` | `approve`: the flow goes on past each step that [a person signs](flows.md#signatures). Without it the case ends there ([below](#where-a-person-signs)) |
 | `agent` | the [custom agent](agents.md) that has to do it. Without `flow` and `agent` it is a plain request |
 | `files` | files that go along: beside the case, else in the project. `files: a.txt`, or a list |
 | `tries` | how often it is asked, 1 unless you say. An agent does not answer the same twice: 3 for what matters |
@@ -128,6 +129,12 @@ standins:
 ```
 
 It stands in for a server that is not there too, so a case runs on a build machine without the customer's systems. `web_fetch` and `web_search` can have one as well.
+
+### Where a person signs
+
+Nobody signs in a case, so a flow ends at the step that a person signs, and the result says what was left: `Ended at "Sign": "Result" was not tried`. Its answer is then what the person would get to see, and a case that expects something of a later step is a mistake.
+
+With `sign: approve` every such step is approved as it comes, and the flow goes on to its end. It does so in the copy, with all that acts outside switched off as before, and the run's journal says that the case signed it, and no person. A check that sends the work back too often still ends the case: that is for a person to decide.
 
 ### Your hooks
 
