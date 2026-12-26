@@ -309,6 +309,7 @@ class CommandReader {
   }
 
   private newLine(): void {
+    if (this.goesOn()) return;
     this.wordEnd();
     const f = this.top();
     this.i++;
@@ -402,13 +403,18 @@ class CommandReader {
     return true;
   }
 
+  /** True for a | or a line end that is taken for a part of the pattern it stands in: x=(a|b), y=a(⏎b) */
+  private goesOn(): boolean {
+    if (this.top()?.kind !== 'group') return false;
+    this.r.patterns = true;
+    if (this.joins) this.i++;
+    return this.joins;
+  }
+
   private operator(): void {
     const { s, r, i } = this;
     const f = this.top();
-    if (f?.kind === 'group' && s[i] === '|') {
-      r.patterns = true;
-      if (this.joins) return void this.i++;
-    }
+    if (s[i] === '|' && this.goesOn()) return;
     this.wordEnd();
     if (f?.kind === 'list') {
       // x=(a; b): zsh takes the ; for a blank, and nothing else of the kind may stand there

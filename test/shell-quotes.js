@@ -306,6 +306,8 @@ everyday('a line with a pattern in it is read twice, and what the first reading 
   "[[ ($a == 1 || $b == 2)]] && bash -c 'ls'",
 ]);
 each('… nor does a rule see it there', ["[[ $b =~ ^(main|master)$ ]] && exit 1\nls | $x a\necho \"git push next\""], (l) => !denied('Bash(git push:*)', l));
+// (zsh runs it: the line end is one more letter of the word)
+each('a pattern goes on over the end of a line', ['X=a(\nb) git push', 'X=a(\n[[ a == b ]]) git push; ls', 'echo "$(X=a(\nb) git push)"', 'X=a(\nb) Y=c(\nd) git push', 'X+=a(\nb)c git push', 'X=a(b|\nc) git push', 'eval "X=a(\nb) git push"'], (l) => denied('Bash(git push:*)', l));
 each('… but what stands before it is', ["echo \"git push\" > run.sh\nls *.(js|ts)\nsh run.sh", "[[ $b =~ (a|b) ]]; echo 'git push' | sh", "ls *.(js|ts); echo 'git push (a|b)' | sh"], (l) => denied('Bash(git push:*)', l));
 each('… behind the | in a pattern of zsh too', [
   "$x rm -rf ~ (a|b)",

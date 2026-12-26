@@ -508,7 +508,7 @@ function readings(text: string, ways: Dialect[], numbered: number, sure: boolean
     const first = out[0]?.read;
     if (first && !joined && !(way === 'tab' ? first.commented : way === 'sh' ? PLAIN_SH.test(text) : first.odd)) continue;
     const read = readCommands(text, way, taken, joined);
-    // (the | in *.(js|map): what follows may be a command or the rest of this one, and is read as both)
+    // (the | in *.(js|map), a line end in the same place: what follows may be a command or the rest of this one, and is read as both)
     if (read.patterns && sure && !joined) todo.push({ way, joined: true });
     const key = JSON.stringify([read.closed, read.commands.map((c) => [c.op, unmarked(c.cmd), first ?? read.odd ? [substitutions(c.cmd, way).inner, lex(c.cmd, way).words] : []]), read.docs.map((d) => d.body)]);
     const same = out.find((o) => o.key === key);
