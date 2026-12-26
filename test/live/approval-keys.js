@@ -8,12 +8,10 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, match } = require('./rig.js');
+const { launch, checker, sleep, match, cardSeen } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
-/** After this long in view a card takes a yes by key (card-keys.ts: half a second, and up to 0.1 s until it is noticed) */
-const SEEN_MS = 700;
 const LIB = { question: 'Which chart library?', header: 'Library', options: [{ label: 'Chart.js', description: 'Small' }, { label: 'D3', description: 'Anything' }], multiSelect: false };
 
 (async () => {
@@ -36,7 +34,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.send(`Make ${file}.`);
     await app.waitFor(`Boolean(document.querySelector('${CARD} .btn.allow'))`, 20_000, 'the card');
     await app.evaluate(`document.querySelector('#input').focus()`);
-    await sleep(SEEN_MS);
+    await cardSeen();
   }
   const type = async (text) => {
     for (const c of text) await app.key(c);
@@ -142,7 +140,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.screenshot(path.join(shots, 'waiting-group.png'));
     await app.click(`.session-item[data-id="${waits}"]`);
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.done)'))`, 5000, 'its card');
-    await sleep(SEEN_MS);
+    await cardSeen();
     check('… and back in its place once it is on screen', !(await groups()).includes('Waiting for you'), await groups());
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
@@ -167,7 +165,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.click('.session-item');
     await app.waitFor(`!document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the session');
     await app.evaluate(`document.querySelector('#input').focus()`);
-    await sleep(SEEN_MS);
+    await cardSeen();
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     check('back in the session ⌘↵ allows it', made('hidden.txt'));
@@ -184,7 +182,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.key('Enter', { meta: true });
     await sleep(300);
     check('⌘↵ with the card scrolled out of view only shows it', !before && (await inView()) && !made('far.txt'), { before, after: await inView(), ran: made('far.txt') });
-    await sleep(SEEN_MS);
+    await cardSeen();
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     check('… and the next one allows it', made('far.txt'));
@@ -226,7 +224,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
       await app.send(`Tidy up ${file}.`);
       await app.waitFor(`/first-${file}/.test(document.querySelector('${CARD}')?.innerText ?? '')`, 20_000, 'the first card');
       await app.evaluate(`document.querySelector('#input').focus()`);
-      await sleep(SEEN_MS);
+      await cardSeen();
     }
     const cardText = () => app.evaluate(`document.querySelector('${CARD}')?.innerText ?? ''`);
     const down = (autoRepeat) => app.cdp('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, modifiers: 4, autoRepeat });
@@ -284,7 +282,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.key('Enter', { meta: true });
     await sleep(200);
     check('a question that just came takes no answer by key', (await app.exists('.question-card')) && (await picked()) === 0, await picked());
-    await sleep(SEEN_MS);
+    await cardSeen();
     await app.key('1');
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
@@ -296,7 +294,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.waitFor(`Boolean(document.querySelector('#plan-build'))`, 20_000, 'the plan');
     await app.evaluate(`document.querySelector('#input').focus()`);
     await app.key('Enter', { meta: true });
-    await sleep(SEEN_MS);
+    await cardSeen();
     const plan = () => app.evaluate(`document.querySelector('.plan-card').dataset.status`);
     check('a plan that just came takes no yes by key', (await plan()) === 'proposed', await plan());
     await app.key('Enter');

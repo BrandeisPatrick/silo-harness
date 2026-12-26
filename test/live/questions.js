@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, match, until } = require('./rig.js');
+const { launch, checker, sleep, cardSeen, match, until } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
@@ -39,7 +39,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     }
     await theme('light');
   };
-  const card = () => app.waitFor(`Boolean(document.querySelector('.question-card'))`, 20_000, 'the question card');
+  const card = () => app.waitFor(`Boolean(document.querySelector('.question-card'))`, 20_000, 'the question card').then(cardSeen);
   const gone = () => app.waitFor(`!document.querySelector('.question-card')`, 10_000, 'the card to go');
   const opts = `[...document.querySelectorAll('.question-card .q-option')]`;
   const checked = () => app.evaluate(`${opts}.map((o) => o.getAttribute('aria-checked') === 'true')`);
@@ -231,6 +231,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.send('Make b.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the second card');
     check('without a description the body is the command alone', (await app.count('.approval.prompt-card .prompt-text')) === 0);
+    await cardSeen();
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     line = await lastLine();
@@ -243,6 +244,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the third card');
     await app.evaluate(`document.getElementById('input').focus()`);
     await app.key('ArrowDown');
+    await cardSeen();
     await app.key('a');
     await app.waitIdle(30_000);
     line = await lastLine();

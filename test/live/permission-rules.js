@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, match } = require('./rig.js');
+const { launch, checker, sleep, match, cardSeen } = require('./rig.js');
 
 const { check, done } = checker();
 
@@ -39,6 +39,7 @@ const { check, done } = checker();
     await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided)'))`, 20_000, 'the approval card');
     const cardText = await app.evaluate(`[...document.querySelectorAll('.approval')].pop().innerText`);
     await app.evaluate(`document.querySelector('.approval:not(.decided) .btn.allow').focus()`);
+    await cardSeen();
     await app.key('p');
     await app.waitIdle(30_000);
     let r = await rules();

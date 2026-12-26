@@ -295,7 +295,6 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
       ['ollama-model', 'provider-model'],
       ['portkey-model', 'provider-model'],
       ['provider-service', 'provider'],
-      ['provider-files', 'provider-add'],
       ['autoMode-checkTest', 'autoMode-model'],
       ['portkey-contextWindow', 'portkey-contextWindow'],
       ['ollama-fields', 'provider'],
@@ -304,6 +303,9 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
       const at = await land(target);
       check(`openSettings('${target}') lands on Models, row ${row}, on screen`, at.section === 'model' && at.row === row && at.visible, at);
     }
+    await land('provider-files');
+    check('… to add a provider: its form is open, the focus in it', (await shown('#provider-add-form')) && (await app.evaluate(`document.querySelector('#provider-add-form').contains(document.activeElement)`)));
+    await app.evaluate(`document.querySelector('#provider-add-form .btn:not(.primary)').click()`);
     check("… a row inside Connection opens it", await app.evaluate(`document.querySelector('#sp-sec-model .sp-connection').classList.contains('open')`));
 
     // --- On Anthropic's own API (an entry of your settings.json, here the gateway's mock): Think before acting shows ---
