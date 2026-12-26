@@ -35,7 +35,8 @@ its line out. A file you start here counts at once. One that came with the repos
 nothing before you approve it, and the row and the form say so ([configure.md](configure.md#trusting-a-projects-file)).
 Only its rules that ask or refuse hold from the start.
 
-The other rows open their page in Settings, where something new you make from here is made in the project.
+The other rows open their page in Settings, **Flows** the tab beside the chat. Something new you make from here is made in
+the project: the form that opens has its name chosen under **For**.
 
 ## Instructions
 
@@ -69,6 +70,8 @@ instructions are enough. Three come with the app, to use as they are or to copy 
 A feature of the app registers its part where it is wired up, and the page shows it without any other change:
 
 ```ts
+import { whose } from '../parts';
+
 app.parts.register({
   id: 'voice',
   name: 'Voice',
@@ -79,6 +82,8 @@ app.parts.register({
 });
 ```
 
-`now` is one line for a person and never holds a secret. Add `project(cwd)` when a project's files may set the part, and
-call `app.parts.changed()` when it shows something that is not in the settings. The rest is in
+`now` is one line for a person and never holds a secret; `from` says whose it is. Add `project(cwd)` when a project's files
+may set the part: it returns what they say, '' for nothing, and `opens` when that is another place. Add `held` with the
+keys an organisation can hold it by, and the row says when it does. Call `app.parts.changed()` when the part shows
+something that is not in the settings. The rest is in
 [architecture.md](architecture.md).
