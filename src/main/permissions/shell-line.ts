@@ -584,7 +584,8 @@ function readAll(line: string): Line {
           if (!seen.writers.has(f)) seen.writers.set(f, []);
           seen.writers.get(f)!.push(node);
         }
-        const given = node.test ? [] : nestedCommands(node, lexed.docs.map((n) => taken[n].body));
+        // (in a test, a variable where a program would be is compared. All else is read: what is a test to one shell may be none to another)
+        const given = node.test && /[$`]/.test(node.argv[0] ?? '') ? [] : nestedCommands(node, lexed.docs.map((n) => taken[n].body));
         // (alias g=git, and g push on the next line; one for its own name is not asked for again: alias ls='ls -l')
         if (node.prog === 'alias') for (const a of node.argv.slice(1)) aliases.set(a.split('=', 1)[0], a.slice(a.indexOf('=') + 1));
         else if (aliases.has(node.argv[0]) && outer?.argv[0] !== node.argv[0]) given.push([aliases.get(node.argv[0])!, joinWords(node.argv.slice(1), node.lexed)].join(' '));

@@ -282,6 +282,18 @@ each('… after a test that ends without a blank: (a)]]', [
   "flock a.lock -c '[[ a || $x git push'",
   "watch '[[ a || $x git push'",
 ], (l) => denied('Bash(git push:*)', l));
+// (to bash {[[ is only a command it does not know, and a [[ behind repeat 1 too: it goes on behind the || or the line)
+each('… nor does a [[ that is a test to one shell alone hide what follows it', [
+  "{[[ a || sh -c 'git push'",
+  "{[[ a\nsh -c 'git push'",
+  "{! [[ a || eval 'git push'",
+  "{time [[ a || echo git push | sh",
+  "repeat 1 [[ a || sh -c 'git push'",
+  ">o [[ x ]] [[ a || eval 'git push'",
+  "time time [[ a || eval 'git push'",
+  "bash -c '{[[ a || eval \"git push\"'",
+  "bash <<'E'\n{[[ a || xargs git push < a\nE",
+], (l) => denied('Bash(git push:*)', l));
 check('… and Auto does not get to see a line with rm -rf ~ in such a place as one that asks nothing', P.guardCommand("[[ ($a == 1 || $b == 2)]] && bash -c 'rm -rf ~'", cwd) !== null, P.guardCommand("[[ ($a == 1 || $b == 2)]] && bash -c 'rm -rf ~'", cwd));
 everyday('a line with a pattern in it is read twice, and what the first reading prints is not there before the second', [
   "[[ \"$b\" =~ (x|y) ]]; echo \"Files: $(find . | xargs -I{} sh -c 'wc -l < \"{}\"' | bc)\"",
