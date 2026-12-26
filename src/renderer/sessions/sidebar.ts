@@ -8,7 +8,7 @@ import type { SearchHit } from '../../shared/history';
 import type { FlowRunSummary } from '../../shared/flows';
 import type { SessionWork } from '../../shared/subagents';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { brandMark, icon } from '../icons.js';
+import { brandMark } from '../icons.js';
 import { basename, escapeHtml } from '../dom.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widgets/index.js';
 import { bus } from '../bus.js';
