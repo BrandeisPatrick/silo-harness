@@ -12,6 +12,7 @@ const config = path.join(tmp, 'config');
 process.env.SILO_HARNESS_CONFIG_DIR = config;
 const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { Plugins } = dist('plugins/service.js');
+const { reviewText } = dist('plugins/terminal.js');
 const { textDiff } = dist('plugins/text-diff.js');
 const { installedPlugins, readRecords, writeRecords } = dist('workspace/plugins.js');
 const { loadSkills } = dist('workspace/skills.js');
@@ -203,6 +204,40 @@ const one = (r, file) => (r.mine ?? []).find((m) => m.file === file);
   check('7: without the copy kept of it, it is held against what is there', marked(r).includes('server'), marked(r));
   svc.cancel(r.token);
   await svc.remove('marks');
+
+  // ---------- 9. The same version from another place ----------
+  // (a kit made in a folder that has its Git address now)
+  const FIELDS = { userConfig: { region: { type: 'string', title: 'Region', required: true }, token: { type: 'string', title: 'Token', sensitive: true } } };
+  const home = tree(path.join(tmp, 'here'), { '.claude-plugin/plugin.json': { name: 'moving', version: '1.0.0', ...FIELDS }, 'note.md': 'one\n', 'settings.json': { maxTurns: 90 } });
+  const shop = path.join(tmp, 'shop');
+  fs.cpSync(home, path.join(shop, 'moving'), { recursive: true });
+  write(path.join(shop, '.claude-plugin/marketplace.json'), { name: 'shop', plugins: [{ name: 'moving', source: './moving', description: 'It moves' }] });
+  await svc.install((await svc.fetch(home)).review.token, { region: 'EU', token: 'SECRET-T' }, { agree: { moving: ['maxTurns'] } });
+  const mv = () => svc.list().find((p) => p.name === 'moving');
+  write(path.join(plugins, 'moving', 'note.md'), 'mine\n');
+  const whole = readRecords(plugins).moving;
+  r = (await svc.fetch(home)).review;
+  check('9: from the place it is from, it is the version that is here', r.same === true && !r.moves, r);
+  svc.cancel(r.token);
+  r = (await svc.fetch(shop)).review;
+  check('9: from another place, the review says that its updates move, and that nothing else changes', r.moves === true && !r.same && !r.replaces.other && r.sets.every((x) => x.agreed) && !r.settings.some((x) => x.isNew) && /This version is installed, from .*here\. Its updates would come from .*shop · moving from now on/.test(reviewText(r)), [r, reviewText(r)]);
+  await svc.install(r.token);
+  const rec = readRecords(plugins).moving;
+  check('9: … and so it is: the values, the yeses and your files stay', mv().source === `${shop} · moving` && same(rec.options, whole.options) && same(rec.agreed, whole.agreed) && rec.installedAt === whole.installedAt && text(path.join(plugins, 'moving', 'note.md')) === 'mine\n' && mv().version === '1.0.0', [rec, mv()]);
+  write(path.join(shop, 'moving/.claude-plugin/plugin.json'), { name: 'moving', version: '1.1.0', ...FIELDS });
+  r = await svc.check('moving');
+  await svc.install(r.token);
+  check('9: … and the next version comes from there, with them', r.version === '1.1.0' && mv().version === '1.1.0' && same(readRecords(plugins).moving.options, whole.options), readRecords(plugins).moving);
+  const [asked, went] = [silo('plugin', 'install', shop, '--pick', 'moving'), silo('plugin', 'install', path.join(shop, 'moving'))];
+  check('9: silo plugin install: the same is the same, and a new address waits for a yes', asked.code === 0 && /is installed, and this is the same version/.test(asked.out) && went.code === 1 && /nothing was changed\. Add --yes to take it from there/.test(went.err) && mv().source === `${shop} · moving`, [asked, went]);
+  const yes9 = silo('plugin', 'install', path.join(shop, 'moving'), '--yes');
+  check('9: … and says where it was from and where it is from now', yes9.code === 0 && yes9.out.includes('moving comes from ~/shop/moving now, not from ~/shop · moving any more. The version is the same.') && mv().source === path.join(shop, 'moving') && same(readRecords(plugins).moving.options, whole.options), yes9);
+  // Another one of that name is another plugin: nothing goes to it
+  const stranger = tree(path.join(tmp, 'stranger'), { '.claude-plugin/plugin.json': { name: 'moving', version: '1.2.0', ...FIELDS } });
+  r = (await svc.fetch(stranger)).review;
+  check('9: another version from elsewhere is another plugin, and gets none of it: that is said', !r.moves && r.replaces.other === true && r.settings.every((x) => !x.set && x.value === undefined) && /somewhere else, so it does not get what you filled in/.test(reviewText(r)), [r.settings, reviewText(r)]);
+  svc.cancel(r.token);
+  await svc.remove('moving');
 
   // ---------- 8. An update that changed a file of yours too ----------
   // (seen once in a review, and then nowhere: yours is used, and what its makers put right is not)

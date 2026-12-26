@@ -219,16 +219,18 @@ export interface PluginReport extends PluginInfo {
 /** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */
 export interface PluginReview extends PluginFacts {
   token: string;
-  /** Installed already: what is there now. The new copy takes its place. */
-  replaces?: { version: string; commit: string; source: string };
+  /** Installed already: what is there now. The new copy takes its place. `other`: it is another plugin of that name, from somewhere else, so nothing of the old one's goes to it */
+  replaces?: { version: string; commit: string; source: string; other?: boolean };
   /** The plugins it needs that are installed with it, those first that others need: each to be agreed to like this one */
   brings: PluginFacts[];
   /** In an update: the names of what the new version no longer has */
   gone: string[];
   /** … and the files that are not the same, with their text */
   changes?: PluginFileChange[];
-  /** The new copy is the same as the installed one */
+  /** The new copy is the same as the installed one … */
   same?: boolean;
+  /** … but from another place, or at another branch or tag: installing it changes where its updates come from, and nothing else */
+  moves?: boolean;
 }
 
 /** A link that holds several plugins (a marketplace): pick one */

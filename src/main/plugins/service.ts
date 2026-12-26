@@ -20,7 +20,7 @@ import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
 import { newlySent, sentKey } from './sent';
 import { markWithdrawn, otherKey, signerOf, withdrawnText, withdrawnWhy } from './signature';
-import { mustAllow, parseSource, type PluginSource, sameOrigin, showSource, sourceName } from './source';
+import { samePlugin, mustAllow, parseSource, type PluginSource, sameVersion, showSource, sourceName } from './source';
 import { dropUnused, secretName, withValues } from './values';
 
 /** One is installed whose name differs in capitals alone: on a Mac both would have the same folder */
@@ -218,10 +218,9 @@ export class Plugins {
     const old = this.installedAs(s.name);
     const root = path.join(this.dir, s.name);
     const aside = path.join(f.dir, 'old', s.name);
-    // Another source under the same name is another plugin: what the old one's mods were granted is not its, nor are
-    // its settings, and nor is what the user changed in it
-    const same = !!old && sameOrigin(old, s.record);
-    // (`then`: what holds of a version that is put back)
+    // Another plugin under the same name (samePlugin): what the old one's mods were granted is not its, nor are its settings,
+    // and nor is what the user changed in it. (`then`: what holds of a version that is put back)
+    const same = !!old && (!!then || samePlugin(old, s.record, s.copy));
     const { agreed, held } = then ?? (same ? { agreed: old.agreed, held: this.limits(s.name) } : {});
     const now = (this.o.now ?? Date.now)();
     // What the user changed goes to its place first: when that fails, nothing has been replaced
@@ -372,15 +371,15 @@ export class Plugins {
   }
 
   /** The values the installed copy has that this one gets too: none when it is from somewhere else */
-  private given(s: Pick<Staged, 'name' | 'pkg' | 'record'>): OptionValues | undefined {
+  private given(s: Pick<Staged, 'name' | 'copy' | 'pkg' | 'record'>): OptionValues | undefined {
     const old = this.installedAs(s.name) && installedPlugins(this.dir).find((p) => p.name === s.name)?.record;
-    return old && sameOrigin(old, s.record) ? keptFor(s.pkg.options, old) : undefined;
+    return old && samePlugin(old, s.record, s.copy) ? keptFor(s.pkg.options, old) : undefined;
   }
 
   /** The saved secrets that this copy would send where the installed one does not (newlySent) */
   private sent(s: Pick<Staged, 'name' | 'copy' | 'pkg' | 'record'>): PluginSet[] {
     const old = installedPlugins(this.dir).find((p) => p.name === s.name);
-    return old && sameOrigin(old.record, s.record) ? newlySent({ name: s.name, root: s.copy, data: pluginData(s.name, this.dir), pkg: s.pkg, record: { options: this.given(s) } }, old) : [];
+    return old && samePlugin(old.record, s.record, s.copy) ? newlySent({ name: s.name, root: s.copy, data: pluginData(s.name, this.dir), pkg: s.pkg, record: { options: this.given(s) } }, old) : [];
   }
 
   /** The values it has and gets, without the secrets that need a yes to go with it; `held`: those, and where they would go */
@@ -715,7 +714,7 @@ export class Plugins {
     const away = placeFor(this.dir, s.name, (this.o.now ?? Date.now)());
     const changes = all && !edits?.link && edits?.files !== 'all' ? { changes: await fileChanges(was, s.copy) } : {};
     if (!edits) return changes;
-    if (!sameOrigin(old, s.record)) return { ...changes, edited: `What you changed in the plugin that is here goes to ${tilde(away)}: this one is from somewhere else.` };
+    if (!samePlugin(old, s.record, s.copy)) return { ...changes, edited: `What you changed in the plugin that is here goes to ${tilde(away)}: this one is from somewhere else.` };
     const text = editsText(edits, away);
     return { ...changes, ...(edits.files !== 'all' && edits.files.length ? { mine: editsShown(edits.files, this.dir, s.name, was, s.copy) } : {}), ...(text ? { edited: text } : {}) };
   }
@@ -758,7 +757,7 @@ export class Plugins {
 
   private otherKey(s: Staged): string {
     const old = this.installedAs(s.name);
-    return old && sameOrigin(old, s.record) ? otherKey(old, s.record, plain([s.name, s.pkg.version].filter(Boolean).join(' ')), this.isRequired(s.name)) : '';
+    return old && samePlugin(old, s.record, s.copy) ? otherKey(old, s.record, plain([s.name, s.pkg.version].filter(Boolean).join(' ')), this.isRequired(s.name)) : '';
   }
 
   private review(token: string, s: Staged): PluginReview {
@@ -768,7 +767,7 @@ export class Plugins {
     // builds on may come along, and what loosens that one is a question of this card
     const will = (x: Staged): InstalledPlugin => {
       const had = this.installedAs(x.name);
-      return { name: x.name, root: x.copy, data: pluginData(x.name, this.dir), pkg: x.pkg, record: { installedAt: 0, updatedAt: 0, ...x.record, enabled: had?.enabled ?? true, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed, held: this.limits(x.name) } : {}) } };
+      return { name: x.name, root: x.copy, data: pluginData(x.name, this.dir), pkg: x.pkg, record: { installedAt: 0, updatedAt: 0, ...x.record, enabled: had?.enabled ?? true, ...(had && samePlugin(had, x.record, x.copy) ? { options: this.given(x), agreed: had.agreed, held: this.limits(x.name) } : {}) } };
     };
     const after = [...installed.filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map(will)];
     const shown = (p: InstalledPlugin, there = installed) => this.facts({ ...p, local: this.over(p.name, p.record) }, there, installed);
@@ -782,7 +781,7 @@ export class Plugins {
     const was = shown({ ...now, ...this.keptCopy(s.name, now.record) });
     const no = this.otherKey(s);
     if (no) facts.problems.push(no);
-    return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
+    return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source, ...(samePlugin(old, s.record, s.copy) ? {} : { other: true }) }, ...(s.brings.length ? {} : sameVersion(old, s.record, s.copy)) };
   }
 }
 

@@ -234,6 +234,13 @@ export function pluginsSection(ctx: Ctx): Section {
 
   // ---------- One plugin, before it is installed ----------
 
+  /** What becomes of the one that is installed */
+  function takesPlace(r: PluginReview, was: NonNullable<PluginReview['replaces']>): string {
+    if (r.moves) return `This version is installed, from ${was.source}. Its updates would come from ${r.source} from now on. What you filled in and agreed to stays.`;
+    if (was.other) return `A plugin ${r.name} from ${was.source} is installed. This one takes its place. It is from somewhere else, so it does not get what you filled in and agreed to there.`;
+    return `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.`;
+  }
+
   function reviewCard(r: PluginReview, back?: () => void): HTMLElement {
     const runs = [r, ...r.brings].some((x) => x.parts.some((p) => p.kind === 'hook' || p.kind === 'server'));
     const values: Record<string, unknown> = {};
@@ -241,15 +248,16 @@ export function pluginsSection(ctx: Ctx): Section {
     const asked = askedOf(r, answers);
     const bad = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
     const go = button(
-      r.replaces ? (r.replaces.source === r.source ? 'Update' : 'Replace') : 'Install',
+      r.moves ? 'Change the source' : r.replaces ? (r.replaces.other ? 'Replace' : 'Update') : 'Install',
       (b) =>
         void busy(b, async () => {
           try {
             const list = await ctx.call('plugins.install', r.token, values, { ...answers, over: [r, ...r.brings].filter((x) => x.inWay).map((x) => x.name) });
             // Its details say where your files went
             for (const x of [r, ...r.brings]) if (x.edited || x.mine?.length) open.add(x.name);
-            const same = was?.source === r.source;
-            done = { name: r.name, text: `${[same ? 'Updated' : 'Installed', same && r.version ? 'to' : '', r.version, was && !same ? 'in its place' : ''].filter(Boolean).join(' ')}.`, back: !!was };
+            const same = was && !was.other;
+            if (r.moves) done = { name: r.name, text: `It comes from ${r.source} now. The version is the same.`, back: false };
+            else done = { name: r.name, text: `${[same ? 'Updated' : 'Installed', same && r.version ? 'to' : '', r.version, was && !same ? 'in its place' : ''].filter(Boolean).join(' ')}.`, back: !!was };
             render(list);
             token = '';
             drop();
@@ -268,7 +276,7 @@ export function pluginsSection(ctx: Ctx): Section {
       { class: 'sp-form sp-plug-review', role: 'group', 'aria-label': `What ${r.title} brings`, tabindex: '-1' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r, 'not signed'))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
-      was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      was ? note(takesPlace(r, was)) : null,
       ...inWayNote(r),
       ...asked.mine,
       r.edited ? h('div', { class: 'sp-plug-about' }, r.edited) : null,

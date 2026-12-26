@@ -1502,10 +1502,10 @@ async function agreeAndInstall(svc, r, verb, flags) {
   if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
   const answers = answersFrom(flags, reviewed);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
-  if (!flags.yes && !(canAsk && (await askYesNo(`${verb} ${r.name}?`)))) {
+  if (!flags.yes && !(canAsk && (await askYesNo(r.moves ? `Take ${r.name} from ${r.source} from now on?` : `${verb} ${r.name}?`)))) {
     svc.cancel(r.token);
     if (!canAsk && !JSON_OUT) {
-      process.stderr.write(`silo: nothing was installed. Add --yes to ${verb.toLowerCase()} it.\n`);
+      process.stderr.write(`silo: nothing was ${r.moves ? 'changed. Add --yes to take it from there' : `installed. Add --yes to ${verb.toLowerCase()} it`}.\n`);
       process.exitCode = 1;
     }
     return null;
@@ -1620,6 +1620,7 @@ async function pluginCmd(sub, args, flags) {
       } else if (flags.pick && flags.pick !== review.name) fail(`there is one plugin there, ${review.name}, and not "${flags.pick}"`, 2);
       if (review.same) return emit(`${review.name} is installed, and this is the same version.`, { installed: true, same: true, plugin: svc.list().find((p) => p.name === review.name) });
       const plugin = await agreeAndInstall(svc, review, review.replaces ? 'Update' : 'Install', flags);
+      if (plugin && review.moves) return emit(`${plugin.name} comes from ${plugin.source} now, not from ${review.replaces.source} any more. The version is the same.`, { installed: true, same: true, moved: { from: review.replaces.source, to: plugin.source }, plugin });
       return emit(plugin ? `Installed ${plugin.name}.` : '', plugin ? { installed: true, plugin } : { installed: false, review });
     }
     if (sub === 'update') {

@@ -88,7 +88,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
     [r.title, r.version].filter(Boolean).join(' '),
     [r.source, r.commit, signedText(r)].filter(Boolean).join(' · '),
     ...(r.description ? [r.description] : []),
-    ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked.`] : []),
+    ...(r.replaces ? [placeText(r.replaces, r)] : []),
     ...(r.inWay ? ['', r.inWay] : []),
     ...(r.mine?.length ? ['', 'You changed these files of it:', ...r.mine.map(editText)] : []),
     ...(r.edited ? ['', r.edited] : []),
@@ -103,6 +103,13 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
     ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
     ...(r.problems.length ? ['', ...r.problems.map((p) => `Problem: ${p}`)] : []),
   ].join('\n');
+}
+
+/** What becomes of the one that is here */
+function placeText(was: NonNullable<PluginReview['replaces']>, r: Pick<PluginReview, 'moves' | 'source'>): string {
+  if (r.moves) return `This version is installed, from ${was.source}. Its updates would come from ${r.source} from now on. What you filled in and agreed to stays.`;
+  const place = `Takes the place of ${[was.source, was.version, was.commit].filter(Boolean).join(' · ')}.`;
+  return was.other ? `${place} It is from somewhere else, so it does not get what you filled in and agreed to there.` : `${place} What is new or changed is marked.`;
 }
 
 /** What a fetched plugin holds, and before it the plugins it brings */
