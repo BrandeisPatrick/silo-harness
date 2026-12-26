@@ -1,12 +1,14 @@
 // Whether a shell command does something outside the folder it works in: sends, publishes, signs in or changes something
 // elsewhere, on this computer or another. For work that must leave nothing behind but a copy (cases/). It reads the
 // text of the command, as the guard does, so what a script does by itself it cannot see; reading (a download, a list of
-// issues) is not acting.
+// issues) is not acting. Where a command writes and works is in outward-places.ts.
 
-import os from 'node:os';
 import path from 'node:path';
 import { isLoopback } from '../platform';
 import { guardCommand } from './command-guard';
+import { oneLook } from './disk';
+import { changesElsewhere, type Ground, withKnownFolders } from './outward-places';
+import { gitWords, operands } from './paths';
 import type { Simple } from './shell-line';
 import { spelledLine } from './shell-values';
 
@@ -30,16 +32,10 @@ const ELSEWHERE = new Set([
   'recursive delete of a broad path',
   'deletes outside the working directory',
 ]);
-/** These are about the folder as often as not: where they write decides */
-const WHEREVER = new Set(['writes outside the working directory', 'writes a protected file']);
-const TEMP = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', '/dev/null'];
-/** … and where it is by these names: T=$(mktemp); … > $T (a value with a space in it is also read as two words) */
-const TEMP_NAMED = /^(\$\(mktemp(?:$|( -d)?\))|\$TMPDIR|\$\{TMPDIR(:-\/tmp)?\})(\/|$)/;
-
 /** Programs that are there to reach somebody or something else */
 const SENDS: Record<string, string> = {
   mail: 'sends mail', mailx: 'sends mail', sendmail: 'sends mail', msmtp: 'sends mail', mutt: 'sends mail', swaks: 'sends mail',
-  nc: 'remote access', ncat: 'remote access', socat: 'remote access', ftp: 'remote access', lftp: 'remote access', rclone: 'remote access', s3cmd: 'cloud or infrastructure change', gsutil: 'cloud or infrastructure change',
+  socat: 'remote access', ftp: 'remote access', lftp: 'remote access', rclone: 'remote access', s3cmd: 'cloud or infrastructure change', gsutil: 'cloud or infrastructure change',
   open: 'opens something on this computer', 'xdg-open': 'opens something on this computer', shortcuts: 'controls other apps',
 };
 /** Of a program that also reads: the words after which it only does that */
@@ -52,8 +48,16 @@ const READS: Record<string, RegExp> = {
 const WRITES: Record<string, RegExp> = {
   docker: /^(push|login|logout)$/, podman: /^(push|login|logout)$/, helm: /^(push|registry)$/,
   npm: /^(publish|unpublish|deprecate|dist-tag|owner|access|login|adduser)$/, pnpm: /^publish$/, yarn: /^publish$/, bun: /^publish$/, uv: /^publish$/, poetry: /^publish$/,
-  git: /^send-email$/,
+  hub: /^(push|pull-request|release|issue|merge|fork|create|delete|sync)$/,
 };
+/** Git's commands that send what is here to somebody, by one word or two */
+const GIT_SENDS = /^(push|send-pack|http-push)(?= |$)|^(subtree|lfs) push$|^lfs (un)?lock$|^svn (dcommit|commit-diff|set-tree|branch|tag|mkdirs)$|^p4 submit$/;
+const GIT_MAILS = /^(send-email|imap-send)(?= |$)/;
+/** Silo itself: what it starts is held to none of this. These only show something */
+const SILO = /^(silo|silo\.js|silo-harness)(@.*)?$/i;
+const SILO_SHOWS = /^(doctor|usage|audit|help|cases list|flow record|space list|(provider|plugin) list|config (get|list|path))$/;
+/** Programs that start another by its name, or from its file */
+const STARTS = new Set(['npx', 'bunx', 'pnpx', 'npm', 'pnpm', 'yarn', 'node', 'bun', 'deno', 'electron']);
 /** Installers for the whole computer */
 const INSTALLS = new Set(['brew', 'apt', 'apt-get', 'dnf', 'yum', 'pacman', 'apk', 'port', 'snap', 'softwareupdate', 'mas']);
 const INSTALLING = /^(install|reinstall|uninstall|remove|purge|upgrade|update|autoremove|tap|untap|services|link|unlink|cleanup|add|del|dist-upgrade|full-upgrade|refresh|-[SRU]\w*)$/;
@@ -86,19 +90,48 @@ function sends(prog: string, args: string[]): boolean {
   });
 }
 
-function why({ argv }: Simple): string | null {
-  const prog = path.basename(argv[0] ?? '');
+function whyGit(argv: string[]): string | null {
+  const { sub, rest } = gitWords(argv);
+  const words = rest.filter((a) => !a.startsWith('-'));
+  const two = `${sub} ${words[0] ?? ''}`.trim();
+  if (GIT_SENDS.test(two)) return 'pushes to a remote';
+  if (GIT_MAILS.test(two)) return 'sends mail';
+  if (/^credential(-\S+)? (approve|reject|store|erase)$/.test(two)) return 'reads or changes the keychain';
+  if (/^maintenance (start|stop|register|unregister)$/.test(two)) return 'changes this computer';
+  const asks = /^(get|list)$/.test(words[0] ?? '') || rest.some((a) => /^(-l|--list|--get.*)$/.test(a));
+  if (sub === 'config' && rest.some((a) => /^--(global|system)$/.test(a)) && !asks && (words.length > 1 || rest.some((a) => /^(-e|--edit|--unset.*|--re\w+-section)$/.test(a)))) return 'changes this computer';
+  return null;
+}
+
+/** The words Silo is given by this command, or null when it does not start it */
+function siloIs(argv: string[]): string[] | null {
+  const at = argv.findIndex((w) => SILO.test(path.basename(w)));
+  const starts = at === 0 || (at > 0 && STARTS.has(path.basename(argv[0])) && argv.slice(1, at).every((w) => w.startsWith('-') || /^(run|exec|x|dlx)$/.test(w)));
+  return starts ? argv.slice(at + 1) : null;
+}
+
+function why(c: Simple): string | null {
+  const { argv } = c;
+  // (a Mac's disk does not tell Mail from mail)
+  const prog = path.basename(argv[0] ?? '').toLowerCase();
   const args = argv.slice(1);
   const words = args.filter((a) => !a.startsWith('-'));
   const two = `${words[0] ?? ''} ${words[1] ?? ''}`.trim();
   if (Object.hasOwn(SENDS, prog)) return SENDS[prog];
+  if (prog === 'git') return whyGit(argv);
+  if (prog === 'nc' || prog === 'ncat' || prog === 'netcat') {
+    // (one that waits for a call makes none)
+    const { ops, values } = operands(args, 'cegGiImopPqsTVwxX');
+    return !values.has('-x') && (args.some((a) => /^-[a-zA-Z]*l/.test(a)) || local(ops[0] ?? '')) ? null : 'remote access';
+  }
+  const silo = siloIs(argv);
+  if (silo && !SILO_SHOWS.test(silo.filter((a) => !a.startsWith('-')).slice(0, 2).join(' ')) && !SILO_SHOWS.test(silo[0] ?? '') && !silo.some((a) => /^(--help|-h|--version)$/.test(a))) return 'starts Silo itself';
   if ((prog === 'curl' || prog === 'wget') && sends(prog, args) && !staysHere(args)) return 'sends something to a website';
   if (prog === 'gh' && words[0] === 'api') return args.some((a) => /^(-X|--method|-f|-F|--field|--raw-field|--input)/.test(a)) && !/(-X|--method)[ =]?get/i.test(args.join(' ')) ? 'publishes or merges on GitHub' : null;
   if (Object.hasOwn(READS, prog)) return !words.length || READS[prog].test(words[0]) || READS[prog].test(two) ? null : prog === 'kubectl' ? 'cloud or infrastructure change' : 'publishes or merges on GitHub';
-  if (Object.hasOwn(WRITES, prog) && WRITES[prog].test(words[0] ?? '')) return /^(docker|podman|helm)$/.test(prog) ? 'publishes an image' : prog === 'git' ? 'sends mail' : 'publishes a package';
+  if (Object.hasOwn(WRITES, prog) && WRITES[prog].test(words[0] ?? '')) return /^(docker|podman|helm)$/.test(prog) ? 'publishes an image' : prog === 'hub' ? 'publishes or merges on GitHub' : 'publishes a package';
   if (INSTALLS.has(prog) && args.some((a) => INSTALLING.test(a))) return 'changes this computer';
   if (/^(npm|pnpm|yarn|bun)$/.test(prog) && (args.some((a) => /^(-g|--global|--location=global)$/.test(a)) || words[0] === 'global') && !/^(ls|list|root|bin|prefix|view|outdated)$/.test(words[prog === 'yarn' ? 1 : 0] ?? '')) return 'changes this computer';
-  if (prog === 'git' && words[0] === 'config' && args.some((a) => /^--(global|system)$/.test(a)) && !args.some((a) => /^(-l|--list|--get.*)$/.test(a)) && words.length > 2) return 'changes this computer';
   // The last of its places is where it writes: `host:path`, or a daemon's address
   if (prog === 'rsync' && /^(rsync:\/\/|[^/:]+:)/.test(words.at(-1) ?? '')) return 'remote access';
   if (DATABASES.has(prog)) {
@@ -109,23 +142,67 @@ function why({ argv }: Simple): string | null {
   return null;
 }
 
-/** Why this command would act outside its folder, in the guard's words, or null */
-export function actsOutward(command: string, cwd: string): string | null {
-  // (with the line's own variables put in: x=mail; $x …)
-  const parts = [...spelledLine(command).distinct];
-  for (const text of [command, ...parts.map((c) => c.text)]) {
-    const said = guardCommand(text, cwd);
-    if (said && (ELSEWHERE.has(said) || (WHEREVER.has(said) && writesFar(text, cwd)))) return said === 'writes a protected file' ? 'changes this computer' : said;
+/** Git's own names for its commands (alias.p = push), lower case, as the line gives them: git -c alias.p=push, git config alias.p push, GIT_CONFIG_KEY_0 */
+function aliasesIn(parts: readonly Simple[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  const words = parts.flatMap((c) => c.lexed.words);
+  for (const w of words) {
+    const key = /^GIT_CONFIG_KEY_(\d+)=alias\.(.+)$/i.exec(w);
+    if (key) out[key[2].toLowerCase()] = words.find((v) => v.startsWith(`GIT_CONFIG_VALUE_${key[1]}=`))?.replace(/^\w+=/, '') ?? '';
   }
-  for (const simple of parts) {
-    const said = why(simple);
-    if (said) return said;
+  for (const { argv, prog } of parts) {
+    if (prog !== 'git') continue;
+    const { sub, rest, before } = gitWords(argv);
+    before.forEach((b, i) => {
+      const said = b === '-c' ? before[i + 1] : /^--config-env(?:=(.*))?$/s.test(b) ? `${(b.split('=')[1] ?? before[i + 1] ?? '')}=` : '';
+      const m = /^alias\.([^=]+)=?(.*)$/is.exec(said ?? '');
+      // (what --config-env takes from a variable is not to be seen here)
+      if (m) out[m[1].toLowerCase()] = b === '-c' ? m[2] : '';
+    });
+    const at = sub === 'config' ? rest.findIndex((a) => /^alias\./i.test(a)) : -1;
+    if (at >= 0 && rest[at + 1] !== undefined) out[rest[at].slice(6).toLowerCase()] = rest[at + 1];
   }
-  return null;
+  return out;
 }
 
-/** A path of the command is neither in the folder nor in the temp folder, which is nobody's */
-function writesFar(command: string, cwd: string): boolean {
-  const paths = spelledLine(command).commands.flatMap(({ argv, lexed }) => [...argv.slice(1), ...lexed.writes].filter((w) => /^(\/|~|\.\.)/.test(w) || w.includes('$')));
-  return paths.some((p) => p.includes('..') || (!TEMP_NAMED.test(p) && ![cwd, ...TEMP].some((t) => p === t || p.startsWith(`${t}/`))));
+const quoted = (argv: readonly string[]): string => argv.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ');
+/** Aliases that lead to others */
+const MOST_ALIASES = 10;
+
+export interface Outward extends Ground {
+  /** The aliases of git there are, by their names in lower case */
+  aliases?: Readonly<Record<string, string>>;
+}
+
+/** Why this command would act outside its folder, in the guard's words, or null */
+export function actsOutward(command: string, cwd: string, ground: Outward = {}, depth = 0): string | null {
+  const root = path.resolve(ground.root ?? cwd);
+  const line = withKnownFolders(command, root);
+  // (with the line's own variables put in: x=mail; $x …)
+  const parts = [...spelledLine(line).distinct];
+  return oneLook(() => {
+    for (const text of [line, ...parts.map((c) => c.text)]) {
+      const said = guardCommand(text, cwd, [root]);
+      if (said && ELSEWHERE.has(said)) return said;
+    }
+    for (const simple of parts) {
+      const said = why(simple);
+      if (said) return said;
+    }
+    const elsewhere = changesElsewhere(line, cwd, ground);
+    if (elsewhere) return elsewhere;
+    const aliases = { ...ground.aliases, ...aliasesIn(parts) };
+    for (const { prog, argv } of parts) {
+      if (prog !== 'git') continue;
+      const { sub, rest, before } = gitWords(argv);
+      const name = sub.toLowerCase();
+      if (!Object.hasOwn(aliases, name)) continue;
+      const stands = aliases[name].trim();
+      if (!stands || depth >= MOST_ALIASES) return 'runs an alias of git that cannot be read';
+      const runs = stands.startsWith('!') ? `${stands.slice(1)} ${quoted(rest)}` : `git ${quoted(before)} ${stands} ${quoted(rest)}`;
+      const said = actsOutward(runs, cwd, { ...ground, aliases }, depth + 1);
+      if (said) return said;
+    }
+    return null;
+  });
 }

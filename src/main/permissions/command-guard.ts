@@ -39,7 +39,7 @@ export function commandWritesRuleFile(command: string, cwd: string): boolean {
 const COPY_PROGRAMS = new Set(['cp', 'mv', 'ln', 'rsync', 'install']);
 
 /** The paths a simple command writes as far as its words show: redirections, cp/mv/ln/rsync/install destinations, tee, sed -i and rm operands. */
-function writtenPaths(prog: string, args: string[], lexed: Lexed): string[] {
+export function writtenPaths(prog: string, args: string[], lexed: Lexed): string[] {
   const out = [...lexed.writes];
   const targets = args.filter((a) => !a.startsWith('-'));
   if (COPY_PROGRAMS.has(prog)) {
