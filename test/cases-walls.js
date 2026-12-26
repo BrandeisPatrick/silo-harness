@@ -193,6 +193,16 @@ const all = (dir) =>
   org.end();
   server.close();
 
+  // ---------- What was refused is told once, a hook's no by the hook ----------
+  const no = { hooks: [{ type: 'command', command: 'grep -q refused- || exit 0; echo "not on a Friday" >&2; exit 2' }] };
+  a.settings({ permissions: { deny: ['Bash(rm:*)'] }, hooks: { PreToolUse: [{ matcher: 'Write', ...no }], PermissionRequest: [{ matcher: 'Bash', ...no }] } });
+  calls = [['write_file', { path: 'refused-1.txt', content: 'x' }], ['bash', { command: 'touch refused-2.txt' }], ['bash', { command: 'rm a.txt' }]];
+  r = await a.cases('--tries', '1');
+  t = one(r, 'c');
+  check('what was refused is told once: by the hook that said no, or by the rule', t.notes?.length === 3 && t.notes.filter((n) => /^A PreToolUse hook blocked write_file: /.test(n)).length === 1 && t.notes.filter((n) => /^A PermissionRequest hook denied bash/.test(n)).length === 1 && t.notes.filter((n) => /^Refused: rm a\.txt/.test(n)).length === 1, t.notes);
+  a.settings();
+  calls = [];
+
   // ---------- What was switched off is told of a case that passed too ----------
   a.noCases();
   a.case('push', 'contains: ready\ncritical: true', 'Push it.');

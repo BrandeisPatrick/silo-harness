@@ -1,7 +1,6 @@
 // A run nobody watches (`silo run`): an action that would show a card is refused (approvals.ts), and the run tells which
 // permission rules would have let it through. The rules offered are the narrowest that read well, each set checked by the
 // same decision that refused the action, so what the user is told to add works.
-
 //
 // What was refused is told whole, whoever said no: `silo run` is read by a script that has to know what was not done.
 
@@ -49,7 +48,7 @@ export function rulesThatAllow(name: string, detail: string, target: string | un
 }
 
 /** Why a call was refused, in one sentence and without what the model is told to do about it */
-export const whyNot = (result: string): string => clip(plainReason(result).replace(/^(?:Not permitted[^:]*|Not \w+|Blocked by [^:]+): /, '').split(/(?<=[.!?])\s|\n/)[0].replace(/\.$/, ''), 300);
+export const whyNot = (result: string): string => clip(plainReason(result).replace(/^(?:Not permitted[^:]*|Not \w+|Blocked by [^:]+): (?:a hook denied this action: )?/, '').split(/(?<=[.!?])\s|\n/)[0].replace(/\.$/, ''), 300);
 
 /**
  * Everything a run refuses, each once, in the order it comes. `note` is for what asked and found no one (headlessApp's

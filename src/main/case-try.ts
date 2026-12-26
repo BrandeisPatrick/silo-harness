@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CaseCheck, CaseInfo, CaseTry } from '../shared/cases';
-import type { SiloFlowResult, SiloRunResult } from '../shared/types';
+import type { RefusedAction, SiloFlowResult, SiloRunResult } from '../shared/types';
 import { builtInToolNames, judge, type JudgedWork } from './agent';
 import type { AppHost } from './app';
 import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
@@ -175,7 +175,9 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
     const r = await runSilo({ ...shared, prompt, ...(agent ? { agent } : {}), ...(schema === undefined ? {} : { schema }) }, (ev) => ev.type === 'notice' && !ev.session && note(ev.text), signal, host);
     came = { answer: r.result, value: r.answer, cut: whyCut(r, c), usd: r.usd, tokens: Object.values(r.tokens).reduce((a, b) => a + b, 0), kept: job.keep, session: main, cwd, files: r.changed, result: r };
   }
-  for (const r of came.result.refused) note(`Refused: ${clip(r.action, 200)}${r.reason ? ` (${r.reason})` : ''}`);
+  // (what a hook refused was said as it happened, but for a sub-session's)
+  const said = (r: RefusedAction): boolean => r.hook !== undefined && notes.some((n) => [`A PreToolUse hook blocked ${r.tool}`, `A PermissionRequest hook denied ${r.tool}`].some((start) => n.startsWith(start)) && n.includes(r.reason ?? ''));
+  for (const r of came.result.refused) if (!said(r)) note(`Refused: ${clip(r.action, 200)}${r.reason ? ` (${r.reason})` : ''}`);
   return { came, calls, notes };
 }
 
