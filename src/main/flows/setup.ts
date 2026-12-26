@@ -8,8 +8,10 @@ import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
 import { tally } from '../parts';
 import { onMachine } from '../platform';
+import { pickFile, readPicked } from '../workspace';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
+import { flowText, saveFlow } from './edit';
 import { placeFor, stampOfFlows } from './files';
 import { type RecordFormat, writeRecord } from './record-file';
 import type { Runner } from './runner';
@@ -76,6 +78,18 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
 
   const id = (v: unknown): string => String(v ?? '');
   app.rpc.handle('flows.list', (sessionId) => flows.list(flows.cwdOf(id(sessionId))));
+  app.rpc.handle('flows.all', (sessionId) => flows.all(flows.cwdOf(id(sessionId))).map((f) => f.info));
+  app.rpc.handle('flows.text', (sessionId, name) => flowText(flows, flows.cwdOf(id(sessionId)), id(name)));
+  app.rpc.handle('flows.import', async () => {
+    const file = await pickFile(app, 'A flow’s file');
+    return file ? readPicked(file) : null;
+  });
+  app.rpc.handle('flows.save', async (sessionId, raw, to) => {
+    const name = await saveFlow(app, flows, flows.cwdOf(id(sessionId)), id(raw), to);
+    app.parts.changed();
+    app.push('flows:changed', null);
+    return name;
+  });
   app.rpc.handle('flows.runs', (sessionId) => runs.list(sessionId === undefined ? undefined : id(sessionId)));
   app.rpc.handle('flows.waiting', (sessionId) => flows.waitingBeside(id(sessionId)));
   app.rpc.handle('flows.run', (runId) => runs.run(id(runId)));
@@ -168,7 +182,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     what: 'Several agents, one after another, from a file.',
     group: 'What you can add',
     order: 2,
-    opens: { tab: 'flow' },
+    opens: { settings: 'flows' },
     now: (cwd) => tally(flows.list(cwd), 'flow'),
     project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), 'flow', '').text }),
   });

@@ -13,7 +13,7 @@ import { namesFile } from '../workspace';
 import { analyse, getPath, setPath } from './settings-file';
 
 /** Lists that only restrict: theirs are added to yours */
-const ADDED = new Set(['skillsOff', 'agentsOff', 'hooksOff', 'tools.off', 'browser.sensitive']);
+const ADDED = new Set(['skillsOff', 'agentsOff', 'flowsOff', 'hooksOff', 'tools.off', 'browser.sensitive']);
 /** Where a session starts, which is a choice of yours after that (policy.allowedModes says which there are) */
 const STARTS = 'permissionMode';
 

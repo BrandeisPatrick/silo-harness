@@ -163,6 +163,14 @@
       },
       "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start. A project file adds to yours."
     },
+    "flowsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Flows turned off, by name, e.g. [\"release\"]: they are not offered and do not start. A project file adds to yours."
+    },
     "hooksOff": {
       "type": "array",
       "items": {

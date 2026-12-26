@@ -200,6 +200,8 @@ export interface SkillInfo {
   paths?: string[];
   /** The user turned it off (Settings → Skills): not offered to the model, not in the slash menu */
   off?: boolean;
+  /** In a space: yours in every space, which this one only reads */
+  shared?: boolean;
 }
 
 /** A custom agent's file (docs/agents.md) as the window shows it */

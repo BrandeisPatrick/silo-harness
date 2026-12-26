@@ -4,6 +4,7 @@
 import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
+import { isSkillOff } from '../workspace';
 import { whatItRuns } from './describe';
 import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
@@ -40,8 +41,18 @@ export class Flows implements FlowsService {
     return this.app.store.get(sessionId)?.cwd || this.app.config().workingDirectory;
   }
 
-  files(cwd: string): FlowFile[] {
+  /** Every flow there is, those that are off included */
+  all(cwd: string): FlowFile[] {
     return loadFlows(this.app, cwd);
+  }
+
+  /** … without those that are off (AppConfig.flowsOff): what can start */
+  files(cwd: string): FlowFile[] {
+    return this.all(cwd).filter((f) => !this.off(cwd, f.info.name));
+  }
+
+  off(cwd: string, name: string): boolean {
+    return isSkillOff(name, this.app.configIn(cwd).flowsOff);
   }
 
   list(cwd: string): FlowInfo[] {
@@ -53,6 +64,7 @@ export class Flows implements FlowsService {
   }
 
   unknown(cwd: string, name: string): string {
+    if (this.off(cwd, name.trim())) return `The flow "${name.trim()}" is turned off (Settings → Flows).`;
     const names = this.list(cwd).map((f) => f.name);
     return `There is no flow "${name}" here.${didYouMean(name, names) || (names.length ? ` There are: ${names.join(', ')}.` : '')}`;
   }

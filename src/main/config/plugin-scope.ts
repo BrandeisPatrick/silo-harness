@@ -47,6 +47,7 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   costCode: 'applies',
   skillsOff: 'applies',
   agentsOff: 'applies',
+  flowsOff: 'applies',
   'ollama.model': 'applies',
   'ollama.numCtx': 'applies',
   'ollama.think': 'applies',

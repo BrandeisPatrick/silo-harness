@@ -59,6 +59,7 @@ const PLACES = {
   'config/worktree-setup.ts': ['config', MOVES],
   'dreaming/apply.ts': ['tmp', GONE],
   'dreaming/service.ts': ['config home', 'a space dreams over its own sessions, and into its own folders'],
+  'flows/edit.ts': ['config', 'writes the space\'s own'],
   'flows/files.ts': ['config silo', 'the space\'s own flows, and the project\'s'],
   'flows/setup.ts': ['downloads', 'where a save dialog opens: the Mac\'s, and the user chooses'],
   'flows/tools.ts': ['config', 'the folder of the space\'s own flows, named in a sentence'],
@@ -99,6 +100,7 @@ const PLACES = {
   'providers/key-command.ts': ['home', 'where a key\'s command starts; which one is the space\'s settings'],
   'providers/providers.ts': ['config home', 'settings.json, named in a sentence'],
   'providers/setup.ts': ['home', 'the link ~/.local/bin/silo: one command for the Mac, which takes --space'],
+  'records/usage-export.ts': ['downloads', 'where a save dialog opens: the Mac\'s, and the user chooses'],
   'run.ts': ['tmp', GONE],
   'spaces/open.ts': ['outer', 'whether `open` may start the app: it hands on no variables'],
   'spaces/remove.ts': ['temp', 'the space\'s package cache goes with it'],
@@ -113,6 +115,7 @@ const PLACES = {
   'workspace/folders.ts': ['home', TILDE],
   'workspace/instructions.ts': ['config home outer silo tool', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
   'workspace/plugins.ts': ['config', 'the space\'s own plugins, with their settings and data'],
+  'workspace/skill-edit.ts': ['config silo', 'writes the space\'s own; yours only outside every space'],
   'workspace/skills.ts': ['home outer silo tool user', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
 };
 

@@ -359,8 +359,8 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     check('project: a site that always asks is added to yours, never instead of them', r.cfg.browser.sensitive.join() === 'bank.example,shop.example' && r.cfg.browser.openChatLinksInPane === true, r.cfg.browser);
 
     // What a project adds to
-    r = both({ skillsOff: ['deploy'], agentsOff: ['ops'], systemPromptExtra: 'Never touch production.' }, { skillsOff: ['release'], agentsOff: [], systemPromptExtra: 'Use tabs.' });
-    check('project: skills and agents you turned off stay off; its own are added', r.cfg.skillsOff.join() === 'deploy,release' && r.cfg.agentsOff.join() === 'ops', r.cfg.skillsOff);
+    r = both({ skillsOff: ['deploy'], agentsOff: ['ops'], flowsOff: ['nightly'], systemPromptExtra: 'Never touch production.' }, { skillsOff: ['release'], agentsOff: [], flowsOff: ['ship'], systemPromptExtra: 'Use tabs.' });
+    check('project: skills, agents and flows you turned off stay off; its own are added', r.cfg.skillsOff.join() === 'deploy,release' && r.cfg.agentsOff.join() === 'ops' && r.cfg.flowsOff.join() === 'nightly,ship', [r.cfg.skillsOff, r.cfg.flowsOff]);
     check('project: its instructions come after yours', r.cfg.systemPromptExtra === 'Never touch production.\n\nUse tabs.', r.cfg.systemPromptExtra);
     check('… and an empty text takes nothing away', both({ systemPromptExtra: 'Mine.' }, { systemPromptExtra: '' }).cfg.systemPromptExtra === 'Mine.');
     check('… and yours is stored without them', r.layer.withoutSettings(r.cfg).systemPromptExtra === '');

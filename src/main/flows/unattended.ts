@@ -96,8 +96,10 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
   } catch (err) {
     throw new FlowError(`${name} could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)}).`);
   }
-  const own = flows.files(cwd).find((f) => f.info.file === file);
-  return own ?? readFlow(app, cwd, raw, file, file.startsWith(cwd + path.sep) ? 'project' : 'user');
+  const f = flows.all(cwd).find((x) => x.info.file === file) ?? readFlow(app, cwd, raw, file, file.startsWith(cwd + path.sep) ? 'project' : 'user');
+  // (one that is off is off by its name, however it is called)
+  if (flows.off(cwd, f.info.name)) throw new FlowError(flows.unknown(cwd, f.info.name));
+  return f;
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */

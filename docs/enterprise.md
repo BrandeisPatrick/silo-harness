@@ -48,7 +48,7 @@ Only the ones you use. `silo doctor --reach` [calls each](configure.md#check-the
 Files in a `managed-settings.d` folder beside it count too (`managed-settings.d/20-hosts.json`), in the order of their names, a later one over an earlier one. So one team can keep the base and another add to it.
 
 - **It has the keys of [settings.json](configure.md#reference)**, and a `policy` block that only this file may have. For an editor: [managed-settings.schema.json](https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json).
-- **One value wins** over the person's and the project's. **What restricts is added** to theirs: `permissions` (`deny`, `ask`), `tools.off`, `skillsOff`, `agentsOff`, `hooksOff`, `browser.sensitive`, and `hooks`. Its rules and hooks hold under `disableAllHooks` too, and nobody switches one of its hooks off by name.
+- **One value wins** over the person's and the project's. **What restricts is added** to theirs: `permissions` (`deny`, `ask`), `tools.off`, `skillsOff`, `agentsOff`, `flowsOff`, `hooksOff`, `browser.sensitive`, and `hooks`. Its rules and hooks hold under `disableAllHooks` too, and nobody switches one of its hooks off by name.
 - **`prompt` goes over everybody's**, part by part: your words in place of [a part of the system prompt](configure.md#the-system-prompt), the fixed ones too, or a text at the end. A text in a file of its own stands beside this one (`"./permissions.md"`) and is read with the same care; anywhere else it is not used.
 - **`permissionMode` is where a session starts.** Which modes there are at all is `policy.allowedModes`.
 - **Root must own it, and root alone may write it**: the file, its folder and `managed-settings.d`. A link does not count.
