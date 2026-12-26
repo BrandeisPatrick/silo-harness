@@ -131,6 +131,8 @@ export interface PluginFacts {
   source: string;
   /** The commit it was taken from, 7 characters ('' for a folder) */
   commit: string;
+  /** Its files have the signature of this public key; `by`: what the marketplace it is from calls it */
+  signed?: { key: string; by?: string };
   parts: PluginPart[];
   /** What its settings.json sets, under your own settings */
   sets: PluginSet[];

@@ -36,9 +36,10 @@ export function partsLine(parts: PluginPart[]): string {
 /** … or what else it is for */
 const holds = (p: PluginFacts): string => [partsLine(p.parts), setsCount(p), p.instructions ? 'instructions' : ''].filter(Boolean).join(', ') || (p.needs.length ? `Brings together ${p.needs.map((n) => n.name).join(', ')}` : 'Nothing this app uses');
 
-/** "github.com/acme/tools · 1.2.0 · 3f2a1bc" */
-export function originLine(p: Pick<PluginFacts, 'source' | 'version' | 'commit'>): string {
-  return [p.source, p.version, p.commit].filter(Boolean).join(' · ');
+/** "github.com/acme/tools · 1.2.0 · 3f2a1bc · signed by Acme", by the name its marketplace gives the key. `unsigned`: what to say of one that nobody signed */
+export function originLine(p: Pick<PluginFacts, 'source' | 'version' | 'commit' | 'signed'>, unsigned = ''): string {
+  const signed = !p.signed ? unsigned : p.signed.by ? `signed by ${p.signed.by}` : 'signed, with a key that nobody here names';
+  return [p.source, p.version, p.commit, signed].filter(Boolean).join(' · ');
 }
 
 /** Each part under its kind, the ones that run with exactly what they run */
@@ -93,7 +94,7 @@ function broughtBlock(p: PluginFacts, answers: Answers): HTMLElement {
   return h(
     'div',
     { class: 'sp-plug-brought' },
-    h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-detail-title' }, `${p.title}, which it needs`), h('div', { class: 'sp-plug-origin' }, originLine(p))),
+    h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-detail-title' }, `${p.title}, which it needs`), h('div', { class: 'sp-plug-origin' }, originLine(p, 'not signed'))),
     p.description ? h('div', { class: 'sp-plug-about' }, p.description) : null,
     ...inWayNote(p),
     ...asked.mine,
@@ -241,7 +242,7 @@ export function pluginsSection(ctx: Ctx): Section {
     const el2: HTMLElement = h(
       'div',
       { class: 'sp-form sp-plug-review', role: 'group', 'aria-label': `What ${r.title} brings`, tabindex: '-1' },
-      h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r))),
+      h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r, 'not signed'))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
       was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
       ...inWayNote(r),

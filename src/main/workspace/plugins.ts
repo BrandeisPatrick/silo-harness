@@ -25,6 +25,8 @@ export interface PluginRecord {
   commit?: string;
   /** The files' hash as installed */
   hash: string;
+  /** The public key they were signed with (plugins/signature.ts), and the name its marketplace gives that key */
+  signed?: { key: string; by?: string };
   installedAt: number;
   updatedAt: number;
   enabled: boolean;
@@ -41,7 +43,7 @@ export interface PluginRecord {
 }
 
 /** What a record says of one version of a plugin */
-export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'agreed' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
+export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'signed' | 'agreed' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
 
 export type PluginRecords = Record<string, PluginRecord>;
 
@@ -165,6 +167,7 @@ function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
     ...str('commit'),
     ...(isRecord(r.entry) ? { entry: r.entry } : {}),
     hash: String(r.hash ?? ''),
+    ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}) } } : {}),
     updatedAt: Number(r.updatedAt) || 0,
     ...(isRecord(r.agreed) ? { agreed: Object.fromEntries(Object.entries(r.agreed).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((v) => typeof v === 'string'))) } : {}),
   };
@@ -213,14 +216,22 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
 }
 
 /** Why a plugin from this link or folder may not be used, or null (config/gates.ts says it) */
-let refuses: (source: string) => string | null = () => null;
+let refuses: (source: string, got?: Pick<PluginRecord, 'signed'>) => string | null = () => null;
 export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
 
-/** Why the organisation does not allow it: its marketplace and the repository that one points to both count */
-export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'>): string | null {
+/** Which of these keys, each under a name, a plugin was signed with; null for none of them, or when nobody signed it */
+export function signedBy(r: Pick<PluginRecord, 'signed'>, keys: Readonly<Record<string, string>>): string | null {
+  return Object.entries(keys).find(([, key]) => r.signed !== undefined && key === r.signed.key)?.[0] ?? null;
+}
+
+/**
+ * Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it
+ * was fetched, so who signed it is known; until then only where it is from can be judged.
+ */
+export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'hash' | 'signed'>>): string | null {
   const at = isRecord(r.entry?.source) ? [r.entry.source.repo, r.entry.source.url] : [];
   for (const from of [r.source, ...at]) {
-    const no = typeof from === 'string' && from ? refuses(from) : null;
+    const no = typeof from === 'string' && from ? refuses(from, r.hash === undefined ? undefined : { signed: r.signed }) : null;
     if (no) return no;
   }
   return null;
@@ -460,6 +471,14 @@ function withEntry(m: Record<string, unknown>, entry: Record<string, unknown> | 
   if (out.version === undefined) out.version = entry.version;
   for (const k of parts) out[k] = [...list(m[k]), ...list(entry[k])];
   return out;
+}
+
+/** Whether a marketplace's entry says what the plugin holds, on top of its files or in place of a manifest */
+export function entryBrings(root: string, entry: Record<string, unknown> | undefined): boolean {
+  if (!entry) return false;
+  const { data, file } = findManifest(root);
+  if (file === 'plugin.json' && SCHEMA_RE.test(String(data.$schema ?? ''))) return false; // (the open format has no use for one)
+  return !file || [...PART_FIELDS, 'hooks'].some((k) => entry[k] !== undefined);
 }
 
 /** An entry's hooks take the place of the manifest's for the events they name */

@@ -27,6 +27,8 @@
 - **Make a plugin.** `silo plugin new` writes a folder to start from, on top of another plugin if you like, and `silo plugin check` says what is wrong with one, by file and line ([details](docs/plugins.md#making-one)).
 - **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
 - **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
+- **Signed plugins.** `silo plugin sign` puts your signature on a plugin's files; the review says whose it is, and an update without it is refused ([details](docs/plugins.md#signing-one)).
+- **Plugins of many machines in one table.** `silo plugin list --json` has the hash of each, what was changed in it, whose yes it has and what waits for one ([details](docs/plugins.md#a-table-of-many-machines)).
 - **A permission mode per session.** Let one session plan while another works in Auto; the mode under the chat bar is that session's alone ([details](docs/reference.md#permission-modes)).
 - **A mode for each sub-session.** An agent's file or the call can name one; the card always says which, and a looser one is yours to allow ([details](docs/agents.md#permission-mode)).
 - **Sub-sessions in Auto mode.** They start without a card; Auto mode's check now also reads what you wrote in the session above ([details](docs/reference.md#auto-mode)).

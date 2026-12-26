@@ -82,13 +82,18 @@ export function folderIn(root: string, rel: string | undefined): string {
   throw new PluginError(`There is no folder ${rel} there.`);
 }
 
+/** The file at the top of a plugin that says who signed its others (signature.ts) */
+export const SIGNATURE = '.silo-signature.json';
+
 /**
  * Copies a plugin's folder. `home` is what was fetched: a link that leads somewhere in it is copied as what it leads
- * to, any other is left out. Gives the copy's hash (names, contents, which files are programs), the same for the same files.
+ * to, any other is left out. Gives the copy's hash (names, contents, which files are programs), the same for the same
+ * files, and that without the signature, which is what is signed.
  */
-export async function copyPlugin(from: string, to: string, home: string): Promise<{ hash: string; left: string[] }> {
+export async function copyPlugin(from: string, to: string, home: string): Promise<{ hash: string; signable: string; left: string[] }> {
   const inside = fs.realpathSync(home);
   const hash = createHash('sha256');
+  const signable = createHash('sha256');
   const left: string[] = [];
   let files = 0;
   let bytes = 0;
@@ -120,10 +125,10 @@ export async function copyPlugin(from: string, to: string, home: string): Promis
         const data = await fs.promises.readFile(real);
         const program = (st.mode & 0o111) !== 0;
         await fs.promises.writeFile(path.join(to, r), data, { mode: program ? 0o755 : 0o644 });
-        hash.update(`${r}\0${program ? 'x' : '-'}\0${data.length}\0`).update(data);
+        for (const h of r === SIGNATURE ? [hash] : [hash, signable]) h.update(`${r}\0${program ? 'x' : '-'}\0${data.length}\0`).update(data);
       }
     }
   };
   await walk(from, '', 0);
-  return { hash: hash.digest('hex'), left };
+  return { hash: hash.digest('hex'), signable: signable.digest('hex'), left };
 }

@@ -57,6 +57,9 @@ export function editText(m: PluginEdit): string {
 const CHANGE = { changed: 'changed', new: 'new', gone: 'gone' };
 const changeText = (c: PluginFileChange): string => [`  ${c.file}  ${CHANGE[c.kind]}${c.note ? ` (${c.note})` : ''}`, ...(c.diff ? c.diff.split('\n') : [])].join('\n      ');
 
+/** Whose key signed it, by the name its marketplace gives that key */
+const signedText = ({ signed: s }: Pick<PluginFacts, 'signed'>): string => (!s ? 'not signed' : s.by ? `signed by ${s.by}` : `signed, with a key that nobody here names (${s.key.slice(-12)})`);
+
 function factsText(r: PluginFacts & Partial<PluginReview>): string {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p: PluginPart) => {
@@ -69,7 +72,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
   const told = r.changes ? [] : (r.instructions ?? '').split('\n').filter((l, i) => l || i);
   return [
     [r.title, r.version].filter(Boolean).join(' '),
-    [r.source, r.commit].filter(Boolean).join(' · '),
+    [r.source, r.commit, signedText(r)].filter(Boolean).join(' · '),
     ...(r.description ? [r.description] : []),
     ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked.`] : []),
     ...(r.inWay ? ['', r.inWay] : []),

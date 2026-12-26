@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isRecord, readJson } from '../platform';
 import { isPluginName, PluginError } from '../workspace';
+import { publicKey } from './signature';
 import { gitSource, goodPath, type PluginSource } from './source';
 
 export interface MarketPlugin {
@@ -23,6 +24,8 @@ export interface Market {
   name: string;
   description: string;
   plugins: MarketPlugin[];
+  /** Whose keys sign its plugins: { "Acme": "<public key>" } */
+  keys: Record<string, string>;
 }
 
 const FILES = ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json', '.github/plugin/marketplace.json', '.cursor-plugin/marketplace.json'];
@@ -53,7 +56,12 @@ export function readMarket(root: string): Market | null {
       plugins.push({ ...base, at: null, problem: err instanceof Error ? err.message : String(err) });
     }
   }
-  return { name: text(raw.name, 80), description: text(raw.description, 400) || text(meta.description, 400), plugins };
+  const keys: Record<string, string> = {};
+  for (const [name, given] of Object.entries(isRecord(raw.keys) ? raw.keys : {})) {
+    const key = publicKey(given);
+    if (key && text(name, 80)) keys[text(name, 80)] = key;
+  }
+  return { name: text(raw.name, 80), description: text(raw.description, 400) || text(meta.description, 400), plugins, keys };
 }
 
 function where(source: unknown, pluginRoot: unknown): NonNullable<MarketPlugin['at']> {

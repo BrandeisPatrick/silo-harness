@@ -240,7 +240,7 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check> ...
+  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check|sign> ...
 
   plugin list                                     what is installed: version, commit, what of yours stands above it, and
                                                   what waits for your yes; for a table of many machines, --json
@@ -254,6 +254,7 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
   plugin remove <name>
   plugin new <folder> [--needs <git>]             write a plugin to start from, on top of another one
   plugin check <folder>                           what is wrong with it, with file and line; exits 1 when it would not install or work as written
+  plugin sign <folder> --key-file <file> [--new-key]  sign its files with your private key, so that a user sees whose they are
 
 <link> is a Git link (https://github.com/owner/repo, or one of its folders), owner/repo, or a folder. Plugins made for
 Claude Code and those of agent-plugins.org both work. install and update first show what the plugin holds, with the exact
@@ -364,8 +365,8 @@ const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -1473,8 +1474,8 @@ async function agreeAndInstall(svc, r, verb, flags) {
 const linkOf = (text) => (/^\.{1,2}(\/|$)/.test(text) || (!/^[\w.-]+\/[\w.-]+(?:#.*)?$|^[~/]|:/.test(text) && fs.statSync(text, { throwIfNoEntry: false })?.isDirectory()) ? path.resolve(text) : text);
 
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new or check (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, listText, needOf, newPlugin, Plugins, REMOVED_DIR, settingLines, setText } = load('plugins/index.js');
+  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, listText, needOf, newPlugin, Plugins, REMOVED_DIR, settingLines, setText, signPlugin } = load('plugins/index.js');
   const { cfg, layer } = effective();
   // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
   let aside = '';
@@ -1511,6 +1512,12 @@ async function pluginCmd(sub, args, flags) {
       const ok = !found.findings.some((f) => f.wrong);
       if (!ok) process.exitCode = 1;
       return emit(checkText(found), { ok, installs: !!found.facts, name: found.name, version: found.version, findings: found.findings });
+    }
+    if (sub === 'sign') {
+      only(1, 'one folder');
+      if (!flags['key-file']) fail('plugin sign needs --key-file <file>: your private key, kept outside the folder (add --new-key to make one there)', 2);
+      const { key, file } = await signPlugin(path.resolve(name), path.resolve(flags['key-file']), { newKey: flags['new-key'] === true });
+      return emit(`Signed: ${file}\nCommit it with the rest. A file changed after this needs a new signature.\n\nThe public key, for the marketplace that lists the plugin:\n  ${key}`, { file, key });
     }
     if (sub === 'install' || sub === 'add') {
       only(1, 'one link');

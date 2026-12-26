@@ -15,7 +15,7 @@ import { runsOf } from './runs';
 import { setsOf } from './sets';
 import { showSource } from './source';
 
-type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'hash' | 'options' | 'agreed'> };
+type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'hash' | 'signed' | 'options' | 'agreed'> };
 
 /** What a review is held against: your settings, and the plugins that are on */
 export interface Around {
@@ -75,7 +75,7 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [], here = o
       else problems.push(`The mod ${id}: ${m.problems[0]?.message ?? 'its mod.json cannot be read'}`);
     }
   }
-  const { source: url, ref, path: at, pick, commit = '' } = p.record;
+  const { source: url, ref, path: at, pick, commit = '', signed } = p.record;
   return {
     name: p.name,
     title: plain(p.pkg.title),
@@ -85,6 +85,7 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [], here = o
     homepage: p.pkg.homepage,
     source: `${showSource({ url, ref, path: at })}${pick ? ` · ${pick}` : ''}`,
     commit: commit.slice(0, 7),
+    ...(signed ? { signed: { key: signed.key, ...(signed.by ? { by: plain(signed.by) } : {}) } } : {}),
     parts: parts.map((x) => ({ ...x, name: plain(x.name), detail: plain(x.detail), ...(x.with ? { with: x.with.map(plain) } : {}) })),
     sets,
     ...(instructions ? { instructions: plain(instructions) } : {}),

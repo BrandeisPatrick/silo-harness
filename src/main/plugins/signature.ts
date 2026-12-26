@@ -1,0 +1,90 @@
+// Who made a plugin (docs/plugins.md#signing-one). `silo plugin sign` writes a file beside its others: a public key and
+// an Ed25519 signature over the hash of the rest, names and all. That says that one who has the key made these files,
+// not who that is: a marketplace names its keys, and an organisation those it takes (signedBy, workspace/plugins.ts).
+
+import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, sign, verify } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isRecord, readJson, safeGit, tilde } from '../platform';
+import { PluginError } from '../workspace';
+import { copyPlugin, SIGNATURE } from './fetch';
+
+/** What is signed. The first line keeps a signature that the key gave to anything else from counting here */
+const statement = (hash: string): Buffer => Buffer.from(`silo plugin 1\n${hash}\n`);
+
+const textOf = (key: KeyObject): string => key.export({ type: 'spki', format: 'der' }).toString('base64');
+
+/** A public key as it is written in a file, or null for what is none */
+export function publicKey(text: unknown): string | null {
+  if (typeof text !== 'string' || text.length > 200) return null;
+  try {
+    const key = createPublicKey({ key: Buffer.from(text, 'base64'), type: 'spki', format: 'der' });
+    return key.asymmetricKeyType === 'ed25519' ? textOf(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The key that signed the files of `root`, whose hash is `hash`; what is wrong when it did not; {} for one that is not signed */
+export function signerOf(root: string, hash: string): { key?: string; problem?: string } {
+  const file = path.join(root, SIGNATURE);
+  if (!fs.existsSync(file)) return {};
+  const no = (why: string) => ({ problem: `${SIGNATURE}: ${why}. The plugin counts as not signed` });
+  let s: unknown;
+  try {
+    s = readJson(file);
+  } catch {
+    return no('not valid JSON');
+  }
+  const key = isRecord(s) ? publicKey(s.key) : null;
+  if (!key || !isRecord(s) || typeof s.signature !== 'string') return no('it has no Ed25519 key and signature');
+  const fits = verify(null, statement(hash), createPublicKey({ key: Buffer.from(key, 'base64'), type: 'spki', format: 'der' }), Buffer.from(s.signature, 'base64'));
+  return fits ? { key } : no('the signature does not fit the files, which were changed after it was made: whoever has the key has to sign it again');
+}
+
+function privateKey(file: string, make: boolean): KeyObject {
+  if (make) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const pem = generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' });
+    try {
+      fs.writeFileSync(file, pem, { mode: 0o600, flag: 'wx' });
+    } catch (err) {
+      throw (err as NodeJS.ErrnoException).code === 'EEXIST' ? new PluginError(`${tilde(file)} is there already. Leave out --new-key to sign with it.`) : err;
+    }
+  }
+  if (!fs.existsSync(file)) throw new PluginError(`There is no key at ${tilde(file)}. Add --new-key to make one there.`);
+  try {
+    const key = createPrivateKey(fs.readFileSync(file));
+    if (key.asymmetricKeyType === 'ed25519') return key;
+  } catch {
+    /* said below */
+  }
+  throw new PluginError(`${tilde(file)} is not an Ed25519 private key in a PEM file without a password.`);
+}
+
+/** Files in the folder that Git leaves out: they would be signed for, and nobody who installs it from there gets them */
+async function leftOut(root: string): Promise<string[]> {
+  const out = await safeGit(['status', '--porcelain', '-z', '--ignored', '--', '.'], root).catch(() => ''); // ('' too where there is no repository)
+  return out.split('\0').filter((l) => l.startsWith('!! ') && !/(^|\/)\.DS_Store$/.test(l)).map((l) => l.slice(3));
+}
+
+/** Signs the plugin in `root` with the key in `file`; gives the public key */
+export async function signPlugin(root: string, file: string, o: { newKey?: boolean } = {}): Promise<{ key: string; file: string }> {
+  const home = fs.realpathSync(root);
+  const at = path.resolve(file);
+  if (`${at}${path.sep}`.startsWith(home + path.sep) || at.startsWith(path.resolve(root) + path.sep)) throw new PluginError('Keep the key outside the plugin\'s folder: what is in there goes to everyone who installs it.');
+  const ignored = await leftOut(home);
+  if (ignored.length) throw new PluginError(`Git leaves out ${ignored.slice(0, 3).join(', ')}${ignored.length > 3 ? ` and ${ignored.length - 3} more` : ''}, so those who install it would get other files than the signed ones. Take them out, or sign a fresh clone.`);
+  const copy = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'silo-sign-'));
+  try {
+    const { signable, left } = await copyPlugin(home, copy, home);
+    if (left.length) throw new PluginError(`Links that lead out of it cannot be signed for: ${left.slice(0, 3).join(', ')}.`);
+    const secret = privateKey(at, o.newKey === true);
+    const key = textOf(createPublicKey(secret));
+    fs.writeFileSync(path.join(home, SIGNATURE), `${JSON.stringify({ key, signature: sign(null, statement(signable), secret).toString('base64') }, null, 2)}\n`);
+    return { key, file: path.join(home, SIGNATURE) };
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+}

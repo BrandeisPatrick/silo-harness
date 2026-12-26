@@ -8,5 +8,6 @@ export { pluginChanges } from './changes';
 export { checkPlugin } from './check';
 export { needOf, newPlugin } from './make';
 export { Plugins, type PluginsOptions, REMOVED_DIR } from './service';
+export { signPlugin } from './signature';
 export { parseSource, type PluginSource, showSource } from './source';
 export { checkText, editText, listText, partsLine, reviewText, settingLines, setText } from './terminal';

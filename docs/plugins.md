@@ -5,7 +5,7 @@ A plugin is a Git repository (or a folder) that brings skills, commands, custom 
 ## Installing one
 
 1. Settings → Plugins (or `/plugins`). Paste its Git link and press **Look inside**.
-2. Read what it holds. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)); the foot of the card counts those still open, and a click on it goes to the next.
+2. Read what it holds, and whose [signature](#signing-one) it has. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)); the foot of the card counts those still open, and a click on it goes to the next.
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).
@@ -50,7 +50,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
 | `silo plugin set <name> key=value` | a setting it asks for; a secret only from an environment variable, `--set-env token=MY_TOKEN` |
 | `silo plugin enable`, `disable`, `remove <name>` | as in Settings |
-| `silo plugin new <folder>`, `check <folder>` | for [making one](#making-one) |
+| `silo plugin new <folder>`, `check <folder>`, `sign <folder>` | for [making one](#making-one) |
 
 ### A table of many machines
 
@@ -61,6 +61,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `name`, `title`, `version` | |
 | `source`, `commit` | the repository or folder it was installed from, and the commit (its first seven characters) |
 | `hash` | of all its files as they were installed: the same on two machines when they have the same copy |
+| `signed` | the public `key` its files are [signed](#signing-one) with, and `by`, what its marketplace calls that key; absent when nobody signed them |
 | `changed` | files in its own folder that are not as installed; `null` when that cannot be told |
 | `local` | your own files that are used in place of the plugin's |
 | `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
@@ -148,6 +149,19 @@ prompts/finish.md              a part of the system prompt in your words (this a
 `type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has `CLAUDE_PLUGIN_OPTION_API_TOKEN` in its environment, and must use that in a shell line, where a value filled in would be read as code.
 
 Before you publish, run `silo plugin check` and install it from its folder on your Mac.
+
+### Signing one
+
+```bash
+silo plugin sign my-setup --key-file ~/keys/my-team.pem --new-key    # --new-key only the first time
+```
+
+This writes `.silo-signature.json` into the folder: your public key, and an Ed25519 signature over every other file, its name and whether it is a program. Do it last, in a clean clone, and commit it; a file changed later needs a new one, and `silo plugin check` says so. The key file holds your private key: keep it out of the repository and in a safe place, as nobody can make it again.
+
+- **Whose key it is** says the marketplace that lists the plugin, with the line the command prints: `"keys": { "The tools team": "MCowBQYDK2VwAyEA…" }` beside its `"plugins"`. The review then says "signed by The tools team". Without that it says that a key signed it which nobody here names, and of any other plugin "not signed".
+- **An update has to keep the key.** Once a signed version is installed, one without that signature is refused, `--yes` or not: whoever gets into the repository does not have the key. With a new key, remove the plugin and install it again.
+- **What a marketplace adds** to a plugin in its own list is in no signature, so such a plugin counts as not signed.
+- **What it does not say:** that the plugin is harmless, or the newest. A lost key cannot be called back. Your own files over a plugin's are not in the signature.
 
 ### The open format
 

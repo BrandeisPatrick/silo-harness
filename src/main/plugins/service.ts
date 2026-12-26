@@ -9,15 +9,16 @@ import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
-import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
-import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
+import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
 import { type Market, type MarketPlugin, readMarket } from './market';
 import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
 import { newlySent, sentKey } from './runs';
+import { signerOf } from './signature';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 
 export interface PluginsOptions {
@@ -170,6 +171,8 @@ export class Plugins {
         mustAllow(x.record);
         const now = this.installedAs(x.name)?.hash ?? '';
         if (now !== x.over && now !== x.record.hash) throw new PluginError(`${x.name} was changed since. Look at it again.`);
+        const no = otherKey(this.installedAs(x.name), x);
+        if (no) throw new PluginError(no);
       }
       const { given, held } = this.handed(s, answers);
       const options = withValues(s.pkg, given, values);
@@ -307,7 +310,7 @@ export class Plugins {
   private versionOf(name: string, r: PluginRecord): PluginVersion | undefined {
     const copy = this.keptCopy(name, r);
     if (!copy) return undefined;
-    return { version: copy.pkg.version, source: r.source, ref: r.ref, path: r.path, pick: r.pick, entry: r.entry, commit: r.commit, hash: r.hash, agreed: r.agreed, updatedAt: r.updatedAt, options: r.options, secrets: secretsIn(copy.pkg.options, r) };
+    return { version: copy.pkg.version, source: r.source, ref: r.ref, path: r.path, pick: r.pick, entry: r.entry, commit: r.commit, hash: r.hash, ...(r.signed ? { signed: r.signed } : {}), agreed: r.agreed, updatedAt: r.updatedAt, options: r.options, secrets: secretsIn(copy.pkg.options, r) };
   }
 
   /** The copy kept of a version, to read; null when there is none */
@@ -580,6 +583,7 @@ export class Plugins {
   private async stage(token: string, f: Fetching, pick: MarketPlugin | null): Promise<PluginReview> {
     const look = ++f.looks;
     const s = await this.copyOf(f, pick);
+    mustAllow(s.record);
     await this.bring(f, s);
     const review = this.review(tokenOf(token, s), s);
     if (!review.same) Object.assign(review, await this.edited(s, true));
@@ -607,7 +611,7 @@ export class Plugins {
         if (!pick || pluginRefused({ source: f.got.src.url, entry: pick.entry }) || (has && (fits(n, has.pkg.version) || has.record.source !== f.got.src.url))) continue;
         if (s.brings.length >= MAX_BROUGHT) throw new PluginError(`${s.name} needs more than ${MAX_BROUGHT} other plugins.`);
         const b = await this.copyOf(f, pick);
-        if (!fits(n, b.pkg.version)) continue;
+        if (!fits(n, b.pkg.version) || pluginRefused(b.record)) continue;
         await get(b);
         s.brings.push(b);
       }
@@ -644,14 +648,18 @@ export class Plugins {
     const root = folderIn(from.root, folder);
     if (!pick && !looksLikePlugin(root)) throw new PluginError(notOne(root, showSource(f.got.src)));
     const copy = fs.mkdtempSync(path.join(f.dir, 'copy-'));
-    const { hash, left } = await copyPlugin(root, copy, from.root);
+    const { hash, signable, left } = await copyPlugin(root, copy, from.root);
     const pkg = readPackage(copy, { ...(pick ? { entry: pick.entry } : {}), fallback: pick?.name ?? sourceName(f.got.src) });
     if (left.length) pkg.problems.push(`Left out, as links that lead out of it: ${left.slice(0, 5).join(', ')}${left.length > 5 ? ` and ${left.length - 5} more` : ''}`);
     // In a marketplace it goes by the marketplace's name for it
     const name = pick?.name ?? pkg.name;
     if (name.toLowerCase() === LOCAL) throw new PluginError(`A plugin cannot be named "${LOCAL}": your own files over plugins are in the folder of that name.`);
+    const { key, problem } = signerOf(copy, signable);
+    const adds = !!key && entryBrings(copy, pick?.entry);
+    if (problem || adds) pkg.problems.push(problem ?? `${SIGNATURE}: its marketplace adds parts that are not in the signed files. The plugin counts as not signed`);
+    const by = Object.entries(f.market?.keys ?? {}).find(([, k]) => k === key)?.[0];
     const { url: source, ref, path: at } = f.got.src;
-    const record: Staged['record'] = { source, ...(ref ? { ref } : {}), ...(at ? { path: at } : {}), ...(pick ? { pick: pick.name, entry: pick.entry } : {}), ...(from.commit ? { commit: from.commit } : {}), hash };
+    const record: Staged['record'] = { source, ...(ref ? { ref } : {}), ...(at ? { path: at } : {}), ...(pick ? { pick: pick.name, entry: pick.entry } : {}), ...(from.commit ? { commit: from.commit } : {}), hash, ...(key && !adds ? { signed: { key, ...(by ? { by } : {}) } } : {}) };
     return { id: randomBytes(8).toString('hex'), name, copy, pkg, record, over: this.installedAs(name)?.hash ?? '', brings: [] };
   }
 
@@ -673,12 +681,20 @@ export class Plugins {
     const brings = s.brings.map((b) => asks(b, shown(will(b), after)));
     if (!old || !now) return { ...facts, token, brings, gone: [] };
     const was = shown(now);
+    const no = otherKey(old, s);
+    if (no) facts.problems.push(no);
     return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
 }
 
+/** Why a copy does not take the place of the signed one that is there: whoever can write to its repository is not who has the key */
+function otherKey(old: PluginRecord | null, s: Staged): string {
+  if (!old?.signed || !sameOrigin(old, s.record) || old.signed.key === s.record.signed?.key) return '';
+  return `${[s.name, plain(s.pkg.version)].filter(Boolean).join(' ')} is not signed with the key of the version you have${old.signed.by ? ` (${plain(old.signed.by)})` : ''}, so it does not take its place. If its makers say that they have another key now, remove it and install it again.`;
+}
+
 /** Throws why the organisation does not allow a plugin from there (pluginRefused) */
-function mustAllow(r: Pick<PluginRecord, 'source' | 'entry'>): void {
+function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {
   const no = pluginRefused(r);
   if (no) throw new PluginError(no);
 }
