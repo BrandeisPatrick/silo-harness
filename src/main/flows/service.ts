@@ -1,7 +1,7 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowConsent, FlowInfo, FlowRun } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
@@ -120,6 +120,10 @@ export class Flows implements FlowsService {
   waiting(): FlowRun[] {
     const at = this.runs.list().filter((r) => r.state === 'waiting' || r.state === 'stuck');
     return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
+  }
+
+  changed(id: string): FlowFileChange[] | null {
+    return this.runs.changed(id);
   }
 
   sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {

@@ -3,7 +3,7 @@
 // anywhere goes on from its journal. Nothing here asks a model what to do.
 
 import path from 'node:path';
-import type { FlowLimits, FlowRun } from '../../shared/flows';
+import type { FlowFileChange, FlowLimits, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
 import { type App, type AuditService, makeWorktree } from '../app';
 import { policy } from '../config';
@@ -13,7 +13,7 @@ import { type AskWhy, type Fact, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
-import { dropListing, keepBase, type Shown, whatChanged, whatIsShown } from './signature';
+import { changedOf, dropListing, keepBase, keepChanged, type Listed, type Shown, whatChanged, whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
 import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
@@ -191,8 +191,8 @@ export class Runner {
     if ('ask' in move) {
       const { epoch } = this;
       const { step, why } = move.ask;
-      const shown = await this.shown(step, why);
-      if (epoch === this.epoch && !state.over) this.write({ t: 'ask', step, why, ...shown });
+      const now = await this.shown(step, why);
+      if (epoch === this.epoch && !state.over) this.ask(step, why, now);
       return true;
     }
     // (one, then a new look: what this one brought may have changed what comes next)
@@ -314,8 +314,19 @@ export class Runner {
     return path.join(this.host.root, this.id);
   }
 
-  private shown(step: string, why: AskWhy): Promise<Shown> {
+  private shown(step: string, why: AskWhy): Promise<{ shown: Shown; all: Listed[] }> {
     return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData] });
+  }
+
+  private ask(step: string, why: AskWhy, { shown, all }: { shown: Shown; all: Listed[] }, since?: string): void {
+    keepChanged(this.dir, shown, all);
+    this.write({ t: 'ask', step, why, ...(since ? { since } : {}), ...shown });
+  }
+
+  /** Every file that changed, of what a person is asked to sign now */
+  changed(): FlowFileChange[] | null {
+    const { ask } = this.state;
+    return (ask && changedOf(this.dir, ask.hash)?.map(({ sum: _, ...f }) => f)) ?? null;
   }
 
   /** Files the steps' own tools changed, whether git knows them or not */
@@ -423,13 +434,13 @@ export class Runner {
     const note = (answer.note ?? '').trim();
     if (answer.hash !== ask.hash) return no('This is not what waits for a signature now. Look at it again.');
     const { epoch } = this;
-    const shown = await this.shown(ask.step, ask.why);
+    const now = await this.shown(ask.step, ask.why);
     // (somebody else was quicker, or the run was stopped meanwhile)
     if (epoch !== this.epoch || state.ask !== ask) return no('Something changed while you answered. Look at it again.');
     // Who sends it back has seen that it is wrong; who approves must have seen exactly this
-    const changed = answer.approve && shown.hash !== ask.hash && whatChanged(ask, shown);
+    const changed = answer.approve && now.shown.hash !== ask.hash && whatChanged(ask, changedOf(this.dir, ask.hash), now.shown, now.all);
     try {
-      if (changed) this.write({ t: 'ask', step: ask.step, why: ask.why, since: changed, ...shown });
+      if (changed) this.ask(ask.step, ask.why, now, changed);
       else this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) });
     } catch (err) {
       if (err instanceof NotWritten) return no(this.broken);

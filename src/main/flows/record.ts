@@ -9,7 +9,7 @@ import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
-import { exitOf, shownFor } from './material';
+import { exitOf, shownFor, toldFiles } from './material';
 import type { Shown } from './signature';
 import { apply, replay, runOf, type RunState } from './state';
 
@@ -65,7 +65,12 @@ export interface RecordAnswer {
   askedAt: string;
   /** What was on the screen, by its title; `round`: of that step */
   shown: { title: string; round?: number }[];
+  /** The changed files as the page told of them: these by name (`how`: the ones that were new or deleted) … */
   files: string[];
+  how?: Record<string, 'new' | 'deleted'>;
+  /** … of these folders, which git ignores, how many, and so many `more` that the page only counted */
+  folders?: { folder: string; files: number }[];
+  more?: number;
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
   /** Of the results and changed files that were shown, and of `uncovered` */
@@ -329,7 +334,8 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     question: text,
     askedAt: stamp(e.at),
     shown: shows.map(({ title }) => ({ title, ...(state.steps.has(title) ? { round: state.steps.get(title)!.round } : {}) })),
-    files: e.files ?? [],
+    files: [],
+    ...toldFiles(e),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',

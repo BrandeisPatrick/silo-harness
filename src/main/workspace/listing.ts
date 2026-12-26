@@ -12,6 +12,8 @@ export interface Listing {
   files: Record<string, [stat: string, hash?: string]>;
   /** What was not looked at: folders (with a / at the end) that hold too much or cannot be read, and such files; '': nothing was */
   left: string[];
+  /** Of a repository: the folders in it that are repositories themselves */
+  inside?: string[];
 }
 
 const LIMITS = {
@@ -38,7 +40,10 @@ const JUST_NOW = 2000;
 /** What stands for these contents wherever changed files are compared */
 export const contentHash = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex');
 
-/** What a file holds, in a few letters; 'gone' when it is not there */
+/** In place of its hash: the file is not there */
+export const GONE = 'gone';
+
+/** What a file holds, in a few letters */
 export function fileHash(file: string): string {
   try {
     const st = fs.lstatSync(file);
@@ -47,7 +52,7 @@ export function fileHash(file: string): string {
     if (st.size > MAX_HASHED) return `${st.size} ${st.mtimeMs}`;
     return contentHash(fs.readFileSync(file));
   } catch {
-    return 'gone';
+    return GONE;
   }
 }
 

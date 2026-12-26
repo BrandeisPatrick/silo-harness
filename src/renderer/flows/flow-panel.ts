@@ -2,7 +2,7 @@
 // sub-sessions, all drawn the same way. This file knows what is on screen and why; what a picture looks like is
 // flow-model.ts and flow-graph.ts, the first pages are flow-start.ts, the signature is flow-sign.ts.
 
-import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
 import type { AgentEvent, SessionMeta, SessionStatus } from '../../shared/types';
 import { bus } from '../bus.js';
 import { copyWithFeedback, h } from '../dom.js';
@@ -109,6 +109,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   const sign = createSignForm({
     showDiff,
+    changed: () => source.changed(run!.id).catch(() => null),
     answer: async (a) => {
       const id = run!.id;
       const r = await settle(() => source.sign(id, a));
@@ -573,6 +574,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       files: (next: FlowInfo[]) => mock?.files(next),
       refuse: (why: string) => mock?.refuse(why),
       consent: (c: FlowConsent) => mock?.consent(c),
+      changed: (all: FlowFileChange[] | null) => mock?.changed(all),
       calls: () => mock?.calls(),
       state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),
     },

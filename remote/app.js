@@ -1567,6 +1567,8 @@
   const waitWords = (w) => (w.why ? 'Needs a decision' : 'Waits for your signature');
   /** After the text changed under the finger, a tap meant for what stood there before is not taken */
   const SETTLE_MS = 700;
+  /** Changed files named at once */
+  const SIGN_FILES = 20;
 
   /** The open sheet: the run, what is shown (null while it loads), whether an answer is on its way */
   let sign = null;
@@ -1648,12 +1650,45 @@
     body.textContent = '';
     if (s.text.trim()) body.append(h('div', 'md', markdown(s.text)));
     for (const x of s.shows) body.append(h('section', 'sign-result', `<h3>${esc(x.title)}</h3><div class="md">${markdown(x.markdown)}</div>`));
-    if (s.files) body.append(h('section', 'sign-result', `<h3>${s.files.length === 1 ? '1 changed file' : `${s.files.length} changed files`}</h3><ul class="sign-files">${s.files.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`));
+    const files = signFiles(s, mine);
+    if (files) body.append(files);
     if (s.uncovered) body.append(h('p', 'sign-uncovered', esc(s.uncovered)));
     body.scrollTop = 0;
     signNews(again ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
     // (a note that was begun stays)
     sendingBack(!$('sign-note').hidden);
+  }
+
+  /** The changed files, those that matter most first; the whole list when it is asked for */
+  function signFiles(s, mine) {
+    const { files = [], how = {}, folders = [], more = 0 } = s;
+    const total = files.length + folders.reduce((n, x) => n + x.files, 0) + more;
+    if (!total) return null;
+    const count = (n) => n.toLocaleString('en-US');
+    const line = (name, ...words) => `<li>${esc(name)}${words.filter(Boolean).length ? ` <span>${esc(words.filter(Boolean).join(', '))}</span>` : ''}</li>`;
+    const first = files.slice(0, SIGN_FILES);
+    const rest = files.length - first.length + more;
+    const el = h('section', 'sign-result', `<h3>${total === 1 ? '1 changed file' : `${count(total)} changed files`}</h3><ul class="sign-files">${[
+      ...first.map((f) => line(f, how[f])),
+      ...folders.map((x) => line(x.folder, `${count(x.files)} files git ignores, changed`)),
+      ...(rest ? [`<li><span>and ${count(rest)} more</span></li>`] : []),
+    ].join('')}</ul>`);
+    if (!rest && !folders.length) return el;
+    const all = h('button', 'sign-all', 'Show all');
+    all.type = 'button';
+    all.addEventListener('click', async () => {
+      all.disabled = true;
+      try {
+        const r = await api('changed?run=' + encodeURIComponent(mine.run));
+        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'changed' ? '' : f.how, f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
+        all.remove();
+      } catch (err) {
+        all.disabled = false;
+        if (sign === mine) signNews(err.message, true);
+      }
+    });
+    el.append(all);
+    return el;
   }
 
   /** The two buttons, or the note with its own two */

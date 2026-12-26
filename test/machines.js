@@ -88,7 +88,7 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
     const { mark, listing } = await markProject(cwd);
     put('new.txt', 'new');
     const now = await since(cwd, mark, listing);
-    check('what changed there is known from git, and what git ignores there is said not to be', same(Object.keys(now.files), [`${cwd}/new.txt`]) && now.uncovered === 'Not covered: changes to files that git ignores. The folder is on another machine.', now);
+    check('what changed there is known from git, and what git ignores there is said not to be', same(now.files.map((f) => [f.path, f.how]), [[`${cwd}/new.txt`, 'new']]) && now.uncovered === 'Not covered: changes to files that git ignores. The folder is on another machine.', now);
     fs.rmSync(path.join(proj, 'new.txt'));
   }
   const { disk } = diskOf(cwd);

@@ -4,4 +4,6 @@
 export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
 export { commandRuns } from './kept';
+export { CHANGED, changedOf } from './signature';
+export { toldFiles } from './material';
 export { commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './unattended';

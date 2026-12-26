@@ -1154,13 +1154,29 @@ function flowProgress(say, note) {
   };
 }
 
+const NAMED_FILES = 30;
+/** The changed files of what waits for a signature, those that matter most first; all of them are in a file */
+function changedLines(waits) {
+  const { files = [], how = {}, folders = [], more = 0, all } = waits ?? {};
+  const total = files.length + folders.reduce((n, x) => n + x.files, 0) + more;
+  if (!total) return [];
+  const rest = Math.max(0, files.length - NAMED_FILES) + more;
+  return [
+    `Changed so far, ${some(total, 'file')}:`,
+    ...files.slice(0, NAMED_FILES).map((f) => `  ${f}${how[f] ? ` (${how[f]})` : ''}`),
+    ...folders.map((x) => `  ${x.folder} (${some(x.files, 'file')} git ignores)`),
+    ...(rest ? [`  and ${rest.toLocaleString('en-US')} more`] : []),
+    ...(all && (rest || folders.length) ? [`Every one of them by name: ${all}`] : []),
+  ];
+}
+
 function flowSummary(r) {
   const money = r.spent.usd === undefined ? [] : [`$${r.spent.usd.toFixed(r.spent.usd < 0.01 ? 4 : 2)}`];
   return [
     `${r.ok ? 'Done' : 'Ended'} in ${seconds(Math.round(r.spent.minutes * 60))} of work: ${[some(r.spent.tokens, 'token'), ...money].join(', ')}. Each step's result: ${r.results}`,
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
-    ...(r.waits?.files ? [`Changed so far: ${r.waits.files.join(', ')}`] : []),
+    ...changedLines(r.waits),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');

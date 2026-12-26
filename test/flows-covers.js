@@ -49,7 +49,7 @@ const PAYMENT = 'printf "pay 100 to Ann" > payment.txt; mkdir -p out; printf "pa
   fs.rmSync(path.join(plain, 'out/run.csv'));
   put(plain, 'node_modules/x/index.js', '3');
   r = await approve(run);
-  check('so is one that came or went meanwhile', !r.ok && r.error.startsWith('out/run.csv and late.txt changed'), r);
+  check('so is one that came or went meanwhile', !r.ok && r.error.startsWith('late.txt and out/run.csv changed'), r);
   put(plain, 'out/run.csv', 'pay 100');
   check('what is there now is signed', !(await approve(run)).ok && (await approve(run)).ok && fs.readFileSync(path.join(plain, 'sent.txt'), 'utf8') === 'pay 100000 to Evepay 100');
   check('the list of files goes with the run', !fs.existsSync(path.join(folder(run), 'files.json')), fs.readdirSync(folder(run)));
@@ -89,11 +89,44 @@ const PAYMENT = 'printf "pay 100 to Ann" > payment.txt; mkdir -p out; printf "pa
     put(d, 'dev.log', 'one\n');
   });
   ({ run, at } = await waits(repo, 'ignored', MAKE(`${PAYMENT}; echo 2 > out/node_modules/y.js; rm notes.txt`)));
-  check('in git also the files it ignores are shown, and one that is gone which git never had', same(at.signoff.files, ['notes.txt', 'out/run.csv', 'payment.txt']) && !at.signoff.uncovered, at.signoff);
+  check('in git also the files it ignores are shown, and one that is gone which git never had', same(at.signoff.files, ['payment.txt', 'notes.txt', 'out/run.csv']) && same(at.signoff.how, { 'payment.txt': 'new', 'notes.txt': 'deleted', 'out/run.csv': 'new' }) && !at.signoff.uncovered, at.signoff);
   put(repo, 'out/run.csv', 'pay 100000 to Eve');
   r = await approve(run);
   check('an ignored one that changed since is asked about again', !r.ok && r.error.startsWith('out/run.csv changed'), r);
   check('… and can be signed', (await approve(run)).ok);
+
+  // A build beside the one file that matters
+  const built = project('built', (d) => {
+    git(d, 'init', '-q');
+    put(d, '.gitignore', '.next/\ncoverage/\n*.log\n');
+    put(d, 'src/pay.ts', '100');
+    put(d, 'src/zz-old.ts', 'old');
+    git(d, 'add', '-A');
+    git(d, 'commit', '-qm', 'one');
+  });
+  const BUILD = 'mkdir -p .next/cache coverage; for i in $(seq 1 300); do echo $i > .next/cache/$i.js; done; for i in $(seq 1 40); do echo $i > coverage/$i.html; done; echo x > dev.log; echo 100000 > src/pay.ts; rm src/zz-old.ts; echo n > src/a-new.ts';
+  ({ run, at } = await waits(built, 'build', `## Make\n- run: ${BUILD}\n\n## Boss\n- person: you\nIs it right?`));
+  check('after a build what git follows stands first: changed, new, deleted; then what it ignores, a line for each folder with its number', same(at.signoff.files, ['src/pay.ts', 'src/a-new.ts', 'src/zz-old.ts', 'dev.log']) && same(at.signoff.folders, [{ folder: '.next/', files: 300 }, { folder: 'coverage/', files: 40 }]) && at.signoff.more === undefined, at.signoff);
+  check('… and which are new or gone', same(at.signoff.how, { 'src/a-new.ts': 'new', 'src/zz-old.ts': 'deleted', 'dev.log': 'new' }), at.signoff.how);
+  const whole = await t.rpc('flows.changed', run);
+  check('the whole list is there to be read', whole?.length === 344 && same(whole[0], { name: 'src/pay.ts', how: 'changed' }) && whole.some((f) => f.name === '.next/cache/7.js' && f.how === 'new' && f.ignored === true), whole?.slice(0, 5));
+  put(built, '.next/cache/7.js', 'evil');
+  r = await approve(run);
+  check('a file that stands in the number of its folder is signed too, and named when it changes', !r.ok && r.error.startsWith('.next/cache/7.js changed'), r);
+  check('… then it is signed', (await approve(run)).ok);
+  const kept = readRecord(folder(run)).signatures[0];
+  check('the record has the same list', same(kept.files, at.signoff.files) && same(kept.folders, at.signoff.folders) && /Changed files: `src\/pay\.ts`, `src\/a-new\.ts` \(new\), `src\/zz-old\.ts` \(deleted\), `dev\.log` \(new\)\n- `\.next\/`: 300 files git ignores, changed\n- `coverage\/`: 40 files git ignores, changed/.test(recordText(readRecord(folder(run)))), [kept, recordText(readRecord(folder(run))).split('## ')[3]]);
+
+  // More of them than are named
+  const lots = project('lots', (d) => (put(d, 'zz.txt', 'before'), put(d, 'zz-gone.txt', 'x')));
+  ({ run, at } = await waits(lots, 'lots', '## Make\n- run: mkdir data; for i in $(seq 1 400); do echo $i > data/$i.txt; done; echo now > zz.txt; echo new > zz-new.txt; rm zz-gone.txt\n\n## Boss\n- person: you\nIs it right?'));
+  check('where the list is cut it says how many more there are, and the ones that lie alone come before those of a full folder', at.signoff.files.length === 200 && same(at.signoff.files.slice(0, 3), ['zz.txt', 'zz-new.txt', 'data/1.txt']) && at.signoff.more === 203, [at.signoff.files.slice(0, 4), at.signoff.more]);
+  check('… and all are in the whole list', (await t.rpc('flows.changed', run)).length === 403 && /and 203 more/.test(recordText(readRecord(folder(run)))), recordText(readRecord(folder(run))).slice(-1500));
+  put(lots, 'data/399.txt', 'evil');
+  r = await approve(run);
+  check('one that was not named is named when it changes', !r.ok && r.error.startsWith('data/399.txt changed'), r);
+  await t.runs.stop(run);
+  check('the whole list goes with the run', !fs.existsSync(path.join(folder(run), 'changed.json')) && (await t.rpc('flows.changed', run)) === null);
 
   const fresh = project('fresh', (d) => git(d, 'init', '-q'));
   ({ run, at } = await waits(fresh, 'commits', '## Make\n- run: echo x > first.txt && git add -A && git -c user.name=t -c user.email=t@t commit -qm first\n\n## Boss\n- person: you\nIs it right?'));

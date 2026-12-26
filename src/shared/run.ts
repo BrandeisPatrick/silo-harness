@@ -1,5 +1,5 @@
 import type { RunEndReason } from './events';
-import type { FlowRun } from './flows';
+import type { FlowFiles, FlowRun } from './flows';
 import type { PermissionMode } from './permissions';
 
 // A run without the window (`silo run`): what it is asked for, what it says on the way and what it hands back. The
@@ -148,7 +148,8 @@ export interface SiloFlowResult {
   flow: string;
   folder: string;
   /** Who has to sign or decide, and on what */
-  waits?: { step: string; person: string; text: string; files?: string[] };
+  /** What there is to sign. `all`: the file with every changed file, a line each; the others only name some of them */
+  waits?: { step: string; person: string; text: string; uncovered?: string; all?: string } & FlowFiles;
   steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
   spent: FlowRun['spent'];
   worktree?: FlowRun['worktree'];

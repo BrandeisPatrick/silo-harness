@@ -132,17 +132,37 @@ export interface FlowStepRun {
   waits?: 'signature' | 'approval' | 'question';
 }
 
+/** A file that is not as it was when the run began */
+export interface FlowFileChange {
+  /** From the run's folder; whole when it lies outside of it */
+  name: string;
+  how: 'changed' | 'new' | 'deleted';
+  /** Git ignores it */
+  ignored?: true;
+}
+
+/** The changed files as a person is told of them: by name, or by number. The whole list: flows.changed */
+export interface FlowFiles {
+  /** Those that matter most first: what git follows or would add (changed, new, deleted), then the few of a folder it ignores */
+  files?: string[];
+  /** Which of `files` are new or deleted; the others changed */
+  how?: Record<string, 'new' | 'deleted'>;
+  /** Folders in which git ignores many that changed: only their number */
+  folders?: { folder: string; files: number }[];
+  /** There are so many more, which are not named here */
+  more?: number;
+}
+
 /** What a person is asked to sign: the run stands still, on disk, until they do */
-export interface FlowSignoff {
+export interface FlowSignoff extends FlowFiles {
   step: string;
   person: string;
   /** The question, from the step's text */
   text: string;
   /** Not for a signature: a check that still does not approve after its last round (loop), or a step that cannot go on (stuck) */
   why?: 'loop' | 'stuck';
-  /** What is signed: the results the step gets, as Markdown, and the files changed when there are any */
+  /** What is signed: the results the step gets, as Markdown, and all the files that changed */
   shows: { title: string; markdown: string }[];
-  files?: string[];
   /** Which changes to files the signature does not cover and why, in words; not there when it covers all of them */
   uncovered?: string;
   /** What changed after it was shown before, in a few words: "a.csv changed" */
@@ -226,6 +246,8 @@ export interface FlowsRpc {
    * sent back to an `each` step, only these of its entries go back (from 0); without it, all.
    */
   'flows.sign': (runId: string, answer: { step: string; hash: string; approve: boolean; note?: string; entries?: number[] }) => { ok: boolean; error?: string };
+  /** Every changed file of what waits for a signature now, in the same order; null: nothing waits, or the list could not be kept */
+  'flows.changed': (runId: string) => FlowFileChange[] | null;
   /**
    * Writes the record of a run into a file the user picks: the flow file as it was, each step, signature, refused action
    * and act outside this computer. JSON holds the same as Markdown (the default). No `file`: they closed the dialog.

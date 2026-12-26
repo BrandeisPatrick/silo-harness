@@ -1,7 +1,7 @@
 // What of a session the remote page gets to see. Images stay on the Mac (a phone on a shared network should not pull
 // screenshots and pasted pictures), long tool results are cut, and stored-file paths are left out.
 
-import type { FlowRun, FlowSignoff } from '../../shared/flows';
+import type { FlowFileChange, FlowFiles, FlowRun, FlowSignoff } from '../../shared/flows';
 import type { AgentEvent, ArtifactInfo, LiveState, MessageOrigin, TranscriptItem } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { AutoBlock } from '../../shared/auto-mode';
@@ -109,11 +109,10 @@ export interface RemoteWait {
 }
 
 /** The text to sign. `cut`: it is too long to show all of it, so it is approved on the Mac: nobody signs what they could not see. */
-export interface RemoteSignoff extends RemoteWait {
+export interface RemoteSignoff extends RemoteWait, FlowFiles {
   person: string;
   text: string;
   shows: FlowSignoff['shows'];
-  files?: string[];
   uncovered?: string;
   since?: string;
   cut?: true;
@@ -122,6 +121,18 @@ export interface RemoteSignoff extends RemoteWait {
 export function remoteWait(run: FlowRun, { step, why, hash }: FlowSignoff): RemoteWait {
   return { run: run.id, flow: run.flow.name, step, ...(why ? { why } : {}), hash };
 }
+
+/** The changed files as the window tells of them */
+const toldFiles = (s: FlowFiles): FlowFiles => ({
+  ...(s.files?.length ? { files: s.files.map((f) => tilde(f)) } : {}),
+  ...(s.how ? { how: Object.fromEntries(Object.entries(s.how).map(([f, how]) => [tilde(f), how])) } : {}),
+  ...(s.folders ? { folders: s.folders.map((x) => ({ ...x, folder: tilde(x.folder) })) } : {}),
+  ...(s.more ? { more: s.more } : {}),
+});
+
+/** So many lines a phone gets of the whole list */
+const MAX_CHANGED = 2000;
+export const remoteChanged = (all: FlowFileChange[]): { files: FlowFileChange[]; more?: number } => ({ files: all.slice(0, MAX_CHANGED).map((f) => ({ ...f, name: tilde(f.name) })), ...(all.length > MAX_CHANGED ? { more: all.length - MAX_CHANGED } : {}) });
 
 export function remoteSignoff(run: FlowRun, s: FlowSignoff): RemoteSignoff {
   let left = MAX_SIGN;
@@ -134,5 +145,5 @@ export function remoteSignoff(run: FlowRun, s: FlowSignoff): RemoteSignoff {
   };
   const text = fit(s.text);
   const shows = s.shows.map((x) => ({ title: x.title, markdown: fit(x.markdown) }));
-  return { ...remoteWait(run, s), person: s.person, text, shows, ...(s.files?.length ? { files: s.files.map((f) => tilde(f)) } : {}), ...(s.uncovered ? { uncovered: s.uncovered } : {}), ...(s.since ? { since: s.since } : {}), ...(short ? { cut: true } : {}) };
+  return { ...remoteWait(run, s), person: s.person, text, shows, ...toldFiles(s), ...(s.uncovered ? { uncovered: s.uncovered } : {}), ...(s.since ? { since: s.since } : {}), ...(short ? { cut: true } : {}) };
 }

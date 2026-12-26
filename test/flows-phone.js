@@ -89,6 +89,15 @@ function lists(base) {
   check('which can be signed', (await post({ run: made, step: 'Look', hash: fresh.hash, approve: true })).ok === true);
   await t.until(made, 'done');
 
+  // Many of them: the first ones and a number, and the whole list when it is asked for
+  const many = await t.start('many', '## Make\n- run: mkdir data; for i in $(seq 1 260); do echo $i > data/$i.txt; done; echo three > page.html\n\n## Look\n- person: you\nGood?');
+  await t.until(many, 'waiting');
+  const some = await get(`signoff?run=${many}`);
+  const all = await get(`changed?run=${many}`);
+  check('of a long list the page gets the first ones and how many more, and all of them when it asks', some.files.length === 200 && some.files[0] === 'page.html' && some.more === 61 && some.how['data/1.txt'] === 'new' && all.status === 200 && all.files.length === 261 && same(all.files[0], { name: 'page.html', how: 'changed' }), [some.more, all.files?.slice(0, 2)]);
+  await t.runs.stop(many);
+  check('… and none when nothing waits any more', (await get(`changed?run=${many}`)).status === 404);
+
   // ---------- Not a signature: a loop that ran out, a step that is stuck ----------
   t.script.Check = refuses('Too short.');
   const loop = await t.start('loop', '## Write\nWrite.\n\n## Check\n- if not approved: back to Write, at most 1 time\nGood?');

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { FlowAsk, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { policy, subagentLimits } from '../config';
@@ -388,6 +388,11 @@ export class Runs {
         this.app.runtime.tightenBelow(session, mode);
       }
     }
+  }
+
+  /** Every changed file of what waits for a signature in this run (FlowsRpc['flows.changed']) */
+  changed(id: string): FlowFileChange[] | null {
+    return this.find(id)?.changed() ?? null;
   }
 
   async sign(id: string, answer: Signature): Promise<Answer> {

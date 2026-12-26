@@ -2,7 +2,7 @@
 // files, Approve, and Send back with a note. The answer names the state it is for (its hash). When that state changed
 // in the meantime the new one is shown, a note that was begun stays, and a line says so.
 
-import type { FlowSignoff } from '../../shared/flows';
+import type { FlowFileChange, FlowSignoff } from '../../shared/flows';
 import { basename, dirname, escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
@@ -10,6 +10,9 @@ import { renderMarkdown } from '../markdown.js';
 /** A result higher than this is folded */
 const FOLD = 240;
 const FILES_SHOWN = 6;
+const FOLDERS_SHOWN = 4;
+/** Of the whole list: so many lines at once, and the next ones when somebody scrolls there */
+const LINES = 400;
 /** After the content changed under the pointer, a click meant for what stood there before is not taken */
 const SETTLE_MS = 700;
 
@@ -17,9 +20,11 @@ export interface SignDeps {
   /** Sends the answer; false: it was not taken (the caller shows the new state, or an error through `fail`) */
   answer(a: { step: string; hash: string; approve: boolean; note?: string }): Promise<boolean>;
   showDiff(): void;
+  /** Every changed file; null: they are not to be had */
+  changed(): Promise<FlowFileChange[] | null>;
 }
 
-export function createSignForm({ answer, showDiff }: SignDeps) {
+export function createSignForm({ answer, showDiff, changed: allChanged }: SignDeps) {
   let shown: FlowSignoff | null = null;
   let changedAt = 0;
   let busy = false;
@@ -100,16 +105,53 @@ export function createSignForm({ answer, showDiff }: SignDeps) {
     return box;
   }
 
-  function files(list: string[]): HTMLElement {
-    const line = (f: string): HTMLElement => {
+  function files(s: FlowSignoff): HTMLElement | null {
+    const { files: named = [], how = {}, folders = [], more = 0 } = s;
+    const total = named.length + folders.reduce((n, x) => n + x.files, 0) + more;
+    if (!total) return null;
+    const line = (f: string, ...words: string[]): HTMLElement => {
       const dir = dirname(f).replace(/\/$/, '');
-      return h('li', { title: f, html: `<span class="change-base">${escapeHtml(basename(f))}</span>${dir ? `<span class="change-dir">${escapeHtml(dir)}</span>` : ''}` });
+      const said = words.filter(Boolean).join(', ');
+      return h('li', { title: f, html: `<span class="change-base">${escapeHtml(basename(f))}</span>${dir ? `<span class="change-dir">${escapeHtml(dir)}</span>` : ''}${said ? `<span class="flow-how">${escapeHtml(said)}</span>` : ''}` });
     };
-    const ul = h('ul', {}, ...list.slice(0, FILES_SHOWN).map(line));
-    if (list.length > FILES_SHOWN) ul.append(h('li', { class: 'flow-rest' }, `and ${list.length - FILES_SHOWN} more`));
+    const number = (n: number): string => n.toLocaleString('en-US');
+    const some = folders.slice(0, FOLDERS_SHOWN);
+    const rest = total - Math.min(named.length, FILES_SHOWN) - some.reduce((n, x) => n + x.files, 0);
+    const ul = h(
+      'ul',
+      {},
+      ...named.slice(0, FILES_SHOWN).map((f) => line(f, how[f] ?? '')),
+      ...some.map((x) => h('li', { title: x.folder, html: `<span class="change-base">${escapeHtml(x.folder)}</span><span class="flow-how">${number(x.files)} files git ignores, changed</span>` })),
+      ...(rest ? [h('li', { class: 'flow-rest' }, `and ${number(rest)} more`)] : []),
+    );
     const link = h('button', { type: 'button', class: 'flow-text-btn', html: `${icon('file-diff', 14)}<span>See the changes</span>` });
     link.onclick = showDiff;
-    return h('section', { class: 'flow-files', 'aria-label': 'Changed files' }, h('h4', {}, `${list.length} changed file${list.length === 1 ? '' : 's'}`), ul, link);
+    const whole = h('button', { type: 'button', class: 'flow-text-btn', 'aria-expanded': 'false' }, `Show all ${number(total)} files`);
+    whole.hidden = !rest && !folders.length;
+    const all = h('ul', { class: 'flow-all', tabindex: 0, role: 'list', 'aria-label': 'All changed files' });
+    all.hidden = true;
+    let list: FlowFileChange[] = [];
+    const next = (): void => {
+      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, f.how === 'changed' ? '' : f.how, f.ignored ? 'git ignores it' : '')));
+    };
+    all.onscroll = () => {
+      if (all.scrollTop + all.clientHeight * 2 > all.scrollHeight) next();
+    };
+    whole.onclick = async () => {
+      if (!list.length) list = (await allChanged()) ?? [];
+      if (!list.length) {
+        error.textContent = "The whole list can't be read any more. Send it back, and the next signature has one.";
+        error.hidden = false;
+        return;
+      }
+      if (!all.children.length) next();
+      const open = all.hidden;
+      all.hidden = !open;
+      ul.hidden = open;
+      whole.textContent = open ? 'Show fewer' : `Show all ${number(total)} files`;
+      whole.setAttribute('aria-expanded', String(open));
+    };
+    return h('section', { class: 'flow-files', 'aria-label': 'Changed files' }, h('h4', {}, `${number(total)} changed file${total === 1 ? '' : 's'}`), ul, all, h('div', { class: 'flow-files-more' }, whole, link));
   }
 
   function fold(): void {
@@ -134,10 +176,11 @@ export function createSignForm({ answer, showDiff }: SignDeps) {
       changed.hidden = !again;
       changed.textContent = again ? `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.` : '';
       error.hidden = true;
+      const list = files(next);
       body.replaceChildren(
         ...(next.text.trim() ? [h('div', { class: 'md', html: renderMarkdown(next.text) })] : []),
         ...next.shows.map(result),
-        ...(next.files?.length ? [files(next.files)] : []),
+        ...(list ? [list] : []),
         ...(next.uncovered ? [h('p', { class: 'flow-uncovered' }, next.uncovered)] : []),
       );
       if (!again) sendingBack(false, true);

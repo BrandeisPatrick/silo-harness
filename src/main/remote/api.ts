@@ -11,7 +11,7 @@ import type { PermissionMode, SessionMeta } from '../../shared/types';
 import { toTranscript } from '../sessions';
 import { activeModel } from '../providers';
 import { bool, HttpError, json, readJson, str } from './guard';
-import { type RemoteSignoff, type RemoteWait, remoteItem, remoteLive, remoteSignoff, remoteWait } from './sanitize';
+import { type RemoteSignoff, type RemoteWait, remoteChanged, remoteItem, remoteLive, remoteSignoff, remoteWait } from './sanitize';
 import type { AutoBlocksService, FlowsService } from '../app';
 
 export interface RemoteState {
@@ -52,7 +52,7 @@ export class Api {
   /** Answers a request whose path (after /api/) is `route`. False when there is no such route. */
   async handle(route: string, url: URL, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const method = req.method ?? 'GET';
-    const get = ['state', 'transcript', 'signoff'];
+    const get = ['state', 'transcript', 'signoff', 'changed'];
     const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'new'];
     if (!get.includes(route) && !post.includes(route)) return false;
     const wanted = get.includes(route) ? 'GET' : 'POST';
@@ -62,6 +62,7 @@ export class Api {
     }
     if (route === 'state') return json(res, 200, this.state()), true;
     if (route === 'signoff') return json(res, 200, this.signoff(url.searchParams.get('run') ?? '')), true;
+    if (route === 'changed') return json(res, 200, this.changed(url.searchParams.get('run') ?? '')), true;
     if (route === 'transcript') return json(res, 200, this.transcript(url.searchParams.get('session') ?? '')), true;
 
     const body = await readJson(req);
@@ -177,6 +178,13 @@ export class Api {
     const run = this.flows()?.waiting().find((r) => r.id === id);
     if (!run) throw new HttpError(404, 'Nothing waits for you here any more.');
     return remoteSignoff(run, run.signoff!);
+  }
+
+  /** Every changed file of what there is to sign, for who wants to see more than the first ones */
+  private changed(id: string): ReturnType<typeof remoteChanged> {
+    const all = this.flows()?.changed(id);
+    if (!all) throw new HttpError(404, "The whole list can't be read any more. Look at it on your Mac.");
+    return remoteChanged(all);
   }
 
   private flows(): FlowsService | undefined {

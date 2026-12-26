@@ -113,6 +113,8 @@ At a step with `person:` the run waits, for days if need be, and over a restart.
 
 You sign what you were shown. If one of those files changes before you sign, you are told which, and shown it again. A program that keeps writing there, such as a development server with a log, keeps you from signing: stop it first. A signature is not a permission: the step after it asks for what it always asks for.
 
+**How they are listed.** What git follows or would add comes first: changed files, then new ones, then deleted ones. What git ignores comes after, and a folder with more than five such files is one line with their number, such as `.next/: 1,500 files git ignores, changed`. **Show all** lists every file by its name; `silo run` says which file has that list. The signature is for all of them, also those that are only counted.
+
 **Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, the signature says what it does not cover: a folder with more than 10,000 files to look at, your home folder, or, on another machine, files that git ignores there. The record says it too.
 
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
@@ -146,7 +148,7 @@ silo flow record last record.md
 silo run --flow weekly-report --record record.json
 ```
 
-One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
 `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
 

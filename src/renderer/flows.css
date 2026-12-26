@@ -139,7 +139,11 @@
 .flow-files ul { margin: 0; padding: 0; list-style: none; }
 .flow-files li { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
 .flow-files .change-base { font-weight: 500; }
-.flow-rest, .flow-uncovered { color: var(--text-400); }
+.flow-rest, .flow-uncovered, .flow-how { color: var(--text-400); }
+.flow-files .change-base { overflow: hidden; text-overflow: ellipsis; }
+.flow-how { flex: none; }
+.flow-all { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.flow-files-more { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .flow-text-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; border-radius: 3px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }
 .flow-text-btn:hover { color: var(--text-100); text-decoration-color: currentColor; }
 .flow-back { gap: 8px; }

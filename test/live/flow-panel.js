@@ -45,10 +45,12 @@ const js = (v) => JSON.stringify(v);
     await ev(`(() => { document.getElementById('side-pane').style.setProperty('--browser-w', '${px}px'); window.dispatchEvent(new Event('resize')); })()`);
     await paint();
   };
-  const shoot = async (name) => {
+  /** `to`: what is to be seen, down to its lower edge */
+  const shoot = async (name, to = '') => {
     for (const [tag, px] of [['wide', 640], ['narrow', 390]]) {
       await width(px);
       const base = path.join(shots, `${name}-${tag}`);
+      if (to) await ev(`document.querySelector('#flow-pane ${to}').scrollIntoView({ block: 'end' })`);
       // A hidden window sometimes gives an empty frame, which is a very small file: then once more
       for (let i = 0; i < 5; i++) {
         await app.screenshotThemes(base, '#side-pane');
@@ -237,6 +239,25 @@ const js = (v) => JSON.stringify(v);
     await press('Approve');
     check('… a click right after, meant for what stood there before, is not taken', (await calls()).length === 1, await calls());
     await shoot('10-changed');
+    // A long list: what matters first, folders with their number, and all of it on request
+    const names = [...['src/cart.ts', 'src/rates.json'].map((name) => ({ name, how: 'changed' })), { name: 'src/a-very-long-folder-name-for-one/checkout/of/a/shop/price-in-every-currency-of-the-world.ts', how: 'new' }, { name: 'src/old-rates.json', how: 'deleted' }, { name: 'dev.log', how: 'changed', ignored: true }, ...Array.from({ length: 1240 }, (_, i) => ({ name: `dist/assets/chunk-${i}.js`, how: 'new', ignored: true })), ...Array.from({ length: 312 }, (_, i) => ({ name: `coverage/${i}.html`, how: 'new', ignored: true }))];
+    await ev(`window.__oc_debug.flow.changed(${js(names)})`);
+    await push(at('signing', { signoff: signoff('h2b', { files: names.slice(0, 5).map((f) => f.name), how: { [names[2].name]: 'new', [names[3].name]: 'deleted' }, folders: [{ folder: 'dist/', files: 1240 }, { folder: 'coverage/', files: 312 }] }) }));
+    const listed = await text('.flow-files');
+    check('a long list: the files that matter by name, a folder git ignores with its number', /^1,557 changed files/.test(listed) && /price-in-every-currency.*[\s\S]*new/.test(listed) && /old-rates\.json[\s\S]*deleted/.test(listed) && /dist\/\s*1,240 files git ignores, changed/.test(listed) && !(await drawnWell()).length, [listed, await drawnWell()]);
+    await shoot('10b-long-list', '.flow-sign > .flow-actions');
+    const pressed = await press('Show all 1,557 files');
+    await paint();
+    check('Show all has every one', pressed === 'ok' && (await shown('.flow-all')) && (await app.count('#flow-pane .flow-all li')) === 400 && !(await drawnWell()).length, [pressed, await app.count('#flow-pane .flow-all li'), await drawnWell()]);
+    for (let i = 0; i < 4; i++) {
+      await ev(`(() => { const l = document.querySelector('#flow-pane .flow-all'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event('scroll')); })()`);
+      await sleep(30);
+    }
+    check('… the rest of them as one scrolls', (await app.count('#flow-pane .flow-all li')) === 1557 && /311\.html/.test(await ev(`document.querySelector('#flow-pane .flow-all').lastElementChild.innerText`)));
+    await ev(`document.querySelector('#flow-pane .flow-all').scrollTop = 0`);
+    await shoot('10c-whole-list', '.flow-sign > .flow-actions');
+    check('Show fewer closes it', (await press('Show fewer')) === 'ok' && !(await shown('.flow-all')));
+    await sleep(700);
     // Sent back, with a note that outlives events
     await press('Send back…');
     check('Send back asks for a note first', (await ev(`document.activeElement.tagName`)) === 'TEXTAREA' && (await press('Send back')) === 'disabled');
