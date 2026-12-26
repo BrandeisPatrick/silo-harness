@@ -1548,6 +1548,9 @@ body:has(.plan-card textarea) .status-line:is(.idle, .waiting) .status-hint { di
 /* The Auto mode in the mode menu: amber, like its place among the modes */
 .pop-item.tone-accent .pop-icon { color: var(--warn); }
 .pop-item.tone-success .pop-icon { color: var(--success); }
+/* The messages to go back to: as wide as the chat bar they stand over */
+.rewind-menu { max-width: none; }
+.rewind-menu .pop-label { padding-top: 6px; }
 /* The mode menu: neutral icons, as Claude Code's menus; Bypass keeps only its red words */
 .mode-menu .pop-icon, .mode-menu .pop-item.danger .pop-icon { color: var(--text-400); }
 .pop-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -1673,6 +1676,12 @@ dialog.dialog.confirm-dialog { width: 440px; }
 #confirm-more > p { margin-top: 12px; }
 .confirm-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); cursor: pointer; }
 .confirm-check input { margin: 0; accent-color: var(--danger); }
+/* The ways to do it: one choice of a few, above what the chosen one does */
+.confirm-ways { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.confirm-ways[hidden] { display: none; }
+.confirm-ways .confirm-check { margin: 0; }
+.confirm-ways input { flex: none; accent-color: var(--text-100); }
+.confirm-ways:not([hidden]) + p { margin-top: 12px; }
 .confirm-dialog .dialog-foot { border-top: none; padding-top: 8px; padding-bottom: 16px; }
 
 /* Work on another machine: which one, and which folder there (widgets/machine-dialog.ts) */

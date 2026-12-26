@@ -41,6 +41,7 @@ const SCRIPTS = [
   { name: 'diff-comments' },
   { name: 'diff-undo' },
   { name: 'rewind' },
+  { name: 'rewind-list' },
   { name: 'commit' },
   { name: 'flow-panel' },
   { name: 'schedule-flows' },

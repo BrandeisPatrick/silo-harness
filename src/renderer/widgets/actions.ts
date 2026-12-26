@@ -32,7 +32,7 @@ export const ACTIONS: Action[] = [
   { id: 'copy-reply', label: 'Copy the last reply', keys: ['⌘', '⇧', 'C'], icon: 'copy' },
   { id: 'stop', label: 'Stop the run', keys: ['Esc'], icon: 'square', also: 'cancel abort' },
   { id: 'background', label: 'Let the running command go on in the background', keys: ['⌃', 'B'], icon: 'terminal', also: 'move detach' },
-  { id: 'rewind', label: 'Rewind to your last message', keys: ['Esc', 'Esc'], icon: 'undo', also: 'undo back' },
+  { id: 'rewind', label: 'Rewind to a message…', keys: ['Esc', 'Esc'], icon: 'undo', also: 'undo back' },
   { id: 'voice', label: 'Speak a message, when voice input is on', keys: ['⌘', '⇧', 'M'], icon: 'mic', also: 'dictate microphone' },
   { id: 'sidebar', label: 'Toggle sidebar', keys: ['⌘', 'B'], icon: 'panel-left', also: 'show hide' },
   { id: 'browser', label: 'Toggle browser', keys: ['⌘', '⇧', 'B'], icon: 'globe', also: 'show hide open web page' },

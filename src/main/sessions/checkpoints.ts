@@ -1,5 +1,5 @@
 // Checkpoints: for each user message, what the files the agent changed after it held before (Turn.files), and going back
-// to one (rewindSession). A change is noted before the file is written (noteChange), also in a file beside the
+// to one: all of it (rewindSession), the conversation alone (rewindTalk) or the files alone (undoTurn). A change is noted before the file is written (noteChange), also in a file beside the
 // session's own: a run that a crash ends never saved its session, and can still be rewound from those notes.
 
 import path from 'node:path';
@@ -137,7 +137,7 @@ interface Step {
 }
 
 /** What the files are to hold again at the checkpoint, and what they hold now; those already right are left out */
-async function stepsTo(s: Session, cwd: string, turnIndex: number): Promise<{ turn: Turn; steps: Step[]; skipped: string[] }> {
+async function stepsTo(s: Session, cwd: string, turnIndex: number): Promise<{ steps: Step[]; skipped: string[] }> {
   const turns = s.turns ?? [];
   const turn = turns[turnIndex];
   if (!turn || turn.at > s.messages.length) throw new Error('That message can no longer be rewound to.');
@@ -174,7 +174,7 @@ async function stepsTo(s: Session, cwd: string, turnIndex: number): Promise<{ tu
       skipped.add(abs);
     }
   }
-  return { turn, steps, skipped: [...skipped].map(rel) };
+  return { steps, skipped: [...skipped].map(rel) };
 }
 
 /**
@@ -225,26 +225,68 @@ async function putBack(s: Session, steps: Step[], skipped: string[], agreed: str
 }
 
 /**
- * Takes back the file changes of the turn `turnIndex`, the newest that made any, as putBack does; the conversation stays.
- * The files that stayed remain the turn's, for a rewind. `undone` is false when every file stayed.
+ * Takes back the file changes of the turn `turnIndex`, the newest that made any (with `later`: its own and those of every
+ * turn after it), as putBack does; the conversation stays. The files that stayed remain the turns', for a rewind.
+ * `undone` is false when every file stayed.
  */
-export async function undoTurn(s: Session, cwd: string, turnIndex: number, agreed: string[] = []): Promise<Omit<RewindOutcome, 'text'> & { undone: boolean }> {
+export async function undoTurn(s: Session, cwd: string, turnIndex: number, agreed: string[] = [], later = false): Promise<Omit<RewindOutcome, 'text'> & { undone: boolean }> {
   const turn = s.turns?.[turnIndex];
-  if (!turn || turn.undone || !canUndo(turn)) throw new Error('There is nothing to undo in that turn.');
-  if (s.turns!.slice(turnIndex + 1).some((t) => !t.undone && canUndo(t))) throw new Error('Later turns changed files too. Rewind to that message instead.');
+  const after = turn ? s.turns!.slice(turnIndex + 1) : [];
+  const changed = (t: Turn): boolean => !t.undone && canUndo(t);
+  // (a turn that was undone can still have files that stayed then)
+  if (!turn || !(later ? [turn, ...after].some(canUndo) : changed(turn))) throw new Error(`There is nothing to undo ${later ? 'since that message' : 'in that turn'}.`);
+  if (!later && after.some(changed)) throw new Error('Later turns changed files too. Rewind to that message instead.');
   const { steps, skipped } = await stepsTo(s, cwd, turnIndex);
   const { out, kept } = await putBack(s, steps, skipped, agreed);
   if (steps.length && kept.length === steps.length) return { ...out, undone: false };
   const stays = new Set(kept.map((f) => f.abs));
   const left = <T>(files: Record<string, T>) => Object.fromEntries(Object.entries(files).filter(([file]) => stays.has(realFile(file)))) as Record<string, T>;
-  turn.files = left(turn.files);
-  if (turn.copies) {
-    const all = turn.copies;
-    turn.copies = left(all);
-    turn.skipped = turn.skipped?.filter((file) => !all[file] || turn.copies![file]);
+  for (const t of later ? [turn, ...after] : [turn]) {
+    if ([...Object.keys(t.files), ...Object.keys(t.copies ?? {})].some((file) => !stays.has(realFile(file)))) t.undone = true;
+    t.files = left(t.files);
+    if (!t.copies) continue;
+    const all = t.copies;
+    t.copies = left(all);
+    t.skipped = t.skipped?.filter((file) => !all[file] || t.copies![file]);
   }
-  turn.undone = true;
   return { ...out, undone: true };
+}
+
+/** Drops the conversation from the checkpoint `turnIndex` on, and what the session knows of those turns */
+function cutAt(s: Session, turnIndex: number, store?: SessionStore): string {
+  const turn = s.turns![turnIndex];
+  if (store) store.truncate(s, turn.at);
+  else s.messages.splice(turn.at);
+  s.turns = s.turns!.slice(0, turnIndex);
+  pruneTurnTimes(s);
+  s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
+  if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
+  return turn.text;
+}
+
+/**
+ * Goes back to the checkpoint `turnIndex` in the conversation only: every file stays as it is. What the files held before
+ * the dropped turns changed them goes to the turn before, so a rewind further back still puts them back. Returns the
+ * message's text and the files that differ from what they were then, which the agent has to be told: it reads nothing of
+ * having changed them any more.
+ */
+export async function rewindTalk(s: Session, cwd: string, turnIndex: number, store?: SessionStore): Promise<{ text: string; stay: string[] }> {
+  const { steps, skipped } = await stepsTo(s, cwd, turnIndex);
+  const to = s.turns![turnIndex - 1];
+  for (const t of to ? s.turns!.slice(turnIndex) : []) {
+    for (const [file, text] of Object.entries(t.files)) {
+      if (holds(to, file)) continue;
+      to.files[file] = text;
+      if (t.latin1?.includes(file)) to.latin1 = add(to.latin1, file);
+    }
+    for (const file of t.skipped ?? []) {
+      if (holds(to, file)) continue;
+      to.skipped = add(to.skipped, file);
+      if (t.copies?.[file]) (to.copies ??= {})[file] = t.copies[file];
+    }
+    for (const file of t.others ?? []) to.others = add(to.others, file);
+  }
+  return { text: cutAt(s, turnIndex, store), stay: [...steps.map((f) => f.rel), ...skipped].sort() };
 }
 
 /**
@@ -253,7 +295,7 @@ export async function undoTurn(s: Session, cwd: string, turnIndex: number, agree
  * Returns the message's text so it can be edited and sent again. Paths in the result are relative to `cwd`.
  */
 export async function rewindSession(s: Session, cwd: string, turnIndex: number, store?: SessionStore, agreed: string[] = []): Promise<RewindOutcome> {
-  const { turn, steps, skipped } = await stepsTo(s, cwd, turnIndex);
+  const { steps, skipped } = await stepsTo(s, cwd, turnIndex);
   const { out, kept } = await putBack(s, steps, skipped, agreed);
   // The turns that knew of a file left as it is go: what it holds stays not the session's own for a rewind further back
   for (const f of kept) {
@@ -262,11 +304,5 @@ export async function rewindSession(s: Session, cwd: string, turnIndex: number, 
     delete snap.wrote;
     delete snap.over;
   }
-  if (store) store.truncate(s, turn.at);
-  else s.messages.splice(turn.at);
-  s.turns = (s.turns ?? []).slice(0, turnIndex);
-  pruneTurnTimes(s);
-  s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
-  if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-  return { text: turn.text, ...out };
+  return { text: cutAt(s, turnIndex, store), ...out };
 }

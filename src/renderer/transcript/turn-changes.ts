@@ -8,7 +8,7 @@ import { cleanError, dirname, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { filesBack, LEFT_ALONE, NO_COPY, putBackToo } from './rewind.js';
+import { filesBack, filesSaid } from './rewind.js';
 import { statHtml } from '../widgets/index.js';
 
 export interface TurnChangesDeps {
@@ -54,27 +54,20 @@ export function createTurnChanges({ messages, sessionId, review, confirm, showEr
       // The names come from what the undo would do: the card knows the calls of the turn, not what a file holds by now
       const back = await rpc('sessions.filesBack', session, turn);
       if (session !== sessionId()) return;
-      const goes = [...back.restored, ...back.deleted.map((f) => `${f} (new, so it is removed)`)];
-      const stays = [
-        ...(back.changed.length ? [{ text: LEFT_ALONE, items: back.changed }] : []),
-        ...(back.skipped.length ? [{ text: NO_COPY, items: back.skipped }] : []),
-      ];
-      if (!goes.length && !back.changed.length) {
-        await confirm({ title: 'Nothing to undo', description: stays.length ? '' : 'The files are already as they were before your message.', more: stays, confirmLabel: 'Close', notice: true });
+      const files = filesSaid(back);
+      if (!files.items.length && !back.changed.length) {
+        await confirm({ title: 'Nothing to undo', description: files.more.length ? '' : 'The files are already as they were before your message.', more: files.more, confirmLabel: 'Close', notice: true });
         return;
       }
-      const too = putBackToo();
       const ok = await confirm({
         title: "Undo this turn's changes?",
-        description: `${goes.length ? 'These files go back to what they were before your message. ' : ''}What commands changed stays, and so does the conversation.`,
-        items: goes,
-        more: stays,
-        ...(back.changed.length ? { checkbox: too } : {}),
+        description: `${files.items.length ? 'These files go back to what they were before your message. ' : ''}What commands changed stays, and so does the conversation.`,
+        ...files,
         confirmLabel: 'Undo',
         icon: 'undo',
       });
       if (!ok || session !== sessionId()) return;
-      const res = await rpc('sessions.undoTurn', session, turn, too.checked ? back.changed : []);
+      const res = await rpc('sessions.undoTurn', session, turn, files.checkbox?.checked ? back.changed : []);
       if (res.undone) {
         // The button goes, and it had the focus back from the question
         const had = document.activeElement === document.body || card.contains(document.activeElement);

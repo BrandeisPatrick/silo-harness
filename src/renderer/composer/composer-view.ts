@@ -6,7 +6,7 @@
 import type { AppConfig, CommandInfo, CommandResult, FileHit, ImageAttachment, ModelCapabilities, QueuedMessage, SendResult, SiloHarnessApi } from '../../shared/types';
 import type { createStatusLine } from '../bars/index.js';
 import { bus } from '../bus.js';
-import { byId as $, cleanError, escapeHtml, isTextField } from '../dom.js';
+import { byId as $, chatHasKeys, cleanError, escapeHtml, isTextField } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
@@ -677,7 +677,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   }
   new ResizeObserver(() => syncQueueHeight()).observe(queueEl);
 
-  // Esc Esc between runs opens the rewind confirmation. Every Esc is seen here first; only the ones that reach the
+  // Esc Esc between runs opens the list of messages to go back to. Every Esc is seen here first; only the ones that reach the
   // shortcut handler below unused count, so an Esc that closed a menu or answered a card in between breaks the pair.
   const escEsc = createDoublePress(600);
   window.addEventListener(
@@ -689,10 +689,10 @@ export function createComposerView(deps: ComposerViewDeps) {
     true,
   );
 
-  /** An Esc that can be half of Esc Esc: a plain press, nothing running(), no dialog or menu open, no card waiting for an answer. */
+  /** An Esc that can be half of Esc Esc: a plain press in the chat, nothing running(), no dialog or menu open, no card waiting for an answer. */
   function escCounts(e: KeyboardEvent): boolean {
     return (
-      !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented &&
+      !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented && chatHasKeys(e.target) &&
       !running() && compacting() === null && !state.rewinding && !approvals.waiting() && !titleEditing() && !dialogOpen() && !isMenuOpen() && !pageOpen()
     );
   }

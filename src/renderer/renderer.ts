@@ -538,7 +538,7 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
 
 // ---------- Rewind: user bubbles carry their checkpoint (turn); Rewind goes back to it ----------
 
-const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewind({
+const { syncTurns, clearTurns, syncBusyUi, chooseMessage, rewindTo } = createRewind({
   state,
   oc,
   shell,
@@ -983,7 +983,7 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     if (escCounts(e) && escEsc.counts()) {
       e.preventDefault();
-      rewindLatest();
+      chooseMessage();
     }
   } else if (e.key === 'Tab' && e.shiftKey && document.activeElement === inputEl) {
     e.preventDefault();
@@ -1034,7 +1034,7 @@ const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   'copy-reply': { can: () => !dialogOpen(), run: () => void copyLastReply() },
   stop: { can: running, run: () => void oc.abort(currentSessionId()) },
   background: { can: () => onSession() && !!toolGroups.leaving(), run: () => toolGroups.leaving()?.() },
-  rewind: { can: hasTurns, run: () => rewindLatest() },
+  rewind: { can: hasTurns, run: () => chooseMessage() },
   voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
   sidebar: { run: toggleSidebar },
   browser: { run: () => togglePane('browser') },

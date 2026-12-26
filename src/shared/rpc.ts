@@ -53,13 +53,14 @@ export interface CoreRpc {
   'sessions.transcript': (id: string) => TranscriptItem[];
   /** Takes back the rule "Always allow" on an approval card (by its id) saved; false when there is none to take back */
   'approval.undo': (id: string) => boolean;
-  /**
-   * Takes back the file changes of the turn a message (by its checkpoint) started; the conversation stays. Only between
-   * runs, and only for the newest turn that changed files. A file something else changed since stays, unless `agreed` names it
-   */
   /** Lets a running command go on in a tab of the Terminal pane while the agent goes on: the one of this call, or every one of the session; whether any did */
   'sessions.toBackground': (session: string, call?: string) => boolean;
-  'sessions.undoTurn': (session: string, turn: number, agreed?: string[]) => Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'> & { undone: boolean };
+  /**
+   * Takes back the file changes of the turn a message (by its checkpoint) started; the conversation stays. Only between
+   * runs, and only for the newest turn that changed files, unless `later`: then of every turn from this one on. A file
+   * something else changed since stays, unless `agreed` names it
+   */
+  'sessions.undoTurn': (session: string, turn: number, agreed?: string[], later?: boolean) => Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'> & { undone: boolean };
   /** What a rewind of the session to this checkpoint, or an undo of that turn, would do to the files */
   'sessions.filesBack': (session: string, turn: number) => FilesBack;
   /** Gives a session its own permission mode, from its next step on. The window follows config:changed */
