@@ -1,5 +1,5 @@
 import type { ContextBreakdown } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, SessionGoal, TaskItem, UserQuestion } from '../../shared/types';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, FileChange, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, SessionGoal, TaskItem, UserQuestion } from '../../shared/types';
 import { effortOf, isOllama, makeClient, modelCapabilities, modelOf, ollamaModel, ollamaOf, resolveProvider, sessionConfig } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
@@ -488,8 +488,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard, change?: FileChange): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together, change);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {

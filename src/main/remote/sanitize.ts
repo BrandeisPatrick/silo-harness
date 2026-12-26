@@ -2,10 +2,11 @@
 // screenshots and pasted pictures), long tool results are cut, and stored-file paths are left out.
 
 import type { FlowFileChange, FlowFiles, FlowRun, FlowSignoff } from '../../shared/flows';
-import type { AgentEvent, ArtifactInfo, LiveState, MessageOrigin, TranscriptItem } from '../../shared/types';
+import type { AgentEvent, ArtifactInfo, FileChange, LiveState, MessageOrigin, TranscriptItem } from '../../shared/types';
 import type { ImageInfo } from '../../shared/images';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { tilde } from '../platform';
+import { cutChange } from '../tools';
 
 export const MAX_RESULT = 20_000;
 /** The longest text to sign, all its results together: nobody reads more than that on a phone */
@@ -27,6 +28,9 @@ export function cut(s: string, max = MAX_RESULT): string {
   return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more characters on the Mac)` : s;
 }
 
+/** A change with as many of its lines as a phone gets of a result, and how many it does not get */
+const phoneChange = <T extends { change?: FileChange }>(of: T): T => (of.change ? { ...of, change: cutChange(of.change, 400, MAX_RESULT) } : of);
+
 const artifact = (a: ArtifactInfo): RemoteArtifact => ({ id: a.id, title: a.title, kind: a.kind, version: a.version });
 const image = (i: ImageInfo): RemoteImage => ({ id: i.id, name: i.name, caption: i.caption, width: i.width, height: i.height });
 
@@ -42,7 +46,7 @@ export function remoteItem(item: TranscriptItem): RemoteItem {
       return out;
     }
     case 'tool':
-      return { ...item, result: cut(item.result) };
+      return phoneChange({ ...item, result: cut(item.result) });
     // The page has no proposal cards: a dream's proposal reads as the tool call it was
     case 'proposal':
       return { role: 'tool', name: item.name, args: item.args, result: cut(item.result), ok: true };
@@ -60,6 +64,7 @@ export type RemoteLive = Omit<LiveState, 'queue'> & { queue: { id: string; text:
 export function remoteLive(live: LiveState): RemoteLive {
   return {
     ...live,
+    approvals: live.approvals.map(phoneChange),
     queue: live.queue.map((q) => ({ id: q.id, text: q.text, images: q.attachments?.length ?? 0, createdAt: q.createdAt })),
   };
 }
@@ -70,8 +75,10 @@ export function remoteEvent(ev: AgentEvent): unknown | null {
     case 'tool_end': {
       // (the shell sandbox's mark is the desktop row's; the phone has no use for it)
       const { image: _image, sandbox: _sandbox, ...rest } = ev;
-      return { ...rest, result: cut(ev.result) };
+      return phoneChange({ ...rest, result: cut(ev.result) });
     }
+    case 'approval_request':
+      return phoneChange(ev);
     // What a run ran with and its totals are for the history log, not the phone
     case 'run_start': {
       const { info: _info, ...rest } = ev;

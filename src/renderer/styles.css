@@ -844,7 +844,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .cmd code { min-width: 0; }
 .cmd-prompt { flex: none; color: var(--text-400); user-select: none; }
 .out { position: relative; min-width: 0; }
-/* 746px: 40 lines of 18px (BODY_LINES in tools.ts cuts longer output) with padding, borders and a scrollbar; only wrapped lines scroll */
+/* 746px: 40 lines of 18px (BODY_LINES in tool-calls/blocks.ts cuts longer output) with padding, borders and a scrollbar; only wrapped lines scroll */
 .out pre {
   margin: 0; padding: 8px 12px; max-height: 746px; overflow: auto;
   background: var(--code-panel); border: 1px solid var(--code-panel-line); border-radius: var(--r-card);
@@ -898,7 +898,8 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .diff .line.del .sg, .diff .line.del .ln { color: var(--git-del); }
 .diff .line.gap { margin: 2px 0; background: var(--bg-200); cursor: pointer; user-select: none; }
 .diff .line.gap .sg, .diff .line.gap .tx { color: var(--text-400); font-family: var(--font); }
-.diff .line.gap:hover .sg, .diff .line.gap:hover .tx { color: var(--text-100); }
+.diff .line.gap.still { cursor: default; }
+.diff .line.gap:not(.still):hover .sg, .diff .line.gap:not(.still):hover .tx { color: var(--text-100); }
 .diff .line.gap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .diff.fill { flex: 1; min-height: 0; display: flex; flex-direction: column; border: none; border-radius: 0; background: var(--bg-100); }
 .diff.fill .diff-head { flex: none; height: 44px; gap: 10px; padding: 0 8px 0 16px; font-size: var(--fs-ui); line-height: var(--lh-ui); }

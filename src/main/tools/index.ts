@@ -4,6 +4,7 @@
 export { askUser, cleanAnswers } from './ask-user';
 export { askToRead, leftOutNote } from './closed';
 export { documentTools } from './documents';
+export { cutChange } from './file-change';
 export { editFile, fileShown, glob, grep, listDirectory, placeOf, readFile, writeFile } from './fs';
 export { BROWSER_RULES, cleanGroups, FOLDED_GROUPS_HEADING, foldedGroups, GROUP_GUIDANCE, type GroupId, groupOfSpec, groupsForMessage, groupsPromptLine, isMcpGroup, isToolGroup, LOAD_TOOLS, loadToolsTool, type McpGroup, mcpGroupsForMessage, requestedGroups, TOOL_GROUPS, type ToolGroup, WEB_RULES } from './groups';
 export { isNotebookPath, notebookView } from './notebook';

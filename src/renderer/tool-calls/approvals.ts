@@ -6,7 +6,7 @@
 // shows the action, the model's reason in grey under it, a browser_eval's code, and the amber note of a sensitive site.
 
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
-import { lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
+import { changeNote, changeRows, lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
 import { basename, cardPlace, composerListOpen, escapeHtml, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
@@ -18,7 +18,8 @@ import { agentApproval, browserApproval, browserDecision } from './tool-labels.j
 import { argsListHtml, argsObject } from '../mcp/index.js';
 import { documentLines, isEdit, isWrite, mcpParts } from './labels.js';
 import { displayPath, linkPath } from './paths.js';
-import { approvalTitle, editStartLine, fileLines, type ToolCard } from './tool-card.js';
+import { fileLines } from './blocks.js';
+import { approvalTitle, editStartLine, type ToolCard } from './tool-card.js';
 
 /** What a card needs of the window, wherever it is shown */
 export interface CardDeps {
@@ -158,8 +159,9 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     // A tool's own question (sub-sessions, messages, schedules): its wording comes from the detail the main process sent
     const agent = mcp ? null : browser ? browserApproval(browser) : agentApproval(ev.name, ev.detail);
     if (agent && !browser) card?.noteApproval(ev.detail);
+    if (ev.change) card?.noteChange?.(ev.change);
     if (mcp) el.classList.add('mcp');
-    el.innerHTML = `<div class="prompt-head"><div class="title" id="${uid}-title">${escapeHtml(approvalTitle(ev.name, ev.detail, card?.args, browser ?? undefined))}${mcp?.title ? ` <span class="prompt-sub">${escapeHtml(mcp.title)}</span>` : ''}</div></div>`;
+    el.innerHTML = `<div class="prompt-head"><div class="title" id="${uid}-title">${escapeHtml(approvalTitle(ev.name, ev.detail, card?.args, browser ?? undefined, ev.change))}${mcp?.title ? ` <span class="prompt-sub">${escapeHtml(mcp.title)}</span>` : ''}</div></div>`;
     const body = document.createElement('div');
     body.className = 'approval-body prompt-body';
     body.id = `${uid}-body`;
@@ -210,6 +212,13 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     } else if (ev.name === 'bash' || ev.name === 'terminal_run') {
       subject = ev.detail.split('\n')[0];
       body.insertAdjacentHTML('beforeend', `<div class="cmd"><span class="cmd-prompt">$</span><code>${highlight(ev.detail, 'sh')}</code></div>`);
+    } else if (ev.change && !ev.change.unshown) {
+      // The file on the disk against what will be written there, from the main process, which writes that or nothing
+      const file = ev.detail.split('\n')[0];
+      subject = basename(file);
+      const diff = renderDiff(displayPath(file), changeRows(ev.change), { stat: ev.change });
+      linkPath(diff.querySelector<HTMLElement>('.diff-head .path'), file);
+      if (ev.change.hunks.length) body.appendChild(diff);
     } else if (isEdit(ev.name) && parseEditPreview(ev.detail)) {
       const p = parseEditPreview(ev.detail)!;
       subject = basename(p.path);
@@ -244,6 +253,8 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       pre.textContent = isWrite(ev.name) || isEdit(ev.name) ? ev.detail.replace(/^[^\n]+/, (line) => displayPath(line)) : ev.detail;
       body.appendChild(pre);
     }
+    const about = ev.change ? changeNote(ev.change, true) : '';
+    if (about) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${escapeHtml(about)}</p>`);
     if (sandboxLine) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">It ran once in the sandbox and was blocked: <code class="prompt-line">${escapeHtml(sandboxLine)}</code> Allowed, it runs again outside.</p>`);
     // The amber line under the rest: "This looks like a sign-in site"
     const note = typeof ev.note === 'string' ? ev.note.trim() : '';

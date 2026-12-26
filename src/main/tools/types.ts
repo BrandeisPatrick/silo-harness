@@ -1,4 +1,4 @@
-import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, FileChange, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
@@ -71,6 +71,8 @@ export interface ApproveOptions {
   starts?: RepoProgram[];
   /** What the user should know before they answer, as an amber line on the card: the file is open in Word, 40 places change */
   note?: string;
+  /** write_file and edit_file: what the call does to the file (tools/file-change.ts). The card shows it, and the tool writes that or nothing */
+  change?: FileChange;
 }
 
 /**
@@ -166,6 +168,8 @@ export interface ToolResult {
   exit?: number | string;
   /** bash: how the call went in the shell sandbox (its row's mark; never sent to the model) */
   sandbox?: SandboxMark;
+  /** write_file, edit_file: what was written (its row; never sent to the model) */
+  change?: FileChange;
   /** Optional data: URL of an image (PNG) produced by the tool, e.g. a screenshot */
   image?: string;
   /**
@@ -217,6 +221,9 @@ export interface Tool {
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   shownArgs?(args: any, ctx: ToolContext): Promise<Record<string, unknown> | null>;
+  /** write_file, edit_file: what the call would do to the file now, for a card that a rule or a hook asks for before it runs */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  changeOf?(args: any, ctx: ToolContext): Promise<FileChange>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   run(args: any, ctx: ToolContext): Promise<ToolResult>;
 }

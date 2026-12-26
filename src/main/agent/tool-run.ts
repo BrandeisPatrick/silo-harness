@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
+import type { AgentEvent, AppConfig, FileChange, PermissionMode, SandboxMark } from '../../shared/types';
 import { errorMessage, type ToolCall } from '../providers';
 import { localPart, notRun, projectFolder, refusalIn, wasNotRun } from '../platform';
 import { policy } from '../config';
@@ -51,7 +51,7 @@ export interface ToolRunHost extends DecisionHost {
   sessionConfig(): AppConfig;
   planRefuses(name: string, args: unknown): boolean;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: Allowed, call?: CallRef): Promise<ApprovalResult>;
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult>;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: undefined, folder?: undefined, note?: undefined, together?: undefined, change?: FileChange): Promise<ApprovalResult>;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
   outcomeOf(ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome;
 }
@@ -213,6 +213,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   let asks = pre?.permission === 'ask';
   let askReason = pre?.permissionReason || 'a PreToolUse hook asks you to confirm this call';
   let byRule = false;
+  /** What that card showed of a write or an edit (nothing, when it could not be made then) */
+  let onCard: { change?: FileChange } | undefined;
   // Permission rules (permissions/rules.ts), after the hook and whatever it said: a deny rule refuses in every mode, Bypass
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
@@ -256,7 +258,9 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       if (ctx.signal?.aborted) return { ok: false, message: notRun(ctx.signal) };
       const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
       allowed = said ? true : byRule ? 'rule' : 'card';
-      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id);
+      // (a call that cannot be made says so once it runs)
+      if (!said) onCard = { change: await tool.changeOf?.(args, ctx).catch(() => undefined) };
+      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id, undefined, undefined, undefined, undefined, undefined, onCard?.change);
     });
     probe?.settle('hook', answer.ok);
     if (!answer.ok) {
@@ -278,6 +282,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       others: () => host.together.after(call.id),
       approve: async (toolName, detail, target, approveOpts) => {
         const askedAt = Date.now();
+        // What a rule's or a hook's card showed is what may be written: not what the file has become since
+        if (onCard && approveOpts?.change && JSON.stringify(onCard.change) !== JSON.stringify(approveOpts.change)) throw new Error('Not written: the file changed on disk while this waited for an answer. Read it again first.');
         try {
           const answer = await denied(await host.requestApproval(toolName, detail, target, approveOpts, allowed, { id: call.id, args: visible(args), timing }));
           said = answer.ok ? 'yes' : 'no';
@@ -361,6 +367,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       if (replaced && sandbox.blocked && sandbox.blocked.kind !== 'site') sandbox = { ...sandbox, blocked: { ...sandbox.blocked, line: '' } };
       if (opts.row !== false) (host.session.sandboxed ??= {})[call.id] = sandbox;
     }
+    if (result.change && opts.row !== false) (host.session.fileChanges ??= {})[call.id] = result.change;
     if (post?.withheld) result = { ...result, content: `${ok ? '' : 'Error: '}The call ran, and what it returned is withheld: a ${event} hook that has to see it failed.`, image: undefined };
     else if (post?.output !== undefined) result = { ...result, content: cut(ok || FAILED_RESULT.test(post.output) ? post.output : `Error: ${post.output}`), image: undefined };
     if (post?.block) {
@@ -370,7 +377,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
     const no = said === 'no' || (!ok && result.notAllowed !== undefined);
-    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(result.exit === undefined ? {} : { exit: result.exit }), ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(result.exit === undefined ? {} : { exit: result.exit }), ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), ...(result.change ? { change: result.change } : {}), decided: decided() });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;

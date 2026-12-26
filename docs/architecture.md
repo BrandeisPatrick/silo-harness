@@ -21,7 +21,7 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), where a path really is or would be made (real-place.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
+               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), two texts line by line (line-diff.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), where a path really is or would be made (real-place.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
                to the network, for every request the app makes: which proxy, for which host, and `offline` (network.ts), whose
                certificates count (network-tls.ts), the connections and `netFetch` (network-fetch.ts), what Git is told
                (network-git.ts), the words of what went wrong (network-words.ts); it imports nothing else in src/main
@@ -45,7 +45,7 @@ permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, th
                (command-guard.ts over shell-words.ts (the words of a command), shell-line.ts (a whole line, read once), here-docs.ts and doc-use.ts (here-documents and what becomes of them), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts, outward-places.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
-               agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
+               agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; file-change.ts, what a write or an edit changes, for its card and its row; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
@@ -639,7 +639,8 @@ widgets/          popover.ts (menus and tooltips), whose.ts (This project, Yours
 composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
                   voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret), drop-files.ts
 mcp/              the MCP panel (mcp.ts), the /mcp card (mcp-card.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
-tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
+tool-calls/       tool rows: tool-card.ts, their long parts (blocks.ts) and the terminal's (terminal-rows.ts), their words
+                  (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
                   tool-groups.ts (the runs that fold into one line: settleRun, updateGroup, refoldAll; the rows still running);
                   approvals.ts (the approval card and the question card, and which one waits; approval-list.ts: one about several
                   things), questions.ts, answers.ts (the

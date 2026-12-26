@@ -96,6 +96,7 @@ const SCRIPTS = [
   { name: 'pages' },
   { name: 'command-palette' },
   { name: 'slash-commands' },
+  { name: 'file-change' },
   { name: 'customize' },
   { name: 'settings-forms' },
   { name: 'hooks', shots: 'env', packaged: true },

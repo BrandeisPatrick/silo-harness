@@ -7,6 +7,7 @@ export { isRecord, num, parseArgs } from './json';
 export { editJsonFile, parseJson, readJson, sweepTemps, writeJsonAtomic } from './json-file';
 export { dropSecret, dropSpaceKeys, forgetKeychain, keepSecret, keyChanged, keychainName, keychainOn, keychainProblem, onKeyChange, primeKeychain, secretValue } from './keychain';
 export { homes, localPart, machinePath, type MachinePath, noteHome, onMachine, shownPath, validHost } from './machine-path';
+export { countLines, lineChanges, splitLines } from './line-diff';
 export { loginPath } from './login-path';
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { didYouMean } from './near';

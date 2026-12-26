@@ -680,8 +680,38 @@
     return name === 'bash' || /^-?\d+$/.test(code) ? code : null;
   }
 
+  /**
+   * What a write or an edit does to its file (FileChange in src/shared/workspace.ts), as the desktop draws it: whole lines
+   * with the file's numbers, and in words what they do not say. A new file's lines, once written, are the call's own.
+   */
+  function changeEl(change, content) {
+    const box = h('div', 'change');
+    const hunks = change.hunks.length || change.kind !== 'new' || !content ? change.hunks : [{ old: 1, new: 1, lines: content.replace(/\n$/, '').split('\n').slice(0, 400).map((l) => '+' + l) }];
+    const rows = [];
+    let next = 0;
+    for (const x of hunks) {
+      if (next && x.new > next) rows.push(`<div class="cl gap"><span></span><span></span><span>${x.new - next} unchanged line${x.new - next === 1 ? '' : 's'}</span></div>`);
+      let from = x.old;
+      next = x.new;
+      for (const l of x.lines) {
+        const cls = l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : '';
+        rows.push(`<div class="cl ${cls}"><span class="cl-no">${cls === 'del' ? from : next}</span><span>${cls ? (cls === 'add' ? '+' : '−') : ''}</span><span class="cl-text">${esc(l.slice(1))}</span></div>`);
+        if (cls !== 'add') from++;
+        if (cls !== 'del') next++;
+      }
+    }
+    if (rows.length) box.append(h('div', 'out diff', rows.join('')));
+    const say = change.unshown ? `The file is ${change.unshown === 'large' ? 'too large' : 'not text'}, so what changes in it cannot be shown.`
+      : change.cut ? `${change.cut} more changed line${change.cut === 1 ? '' : 's'}: see them on your Mac.`
+      : change.added || change.removed ? (change.ends ? 'Its line ends change too.' : '')
+      : change.ends ? 'Only its line ends change.' : change.kind === 'new' ? 'An empty file.' : 'Nothing in the file changes.';
+    if (say) box.append(h('p', 'card-why', esc(say)));
+    return box;
+  }
+  const changeStat = (c) => (c.added || !c.removed ? `<span class="git-add">+${c.added}</span>` : '') + (c.removed ? ` <span class="git-del">−${c.removed}</span>` : '');
+
   /** A one-line tool row; expands to the command and the result. ok: true/false, or undefined while it runs. */
-  function toolEl(name, args, result, ok) {
+  function toolEl(name, args, result, ok, change) {
     if (name === 'session_send') return sendEl(args, result, ok);
     const a = parseArgs(args);
     const [verb, arg, mono, server] = toolLabel(name, a);
@@ -694,16 +724,16 @@
       `<span class="tool-arg${mono ? ' mono' : ''}">${esc(arg)}</span>` +
       `<span class="tool-meta">${server ? esc(server) : ''}</span>`;
     d.append(sum);
-    d._tool = { name, args: a, result, ok };
+    d._tool = { name, args: a, result, ok, change };
     d.addEventListener('toggle', () => d.open && fillTool(d));
-    setToolState(d, result, ok);
+    setToolState(d, result, ok, change);
     return d;
   }
 
-  function setToolState(d, result, ok) {
+  function setToolState(d, result, ok, change) {
     if (d._send) return setSendState(d, result, ok);
-    d._tool.result = result;
-    d._tool.ok = ok;
+    Object.assign(d._tool, { result, ok, change });
+    if (change && !change.unshown) d.querySelector('.tool-meta').innerHTML = changeStat(change);
     const st = d.querySelector('.tool-status');
     if (ok === undefined) {
       st.className = 'tool-status';
@@ -734,7 +764,8 @@
     const cmd = typeof t.args.command === 'string' ? t.args.command : '';
     if (cmd) body.append(h('pre', 'out', `<span class="label">Command</span>${esc(cmd)}`));
     else if (/^(edit|write)_(file|document)$/.test(t.name) || !Object.keys(t.args).length) {
-      /* the path is in the row; the result says what happened */
+      // (the path is in the row; the result says what happened)
+      if (t.change) body.append(changeEl(t.change, t.args.content));
     } else body.append(h('pre', 'out', `<span class="label">Input</span>${esc(JSON.stringify(t.args, null, 2))}`));
     if (t.ok === undefined) body.append(h('pre', 'out', '<span class="label">Running…</span>'));
     else body.append(h('pre', 'out' + (t.bad ? ' error' : ''), esc(t.result || '(no output)')));
@@ -758,12 +789,14 @@
     }
   }
 
-  function approvalTitle(name, detail) {
+  function approvalTitle(name, detail, change) {
     if (name === 'bash' || name === 'terminal_run') return 'Run this command?';
     if (name === 'session_send') {
       const to = /^Send to session "(.*)" \([^()\n]+\):/.exec(detail || '');
       return to ? `Send a message to “${to[1]}”?` : 'Send a message to another session?';
     }
+    const file = change && (detail || '').split('\n')[0].split('/').pop();
+    if (file) return `${change.kind === 'edit' ? 'Edit' : change.kind === 'overwrite' ? 'Overwrite' : 'Write'} ${file}?`;
     if (name === 'write_file' || name === 'write_document') return 'Write this file?';
     if (name === 'edit_file' || name === 'edit_document') return 'Make this edit?';
     const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
@@ -798,9 +831,9 @@
     const sessionLabel = typeof ev.alwaysLabel === 'string' ? ev.alwaysLabel.trim() : 'Allow for this session';
     card.innerHTML =
       `<div class="card-head"><span class="card-icon">${icon(browser ? 'globe' : 'shield', 16)}</span><div class="card-heading">` +
-      `<span class="card-kicker">Waiting for you</span><span class="card-title">${esc(browser ? browser.title : approvalTitle(ev.name, ev.detail))}</span></div></div>` +
+      `<span class="card-kicker">Waiting for you</span><span class="card-title">${esc(browser ? browser.title : approvalTitle(ev.name, ev.detail, ev.change))}</span></div></div>` +
       (ev.reason ? `<div class="card-reason">${icon('alert', 14)}<span>${esc(ev.reason[0].toUpperCase() + ev.reason.slice(1))}</span></div>` : '') +
-      `<div class="card-body">${browser ? browserBody(ev) : `<pre class="out">${esc(ev.detail || '')}</pre>`}${ev.once ? `<p class="card-why">${esc(ev.once)}</p>` : ''}</div>` +
+      `<div class="card-body">${browser ? browserBody(ev) : ev.change && !ev.change.unshown ? `<p class="card-path">${esc((ev.detail || '').split('\n')[0])} ${changeStat(ev.change)}</p>${changeEl(ev.change).innerHTML}` : `<pre class="out">${esc(ev.detail || '')}</pre>${ev.change ? changeEl(ev.change).innerHTML : ''}`}${ev.once ? `<p class="card-why">${esc(ev.once)}</p>` : ''}</div>` +
       `<div class="card-actions">` +
       `<button type="button" class="btn" data-a="deny">Deny</button>` +
       (sessionLabel ? `<button type="button" class="btn" data-a="session">${esc(sessionLabel)}</button>` : '') +
@@ -1119,7 +1152,7 @@
     switch (item.role) {
       case 'user': return userEl(item.text, item.images, item.origin, item.from);
       case 'assistant': return assistantEl(item.text);
-      case 'tool': return toolEl(item.name, item.args, item.result, item.ok);
+      case 'tool': return toolEl(item.name, item.args, item.result, item.ok, item.change);
       case 'plan': {
         const card = planEl(item.plan);
         if (item.plan.id) V.plans.set(item.plan.id, card);
@@ -1358,12 +1391,12 @@
             append(card);
             break;
           }
-          append(toolEl(ev.name, args, ev.result, ev.ok));
+          append(toolEl(ev.name, args, ev.result, ev.ok, ev.change));
           break;
         }
         const row = V.tools.get(ev.id);
         if (row) {
-          setToolState(row, ev.result, ev.ok);
+          setToolState(row, ev.result, ev.ok, ev.change);
           V.tools.delete(ev.id);
         }
         noteTool(ev.name, row ? row._tool.args : null, ev.result, ev.ok);
