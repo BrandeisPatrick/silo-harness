@@ -14,7 +14,8 @@ import { readPptx } from './pptx-read';
 import { previewCsv, previewDocx, previewPptx, previewXlsx } from './preview';
 import { attr, first } from './xml';
 import { linesOfXlsx, readXlsx, Workbook } from './xlsx-read';
-import { type CellEdit, cellsBefore, changesOf, editXlsx, type NewSheet, newXlsx, type Value } from './xlsx-write';
+import { cellsBefore, changesOf, type Edited, editXlsx } from './xlsx-edit';
+import { type CellEdit, type NewSheet, newXlsx, type Value } from './xlsx-write';
 import { DAMAGED, OfficeError, Zip } from './zip';
 
 export type OfficeAsk =
@@ -62,6 +63,8 @@ export interface OfficeAnswer {
   /** How many places a change of a document had, and what else to say of it, a sentence each */
   places?: number;
   notes?: string[];
+  /** Formulas of a workbook that have no result until Excel works them out */
+  unworked?: number;
   /** Placeholders of a template that no value was given for */
   open?: string[];
   bytes?: Buffer;
@@ -227,6 +230,8 @@ const kindIn = (bytes: Buffer, ext: string, want: 'docx' | 'xlsx', what: string)
 };
 const named = (images: string[], files: Buffer[]): Given[] => images.map((src, i) => ({ src, bytes: files[i] }));
 
+const written = (x: Edited): OfficeAnswer => ({ bytes: x.bytes, notes: x.notes, unworked: x.open });
+
 function make(ask: Extract<OfficeAsk, { do: 'docx' | 'xlsx' }>, files: Buffer[]): OfficeAnswer {
   if (ask.do === 'docx') {
     const blocks = ask.markdown === undefined ? null : blocksOf(ask.markdown);
@@ -234,11 +239,11 @@ function make(ask: Extract<OfficeAsk, { do: 'docx' | 'xlsx' }>, files: Buffer[])
     const main = kindIn(files[0], ask.template, 'docx', 'cannot be used as a template for a Word document: it is another kind of file');
     return fromTemplate(files[0], main, blocks, named(ask.images, files.slice(1)), Object.fromEntries(Object.entries(ask.values).map(([k, v]) => [k, v === null ? '' : String(v)])));
   }
-  if (!ask.template) return { bytes: newXlsx(ask.sheets ?? [], ask.title, ask.author, ask.date) };
+  if (!ask.template) return written(newXlsx(ask.sheets ?? [], ask.title, ask.author, ask.date));
   const main = kindIn(files[0], ask.template, 'xlsx', 'cannot be used as a template for a workbook: it is another kind of file');
   const values = new Map(Object.entries(ask.values).map(([k, v]) => [k.trim().toLowerCase(), v]));
   const left = new Set<string>();
-  return { bytes: editXlsx(files[0], main, changesOf(ask.cells ?? []), { values, open: left }), open: [...left] };
+  return { ...written(editXlsx(files[0], main, changesOf(ask.cells ?? []), { values, open: left })), open: [...left] };
 }
 
 function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAnswer {
@@ -248,7 +253,7 @@ function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAns
     if (!ask.cells?.length) throw new OfficeError('was not changed: give cells for an Excel file, as [{"sheet": "Sales", "cell": "B5", "value": 12}]');
     const changes = changesOf(ask.cells);
     unsigned(new Package(Zip.read(bytes)), 'was not changed');
-    return { bytes: editXlsx(bytes, main, changes), ...cellsBefore(bytes, main, changes) };
+    return { ...written(editXlsx(bytes, main, changes)), ...cellsBefore(bytes, main, changes) };
   }
   if (!ask.edits?.length) throw new OfficeError('was not changed: give edits for a Word document, as [{"old_text": "…", "new_text": "…"}]');
   const file = new Package(Zip.read(bytes));

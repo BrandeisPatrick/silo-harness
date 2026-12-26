@@ -55,7 +55,8 @@ export class Workbook {
     return found;
   }
 
-  private string(i: number): string {
+  /** A text of the workbook by its number */
+  string(i: number): string {
     if (!this.strings) {
       const list: string[] = [];
       const part = this.rels.find((r) => r.type === 'sharedStrings')?.target;

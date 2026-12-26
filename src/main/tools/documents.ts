@@ -117,6 +117,8 @@ async function replaced(ctx: ToolContext, disk: Disk, file: string): Promise<str
   throw new Error(`Not written: this replaces the whole workbook ${file}, and you have not read ${sheets.join(', ')}${left.length > 20 ? ` and ${left.length - 20} more sheets` : ''}. ${instead}`);
 }
 
+/** Of the formulas that have no result: no program was there to work them out */
+const unworked = (n = 0): string => (n ? `${n === 1 ? '1 formula has' : `${n.toLocaleString('en-US')} formulas have`} no result until Excel opens the file and works ${n === 1 ? 'it' : 'them'} out.` : '');
 const lostOf = (ctx: ToolContext, key: string, size = 0): string => ctx.lostNote?.(key, size) ?? '';
 const openWarning = (app: string): string => (app ? `Open in ${app}: saving it there would undo this change.` : '');
 const tellOpen = (app: string): string => (app ? `The file is open in ${app}. Tell the user to close it there without saving and to open it again, or this change is lost.` : '');
@@ -210,7 +212,8 @@ export const writeDocument: Tool = {
     const notes = [
       old ? `Replaced the file that was there: ${old}.` : '',
       made.open?.length ? `No value was given for ${made.open.map((n) => `{{${n}}}`).join(', ')}; that is still in the text.` : '',
-      ext === 'xlsx' && JSON.stringify([args.sheets ?? '', args.cells ?? '', args.values ?? '']).includes('"=') ? 'Its formulas have no results until Excel opens the file.' : '',
+      unworked(made.unworked),
+      ...(made.notes ?? []),
       tellOpen(app),
       lost,
     ].filter(Boolean);
@@ -279,8 +282,8 @@ export const editDocument: Tool = {
     await ctx.beforeChange(key, made.bytes!);
     await disk.write(file, made.bytes!);
     await rememberChanged(ctx.sessionId, key);
-    const how = word ? ` (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})` : '. Formulas have no results until Excel opens the file and works them out.';
-    return { content: [`Edited ${file}${how}`, ...(made.notes ?? []), tellOpen(app), lost].filter(Boolean).join('\n') };
+    const how = word ? ` (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})` : '';
+    return { content: [`Edited ${file}${how}`, unworked(made.unworked), ...(made.notes ?? []), tellOpen(app), lost].filter(Boolean).join('\n') };
   },
 };
 
