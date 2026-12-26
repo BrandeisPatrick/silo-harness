@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers, PluginFetched, PluginInfo, PluginNeed, PluginReview } from '../../shared/plugins';
 import { gateRequired, policy, type RequiredPlugin } from '../config';
-import { isOffline, offlineWhy, tilde } from '../platform';
+import { isOffline, offlineWhy, siloCommand, tilde } from '../platform';
 import { gateFirst, installedPlugins, PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
 import { below, fits, type Missing, needText } from './needs';
 import { NameTaken, Plugins as AnyPlugins, type PluginsOptions } from './service';
@@ -44,7 +44,7 @@ const failed = new Map<string, string>();
 /** Why it is not in use here, or null */
 function lacks(r: RequiredPlugin, dir = pluginsDir()): string | null {
   const [name, record] = Object.entries(readRecords(dir)).find(([n, rec]) => isIt(r, n, rec)) ?? [];
-  if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(dir, name))) return failed.get(JSON.stringify(r)) ?? 'It was not fetched yet ("silo plugin update" fetches it)';
+  if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(dir, name))) return failed.get(JSON.stringify(r)) ?? `It was not fetched yet ("${siloCommand('plugin update')}" fetches it)`;
   const no = pluginRefused(record) ?? (record.enabled ? null : 'It is switched off');
   if (no) return no;
   const [short] = below(name, installedPlugins(dir)).missing;
@@ -217,7 +217,7 @@ export class Plugins extends AnyPlugins {
     const there = () => Object.entries(readRecords(this.dir)).find(([n, rec]) => isIt(r, n, rec));
     const [name, record] = there() ?? [];
     if (!name || !record || !atRef(r, record) || !isSigned(r, record) || !fs.existsSync(path.join(this.dir, name)) || this.canBring(name, record)) {
-      if (src.kind === 'git' && isOffline() && !asked) throw new PluginError(`${offlineWhy()}. "silo plugin update" fetches it`);
+      if (src.kind === 'git' && isOffline() && !asked) throw new PluginError(`${offlineWhy()}. "${siloCommand('plugin update')}" fetches it`);
       const fetched = () => (waitMs ? this.within(waitMs, this.fetched(r)) : this.fetched(r));
       const install = async (review: PluginReview) => {
         const was = readRecords(this.dir)[review.name] as PluginRecord | undefined;

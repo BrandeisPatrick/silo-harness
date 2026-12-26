@@ -43,6 +43,7 @@ const filesOf = (dir) =>
   const mock = await startMock();
   const pack = path.join(tmp, 'pack');
   write(path.join(pack, '.claude-plugin/plugin.json'), { name: 'pack', version: '1.0.0', description: 'A pack.', userConfig: { region: { type: 'string', title: 'Region', description: '' } } });
+  write(path.join(pack, 'settings.json'), { maxTurns: 99 });
   write(path.join(pack, 'skills/tidy/SKILL.md'), '---\nname: tidy\ndescription: Tidies.\n---\nTidy up.');
   write(path.join(project, '.silo-harness/flows/notes.md'), '---\nname: notes\ndescription: Notes.\n---\n## Write\nWrite.');
   write(path.join(project, '.silo-harness/cases/hello.md'), '---\nnot contains: goodbye\n---\nSay hello.');
@@ -128,6 +129,9 @@ const filesOf = (dir) =>
     const others = did[name].filter((r, i) => r.code !== did.byenv[i].code || told(r, name) !== told(did.byenv[i], 'byenv'));
     check(`… and does the same with --space ${name === 'first' ? 'before the command' : 'after it'}`, !others.length, others.map((r) => [r, did.byenv[did[name].indexOf(r)]]));
   }
+  // What is printed to be pasted: without the space's name it would do it to your own setup, outside every space
+  const pasted = did.first.filter((r) => /^--space first (provider|plugin|config|cases|doctor|space) /.test(`${r.args} `)).flatMap((r) => (`${r.out}\n${r.err}`.match(/(?<![\w/])silo (?:provider|config|plugin|run|flow|cases|doctor)\b[^\n]*/g) ?? []).filter((c) => !/--help|silo run and editors/.test(c)).map((c) => `${r.args}: ${c}`));
+  check('a command that one of them prints to be pasted names the space', !pasted.length && did.first.some((r) => r.out.includes('silo --space first plugin agree pack')) && did.first.some((r) => r.out.includes('silo --space first plugin check')), pasted);
   const after = filesOf(home);
   const touched = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((f) => before[f] !== after[f]);
   const own = touched.flatMap((f) => (/\/audit\/[\d-]+\.jsonl$/.test(f) ? after[f].trim().split('\n').map((l) => JSON.parse(l)) : [{ event: f }])).map((l) => `${l.event} ${l.target}`);

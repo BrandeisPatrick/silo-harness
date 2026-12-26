@@ -652,8 +652,8 @@ async function providerCmd(sub, pos, flags) {
       const row = providerRows(cfg, info).find((r) => r.name === name);
       const notes = [];
       if (row && row.key === 'missing') notes.push(row.error);
-      if (row && !row.model) notes.push(`No model yet: silo provider use ${name} --model <id>`);
-      if (!flags.use && cfg.provider !== name) notes.push(`To use it: silo provider use ${name}`);
+      if (row && !row.model) notes.push(`No model yet: ${load('platform/index.js').siloCommand(`provider use ${name} --model <id>`)}`);
+      if (!flags.use && cfg.provider !== name) notes.push(`To use it: ${load('platform/index.js').siloCommand(`provider use ${name}`)}`);
       if (flags.use && cfg.provider !== name) notes.push(`A project's settings.json chooses "${cfg.provider}", which wins over yours in that folder.`);
       emit(`${existing !== undefined ? 'Replaced' : 'Added'} provider "${name}" (${row ? row.label : entry.type}) in ${file}.${flags.use ? ' It is now the provider in use.' : ''}${notes.length ? '\n' + notes.join('\n') : ''}`, { file, provider: row, replaced: existing !== undefined, notes });
       return;
@@ -792,11 +792,11 @@ async function configCmd(sub, pos, flags) {
         if (pos.length > 1) fail('give the value on standard input or as an argument, not both', 2);
         value = await readSecretFromStdin(key);
       } else {
-        if (secret) fail(`${key} holds a secret, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
+        if (secret) fail(`${key} holds a secret, which is never taken from the command line. Pipe it in: ${load('platform/index.js').siloCommand(`config set ${key} --stdin`)}`, 2);
         if (pos.length < 2) fail(`config set ${key} needs a value`, 2);
         if (pos.length > 2) fail(`config set takes one value; quote it if it has spaces`, 2);
         value = pos[1];
-        if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
+        if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: ${load('platform/index.js').siloCommand(`config set ${key} --stdin`)}`, 2);
       }
       notTheirs(effective(), key, key, value);
       const { file, data } = readSettings();
@@ -902,7 +902,7 @@ function reachLines(reach, status) {
 /** What an organisation set here, for the end of doctor's list; nothing on a copy nobody manages */
 function managedLines(m) {
   if (!m) return [];
-  return ['', `managed by      ${m.files.join('\n                ')}`, ...m.locks.map((l) => `                ${l.text}`), '                (silo doctor --policy tries each lock)'];
+  return ['', `managed by      ${m.files.join('\n                ')}`, ...m.locks.map((l) => `                ${l.text}`), `                (${load('platform/index.js').siloCommand('doctor --policy')} tries each lock)`];
 }
 
 /** doctor --policy: what is in force from an organisation's managed settings, and each lock tried */
@@ -996,10 +996,10 @@ async function doctor(flags) {
     `model           ${active.model || '-'}`,
     `key             ${keyText(active)}`,
     ...(networkLine(network) ? [`network         ${networkLine(network)}`] : []),
-    ...(promptParts.length ? [`system prompt   ${promptParts.map((p) => `${p.id} ${p.how === 'off' ? 'left out' : 'replaced'} (${p.from})`).join(', ')}; silo run --show-prompt prints it`] : []),
+    ...(promptParts.length ? [`system prompt   ${promptParts.map((p) => `${p.id} ${p.how === 'off' ? 'left out' : 'replaced'} (${p.from})`).join(', ')}; ${load('platform/index.js').siloCommand('run --show-prompt')} prints it`] : []),
     ...managedLines(info.managed),
     '',
-    problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ' Nothing was called yet: silo doctor --reach tries the connections.'}`,
+    problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ` Nothing was called yet: ${load('platform/index.js').siloCommand('doctor --reach')} tries the connections.`}`,
     ...(notes.length ? ['', ...notes] : []),
   ];
   let ok = !active.error && !(userFile && userFile.error) && !info.managed?.stop;
@@ -1497,6 +1497,7 @@ async function askEach(reviewed, answers) {
 /** Shows a review, asks, installs. Without a terminal and without --yes it only shows it. */
 async function agreeAndInstall(svc, r, verb, flags) {
   const { reviewText } = load('plugins/index.js');
+  const { siloCommand } = load('platform/index.js');
   const values = settingsFrom(flags, r.settings);
   const reviewed = [...r.brings, r];
   if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
@@ -1524,9 +1525,9 @@ async function agreeAndInstall(svc, r, verb, flags) {
     const waits = [...new Set(now?.sets.filter((s) => s.asks && !s.agreed && !s.waits).map((s) => s.key) ?? [])];
     if (now?.kept && (x.edited || answers.take[x.name])) process.stdout.write(`Your own files that ${x.name} no longer uses are in ${now.kept}.\n`);
     if (x.mine?.some((m) => !answers.take[x.name]?.includes(m.file))) process.stdout.write(`The files you had changed in ${x.name} are kept, in ${now.local.dir}.\n`);
-    if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${x.name}).\n`);
+    if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (${siloCommand(`plugin agree ${x.name}`)}).\n`);
     const lost = x.settings.filter((s) => s.set && !now?.settings.some((n) => n.key === s.key && n.set));
-    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: silo plugin set ${x.name} --set-env ${s.key}=<VAR>\n`);
+    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: ${siloCommand(`plugin set ${x.name} --set-env ${s.key}=<VAR>`)}\n`);
   }
   return plugin;
 }
@@ -1573,6 +1574,7 @@ function openPlugins() {
 async function pluginCmd(sub, args, flags) {
   if (!sub) fail('plugin needs a command: list, install, update, diff, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
   const { checkPlugin, checkText, differenceText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
+  const { shellWord, siloCommand } = load('platform/index.js');
   const { svc, aside } = openPlugins();
   const [name, extra] = args;
   const only = (n, what) => {
@@ -1583,14 +1585,14 @@ async function pluginCmd(sub, args, flags) {
       if (name) fail('plugin list takes no arguments', 2);
       const plugins = await svc.report();
       const broken = svc.note();
-      return emit([...(broken ? [broken] : []), ...(plugins.length ? [listText(plugins)] : broken ? [] : ['No plugins. Add one: silo plugin install <link>'])].join('\n'), { plugins, ...(broken ? { note: broken } : {}) });
+      return emit([...(broken ? [broken] : []), ...(plugins.length ? [listText(plugins)] : broken ? [] : [`No plugins. Add one: ${siloCommand('plugin install <link>')}`])].join('\n'), { plugins, ...(broken ? { note: broken } : {}) });
     }
     if (sub === 'new') {
       only(1, 'one folder');
       const dir = path.resolve(name);
       const need = flags.needs ? await needOf(svc, linkOf(flags.needs)) : undefined;
       const made = newPlugin(dir, need);
-      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  silo plugin check ${name}\n         silo plugin install ${linkOf(name) === name ? dir : name}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
+      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  ${siloCommand(`plugin check ${shellWord(name)}`)}\n         ${siloCommand(`plugin install ${shellWord(linkOf(name) === name ? dir : name)}`)}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
     }
     if (sub === 'check') {
       only(1, 'one folder');
