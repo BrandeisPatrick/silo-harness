@@ -135,7 +135,8 @@ async function flowApp(name, { cfg: over = {}, places, mcp, hooks, ...more } = {
   t.end = async () => {
     await t.quit();
     mock.close?.();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // (the timing log of the last run may still be on its way to the disk)
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
   return t;
 }
