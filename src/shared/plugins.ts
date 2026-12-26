@@ -77,6 +77,8 @@ export interface PluginSet {
   asks?: string;
   /** … which it has */
   agreed?: boolean;
+  /** The yes is the organisation's, which requires the plugin: nobody here takes it back */
+  by?: 'organisation';
   /** It is for a setting of the plugin's that has no value yet */
   waits?: boolean;
   /** You set this yourself, so yours is used */
@@ -162,6 +164,8 @@ export interface PluginInfo extends PluginFacts {
   refused?: string;
   /** The organisation requires it: it stays on, and here */
   required?: boolean;
+  /** … as this plugin, which it requires, needs it */
+  neededBy?: string;
   installedAt: number;
   updatedAt: number;
   /** Its folder */
@@ -170,6 +174,8 @@ export interface PluginInfo extends PluginFacts {
   kept?: string;
   /** Your own files over the plugin's, and the folder they are in */
   local?: { dir: string; files: string[] };
+  /** The files of yours over it or in it that are not used: the organisation allows it only as it was signed */
+  unused?: string[];
   /** The version before, which it can go back to */
   before?: { version: string; commit: string; hash: string; updatedAt: number };
 }
@@ -181,7 +187,7 @@ export interface PluginReport extends PluginInfo {
   /** Files that are not as they were installed: changed in its own folder, or taken out of it. null: it cannot be told which (or its folder is a link) */
   changed: string[] | null;
   /** What loosens or sends something and has a yes: whose, and to which value */
-  yes: { key: string; value: string; by: 'you' }[];
+  yes: { key: string; value: string; by: 'you' | 'organisation' }[];
   /** … and what has none yet, so it is not used */
   waits: { key: string; value: string; asks: string }[];
 }
@@ -207,6 +213,8 @@ export interface PluginCatalog {
   name: string;
   description: string;
   source: string;
+  /** What cannot be said of its plugins before one is fetched */
+  note?: string;
   plugins: { name: string; description: string; version: string; installed: boolean; problem?: string }[];
 }
 
@@ -215,6 +223,8 @@ export type PluginFetched = { review: PluginReview } | { catalog: PluginCatalog 
 export interface PluginsRpc {
   /** The installed plugins, by name */
   'plugins.list': () => PluginInfo[];
+  /** What is wrong with the file that says which are installed, or where it was put aside; null for nothing */
+  'plugins.note': () => string | null;
   /** Fetches a link or a folder. Nothing of it runs and nothing is installed */
   'plugins.fetch': (source: string) => PluginFetched;
   /** One plugin of a catalog */

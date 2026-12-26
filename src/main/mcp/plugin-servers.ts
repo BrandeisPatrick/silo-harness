@@ -3,9 +3,9 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { McpServerConfig } from '../../shared/types';
+import type { McpOAuthConfig, McpServerConfig } from '../../shared/types';
 import type { PluginServer } from '../workspace';
-import { isRecord, OPTION_REF, optionTexts, optionVar, unsetOptions } from '../platform';
+import { isRecord, OPTION_REF, optionTexts, optionVar, unsetOptions, VAR_REF } from '../platform';
 import { NAME_RE, normalizeServerConfig } from './config';
 
 /** Its name here: the model calls its tools mcp__plugin_<plugin>_<server>__<tool>, as in Claude Code */
@@ -51,6 +51,14 @@ export function pluginServerConfig(s: PluginServer): McpServerConfig {
 /** The plugin's settings as its servers' ${user_config.key} read them. Only for filling those in: a server is given what its entry names. */
 export function pluginOptionVars(s: Pick<PluginServer, 'options' | 'values'>): Record<string, string> {
   return Object.fromEntries(Object.entries(optionTexts(s.options, s.values)).map(([key, text]) => [optionVar(key), text]));
+}
+
+/** What a server signs in with, its plugin's settings filled in: no other variable is, there */
+export function pluginOAuth(oauth: McpOAuthConfig | undefined, s: PluginServer | undefined): McpOAuthConfig | undefined {
+  if (!oauth || !s || s.portable) return oauth;
+  const vars = pluginOptionVars(s);
+  const fill = (text: string) => text.replace(VAR_REF, (all, name: string) => (Object.hasOwn(vars, name) ? vars[name] : all));
+  return { ...oauth, ...(oauth.clientId ? { clientId: fill(oauth.clientId) } : {}), ...(oauth.scopes ? { scopes: oauth.scopes.map(fill) } : {}) };
 }
 
 /** An entry of the open format: closed, with its own two placeholders filled in and nothing else expanded */

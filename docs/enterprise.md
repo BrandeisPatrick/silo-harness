@@ -82,6 +82,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | The agent is told our rules | `prompt`: `replace`, `off`, `append` | `/prompt` in a session |
 | Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
 | Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
+| Only plugins we signed | `policy.use.plugin`: `{ "signedBy": "Acme" }`, with the key under `plugins.keys` ([below](#plugins-we-signed)) | `silo doctor --policy` |
 | Everybody has our plugins | `plugins.required` ([below](#plugins-everybody-has)) | Settings → Plugins: a lock at its switch |
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
 | No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | The page in Settings says so; for flows, the Flow tab |
@@ -117,14 +118,37 @@ An `allow` list for websites also closes `localhost`, the search service and the
 }
 ```
 
-`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. It needs no entry in `policy.use.plugin`.
+`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md); `signedBy` who must have [signed it](#plugins-we-signed). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place.
+
+It needs no entry in `policy.use.plugin`: it is let in by its place and its `name`, also where its marketplace points to a repository of somebody else's, and nothing else from there is. An entry in `deny` still keeps it out. With such a list, what it needs has to be required or allowed as well.
 
 - **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.
+- **What it needs.** The other plugins it [needs](plugins.md#plugins-that-need-others) come with it from the same marketplace, and stay, and stay on, as it does. What they ask a yes for is asked: to answer that too, name such a plugin here yourself, as you do one of another marketplace.
+- **One of the person's own of that name** gives way, also where only capitals differ. That is said once: in the conversation, or on the error output of `silo run` and `silo plugin update`, with the folder where their changes to it are kept. If yours cannot be put in, theirs stays as it was.
 - **New versions** come with `silo plugin update` or **Look for a newer one** on its row, or at the next start when you change `ref`. A tag or a commit keeps everybody on the version you looked at.
 - **One that cannot be had** is said once, and work goes on with what is there; the app tries again every five minutes. With `"failClosed": true` no run starts until all of them are in use.
 - **With `network.offline`** nothing is fetched by itself: name a folder your management tool fills.
 - **One that asks for a setting** it cannot do without is not installed by itself. The person adds it in Settings → Plugins, where they fill it in.
 - **It is no lock.** Its files are in the person's folder, so its hooks and allow rules do not count where `managedHooksOnly` and `managedRulesOnly` hold. What must hold is in this file.
+
+### Plugins we signed
+
+```json
+"plugins": {
+  "keys": { "Acme": "MCowBQYDK2VwAyEA…" },
+  "required": [{ "source": "acme/silo-setup", "signedBy": "Acme" }]
+},
+"policy": { "use": { "plugin": { "allow": [{ "signedBy": "Acme" }] } } }
+```
+
+`keys` says whose key is whose: under a name of yours, the line that [`silo plugin sign`](plugins.md#signing-one) prints. `signedBy` takes these names alone; what a marketplace calls its keys counts for nothing here. It stands in `policy.use.plugin` beside repositories and folders, in `allow` and in `deny`, and either kind of entry in `allow` is enough.
+
+- **Who signed a plugin is known once it is fetched.** With such an entry a link from anywhere is fetched and looked at, and refused then: "Your organisation does not allow plugins from github.com/some/tools that are not signed by Acme." A marketplace's list says so above it.
+- **One that is there and not allowed any more** is off, and says why. Nothing of it is deleted: once it is allowed again, it is as it was.
+- **What a person changed in it does not count.** Where a plugin is allowed for who signed it, and would not be without that, it runs as it was signed: [their own files over it](plugins.md#updating-turning-off-removing), and what they changed in its folder, stay where they are, and are not used. Its row says so and names them. One that is allowed for its place keeps them.
+- **Another key.** Name both for a while, `"Acme": ["<new>", "<old>"]`, sign the plugins with the new one, then take the old one out: what only that one signed is off from then on. A version with a key you name takes the place of one with another key, which otherwise needs the plugin removed first. For a plugin you require nobody can do that: when its makers change their key, a new `ref` is not enough, and the new key has to stand under `keys`.
+- **A required plugin with `signedBy`** is not installed without that signature, and one a person installed from there without it is off.
+- **A name without a key**, or with one that cannot be read, is reported. In `allow` the entry counts for nothing; in `deny` it shuts the list.
 
 ## Three files to start from
 
@@ -225,5 +249,5 @@ To take it back, remove the file. What people had set themselves is still there.
 - **What a service does not report.** Tokens are the ones the model service names in its answer. One that names none counts as nothing against `limits`.
 - **What a person writes to Auto mode's check.** It goes by what they ask for, in the chat and in their instruction files, and runs on the session's own service unless you set `autoMode.model`. Name the services with `policy.use.provider`; what must never run needs a `deny` rule.
 - **What a person does themselves** in the Terminal pane, or in another app.
-- **Where a plugin came from is the person's own record.** `policy.use.plugin` reads it in `plugins/.installed.json` of their folder, beside the plugin's files, and they can edit both; a `git` of theirs can also be told to fetch another address for one you allow (`insteadOf`). What the plugin does is still under what you set: rules, modes, websites, and the lists for hooks and MCP servers, which look at the command that starts, whatever brought it. `managedRulesOnly` and `managedHooksOnly` take no rule or hook from it, and `features.plugins: false` loads none.
+- **Where a plugin came from is the person's own record.** `policy.use.plugin` reads it in `plugins/.installed.json` of their folder, beside the plugin's files, and they can edit both, who signed it included; a `git` of theirs can also be told to fetch another address for one you allow (`insteadOf`). What the plugin does is still under what you set: rules, modes, websites, and the lists for hooks and MCP servers, which look at the command that starts, whatever brought it. `managedRulesOnly` and `managedHooksOnly` take no rule or hook from it, and `features.plugins: false` loads none.
 - **No report of what was done comes to you by itself.** [Telemetry](telemetry.md) sends numbers. Each session's full log ([History](reference.md#history)) and the [audit log](records.md#the-audit-log) are on the Mac, as files of the person: whoever deletes them by hand deletes them. `silo audit` tells when lines were changed or taken out, not when the whole folder went. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on. A hook that must not be passed needs `"failClosed": true`.

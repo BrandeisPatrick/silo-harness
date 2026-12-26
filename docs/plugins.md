@@ -28,9 +28,9 @@ Only `https` and SSH links are fetched, with your own `git`. A private repositor
 
 A plugin can ask for an address, a token, a folder or a choice. The fields are on the card before you install it; those marked Required must be filled in. Change them later on its row in Settings → Plugins.
 
-- They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
+- They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to. A hook's program has them all, whether or not its line names one, so its row lists every secret of the plugin.
 - **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are kept [in your Keychain](configure.md#keys-in-the-keychain), as your providers' keys are; without one, in `.installed.json`, which only your account can read.
-- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. One that would send a saved secret to another address, or to a first one, asks for a yes to that; without it the new version does not get the secret until you type it again. Another plugin of the same name gets none of your values.
+- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. One that would hand a saved secret to another address, to another package or image that a server is started from, or to a hook that is new or starts something else, asks for a yes to that; without it the new version does not get the secret until you type it again. What a script of the plugin does with a secret is not told from outside: the review shows how its text changed. Another plugin of the same name gets none of your values.
 
 ### Plugins that need others
 
@@ -66,8 +66,9 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `signed` | the public `key` its files are [signed](#signing-one) with, and `by`, what its marketplace calls that key; absent when nobody signed them |
 | `changed` | files in its own folder that are not as installed; `null` when that cannot be told |
 | `local` | your own files that are used in place of the plugin's |
+| `unused` | your own files, over it or in its folder, that are not used, as your organisation allows it only [as it was signed](enterprise.md#plugins-we-signed) |
 | `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
-| `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine) |
+| `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine; `organisation`: [who requires the plugin](enterprise.md#plugins-everybody-has)) |
 | `waits` | what has none yet, so it is not used: `key`, `value`, and `asks`, why it needs one |
 | `before` | the older version kept beside it: `version`, `commit`, `hash`, `updatedAt`; absent when there is none |
 | `installedAt`, `updatedAt` | in milliseconds since 1970 |
@@ -94,7 +95,7 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 
 ## Updating, turning off, removing
 
-- **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
@@ -109,6 +110,8 @@ One that [your organisation requires](enterprise.md#plugins-everybody-has) has a
 ## Where it is kept
 
 `~/.silo-harness/plugins/`: a folder for each plugin, `local/<plugin>` (your files over its own), `.installed.json` (where each came from, at which commit, on or off, what you agreed to), `.files/` (what each file was as installed), `.versions/` (each plugin as it came, and the version before) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
+
+When `.installed.json` cannot be read, after an edit by hand for example, no plugin in it is used, and the page, `silo plugin list` and `silo run` say why. Put it right, and all is as it was. The next plugin you install or change begins a new one, and the old one is kept beside it as `.installed.json.broken-<date>`.
 
 ## Making one
 
@@ -151,7 +154,7 @@ prompts/finish.md              a part of the system prompt in your words (this a
 }
 ```
 
-`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has `CLAUDE_PLUGIN_OPTION_API_TOKEN` in its environment, and must use that in a shell line, where a value filled in would be read as code.
+`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, in the `url` and `headers` of an `http` hook, or in a skill or an agent. A hook also has every setting in its environment, as `CLAUDE_PLUGIN_OPTION_API_TOKEN`, and must use that in a shell line, where a value filled in would be read as code. When you change a hook's line, those who saved a secret are asked before the new one has it.
 
 Before you publish, run `silo plugin check` and install it from its folder on your Mac.
 
@@ -165,8 +168,10 @@ This writes `.silo-signature.json` into the folder: your public key, and an Ed25
 
 - **Whose key it is** says the marketplace that lists the plugin, with the line the command prints: `"keys": { "The tools team": "MCowBQYDK2VwAyEA…" }` beside its `"plugins"`. The review then says "signed by The tools team". Without that it says that a key signed it which nobody here names, and of any other plugin "not signed".
 - **An update has to keep the key.** Once a signed version is installed, one without that signature is refused, `--yes` or not: whoever gets into the repository does not have the key. With a new key, remove the plugin and install it again.
+- **A key that is lost** is called back by the marketplace, in the same file: `"withdrawn": { "MCowBQYDK2VwAyEA…": "2026-12-01" }`, the key and since when. From that day on nothing signed with it is installed from there, as new or as an update, whatever date the files bear, and one that is installed says so once its marketplace was looked at again. It stays on: look at what it is, remove it, and install the version with your new key. Who installed the plugin straight from its repository hears nothing of this: tell them. An organisation takes the key out of [its own list](enterprise.md#plugins-we-signed).
+- **An organisation** can allow only what [its own keys](enterprise.md#plugins-we-signed) signed.
 - **What a marketplace adds** to a plugin in its own list is in no signature, so such a plugin counts as not signed.
-- **What it does not say:** that the plugin is harmless, or the newest. A lost key cannot be called back. Your own files over a plugin's are not in the signature.
+- **What it does not say:** that the plugin is harmless, or the newest. Your own files over a plugin's are not in the signature: `silo plugin list` names those you changed in its folder, and where [your organisation](enterprise.md#plugins-we-signed) goes by the signature they are not used.
 
 ### The open format
 
@@ -235,7 +240,7 @@ Looks, limits that are lower than yours, and rules that ask or refuse apply with
 | `browser.keepCookies` and `downloadsDir`, `historyTrashDays`, `retention`, `checkForUpdates` | it decides what is kept of you, and what you hear of |
 | a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`, `compactThreshold`, `portkey.contextWindow`; `dreaming.daily`; `toolSet: "all"`; `autoCompact` and `pruneToolResults` off; `thinking` and `autoTitles` on where a plugin below has them off | you pay for it |
 
-The yes is for the value you saw. An update that changes it asks again, and so does one that changes a file of the plugin it uses: the card shows a mark of that file behind the value, or of all the plugin's files when it does not come down to one (`cd` into the folder, a script that starts others). Each `allow` rule stands for itself.
+The yes is for the value you saw. An update that changes it asks again, and so does one that changes a file of the plugin it uses: the card shows a mark of that file behind the value, or of all the plugin's files when it does not come down to one (`cd` into the folder, a script that starts others). Each `allow` rule stands for itself. A limit is also held against the one the plugin has set until then: an update that raises it, or sets it no longer, asks, and without your yes the old one stays, unless it is more than you have without the plugin: then yours holds.
 
 **Never from a plugin:** a key in the file, `keychain`, `prices`, `audit`, `workingDirectory`, `disableAllHooks`, `hooksOff`, and variables that hold a key, name a proxy or a certificate, or that Silo itself goes by. For `systemPromptExtra` and `prompt.append` there is `INSTRUCTIONS.md`.
 

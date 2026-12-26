@@ -466,13 +466,15 @@ function writeSettings(file, data) {
 
 /** What the app would use now: config.json with the settings files applied, the way the app loads it. */
 function effective() {
-  const { readStoredConfig, normalizeConfig } = load('config/index.js');
-  const { SettingsLayer } = load('config/index.js');
+  const { normalizeConfig, policy, readStoredConfig, SettingsLayer } = load('config/index.js');
   const layer = new SettingsLayer();
   const stored = readStoredConfig(configJsonFile());
   // (a ChatGPT plan's sign-in is the app's, kept beside its settings)
   load('providers/index.js').useChatGptFile(path.join(path.dirname(configJsonFile()), 'chatgpt.json'));
   const cfg = normalizeConfig(layer.load(stored));
+  if (policy.current()?.required.plugins.length) {
+    load('plugins/index.js'); // says which of them are there (layer.info)
+  }
   layer.addCheck(load('providers/index.js').modelProblems);
   layer.addCheck(load('agent/index.js').promptProblems);
   return { cfg, stored, layer, info: layer.info(cfg) };
@@ -914,7 +916,6 @@ function managedLines(m) {
 async function doctorPolicy() {
   const { cfg, info, layer } = effective();
   const { policy } = load('config/index.js');
-  load('plugins/index.js'); // says which required plugins are there
   const r = await load('app/index.js').checkPolicy(cfg);
   if (!r) {
     const at = policy.place();
@@ -1350,6 +1351,7 @@ async function casesCmd(words, flags, models) {
   // Standard output is the result's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   const { folders, model, ...how } = runHow(flags, mode);
+  await requiredPlugins(PLUGIN_WAIT_MS.run);
   if (words[0] === 'list') {
     if (words.length > 1) fail('cases list takes no names', 2);
     const cases = await listCases(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 3));
@@ -1560,10 +1562,14 @@ const PLUGIN_WAIT_MS = { run: 60_000, acp: 20_000 };
 /** Gets the plugins an organisation requires that are not here; what could not be had is said, and the run goes on (or is refused: policy.why) */
 async function requiredPlugins(waitMs) {
   const { policy } = load('config/index.js');
-  if (!policy.current()?.required.plugins.length) return;
+  const wanted = policy.current()?.required.plugins.length;
+  if (!wanted && !load('workspace/index.js').recordsProblem()) return;
   // (loaded in any case: it is what says whether they are there)
   const { svc } = openPlugins();
-  if (svc.due()) await noted(() => svc.getRequired((text) => void process.stderr.write(`silo: ${text}\n`), { waitMs }));
+  const broken = svc.note();
+  if (broken) process.stderr.write(`silo: ${broken}\n`);
+  const say = (text) => void process.stderr.write(`silo: ${text}\n`);
+  if (wanted && svc.due()) await noted(() => svc.getRequired(say, { waitMs, note: say }));
   svc.close();
 }
 
@@ -1597,8 +1603,9 @@ async function pluginCmd(sub, args, flags) {
   try {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
-      const plugins = svc.list();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins: JSON_OUT ? await svc.report() : plugins });
+      const plugins = await svc.report();
+      const broken = svc.note();
+      return emit([...(broken ? [broken] : []), ...(plugins.length ? [listText(plugins)] : broken ? [] : ['No plugins. Add one: silo plugin install <link>'])].join('\n'), { plugins, ...(broken ? { note: broken } : {}) });
     }
     if (sub === 'new') {
       only(1, 'one folder');
@@ -1629,7 +1636,7 @@ async function pluginCmd(sub, args, flags) {
         if (!flags.pick) {
           svc.cancel(catalog.token);
           const wide = Math.min(32, Math.max(...catalog.plugins.map((p) => p.name.length)));
-          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
+          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.note ? `${catalog.note}\n` : ''}${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
         }
         review = await svc.pick(catalog.token, flags.pick);
       } else if (flags.pick && flags.pick !== review.name) fail(`there is one plugin there, ${review.name}, and not "${flags.pick}"`, 2);
@@ -1640,17 +1647,30 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'update') {
       only(0, 'one name, or none for all');
       // (first those an organisation requires that are not here)
-      const had = svc.list().map((p) => p.name);
-      const lacked = [];
-      if (!name && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
-      const got = name ? [] : svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
-      for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
+      const which = (p) => [p.name, p.source, p.commit, p.installedAt, p.updatedAt].join('\n');
+      const old = svc.list();
+      const [lacked, notes] = [[], []];
+      if ((!name || svc.behind(name)) && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true, note: (text) => notes.push(text) });
+      const got = svc.list().filter((p) => !old.some((o) => which(o) === which(p)));
+      const newer = (p) => old.some((o) => o.name === p.name && o.installedAt === p.installedAt);
+      for (const text of [...lacked, ...notes]) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
       if (lacked.length) process.exitCode = 1;
-      for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
-      const names = name ? [name] : had;
+      for (const p of got) if (!JSON_OUT) emit(`${newer(p) ? 'Updated' : 'Installed'} ${p.name}, which your organisation requires.`);
+      // (those they require first: what these need comes with them, in the version they want)
+      const isIn = (list, p) => list.some((x) => x.name === p.name);
+      const rest = svc.list().filter((p) => isIn(old, p) && !isIn(got, p));
+      const first = (p) => p.required && !p.neededBy;
+      const names = name ? (isIn(got, { name }) ? [] : [name]) : rest.sort((a, b) => first(b) - first(a)).map((p) => p.name);
       if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {
+        const behind = svc.behind(n);
+        if (behind) {
+          // (said above: what is here is not the version they require)
+          results.push({ name: n, state: 'failed', error: behind });
+          process.exitCode = 1;
+          continue;
+        }
         try {
           const review = await svc.check(n);
           if (review.same) {
@@ -1669,7 +1689,7 @@ async function pluginCmd(sub, args, flags) {
           process.exitCode = 1;
         }
       }
-      return emit('', { updated: results, ...(got.length ? { installed: got } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
+      return emit('', { updated: [...got.filter(newer).map((p) => ({ name: p.name, state: 'updated', version: p.version, commit: p.commit })), ...results], ...(got.some((p) => !newer(p)) ? { installed: got.filter((p) => !newer(p)).map((p) => p.name) } : {}), ...(notes.length ? { notes } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
     }
     if (sub === 'rollback') {
       only(1, 'one name');
@@ -1704,6 +1724,9 @@ async function pluginCmd(sub, args, flags) {
       return emit(`Removed ${name}. Its files are in ${path.dirname(aside())}; the app moves them to the Trash.`, { name, removed: true });
     }
   } finally {
+    // (the list says it itself)
+    const broken = sub !== 'list' && svc.note();
+    if (broken) process.stderr.write(`silo: ${broken}\n`);
     svc.close();
   }
   fail(`unknown command "plugin ${sub}" (see: silo plugin --help)`, 2);

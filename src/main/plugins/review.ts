@@ -17,7 +17,7 @@ import { runsOf } from './runs';
 import { setsOf } from './sets';
 import { showSource } from './source';
 
-type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'hash' | 'signed' | 'options' | 'agreed'> };
+type Shown = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record: Pick<InstalledPlugin['record'], 'source' | 'ref' | 'path' | 'pick' | 'commit' | 'hash' | 'signed' | 'options' | 'agreed' | 'held'> };
 
 /** What a review is held against: your settings, and the plugins that are on */
 export interface Around {
@@ -128,6 +128,6 @@ export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview,
     settings: next.settings.map(setting),
     sets: next.sets.map((s) => (set.has(`${s.key}\0${s.after}`) ? s : { ...s, isNew: true, ...(now.sets.some((x) => x.key === s.key) ? { changed: true } : {}) })),
     parts: next.parts.map((p) => (had.has(key(p)) ? p : { ...p, isNew: true, ...(left.some((x) => x.kind === p.kind && x.name === p.name) ? { changed: true } : {}) })),
-    gone: left.filter((p) => !next.parts.some((n) => n.kind === p.kind && n.name === p.name)).map((p) => p.name),
+    gone: [...left.filter((p) => !next.parts.some((n) => n.kind === p.kind && n.name === p.name)).map((p) => p.name), ...now.sets.filter((s) => !next.sets.some((n) => n.key === s.key)).map((s) => clip(`${s.key} ${s.after.replace(/\s+/g, ' ')}`, 120))],
   };
 }

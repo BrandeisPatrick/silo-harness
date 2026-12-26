@@ -1,6 +1,6 @@
 // The settings a plugin asks for (`userConfig` in its manifest, docs/plugins.md#settings-a-plugin-asks-for): what a
 // manifest may declare, whether a value fits, and the values where the plugin uses them: ${user_config.key} in its
-// servers, in a hook's arguments and in the text of its skills and agents, and CLAUDE_PLUGIN_OPTION_KEY for its hooks.
+// servers, in a hook's arguments or its address, and in the text of its skills and agents, and CLAUDE_PLUGIN_OPTION_KEY for its hooks.
 
 import os from 'node:os';
 import path from 'node:path';

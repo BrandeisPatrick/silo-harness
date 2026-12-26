@@ -11,7 +11,7 @@ import { envOf, isGitUrl, isOffline, offlineWords, projectFolder, safeGit, scrub
 import { policy, serverRefused } from '../config';
 import { providerCatalog, resolveProvider, testProvider } from '../providers';
 import { postTelemetry, providerHost, runSearch, searchLabel, searchSettings } from '../web';
-import { installedPlugins, pluginRefused, pluginServers } from '../workspace';
+import { installedPlugins, pluginServers } from '../workspace';
 import { githubJson, RELEASES_API } from './updates';
 
 export interface ReachDeps {
@@ -125,7 +125,7 @@ function telemetryLook(cfg: AppConfig): Look[] {
 function gitLooks(): Look[] {
   const hosts = new Map<string, { source: string; plugins: string[] }>();
   for (const p of installedPlugins()) {
-    if (!isGitUrl(p.record.source) || pluginRefused(p.record)) continue;
+    if (!isGitUrl(p.record.source) || p.refused) continue;
     const host = hostOf(p.record.source);
     const known = hosts.get(host);
     if (known) known.plugins.push(p.name);

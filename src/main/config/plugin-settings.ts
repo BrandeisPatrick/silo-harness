@@ -12,7 +12,7 @@ import type { PluginOption } from '../../shared/plugins';
 import { ENV_NAME, isRecord, kind, OPTION_REF, optionValue } from '../platform';
 import { fileRules, parseRule } from '../permissions';
 import { byNeeds, fillPluginText, type InstalledPlugin, marksOf, MAX_PART, namesFile, partProblem, pathInside, pluginsOn, pluginText, type PluginRecord, PROMPT_PARTS } from '../workspace';
-import { asksFor, pluginEnvProblem, pluginRule } from './plugin-scope';
+import { asksFor, isLimit, pluginEnvProblem, pluginRule } from './plugin-scope';
 import { addressOf, RUNS_CODE_ENV } from './project-scope';
 import { PRESETS, validateProviderEntry } from './provider-presets';
 import { checkSetting, getPath, setPath } from './settings-file';
@@ -32,6 +32,8 @@ export interface PluginValue {
   agreed?: boolean;
   /** It is for a setting of the plugin's that has no value yet: nothing comes of it until then */
   waits?: boolean;
+  /** What holds until it has its yes or its value: what the version before it had there */
+  held?: unknown;
   /** As the file has it, before its settings are filled in; of a list of rules, each */
   raw: string[];
 }
@@ -43,12 +45,15 @@ export interface PluginSettings {
 }
 
 /** `local`: where your files over it are, for a copy that they do not lie over yet */
-type Source = Pick<InstalledPlugin, 'root' | 'data' | 'pkg'> & { name?: string; local?: string; record?: Partial<Pick<PluginRecord, 'options' | 'agreed' | 'hash'>> };
+type Source = Pick<InstalledPlugin, 'root' | 'data' | 'pkg'> & { name?: string; local?: string; record?: Partial<Pick<PluginRecord, 'options' | 'agreed' | 'held' | 'hash'>> };
 
 /** Claude Code's keys of a plugin's settings.json, which mean nothing here */
 const ELSEWHERE = new Set(['agent', 'subagentStatusLine']);
 const FOLDERS = /\$\{(?:CLAUDE_)?PLUGIN_(ROOT|DATA)\}/g;
 const VARIABLE = /\$\{(?!user_config\.|(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA)\})([^}]*)\}/;
+
+/** As it is shown, and agreed to, that a version sets something no longer */
+const NOT_SET = 'not set';
 
 class Skip extends Error {}
 
@@ -131,8 +136,8 @@ function providerAsks(entry: Record<string, unknown>, why: string): string | nul
   return `${to && !to.mac ? why.replace('goes there', `goes to ${to.host}`) : why}${key && !entry.keyCommand ? `, with the key in ${key}` : ''}${entry.keyCommand ? '. Its keyCommand runs on this Mac' : ''}`;
 }
 
-/** Whether a plugin sets anything */
-export const hasSettings = (p: Pick<InstalledPlugin, 'pkg'>): boolean => p.pkg.settings !== null || Object.keys(p.pkg.prompts).length > 0;
+/** Whether a plugin sets anything, or the version before it did */
+export const hasSettings = (p: Pick<Source, 'pkg' | 'record'>): boolean => p.pkg.settings !== null || Object.keys(p.pkg.prompts).length > 0 || Object.keys(p.record?.held ?? {}).length > 0;
 
 /** Reads a plugin's settings.json and its prompts/<part>.md. `below`: the config under it, Silo's defaults with the plugins it builds on. */
 export function readPluginSettings(p: Source, below: AppConfig): PluginSettings {
@@ -146,6 +151,13 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
   const given: Record<string, unknown> = isRecord(raw) ? raw : {};
   const bad = (key: string, message: string, from = 'settings.json: ') => void out.problems.push(`${from}${key}: ${message}`);
   const agreed = (key: string, text: string): boolean => p.record?.agreed?.[key]?.includes(text) === true;
+  const before = p.record?.held ?? {};
+  const had = (key: string): unknown => (Object.hasOwn(before, key) ? noLooser(key, before[key], below) : undefined);
+  /** Why it needs a yes: for what holds without the plugin, or for what the version before it had */
+  const asksOf = (key: string, value: unknown): string | null => {
+    const rule = pluginRule(key)!;
+    return asksFor(rule, value, below) ?? (had(key) === undefined || !isLimit(rule) ? null : asksFor(rule, value, setPath(below, key, had(key))));
+  };
 
   /** One field. `check`: what the value must be; `why`: the reason it needs a yes, when the table's is not all */
   const add = (key: string, given: unknown, from: () => Filled, check: (v: unknown) => string | null, why?: (v: unknown, asks: string | null) => string | null): void => {
@@ -155,11 +167,11 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
     try {
       const { value, shown, waits } = from();
       const text = textOf(shown);
-      if (waits) return void out.values.push({ path: key, value: undefined, text, raw: [JSON.stringify(given)], waits, ...(typeof rule === 'object' ? { asks: rule.asks } : {}) });
+      if (waits) return void out.values.push({ path: key, value: undefined, text, raw: [JSON.stringify(given)], waits, ...(typeof rule === 'object' ? { asks: rule.asks } : {}), held: had(key) });
       const wrong = check(value);
       if (wrong) return bad(key, wrong);
-      const asks = why ? why(value, asksFor(rule, value, below)) : asksFor(rule, value, below);
-      out.values.push({ path: key, value, text, raw: [JSON.stringify(given)], ...(rule === 'adds' ? { adds: true } : {}), ...(asks ? { asks, agreed: agreed(key, text) } : {}) });
+      const asks = why ? why(value, asksOf(key, value)) : asksOf(key, value);
+      out.values.push({ path: key, value, text, raw: [JSON.stringify(given)], ...(rule === 'adds' ? { adds: true } : {}), ...(asks ? { asks, agreed: agreed(key, text), held: had(key) } : {}) });
     } catch (err) {
       if (!(err instanceof Skip)) throw err;
       bad(key, err.message);
@@ -291,7 +303,38 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
     } else if (isRecord(v) && pluginRule(key) === undefined) for (const [field, x] of Object.entries(v)) setting(`${key}.${field}`, x);
     else setting(key, v);
   }
+  // What the version before it set, and this one does not: then what holds without the plugin holds again
+  for (const key of Object.keys(before)) {
+    const asks = out.values.some((v) => v.path === key) ? null : asksOf(key, getPath(below, key));
+    if (asks) out.values.push({ path: key, value: undefined, text: NOT_SET, raw: [NOT_SET], asks, agreed: agreed(key, NOT_SET), held: had(key) });
+  }
   return out;
+}
+
+/**
+ * Of what a version had in force, that which is no looser than what holds without the plugin, for each field of its own:
+ * the rest had a yes to that very value, and a version with another one does not keep it. Undefined: nothing.
+ */
+function noLooser(key: string, had: unknown, below: AppConfig): unknown {
+  const loosens = (v: unknown) => asksFor(pluginRule(key)!, v, below) !== null;
+  if (!isRecord(had)) return loosens(had) ? undefined : had;
+  const yours = getPath(below, key);
+  const out: Record<string, unknown> = isRecord(yours) ? { ...yours } : {};
+  const kept = Object.entries(had).filter(([field, v]) => !loosens({ ...out, [field]: v }));
+  return kept.length ? Object.assign(out, Object.fromEntries(kept)) : undefined;
+}
+
+/** What comes of a value: itself, or what there was before it while it waits; undefined: nothing */
+const inForce = (v: PluginValue): unknown => (v.waits || (v.asks && !v.agreed) ? v.held : v.value);
+
+/** What a plugin has in force of what may cost you more, by path: an update that goes above it, or no longer sets it, needs a yes (`held` in its record) */
+export function limitsOf(p: Source, below: AppConfig): Record<string, unknown> {
+  return Object.fromEntries(readPluginSettings(p, below).values.flatMap((v) => (isLimit(pluginRule(v.path)) && inForce(v) !== undefined ? [[v.path, inForce(v)]] : [])));
+}
+
+/** The settings of its settings.json that are one of these values of the user's own */
+export function setBy(p: Source, below: AppConfig, keys: readonly string[]): string[] {
+  return readPluginSettings(p, below).values.filter((v) => v.raw.some((r) => keys.some((k) => r.includes(`\${user_config.${k}}`)))).map((v) => v.path);
 }
 
 /**
@@ -348,8 +391,10 @@ export function pluginLayer(plugins: readonly InstalledPlugin[] = pluginsOn()): 
   for (const p of with_) {
     const words: PluginLayer['prompt'][number] = { name: p.name };
     const rules = { name: p.name, file: p.pkg.settings ?? '', allow: [] as string[], ask: [] as string[], deny: [] as string[] };
-    for (const v of readPluginSettings(p, below).values) {
-      if (v.waits || (v.asks && !v.agreed)) continue;
+    for (const read of readPluginSettings(p, below).values) {
+      const value = inForce(read);
+      if (value === undefined) continue;
+      const v = value === read.value ? read : { ...read, value, text: textOf(value) };
       const list = NAMES_RULES.find((l) => v.path === `permissions.${l}`);
       if (list) rules[list].push(...(v.value as string[]));
       else if (v.path.startsWith('env.')) out.env.push({ name: v.path.slice(4), value: v.value as string, plugin: p.name });

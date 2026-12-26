@@ -1,8 +1,8 @@
 // A small JSON Schema (draft-07) checker for the keywords docs/settings.schema.json uses: type, enum, const, pattern,
-// minLength, minimum, maximum, properties, required, additionalProperties, items, propertyNames, allOf, if/then, not.
+// minLength, minimum, maximum, properties, required, additionalProperties, items, propertyNames, allOf, anyOf, if/then, not.
 // Returns a list of "path: reason" strings (empty: valid). An unknown keyword throws, so the schema cannot grow a
 // keyword this checker silently ignores.
-const KNOWN = new Set(['$schema', '$id', 'title', 'description', 'type', 'enum', 'const', 'pattern', 'minLength', 'minimum', 'maximum', 'properties', 'required', 'additionalProperties', 'items', 'propertyNames', 'allOf', 'if', 'then', 'not']);
+const KNOWN = new Set(['$schema', '$id', 'title', 'description', 'type', 'enum', 'const', 'pattern', 'minLength', 'minimum', 'maximum', 'properties', 'required', 'additionalProperties', 'items', 'propertyNames', 'allOf', 'anyOf', 'if', 'then', 'not']);
 
 function typeOf(v) {
   if (v === null) return 'null';
@@ -41,6 +41,10 @@ function validate(schema, value, at = '$') {
     }
   }
   for (const sub of schema.allOf ?? []) errors.push(...validate(sub, value, at));
+  if (schema.anyOf) {
+    const each = schema.anyOf.map((sub) => validate(sub, value, at));
+    if (each.every((e) => e.length)) errors.push(`${at}: none of ${each.length} (${each.map((e) => e[0]).join('; ')})`);
+  }
   if (schema.if && validate(schema.if, value, at).length === 0 && schema.then) errors.push(...validate(schema.then, value, at));
   if (schema.not && validate(schema.not, value, at).length === 0) errors.push(`${at}: must not match ${JSON.stringify(schema.not)}`);
   return errors;

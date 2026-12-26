@@ -14,6 +14,7 @@ import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager, myServers, type TokenStore } from './mcp';
 import { setAppDataDir } from './permissions';
 import { envOf, projectFolder } from './platform';
+import './plugins'; // says which of those an organisation requires are there: without them a run may not start (policy.why)
 import { type AuditOptions, setupRecords } from './records/setup';
 import { setupSubagents } from './subagents/setup';
 import { pluginServers } from './workspace';

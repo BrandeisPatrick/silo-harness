@@ -158,8 +158,10 @@ export function pluginsSection(ctx: Ctx): Section {
   /** What the organisation requires and could not be had */
   const lacksEl = h('div', {});
   const off = offNote();
+  /** The record of them cannot be read, or could not */
+  const recordEl = h('div', {});
   page.top.el.after(off, lacksEl);
-  page.list.before(reviewEl);
+  page.list.before(reviewEl, recordEl);
   /** Turned off by the organisation: nothing can be added, and what is there says it is not used */
   function showOff(): void {
     const why = ctx.managed()?.features.plugins;
@@ -297,6 +299,7 @@ export function pluginsSection(ctx: Ctx): Section {
       'div',
       { class: 'sp-form', role: 'group', 'aria-label': c.name || 'Marketplace' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, `${c.plugins.length} plugins in ${c.name || c.source}`), h('div', { class: 'sp-plug-origin' }, c.source)),
+      c.note ? note(c.note) : null,
       c.plugins.length >= SEARCH_FROM ? h('div', { class: 'sp-form-line' }, search) : null,
       list,
       foot,
@@ -388,16 +391,19 @@ export function pluginsSection(ctx: Ctx): Section {
       }),
       { icon: 'refresh', aria: `Look for a newer ${p.title}` },
     );
-    const sw = switchControl(p.enabled, (on, box) => {
+    // (one the organisation allows no more is off, whatever you chose: that holds again once it is allowed)
+    const isOn = p.enabled && !p.refused;
+    const sw = switchControl(isOn, (on, box) => {
       void ctx.call('plugins.setEnabled', p.name, on).then(render, (err) => {
         box.checked = !on;
         r.problem(ctx.cleanError(err));
       });
     });
     sw.disabled = Boolean(p.required);
-    r.control.append(...(p.required ? [lockButton('Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
+    r.control.append(...(p.required ? [lockButton(p.neededBy ? `${p.neededBy}, which your organisation requires, needs it` : 'Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
     labelControls(sw, r.titleId, r.descEl.id);
     r.el.classList.toggle('sp-off', !p.enabled);
+    r.el.classList.toggle('sp-refused', !!p.refused);
     const remove = button(
       'Remove',
       async () => {
@@ -448,7 +454,7 @@ export function pluginsSection(ctx: Ctx): Section {
       ...(waits.length ? [h('div', { class: 'sp-plug-about' }, brings(p) ? `It brings ${brings(p)}.` : `${holds(p)}.`)] : []),
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
-      ...(p.local ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.local && !p.unused ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
       ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files of yours an update replaced: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
       ...sets,
@@ -459,6 +465,8 @@ export function pluginsSection(ctx: Ctx): Section {
     );
     if (done?.name === p.name) r.el.append(h('div', { class: 'sp-plug-done', tabindex: '-1', role: 'status' }, h('span', {}, done.text), done.back ? rollback() : null));
     if (p.problems.length) r.problem(p.problems.join('\n'));
+    // (seen without opening the row: what the user wrote is not what runs)
+    if (p.unused) r.el.append(h('div', { class: 'sp-plug-kept sp-plug-unused' }, h('span', {}, `Your organisation allows it only as it was signed, so what you changed in it is not used: ${p.unused.join(', ')}`), revealButton(p.local?.dir ?? p.dir, 'Reveal your files')));
     if (p.refused) ctx.refuse(r, p.refused);
     return { key: p.name, whose: 'user', row: r, opener: folds(r, p.name, open, detail) };
   }
@@ -492,8 +500,16 @@ export function pluginsSection(ctx: Ctx): Section {
     page.draw(plugins.map(pluginPart), 'No plugins yet.');
     focus();
   }
+  /** Where the record of them cannot be read, or could not */
+  async function sayRecord(): Promise<void> {
+    const text = await ctx.call('plugins.note').catch(() => null);
+    recordEl.replaceChildren(...(text ? [note(text, 'error')] : []));
+    // (there may be plugins, only which ones cannot be told)
+    page.list.hidden = !!text && !plugins.length;
+  }
   onPush('plugins:changed', (list) => {
     if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+    void sayRecord();
   });
 
   return {
@@ -504,6 +520,7 @@ export function pluginsSection(ctx: Ctx): Section {
       showOff();
       try {
         render(await ctx.call('plugins.list'));
+        await sayRecord();
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
         page.list.replaceChildren(note(`Couldn't list the plugins: ${ctx.cleanError(err)}`, 'error'));
