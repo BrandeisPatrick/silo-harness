@@ -92,7 +92,7 @@ const q = JSON.stringify;
     app = await app.relaunch();
     await open(C3);
     const back = await lines();
-    check('3: after a quit it is told as not run, neither done nor failed', back.some((t) => /1 command not run/i.test(t)) && !back.some((t) => /\bran\b|failed/i.test(t)), back);
+    check('3: after a quit it is told as not run, neither done nor failed', back.some((t) => /touch never\.txt · not run/.test(t)) && !back.some((t) => /\bran\b|failed/i.test(t)), back);
     await ev(`document.querySelectorAll('#messages details:not([open]) > summary').forEach((s) => s.click()); document.querySelector('#messages .turn-head')?.click?.()`);
     await app.settle();
     check('3: … with the reason in the row', /Not run\. The app closed before you answered\./.test(await ev(`document.querySelector('#messages .tool[data-tool="bash"]')?.textContent ?? ''`)), await text());

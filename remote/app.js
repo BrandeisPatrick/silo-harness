@@ -741,10 +741,13 @@
     } else {
       // A command that ran but exited non-zero failed too, as on the desktop: a red mark and "exit N".
       const code = ok ? failedExit(d._tool.name, result) : null;
-      const bad = !ok || code !== null;
+      // (stopped with its run: that is no failure)
+      const stopped = code !== null && /^stopped/.test(code);
+      const bad = !ok || (code !== null && !stopped);
       d._tool.bad = bad;
       st.className = 'tool-status' + (bad ? ' err' : '');
-      st.innerHTML = icon(bad ? 'x' : 'check', 14);
+      st.innerHTML = icon(bad || stopped ? 'x' : 'check', 14);
+      if (stopped) d.querySelector('.tool-meta').textContent = 'stopped';
       if (bad) {
         const meta = d.querySelector('.tool-meta');
         meta.className = 'tool-meta err';

@@ -74,7 +74,7 @@ async function runTurn(app, mode, shots) {
     nodes = await turnNodes(app);
     check(tag('the header shows sentence, line, sentence, line, answer'), seq(nodes, true) === allWant && (await expanded()) === 'true', seq(nodes, true));
     const words = nodes.filter((n) => n.kind === 'group').map((n) => n.text);
-    check(tag('the lines say what each part did'), words[0] === 'Read a file, ran a command' && words[1] === 'Ran a command', words);
+    check(tag('the lines say what each part did'), words[0] === 'Read a file, ran a command' && words[1] === 'sleep 3; node test/demo.test.js', words);
     await realClick(HEAD);
     nodes = await turnNodes(app);
     check(tag('a second click folds it again'), seq(nodes, true) === `text:${ANSWER}` && (await expanded()) === 'false', seq(nodes, true));

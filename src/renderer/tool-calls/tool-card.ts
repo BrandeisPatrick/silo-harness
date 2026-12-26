@@ -49,7 +49,7 @@ export interface ToolCard {
   running: boolean;
   /**
    * How the call ended, for a folded run's summary: failed (an error, or a command that exited non-zero), denied (the
-   * user or the mode said no), not-run (it never began), interrupted (the run ended first)
+   * user or the mode said no), not-run (it never began), interrupted (the run ended first; the row says "stopped")
    */
   outcome: 'running' | 'ok' | 'failed' | 'denied' | 'not-run' | 'interrupted';
   /** Lines a write or an edit added and removed, once it went through */
@@ -130,12 +130,16 @@ function callOutcome(name: string, res: ToolResult): ToolCard['outcome'] {
   return code !== null && /^-?\d+$/.test(code) && code !== '0' ? 'failed' : 'ok';
 }
 
+/** How a command failed, for its row and the line of its run: "exit 1", "timed out", "could not start (…)" */
+const failedAs = (code: string): string => (/^-?\d+$/.test(code) ? `exit ${code}` : /\(timeout/.test(code) ? 'timed out' : short(code, 24));
+
 function metaHtml(name: string, a: Args, res: ToolResult, diff?: { added: number; removed: number }): string {
   const parts: string[] = [];
   const r = res.result;
   const agent = res.ok ? agentToolMeta(name, a, r) : null;
   const how = callOutcome(name, res);
-  if (how === 'denied' || (!res.ok && how !== 'failed')) parts.push(`<span>${how.replace('-', ' ')}</span>`);
+  if (how === 'interrupted') parts.push('<span>stopped</span>');
+  else if (how === 'denied' || (!res.ok && how !== 'failed')) parts.push(`<span>${how.replace('-', ' ')}</span>`);
   else if (!res.ok) parts.push('<span class="meta-err">error</span>');
   else if (agent) parts.push(agent.err ? `<span class="meta-err">${escapeHtml(agent.text)}</span>` : escapeHtml(agent.text));
   else {
@@ -174,7 +178,7 @@ function metaHtml(name: string, a: Args, res: ToolResult, diff?: { added: number
           break;
         }
         const n = output.trim() ? output.replace(/\n$/, '').split('\n').filter((l) => l !== '[stderr]').length : 0;
-        if (code !== null && code !== '0') parts.push(`<span class="meta-err">exit ${escapeHtml(short(code, 24))}</span>`);
+        if (code !== null && code !== '0') parts.push(`<span class="meta-err">${escapeHtml(failedAs(code))}</span>`);
         else parts.push(`exit 0${n ? ` · ${n} line${n === 1 ? '' : 's'}` : ''}`);
         break;
       }
@@ -224,6 +228,12 @@ function metaHtml(name: string, a: Args, res: ToolResult, diff?: { added: number
   // A question's time is the user's, not the tool's work
   if (typeof res.durationMs === 'number' && res.durationMs >= 0 && name !== 'ask_user') parts.push(formatDuration(res.durationMs));
   return parts.join('<span class="meta-sep"> · </span>');
+}
+
+/** What a row says, for the line of a run that has only this call (tool-activity.ts, oneCall) */
+export function rowWords(row: HTMLElement): { verb?: string; what?: string; failure?: string } {
+  const text = (part: string) => row.querySelector(`:scope > summary > ${part}`)?.textContent || undefined;
+  return { verb: text('.tool-verb'), what: text('.tool-arg'), failure: row.dataset.failure };
 }
 
 export function createToolCard(name: string, rawArgs: unknown): ToolCard {
@@ -377,6 +387,8 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       if (res.change) showChange(res.change);
       card.outcome = callOutcome(name, res);
       el.dataset.outcome = card.outcome;
+      const code = card.outcome !== 'failed' || !res.ok ? null : name === 'bash' ? bashParts(res.result).code : name === 'terminal_run' ? terminalRunParts(res.result).code : null;
+      if (code) el.dataset.failure = failedAs(code);
       // Refused, or never run, is not failed: the row keeps its own icon, says so and stays closed
       const denied = card.outcome === 'denied';
       const failed = !res.ok && card.outcome === 'failed';
@@ -500,12 +512,12 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
     interrupt() {
       if (!card.running) return;
       over();
+      // Whoever pressed Stop knows it did not fail: no red, and the row keeps its own icon
       card.outcome = 'interrupted';
+      el.dataset.outcome = card.outcome;
       el.hidden = false;
-      const status = el.querySelector<HTMLElement>('.tool-status')!;
-      status.className = 'tool-status err';
-      status.innerHTML = icon('circle-alert');
-      el.querySelector('.tool-meta')!.innerHTML = '<span>interrupted</span>';
+      el.querySelector<HTMLElement>('.tool-status')!.className = 'tool-status ok';
+      el.querySelector('.tool-meta')!.innerHTML = '<span>stopped</span>';
     },
   };
   return card;

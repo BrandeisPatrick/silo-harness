@@ -809,6 +809,11 @@ summary.has-live > :is(.tool-arg, .group-arg) { flex: 1 1 0; }
 .turn-head-chevron .icon { width: 12px; height: 12px; }
 .turn-head.live .turn-head-chevron { display: none; }
 .turn-head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A turn of one call names it: a long command gives way, how it ended and the time stay */
+.turn-head-label.one { display: flex; white-space: pre; }
+.turn-head-label.one > span { flex: none; }
+.turn-head-label.one > .turn-head-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.turn-head-words.mono { font-family: var(--mono); font-size: 0.9em; }
 /* "1 blocked": calls Auto mode blocked in the turn, in a quiet warning tint (their rows are in the fold) */
 .turn-head-blocked { color: color-mix(in srgb, var(--warn) 70%, var(--text-400)); }
 .turn-head-btn[aria-expanded="true"] .turn-head-chevron { transform: rotate(90deg); }
