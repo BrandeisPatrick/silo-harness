@@ -591,7 +591,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     },
   });
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root, mostRuns(cfg, KEEP_FLOW_RUNS));
+    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root, mostRuns(cfg, Math.max(KEEP_FLOW_RUNS, o.beside ?? 0)));
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -646,7 +646,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     const begun = () => {
       const instead = start?.file.info.instead;
       const { name = '', about } = flows.runs.named(run) ?? {};
-      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...how, resumed: !start, ...(instead ? { instead } : {}) });
+      const limits = flows.runs.peek(run)?.limits;
+      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...how, resumed: !start, ...(limits ? { limits } : {}), ...(instead ? { instead } : {}) });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
     const warnings: string[] = [];

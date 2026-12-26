@@ -162,6 +162,7 @@ which rule would allow it.
 A flow (several agents working after a file, docs/flows.md) runs to its end, or to where a person has to sign:
 
   silo run --flow weekly-report --answer week="week 51"
+  silo run --flow claim --each "claim=claims/*.pdf"
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
   silo run --resume <run> --approve --leave-out dev.log
@@ -169,6 +170,10 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   --flow <name|file>  start this flow; the options above but --agent, --goal, --check, --schema, --add-dir, --max-usd
                       and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
+  --each "<a>=<files>"  one run for each file: "contract=contracts/*.docx", in quotes. A line for each run from a list:
+                      "claim=@claims.txt". From a table, whose first line names what the flow asks for: claims.csv.
+                      Each has its own limits and signature; there is one table and one exit code, that of the worst
+  --parallel <n>      with --each: how many at once (3)
   --yes               agree to what a flow runs that is not in your own flows folder; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person.
                       Where something could not be done: --again, --approve (go on without it) or --end (the run is over)
@@ -339,11 +344,11 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent', 'each', 'parallel'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'again', 'end', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
-const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'again', 'end', 'leave-out', 'limits', 'record', 'yes'];
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'again', 'end', 'leave-out', 'limits', 'record', 'yes', 'each', 'parallel'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo cases` takes */
 const CASES_FLAGS = new Set(['tries', 'parallel', 'model', 'against', 'report', 'mode', 'allow', 'deny', 'provider', 'cwd', 'no-mcp', 'no-secrets', 'sandbox', 'quiet', 'yes']);
@@ -353,7 +358,7 @@ const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take', 'leave-out']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'month', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'month', 'from', 'to', 'session', 'since', 'by', 'tries', 'against', 'report', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', 'all', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -1155,6 +1160,8 @@ function flowOptions(words, flags, given) {
   if (given('leave-out') && !given('approve')) fail('--leave-out goes with --approve: sign without that file', 2);
   if (given('flow') && (said.length || given('limits'))) fail(`--${given('limits') ? 'limits' : said[0]} is for a run that waits: silo run --resume <run>`, 2);
   if (given('resume') && (given('answer') || given('yes'))) fail(`--${given('yes') ? 'yes' : 'answer'} is for the start of a flow: silo run --flow <name>`, 2);
+  if (given('resume') && given('each')) fail('--each starts new runs: silo run --flow <name> --each "…"', 2);
+  if (given('parallel') && !given('each')) fail('--parallel goes with --each', 2);
   const answers = {};
   for (const a of flags.answer) {
     const at = a.indexOf('=');
@@ -1246,6 +1253,22 @@ function runHow(flags, mode) {
   };
 }
 
+/** silo run --flow --each: a run for each, one table, one exit code */
+async function eachCmd(flags, how, { quiet, say, note, line, stop }) {
+  const { MOST_EACH_PARALLEL, runEach } = load('run-each.js');
+  const { eachExit, eachProgress, eachSummary, eachTable } = require('./silo-each.js')({ load, table, seconds, some, refusedLines });
+  const parallel = int('parallel', flags.parallel);
+  if (parallel > MOST_EACH_PARALLEL) fail(`--parallel: ${MOST_EACH_PARALLEL} at most`, 2);
+  const follow = quiet ? (ev) => ev.warn && say(ev.text) : eachProgress(say, note);
+  const r = await runEach({ ...how, each: flags.each, parallel }, flags.stream ? line : follow, stop.signal).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 1));
+  if (flags.json) process.stdout.write(JSON.stringify(r, null, 2) + '\n');
+  else if (!flags.stream) process.stdout.write(`${eachTable(r)}\n`);
+  if (!quiet) note(eachSummary(r));
+  const status = stop.code() || eachExit(r);
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  process.exit(status);
+}
+
 /** silo run --show-prompt: the prompt goes to standard output as it is sent, what is said of it to standard error */
 async function showPrompt(runPrompt, how) {
   const { prompt, note, changes } = await runPrompt(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 1));
@@ -1298,6 +1321,7 @@ async function runCmd(words, flags) {
   process.stdout.on('error', () => process.exit(1));
   const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
   const line = (ev) => process.stdout.write(JSON.stringify(ev) + '\n');
+  if (flow && given('each')) return eachCmd(flags, { ...runHow(flags, mode), ...flowRun, folders: undefined, mode: flags.mode, maxTurns, timeoutMs, audit }, { quiet, say, note, line, stop });
   let r;
   const { folders, ...how } = { ...runHow(flags, mode), maxTurns, timeoutMs, resume: flags.resume, audit };
   const tell = flags.stream ? line : follow;

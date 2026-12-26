@@ -187,6 +187,18 @@ silo run --resume <run> --approve --leave-out dev.log
 
 At a signature the command prints what there is to sign and ends with exit code 4. Where something [could not be done](#what-could-not-be-done) it does the same, with a command for each answer: `--resume <run> --again`, or `--send-back` with what they need to know, `--approve` to go on without them, `--end` to end the run. While the [provider does not answer](#when-the-provider-does-not-answer) it waits and says until when; after Ctrl-C, `--resume` tries at once. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits '$10'`, in single quotes, since between others the shell takes the `$` away. The command prints the line to paste, with a limit above what is spent. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started. What the app or another run of `silo run --flow` in the same data folder [wrote meanwhile](#signatures) stands apart as it does in the app. What a step's own command starts, another `silo run --flow` too, is part of the run and signed for, and so is what a `silo run` without a flow wrote.
 
+### One run for each
+
+```
+silo run --flow claim --each "claim=claims/*.pdf"
+silo run --flow claim --each "claim=@claims.txt" --parallel 5
+silo run --flow claim --each claims.csv --record records
+```
+
+Sixty contracts, sixty runs: one for each file a pattern finds (keep the quotes, or the shell fills it in), for each line of a list, or for each row of a table whose first line names what the flow asks for. Three run at once unless you say `--parallel`, 200 are the most of one command. Each is a run of its own, with its own limits, journal, signature and record; what stops one stops no other. What `--answer` says holds for all of them.
+
+At the end there is one table with how each stands, by what it was started with, and one exit code, that of the worst: 1 when one failed or could not start, else 3 when one was stopped or is paused, else 4 when one waits for a person, 0 when all are done. A mistake that is in all of them, such as an answer that is missing, stops the command before the first one starts. Sign each by its name in the table with `silo run --resume <run>`. `--record` names a folder here, which gets a file for each.
+
 ## The record of a run
 
 ```

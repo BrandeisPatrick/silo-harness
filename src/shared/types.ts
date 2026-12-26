@@ -8,7 +8,7 @@ export type { CompactionInfo, ContextInfo, ErrorHelp, FilesBack, ImageAttachment
 export type { Draft } from './drafts';
 export type { AgentEvent, ApprovalItem, CheckVerdictWord, FailKindWord, LiveState, RetryInfo, RunEndReason } from './events';
 export type { AppConfig, ModelPurpose, PromptChanges, SubagentLimits } from './config';
-export type { RefusedAction, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from './run';
+export type { RefusedAction, SiloEachEvent, SiloEachOptions, SiloEachResult, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from './run';
 export type { SiloHarnessApi } from './window-api';
 // The Browser pane's state shapes live in browser.ts (tabs, popups, the config section); kept here for the imports.
 export type { Bounds, BrowserState, TabState, PopupState, BrowserConfig } from './browser';

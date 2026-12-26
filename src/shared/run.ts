@@ -1,5 +1,5 @@
 import type { RunEndReason } from './events';
-import type { FlowFiles, FlowRun } from './flows';
+import type { FlowFiles, FlowLimits, FlowRun } from './flows';
 import type { PermissionMode } from './permissions';
 import type { DecidedBy } from './records';
 
@@ -130,11 +130,13 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
   limits?: string;
   /** Writes the record of the run here when it ends or rests: JSON for a name that ends in .json, else Markdown */
   record?: string;
+  /** It is one of so many that one command started: none of them goes to make room for the next */
+  beside?: number;
 }
 
 export type SiloFlowEvent =
   /** `about`: what the run was started with, in a few words */
-  | { type: 'start'; run: string; flow: string; about?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
+  | { type: 'start'; run: string; flow: string; about?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Where it stops */ limits?: FlowLimits; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** A step began, ended, or goes round again */
   | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; /** So much of it was let through: not done */ through?: number; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
@@ -175,4 +177,31 @@ export interface SiloFlowResult {
   record?: string;
   /** What was asked for and does not hold: a limit in dollars for a model whose price is not known */
   warnings?: string[];
+}
+
+/** `silo run --flow --each`: a run for each file, or for each line of a list (docs/flows.md). `record` is a folder, with a file for each. */
+export interface SiloEachOptions extends Omit<SiloFlowOptions, 'resume' | 'sign' | 'end' | 'limits' | 'beside'> {
+  /** "contract=contracts/*.docx", "claim=@claims.txt" (a line for each run) or "claims.csv" (its first line names what the flow asks for) */
+  each: string;
+  /** So many at once */
+  parallel?: number;
+}
+
+/** An event of one of the runs has `of`: which one it is, from 0, and what it was started with, in a few words */
+export type SiloEachEvent =
+  | { type: 'each'; starts: Record<string, string>[]; parallel: number }
+  | { type: 'notice'; text: string; warn?: true }
+  | (SiloFlowEvent & { of: { nr: number; about: string; run?: string } })
+  | ({ type: 'end' } & SiloEachResult);
+
+export interface SiloEachResult {
+  /** Every one of them is done */
+  ok: boolean;
+  flow: string;
+  folder: string;
+  /** In the order of the list */
+  runs: (SiloFlowResult & { answers: Record<string, string> })[];
+  /** With why, or without: it was stopped before their turn */
+  notStarted: { answers: Record<string, string>; error?: string }[];
+  spent: FlowRun['spent'];
 }

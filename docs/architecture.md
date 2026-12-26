@@ -4,7 +4,7 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, four more for what runs without a window, `run.ts` (`silo run`), `acp.ts` (`silo acp`), `cases-run.ts` (`silo cases`) and `case-try.ts` (one try of a case), and twenty-five modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, five more for what runs without a window, `run.ts` (`silo run`), `run-each.ts` (a flow for each file or line of a list), `acp.ts` (`silo acp`), `cases-run.ts` (`silo cases`) and `case-try.ts` (one try of a case), and twenty-five modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
@@ -14,6 +14,7 @@ index.ts       the entry: setAppDataDir (permissions), then the launch-order imp
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
+run-each.ts    runs of a flow, one for each file or line of a list (`silo run --flow --each`): run.ts for each
 cases-run.ts   the cases of a folder, run or listed (`silo cases`, below)
 case-try.ts    one try of a case, a process of its own: reads its job on standard input, does it with run.ts, holds what came out against the case
 headless.ts    that App, as they all make it: nothing of the app's own files is written
@@ -217,7 +218,7 @@ it: a new reader fails the test until it is on the list. It also watches a run i
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
   transcript, bars, flows, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
-- `src/main`'s top level holds only `index.ts`, `run.ts`, `acp.ts`, `cases-run.ts`, `case-try.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- `src/main`'s top level holds only `index.ts`, `run.ts`, `run-each.ts`, `acp.ts`, `cases-run.ts`, `case-try.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
 - The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
@@ -351,7 +352,7 @@ none is at work and every report is taken in, `workerMode` gives them no looser 
 starting one is left out (`ApproveOptions.unattendedRuns`), and theirs are refusals like the run's. The tool of `--schema`
 is handed to the run's own session alone (`runtime.handTool`). A stop is `runtime.shutDown`: a stopped sub-session's report
 starts no run, and is held for `--resume`. test/silo-agents.js holds all of it.
-bin/silo.js reads the flags and the piped input and prints. `silo space` and `silo audit` are in files beside it
+bin/silo.js reads the flags and the piped input and prints. `silo space`, `silo audit` and `silo run --each` are in files beside it
 (silo-space.js, silo-audit.js), loaded when they are asked for and handed what the commands share (`SHARED`). Nothing any of
 them reaches may load Electron (test/modules.js).
 

@@ -7,6 +7,7 @@ export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
 export { ownFlows } from './files';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
 export { commandRuns } from './kept';
+export { limitsText } from './limits';
 export { countRuns, type FlowRunsKept, type RecordsWritten, runsIn, writeRecords } from './listed';
 export { outcomesOf, type StepOutcome, waitsAt } from './outcomes';
 export { CHANGED, changedOf } from './signature';

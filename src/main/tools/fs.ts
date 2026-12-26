@@ -544,7 +544,7 @@ function fitLines(lines: string[], max: number): { text: string; kept: number } 
   return { text: lines.slice(0, kept).join('\n'), kept };
 }
 
-function globToRegExp(pattern: string): RegExp {
+export function globToRegExp(pattern: string): RegExp {
   let re = '';
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i];
