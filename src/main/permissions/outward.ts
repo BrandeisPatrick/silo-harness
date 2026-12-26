@@ -166,6 +166,8 @@ function aliasesIn(parts: readonly Simple[]): Record<string, string> {
 }
 
 const quoted = (argv: readonly string[]): string => argv.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ');
+/** Commands of one line that are looked at one by one */
+const MOST_ALONE = 200;
 /** Aliases that lead to others */
 const MOST_ALIASES = 10;
 
@@ -186,9 +188,15 @@ export function actsOutward(command: string, cwd: string, ground: Outward = {}, 
   // (with the line's own variables put in: x=mail; $x …)
   const parts = [...spelledLine(line).distinct];
   return oneLook(() => {
-    for (const text of [line, ...parts.map((c) => c.text)]) {
+    // The guard has one reason for a line, the first it meets: where that one is about something else, each command is
+    // asked for alone. (Of a line with more than anybody reads, that reason will do)
+    const outward = (said: string | null): said is string => !!said && ELSEWHERE.has(said) && !(ground.anywhere && ABOUT_PLACES.has(said));
+    const first = guardCommand(line, cwd, [root]);
+    const texts = first ? new Set(parts.map((c) => c.text)) : [];
+    if (outward(first) || (first && [...texts].length > MOST_ALONE)) return first;
+    for (const text of texts) {
       const said = guardCommand(text, cwd, [root]);
-      if (said && ELSEWHERE.has(said) && !(ground.anywhere && ABOUT_PLACES.has(said))) return said;
+      if (outward(said)) return said;
     }
     for (const simple of parts) {
       const said = why(simple);

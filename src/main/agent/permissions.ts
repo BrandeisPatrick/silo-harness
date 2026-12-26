@@ -4,7 +4,7 @@
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, oneLook, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
+import { guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, oneLook, programsOf, reachesSpace, readsUnknown, ruleFileReason, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, EDIT_TOOLS, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
@@ -195,9 +195,10 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   }
   // A write to a file that holds permission rules (the user's settings.json, the app's config.json) asks in every
   // mode, Bypass and Auto included, and nothing covers it: the agent must not give itself a rule
-  if ((isEdit && target && writesRuleFile(target, cwd)) || (isCmd && commandWritesRuleFile(detail, cwd))) {
-    if (mode === 'plan') return refuse(PLAN_RULES_BLOCKED);
-    return { kind: 'ask', reason: RULE_FILE_REASON, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
+  const ruleFile = isCmd ? ruleFileReason(detail, cwd) : isEdit && target && writesRuleFile(target, cwd) ? RULE_FILE_REASON : null;
+  if (ruleFile) {
+    if (mode === 'plan') return refuse(ruleFile === RULE_FILE_REASON ? PLAN_RULES_BLOCKED : PLAN_CMD_BLOCKED);
+    return { kind: 'ask', reason: ruleFile, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
   }
   // Nor does an agent sign for a person where a flow waits for one: what is signed carries the user's name
   if (isCmd && signsForPerson(detail)) return mode === 'plan' ? refuse(PLAN_CMD_BLOCKED) : { kind: 'ask', reason: SIGN_REASON, programs: programsOf(detail), custom: true, firm: true };

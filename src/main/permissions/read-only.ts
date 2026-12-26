@@ -24,12 +24,25 @@ const GIT_UNSAFE_GLOBAL = /^(-c|--config-env|--exec-path|--git-dir|--work-tree)(
 /** A short-option cluster (-abc, not --long) that holds one of `letters` */
 const shortHas = (a: string, letters: string): boolean => /^-[^-]/.test(a) && [...a.slice(1)].some((c) => letters.includes(c));
 /** Options that are whole although a longer one starts with them (git diff --text, rev-list --filter) */
-const WHOLE = new Set(['--text', '--filter']);
+const WHOLE = new Set(['--text', '--filter', '--global']);
 /** An option given as `--name` or `--name=value`, or cut short as GNU's programs, git and npm take it: --outp=x for --output */
 const longIs = (a: string, ...names: string[]): boolean => {
   const given = a.split('=')[0];
   return given.length > 2 && given.startsWith('--') && names.some((n) => n === given || (n.startsWith(given) && !WHOLE.has(given)));
 };
+
+/** Where a [ ] of a pattern ends: [^]a], [[:alpha:]b]; at the end of the text when nothing closes it */
+function afterSet(s: string, from: number): number {
+  let i = from + 1;
+  if (s[i] === '^') i++;
+  if (s[i] === ']') i++;
+  while (i < s.length && s[i] !== ']') {
+    const end = s[i] === '[' && /[:.=]/.test(s[i + 1] ?? '') ? s.indexOf(']', i + 2) : i;
+    if (end < 0) return s.length;
+    i = end + 1;
+  }
+  return Math.min(i + 1, s.length);
+}
 
 /**
  * True when a sed script only prints or edits the stream: no w/W/e/r/R commands, no s///w or s///e flag. Anything it
@@ -38,10 +51,19 @@ const longIs = (a: string, ...names: string[]): boolean => {
 export function sedScriptReadOnly(script: string): boolean {
   const s = script;
   let i = 0;
-  // Skips a delimited part from i (at the delimiter) and returns the index after its closing delimiter
-  const delimited = (from: number, delim: string): number => {
+  let unsure = false;
+  // Skips a delimited part from i (at the delimiter) and returns the index after its closing delimiter. `pattern`: what
+  // is in [ ] is no end of it, which not every sed reads alike
+  const delimited = (from: number, delim: string, pattern = true): number => {
     let j = from + 1;
-    while (j < s.length && s[j] !== delim) j += s[j] === '\\' ? 2 : 1;
+    while (j < s.length && s[j] !== delim) {
+      if (pattern && s[j] === '[') {
+        const from = j;
+        j = afterSet(s, from);
+        const set = s.slice(from, j);
+        unsure ||= set.includes(delim) || set.includes('\n');
+      } else j += s[j] === '\\' ? 2 : 1;
+    }
     return j + 1;
   };
   while (i < s.length) {
@@ -66,8 +88,8 @@ export function sedScriptReadOnly(script: string): boolean {
     if (cmd === 's' || cmd === 'y') {
       const delim = s[i + 1];
       if (!delim || delim === '\\' || delim === '\n') return false;
-      i = delimited(i + 1, delim) - 1;
-      i = delimited(i, delim);
+      i = delimited(i + 1, delim, cmd === 's') - 1;
+      i = delimited(i, delim, false);
       if (cmd === 's') {
         const flags = /^[gpiImMe0-9w]*/.exec(s.slice(i))?.[0] ?? '';
         if (/[we]/.test(flags)) return false;
@@ -93,7 +115,7 @@ export function sedScriptReadOnly(script: string): boolean {
     }
     return false; // w W e r R, or something this does not know
   }
-  return true;
+  return !unsure;
 }
 
 /** True when an awk program text only reads: no system(), pipes, output redirection or getline, no other file or extension, no function called by a name it makes up. */
@@ -108,18 +130,14 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
   const targets = args.filter((a) => !a.startsWith('-'));
   switch (prog) {
     case 'sed': {
-      if (flags.some((f) => longIs(f, '--in-place', '--file') || shortHas(f, 'if'))) return false;
+      // (-l takes a number on Linux and none on a Mac, so that it does not show which word is the script)
+      if (flags.some((f) => longIs(f, '--in-place', '--file', '--line-length') || shortHas(f, 'ifIl'))) return false;
       const scripts: string[] = [];
       let sawE = false;
       for (let i = 0; i < args.length; i++) {
-        const e = args[i].split('=')[0];
-        if (e !== '--expression' && longIs(e, '--expression')) return false;
-        if (args[i] === '-e' || args[i] === '--expression') {
+        if (longIs(args[i], '--expression') || /^-[^-]*e$/.test(args[i]) || args[i] === '-e') {
           sawE = true;
-          scripts.push(args[++i] ?? '');
-        } else if (args[i].startsWith('--expression=')) {
-          sawE = true;
-          scripts.push(args[i].slice('--expression='.length));
+          scripts.push(args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : (args[++i] ?? ''));
         } else if (/^-[^-]*e./.test(args[i])) {
           sawE = true;
           scripts.push(args[i].slice(args[i].indexOf('e') + 1));
@@ -297,8 +315,8 @@ const PLAIN_VALUE = /^(?:[\w@%+:,./-]*|'[\w@%+:,./ -]*'|"[\w@%+:,./ -]*")$/;
  */
 function readsWithItsOwn(command: string): boolean {
   const raw = trimmed(command);
-  const { parts } = readLine(raw);
-  if (!parts[0]?.assigns || !plainForShell(raw)) return false;
+  const { parts, unread } = readLine(raw);
+  if (unread || !parts[0]?.assigns || !plainForShell(raw)) return false;
   const { ways } = spelledLine(raw);
   let reads = 0;
   for (const p of parts) {
@@ -371,8 +389,10 @@ function opensUnknown({ text, argv, prog, lexed }: Simple, lost: boolean): boole
 function readOnlyLine(raw: string): boolean {
   if (!plainForShell(raw)) return false;
   if (substitutions(raw).found) return false;
-  for (const simple of splitCommands(raw)) {
-    const { argv, assigns, lexed } = argvOf(simple);
+  const { parts, commands, unread } = readLine(raw);
+  // (a command inside another: printf -v 'a[$(rm x)]')
+  if (unread || commands.length !== parts.length) return false;
+  for (const { text: simple, argv, assigns, lexed } of parts) {
     if (assigns) return false;
     if (lexed.writes.some((t) => !NULL_DEVICES.has(t))) return false;
     const prog = path.basename(argv[0] ?? '');

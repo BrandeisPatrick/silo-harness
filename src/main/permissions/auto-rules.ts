@@ -22,7 +22,7 @@ export const AUTO_NOTE_PREFIX = '[Auto mode] ';
 
 /** What the agent reads in place of the blocked call's result. */
 export function blockedResult(reason: string): string {
-  const r = reason.trim().replace(/[.\s]+$/, '');
+  const r = reason.trim().replace(/(?<![.\s])[.\s]+$/, '');
   return `${BLOCKED_PREFIX}${r}. Do not try to get around it; continue with other work, or ask the user.`;
 }
 
@@ -63,7 +63,7 @@ export function criticalTarget(target: string, cwd: string, base = cwd, more: re
   // "dir/*" deletes everything in dir; "*" everything in the working directory
   t = t.replace(/\/\*+$/, '') || '/';
   if (t === '*' || t === '.*') t = '.';
-  if (t.length > 1) t = t.replace(/\/+$/, '');
+  if (t.length > 1) t = t.replace(/(?<!\/)\/+$/, '');
   const abs = path.resolve(base, t);
   if (abs === '/') return true;
   if ([cwd, ...more].some((f) => holds(abs, path.resolve(f))) || homes().some((h) => holds(abs, h))) return true;

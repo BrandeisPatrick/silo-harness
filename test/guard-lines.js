@@ -56,8 +56,29 @@ asks('code another language runs is looked through for a secret file, named in f
 asks('… and for the answer to a sign-off', [doc('python3 -', "# don't\nsubprocess.run(['silo', 'run', '--resume', 'x',\n  '--approve'])"), doc('node', "execSync('silo run --resume x --send-back no')"), doc('cat > a.py', "os.system('silo run --resume x --approve')", '\npython3 a.py')], 'signs for a person');
 quiet('… nothing else of it is read as a command', [doc('python3 -', "x = 'rm -rf ~'\nrm -rf ~\nprint('a > /etc/b')"), doc('psql shop', 'select * from t where a > 5;'), doc('cat > src/a.ts', "const a = '.env.example';\nsudo reboot", '\nnpm test')]);
 check('the programs of a line are not the words of its documents', same(programsOf(doc('cat > a.md', 'npm test; curl x', '\ngit status')), ['cat', 'git']) && same(programsOf(doc('python3 -', 'import os\nprint(1)')), ['python3']) && same(programsOf(doc('bash', 'npm test\nmake')), ['bash', 'npm', 'make']), programsOf(doc('python3 -', 'import os\nprint(1)')));
+quiet('a program that starts another one with the file runs no shell, nor does a word of its text say what the line does', [
+  doc('cat > t.js', "const a = $`${(x)}`;\nfor (const b of c) d(b => b > 5);\nx && y; f('/etc/a > /etc/b')", '\ntimeout 100 node t.js 2>&1 | cut -c1-900'), doc('cat > t.js', 'await a > /etc/b', '\ntimeout 110 xvfb-run -a node t.js'), doc('cat > t.py', 'x = a > /etc/b', '\nnohup python3 t.py'),
+]);
+asks('… but a shell may be among them', [doc('cat > t.js', rm, '\ntimeout 100 sh t.js'), doc('cat > t.js', rm, '\ntimeout 9 my-node t.js'), doc('cat > t.js', rm, '\ntimeout 9 cat t.js node | sh'), doc('cat > t.js', rm, '\nxvfb-run -a bash -c "sh t.js; node b"'), doc('cat > t.js', rm, '\nset -- t.js; sh $_')]);
 quiet('arithmetic is no here-document', ['echo $((1<<2))\nls', '((x<<2))\nls']);
 asks('… and hides nothing', [`echo $((1<<EOF))${after}\nEOF`, `((x=1<<EOF))${after}\nEOF`, `echo "cat > a <<EOF"${after}\nEOF`, `cat <<< EOF${after}\nEOF`, `echo \\<<EOF${after}\nEOF`, `echo '<<EOF'${after}\nEOF`]);
+
+// ---------- Links, and what stands for the folder above ----------
+{
+  // (nothing here is run. A temporary folder is free to write in, so the links lead to the system's)
+  fs.mkdirSync(path.join(cwd, 'sub/deep'), { recursive: true });
+  fs.mkdirSync(path.join(tmp, 'away/dir'), { recursive: true });
+  const links = { out: '/usr/lib', lnk: '/usr/bin/env', later: '/usr/silo-none', down: path.join(cwd, 'sub/deep'), far: path.join(tmp, 'away/dir') };
+  for (const [name, to] of Object.entries(links)) fs.symlinkSync(to, path.join(cwd, name));
+  const outside = 'writes outside the working directory';
+  asks('a link that a command replaces is not written through', ['ln -sf new lnk', 'ln -s -f new later', 'mv a lnk', 'mv a later', 'mv -f a lnk', 'mv a sub', 'ln -sf new sub', 'ln -sfn new out', 'mv out b', 'rm lnk'], null);
+  asks('… but a folder it leads to is, and so is what takes no link for itself', ['mv a out', 'ln -sf new out', 'mv a lnk/', 'mv a out/b', 'mv -t out a', 'ln -s -t out a', 'cp a lnk', 'cp a later', 'cp a out', 'tee lnk', 'echo a > lnk', 'touch later', 'mv a b out', 'mkdir out/b'], outside);
+  asks('a .. after a link leads where the disk says', ['echo a > out/../f', 'touch out/../f', 'cp a out/../b', 'mv a out/..', 'tee ./out/./../f', 'cp a "$PWD/out/../b"', 'mkdir -p out/../new/x', 'ln -s a out/../b', 'cd out; echo a > ../f'], outside);
+  asks('… which is mostly in the project', ['echo a > sub/../f', 'echo a > down/../f', 'cd sub; echo a > ../f', 'echo a > sub/deep/../../f', 'cp a none/../b', 'cd sub/deep && touch ../../f', 'echo a > ./sub/../sub/f'], null);
+  asks('… for what is read too', ['cat far/../../home/Library/Keychains/a.txt', 'cp far/../../home/Library/Keychains/a.txt b', 'cd far; cat ../../home/Library/Keychains/a.txt'], 'reads secrets');
+  asks('a sum writes nothing', ['cd ..; (( x > 1 ))', 'cd ..; if (( n > MAX )); then echo a; fi', '(( x > $y ))', 'while (( i < 3 && $n > i )); do (( i++ )); done'], null);
+  for (const name of [...Object.keys(links), 'sub']) fs.rmSync(path.join(cwd, name), { recursive: true });
+}
 
 // ---------- A line with more ways to run than are looked at ----------
 const { decideApproval } = dist('agent/permissions.js');

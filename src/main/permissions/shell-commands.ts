@@ -2,17 +2,23 @@
 // brackets, the words a shell knows itself (case, function, [[ …), comments and here-documents, whose text is no part of
 // the line. A name of a command that stands where none of those rules puts one would be missed, so where in doubt it splits.
 
-import { type Code, type Command, type Dialect, type Doc, matchAt, type Piece, QuoteReader, trimmed } from './shell-quotes';
+import { type Code, type Command, type Dialect, type Doc, matchAt, type Opened, type Piece, QuoteReader, trimmed } from './shell-quotes';
 
 /** The most of an x[…]= that is read ahead */
 const SUBSCRIPT = 2000;
 const REDIRECT = /&>>?[|!]?|<<<|<<-?|<>|<&|<|>>?&?[|!]?/y;
+/** A pattern for numbers in zsh */
+export const NUMBERS = /<\d*-\d*>/y;
 /** x= and x[1]+=, at the start of a word */
 const SETS = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
 /** … when a list of its own can follow: x=(a b), not x=y=(a b) */
 export const LIST = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=$/;
 /** Words after which another command starts */
 const LEADING = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', 'time', 'coproc']);
+/** Words that end a group of commands; after one of them these and `then`, `do` … are the shell's own again: { a; } then */
+const CLOSING = new Set(['}', 'fi', 'done', 'esac']);
+/** What bash takes for the start of a command after `coproc name` and `function name` */
+const COMPOUND = new Set(['{', 'if', 'while', 'until', 'for', 'select', 'case', '[[']);
 
 /** Stands among the parts of a command for a blank that is not in the text */
 const BLANK: [number, number] = [-1, -1];
@@ -21,6 +27,7 @@ const BEFORE_GROUP = new Set([...LEADING, 'for', 'select']);
 
 /** An open bracket, or a `case`: before its `in`, where a pattern may stand, in the commands of one */
 interface Frame {
+  at: number;
   /** 'commands' ( … ) as a command, 'group' any other: *(N), (a|b); 'list' x=(…), 'loop' for i (…) */
   kind: 'commands' | 'group' | 'list' | 'loop' | 'case';
   /** Where the word it is part of starts */
@@ -46,7 +53,7 @@ export class ShellReader extends QuoteReader {
     let j = i + 1;
     while (j < this.s.length && this.s[j] !== ']' && j < i + SUBSCRIPT) j = this.piece(j, 'sum').end;
     if (j >= i + SUBSCRIPT) return /\]\+?=/.test(this.s.slice(j, j + 100_000)) ? -1 : 0;
-    return /^\]\+?=/.test(this.s.slice(j, j + 3)) && /[\s<>;&|()]/.test(this.s.slice(i, j)) ? j : 0;
+    return /^\]\+?=/.test(this.s.slice(j, j + 3)) && /[\s<>;&|()'"\\]/.test(this.s.slice(i, j)) ? j : 0;
   }
 }
 
@@ -62,25 +69,35 @@ class CommandReader {
   private waiting: Doc[] = [];
   /** Where the word being read starts; -1 between two */
   private word = -1;
+  /** Where the last } ends that is no part of a ${x} or a text in quotes */
+  private brace = -1;
   /** The next word is a program's name, or one the shell itself knows */
   private first = true;
   /** The next word is a file: > x */
   private target = false;
+  /** What stood before the program: x=1, > x. `case` after the first is a program of that name; to bash after the second too */
+  private set = false;
+  private sent = false;
   /** The next word starts another command, though no operator says so: after f(), after the ]] of `if [[ x ]] cmd` */
   private split = false;
   /** The word that says how the next ones are read: function, for, repeat, } */
   private after = '';
-  /** In a [[ … ]] */
+  /** … and how many came after it */
+  private names = 0;
+  /** In a [[ … ]]; `known`: that is the shell's own there, not a program of that name (x=1 [[ a && b ]]) */
   private test = false;
+  private known = false;
 
+  /** `joins`: what stands in the brackets of a pattern is one word: *.(js|map) */
   constructor(
     private readonly r: ShellReader,
     private i: number,
     private readonly nested: boolean,
+    private readonly joins = false,
   ) {
     this.s = r.s;
     this.out = { end: this.s.length, closed: true, commands: [], docs: [] };
-    this.cur = { op: '', at: i, spans: [] };
+    this.cur = { op: '', at: i, spans: [], test: false };
     this.span = i;
   }
 
@@ -102,15 +119,28 @@ class CommandReader {
       else if (c === ')') {
         if (!this.close()) break;
       } else if (c === ';' || c === '|' || (c === '&' && (next !== '>' || r.dialect === 'sh'))) this.operator();
+      else if (c === '<' && matchAt(NUMBERS, s, i)) this.numbers();
       else if (c === '&' || ((c === '<' || c === '>') && next !== '(')) this.redirect();
       else this.inWord();
     }
     this.wordEnd();
-    if (this.waiting.length || this.top()) out.closed = false;
+    const f = this.top();
+    if (f) this.fail(f.at, f.kind === 'case' ? 'case' : '(');
+    else if (this.waiting.length) this.failDoc(this.waiting[0]);
     if (this.nested && this.i >= s.length) out.closed = false;
     out.end = Math.min(this.i, s.length);
     this.endCommand('', out.end, out.end);
     return out;
+  }
+
+  /** The text is no whole one: `sign` has no other half */
+  private fail(at: number, sign: string): void {
+    this.out.closed = false;
+    this.out.open ??= { at, sign };
+  }
+
+  private failDoc(doc: Doc): void {
+    this.fail(doc.from, `<<${doc.name}`);
   }
 
   private top(): Frame | undefined {
@@ -133,22 +163,29 @@ class CommandReader {
   private endCommand(op: string, from: number, to: number): void {
     this.cut(from, to);
     this.out.commands.push(this.cur);
-    this.cur = { op, at: to, spans: [] };
+    this.cur = { op, at: to, spans: [], test: this.test && this.known };
     this.word = -1;
     this.first = !this.test;
-    this.target = this.split = false;
-    this.after = '';
+    this.target = this.split = this.set = this.sent = false;
+    this.reads('');
   }
 
   /** Something other than an operator starts here */
   private begin(): void {
     if (this.after === 'function' && /[{(]/.test(this.s[this.i])) this.split = true;
+    if (this.after === 'coproc' && this.names === 1 && this.s[this.i] === '(') {
+      this.r.odd = true;
+      this.split = !this.r.zsh;
+    }
     if (this.split) this.endCommand(';', this.i, this.i);
   }
 
   private take(p: Piece): void {
     if (p.docs) this.out.docs.push(...p.docs);
-    if (!p.closed) this.out.closed = false;
+    if (!p.closed) {
+      const { at, sign } = this.r.opened(p);
+      this.fail(at, sign);
+    }
     this.i = p.end;
   }
 
@@ -167,13 +204,27 @@ class CommandReader {
     } else if (s[i] === '[' && this.first && /^[A-Za-z_][A-Za-z0-9_]*$/.test(s.slice(this.word, i))) {
       const end = r.subscript(i);
       if (end) r.odd = true;
-      if (end < 0 && !r.zsh) this.out.closed = false;
+      if (end < 0 && !r.zsh) this.fail(i, '[');
       if (end > 0 && !r.zsh) {
         this.i = end;
         return;
       }
     }
-    this.take(r.piece(i, 'code'));
+    const p = r.piece(i, 'code');
+    if (s[i] === '}' && p.kind === 'text') this.brace = p.end;
+    this.take(p);
+  }
+
+  /** <1-9>: to zsh a pattern for numbers, to bash a file to read and one to write */
+  private numbers(): void {
+    const { s, r, i } = this;
+    r.odd = true;
+    if (!r.zsh) return this.redirect();
+    if (this.word < 0) {
+      this.begin();
+      this.word = i;
+    }
+    this.i += matchAt(NUMBERS, s, i).length;
   }
 
   /** The word before this place is whole: what it says about the next one */
@@ -186,27 +237,64 @@ class CommandReader {
     if (ends) this.split = true;
     const f = this.top();
     const { after } = this;
+    const own = !this.target && !this.test && f?.state !== 'head' && !['list', 'group', 'loop'].includes(f?.kind ?? '') && this.startsAgain(raw);
+    // ({ a; } then b; for x do b: what follows is a command, though no operator says so)
+    if (own) this.endCommand(';', this.word, this.word);
+    else if (after) this.names++;
     this.word = -1;
-    if (this.target) {
+    // ({ a} always { b }: to zsh the } is a word of its own)
+    const shuts = this.r.zsh && this.brace === this.i && raw !== '}' && !this.test && f?.state !== 'head' && !['list', 'group'].includes(f?.kind ?? '') && raw.split('}').length > raw.split('{').length;
+    if (this.test && /(?:^|\))\]\]\}*$/.test(raw)) {
+      // ([[ (a)]] needs no blank before it, and zsh none behind it in {[[ a ]]}. One taken for the end too early is harmless:
+      // what follows counts as commands)
+      this.test = this.target = false;
+      this.split = true;
+    } else if (this.target) {
       this.target = false;
+      this.sent = true;
     } else if (f?.state === 'head') {
       if (f.words && (raw === 'in' || (raw === '{' && this.r.zsh))) Object.assign(f, { state: 'pattern', words: 0, braces: raw === '{' });
       else f.words!++;
     } else if (this.test) {
-      if (raw !== ']]') return;
-      this.test = false;
-      this.split = true;
-    } else if (raw === '}') {
-      this.after = raw;
+      return;
+    } else if (raw === '}' || (this.first && CLOSING.has(raw))) {
+      // ({ a }: to bash the } is a word of a)
+      if (!this.first) this.r.odd = true;
+      this.reads(raw);
       this.first = false;
+      if (raw === 'esac' && f?.state === 'run') this.frames.pop();
     } else if (after === 'repeat' || (after === '}' && raw === 'always')) this.split = true;
     else if (this.first && !LEADING.has(raw) && !SETS.test(raw)) {
       this.first = false;
-      if (raw === 'case') this.frames.push({ kind: 'case', word: -1, first: false, state: 'head', words: 0 });
-      else if (raw === 'esac' && f?.state === 'run') this.frames.pop();
-      else if (raw === '[[') this.test = true;
-      else if (['function', 'for', 'select', 'foreach', 'repeat'].includes(raw)) this.after = raw;
-    }
+      if (raw === 'case' && this.sent) this.r.odd = true;
+      if (raw === 'case' && !this.set && (this.r.zsh || !this.sent)) this.frames.push({ kind: 'case', at: this.i - raw.length, word: -1, first: false, state: 'head', words: 0 });
+      else if (raw === '[[') {
+        this.test = true;
+        this.known = !this.set && !this.sent && this.r.dialect !== 'sh';
+      }
+      else if (['function', 'for', 'select', 'foreach', 'repeat'].includes(raw)) this.reads(raw);
+    } else if (this.first && raw === 'coproc') this.reads(raw);
+    else if (this.first && SETS.test(raw)) this.set = true;
+    if (!shuts) return;
+    this.r.odd = true;
+    this.first = false;
+    this.reads('}');
+  }
+
+  private reads(after: string): void {
+    this.after = after;
+    this.names = 0;
+  }
+
+  /** True for a word that starts a command of its own where others only go on */
+  private startsAgain(word: string): boolean {
+    const { after, names } = this;
+    if (CLOSING.has(after)) return !names && (LEADING.has(word) || CLOSING.has(word));
+    if (after === 'for' || after === 'select' || after === 'foreach') return names === 1 && word === 'do';
+    if ((after !== 'coproc' && after !== 'function') || names !== 1 || !COMPOUND.has(word)) return false;
+    // (coproc name { a; }, function f if a: to zsh these are words like others)
+    if (word !== '{' || after === 'coproc') this.r.odd = true;
+    return !this.r.zsh;
   }
 
   private comment(): void {
@@ -229,7 +317,7 @@ class CommandReader {
     const at = this.i;
     for (const doc of this.waiting) {
       this.i = this.r.body(doc, this.i, this.nested);
-      if (!doc.closed) this.out.closed = false;
+      if (!doc.closed) this.failDoc(doc);
     }
     this.waiting = [];
     this.cut(at, this.i);
@@ -240,14 +328,14 @@ class CommandReader {
     const { s, r, i, after } = this;
     const raw = this.word < 0 ? '' : s.slice(this.word, i);
     if (LIST.test(raw)) {
-      this.frames.push({ kind: 'list', word: this.word, first: this.first });
+      this.frames.push({ kind: 'list', at: i, word: this.word, first: this.first });
       this.word = -1;
       this.first = false;
       this.i++;
       return;
     }
     const none = matchAt(/\([ \t]*\)/y, s, i).length;
-    if (raw && !none && ((this.first && BEFORE_GROUP.has(raw)) || after === 'function')) {
+    if (raw && !none && ((this.first && BEFORE_GROUP.has(raw)) || after === 'function' || after === 'coproc')) {
       r.odd = true;
       if (!r.zsh) {
         this.gap();
@@ -274,13 +362,13 @@ class CommandReader {
         return;
       }
       if (!this.test && (this.first || loop)) {
-        this.frames.push({ kind: this.first ? 'commands' : 'loop', word: -1, first: false });
+        this.frames.push({ kind: this.first ? 'commands' : 'loop', at: i, word: -1, first: false });
         this.i++;
         return;
       }
       this.word = i;
     }
-    this.frames.push({ kind: 'group', word: this.word, first: this.first });
+    this.frames.push({ kind: 'group', at: i, word: this.word, first: this.first });
     this.i++;
   }
 
@@ -290,7 +378,7 @@ class CommandReader {
     const f = this.top();
     if (!f && this.nested) return false;
     // One that closes nothing, or stands in a `case` before its esac: no shell runs that
-    if (!f || f.kind === 'case') this.out.closed = false;
+    if (!f || f.kind === 'case') this.fail(this.i, ')');
     if (f?.kind === 'case') {
       this.frames.pop();
       return true;
@@ -302,6 +390,7 @@ class CommandReader {
     this.word = f.word;
     if (f.kind === 'commands' || f.kind === 'loop') this.split = true;
     if (f.kind === 'list') {
+      this.set = true;
       // x=()# a comment, x=(a)rm b: to zsh the bracket ends the word
       const on = /[^\s;&|<>)]/.test(this.s[this.i] ?? ' ');
       if (on) this.r.odd = true;
@@ -314,12 +403,16 @@ class CommandReader {
   }
 
   private operator(): void {
-    this.wordEnd();
     const { s, r, i } = this;
     const f = this.top();
+    if (f?.kind === 'group' && s[i] === '|') {
+      r.patterns = true;
+      if (this.joins) return void this.i++;
+    }
+    this.wordEnd();
     if (f?.kind === 'list') {
       // x=(a; b): zsh takes the ; for a blank, and nothing else of the kind may stand there
-      if (s[i] !== ';' || !r.zsh) this.out.closed = false;
+      if (s[i] !== ';' || !r.zsh) this.fail(f.at, '(');
       this.i++;
       return;
     }
@@ -327,6 +420,8 @@ class CommandReader {
     if (ends) f!.state = 'pattern';
     const op = ends ? ';' : matchAt(/&&|\|\||\|&|&[|!]|[;&|]/y, s, i);
     this.i += ends || op.length;
+    // (no test goes on behind one)
+    if (op === ';' || (op[0] === '&' && op !== '&&')) this.test = false;
     this.endCommand(op === '|&' ? '|' : op[0] === '&' && op !== '&&' ? '&' : op, i, this.i);
   }
 
@@ -336,14 +431,23 @@ class CommandReader {
     const before = this.word < 0 ? '' : s.slice(this.word, i);
     // (2\⏎>x: to zsh the 2 is a word)
     const joined = before.includes('\\\n');
-    const numbered = /^(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(joined ? before.replaceAll('\\\n', '') : before);
-    if (numbered && joined) r.odd = true;
-    if (numbered && !(joined && r.zsh)) this.word = -1;
+    const named = joined ? before.replaceAll('\\\n', '') : before;
+    const numbered = /^(?:\d+|\{[A-Za-z_][A-Za-z0-9_]*\})$/.test(named);
+    // (nor does it know a number of two digits: 10>x)
+    const word = joined || /^\d\d/.test(named);
+    if (numbered && word) r.odd = true;
+    if (numbered && !(word && r.zsh)) this.word = -1;
     else this.wordEnd();
     // (f() >x cmd: what the function does starts here)
     if (this.split) this.begin();
-    if (this.top()?.kind === 'list') this.out.closed = false;
+    const list = this.top();
+    if (list?.kind === 'list') this.fail(list.at, '(');
     let op = matchAt(REDIRECT, s, i);
+    if (op.endsWith('!')) {
+      // >! cmd: to bash the ! is the file
+      r.odd = true;
+      if (!r.zsh) op = op.slice(0, -1);
+    }
     // >>(cmd): to zsh a > into a >(cmd)
     if (op === '>>' && s[i + 2] === '(' && r.zsh) op = '>';
     this.i += op.length;
@@ -366,7 +470,7 @@ class CommandReader {
     doc.to = this.i;
     // (one that was taken out before has its number there)
     if (s[doc.from] === '\ue000') return;
-    if (doc.to === doc.from) this.out.closed = false;
+    if (doc.to === doc.from) this.fail(i, op);
     else {
       this.waiting.push(doc);
       this.out.docs.push(doc);
@@ -378,14 +482,17 @@ class CommandReader {
     const { s, r } = this;
     const f = this.top()!;
     const c = s[this.i];
-    if (c === ' ' || c === '\t') this.i++;
+    // (;;; esac: another ; before it says nothing to zsh)
+    if (c === ' ' || c === '\t' || (c === ';' && r.zsh)) this.i++;
     else if (s.startsWith('\\\n', this.i)) this.i += 2;
     else if (c === '\n') this.newLine();
     else if (c === '#' && r.dialect !== 'tab') this.comment();
     else if (c === ')' || matchAt(/esac(?![^\s;|&()<>])/y, s, this.i) || (c === '}' && f.braces)) {
-      if (c === ')') this.out.closed = false;
-      this.frames.pop();
-      this.first = false;
+      if (c === ')') this.fail(this.i, ')');
+      // (the word esac itself ends it: wordEnd)
+      if (c === 'e') f.state = 'run';
+      else this.frames.pop();
+      this.first = c === 'e';
       if (c !== ')') this.inWord();
     } else this.patternAt(f);
   }
@@ -398,7 +505,7 @@ class CommandReader {
     for (let depth = 0; ; ) {
       const c = s[this.i];
       if (c === undefined) {
-        this.out.closed = false;
+        this.fail(f.at, 'case');
         break;
       }
       if (c !== '(' && c !== ')') {
@@ -444,32 +551,42 @@ export interface HereDoc {
 /** Stands after << for a here-document that was taken out of the line: its number, between two characters no command has */
 const docMark = (n: number): string => `\ue000${n}\ue001`;
 
+interface Said {
+  cmd: string;
+  op: string;
+  at: number;
+  test: boolean;
+}
+
 export interface Reading {
-  /** The simple commands and the operator before each, without comments and the text of here-documents; `at`: where one starts */
-  commands: { cmd: string; op: string; at: number }[];
+  /** The simple commands and the operator before each, without comments and the text of here-documents; `at`: where one starts, `test`: see Command */
+  commands: Said[];
   docs: HereDoc[];
   /** Every quote, bracket and here-document in it has its end */
   closed: boolean;
+  /** The first that has none */
+  open?: Opened;
   /** See ShellReader */
   odd: boolean;
   commented: boolean;
   recalls: boolean;
+  patterns: boolean;
 }
 
-/** The commands that hold a word. After a |, && or || the next one may stand on another line: a |⏎ b */
-function said(all: { cmd: string; op: string; at: number }[]): { cmd: string; op: string; at: number }[] {
+/** The commands that hold a word. After a |, && or || the next one may stand on another line: a |⏎ b (to zsh behind a ; too) */
+function said(all: Said[]): Said[] {
   let waits = '';
   return all.flatMap((c) => {
-    const op = c.op === '\n' && waits ? waits : c.op;
+    const op = (c.op === '\n' || c.op === ';') && waits ? waits : c.op;
     waits = !c.cmd && ['|', '&&', '||'].includes(op) ? op : '';
     return c.cmd ? [{ ...c, op }] : [];
   });
 }
 
-/** A text as one shell splits it into commands. `numbered`: how many here-documents have a number already */
-export function readCommands(text: string, dialect: Dialect = 'zsh', numbered = 0): Reading {
+/** A text as one shell splits it into commands. `numbered`: how many here-documents have a number already. `joins`: see CommandReader */
+export function readCommands(text: string, dialect: Dialect = 'zsh', numbered = 0, joins = false): Reading {
   const r = new ShellReader(text, dialect);
-  const code = new CommandReader(r, 0, false).read();
+  const code = new CommandReader(r, 0, false, joins).read();
   const docs = code.docs.sort((a, b) => a.from - b.from);
   // The name of a here-document gives way to its number, and its text goes, where it is in a $(…) of a command
   const cuts = docs.flatMap((d, n): [number, number, string][] => [[d.from, d.to, docMark(numbered + n)], [d.at, d.after, '']]).sort((x, y) => x[0] - y[0]);
@@ -487,11 +604,13 @@ export function readCommands(text: string, dialect: Dialect = 'zsh', numbered = 
     return out + text.slice(at, to);
   };
   return {
-    commands: said(code.commands.map((c) => ({ cmd: trimmed(c.spans.map(written).join('')), op: c.op, at: c.at }))),
+    commands: said(code.commands.map((c) => ({ cmd: trimmed(c.spans.map(written).join('')), op: c.op, at: c.at, test: c.test }))),
     docs: docs.map((d) => ({ body: text.slice(d.at, d.end), at: d.at, end: d.end, literal: d.literal, closed: d.closed })),
     closed: code.closed,
+    open: code.open,
     odd: r.odd,
     commented: r.commented,
     recalls: r.recalls,
+    patterns: r.patterns,
   };
 }

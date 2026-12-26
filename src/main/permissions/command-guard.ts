@@ -6,8 +6,8 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, reallyInside, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
-import { oneLook } from './disk';
+import { BROAD_TARGETS, DEEP_REASON, expandHome, gitWords, insideCwd, isSecretPath, itself, lineFolders, MANY_REASON, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, reallyInside, realish, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { isFolder, oneLook, tooMany } from './disk';
 import { followsToSecret } from './links';
 import { givenWords, namingWords } from './only-text';
 import { isReadOnlyCommand } from './read-only';
@@ -22,19 +22,22 @@ import { reachesOtherSpace } from './space-guard';
 /** The arguments of a command, without those that are only text to it: sed's script, a commit's message */
 const namedArgs = (c: Simple): string[] => namingWords(c).args;
 
-/** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
-export function commandWritesRuleFile(command: string, cwd: string): boolean {
+/** Why a shell command asks in every mode: it writes, moves or removes a file that holds permission rules (as far as its text shows), or names more files than were looked up */
+export function ruleFileReason(command: string, cwd: string): string | null {
   const raw = trimmed(command);
-  const folders = lineFolders(raw, cwd);
-  const { distinct, loose } = spelledLine(raw);
-  for (const c of distinct) {
-    for (const p of writtenOrLinked(c.prog, namedArgs(c), c.lexed)) {
-      if (!p || NULL_DEVICES.has(p)) continue;
-      if (isLoose(p) && loose.some((v) => (placements(v, folders) ?? []).some((abs) => writesRuleFile(abs, cwd)))) return true;
-      if ((placements(p, folders) ?? []).some((abs) => writesRuleFile(abs, cwd))) return true;
+  return oneLook(() => {
+    const folders = lineFolders(raw, cwd);
+    const { distinct, loose } = spelledLine(raw);
+    const writes = (p: string): boolean => (placements(p, folders) ?? []).some((abs) => writesRuleFile(abs, cwd));
+    for (const c of distinct) {
+      for (const p of new Set(writtenOrLinked(c.prog, namedArgs(c), c.lexed))) {
+        if (!p || NULL_DEVICES.has(p)) continue;
+        if (writes(p) || (isLoose(p) && loose.some(writes))) return 'writes a protected file';
+        if (tooMany()) return MANY_REASON;
+      }
     }
-  }
-  return false;
+    return null;
+  });
 }
 
 /** Programs whose last operand (or -t dir) is where they write: the destination, and the source's name inside it */
@@ -83,10 +86,59 @@ function writtenOrLinked(prog: string, args: string[], lexed: Lexed): string[] {
   return out;
 }
 
+/** ln -sfn x link puts a new link in the place of the old one, and nothing where that led to */
+const replacesLink = (prog: string, args: string[]): boolean => prog === 'ln' && args.some((a) => /^-[a-zA-Z]*[nhT]|^--no-(dereference|target-directory)$/.test(a)) && !args.some((a) => /^(-[a-zA-Z]*t|--target-directory)/.test(a));
+
+/**
+ * Where a command writes that takes a link for itself (writesOutside): rm link, mv link x, and ln -sf x link and mv x link,
+ * which put another in its place. Unless it leads to a folder: then they put x into that.
+ */
+function landsAt(prog: string, args: string[]): (p: string, at: string) => string | null {
+  if (prog === 'rm' || replacesLink(prog, args)) return (_, at) => itself(at);
+  if (prog !== 'mv' && prog !== 'ln') return (_, at) => realish(at);
+  const targets = args.filter((a) => !a.startsWith('-'));
+  const t = args.findIndex((a) => a === '-t' || a === '--target-directory');
+  const last = t < 0 ? targets.at(-1) : args[t + 1];
+  // (writtenPaths names x in the last one too, as if that were a folder)
+  return (p, at) => (targets.includes(p) ? ((prog === 'mv' && p !== last) || !isFolder(at) ? itself(at) : realish(at)) : isFolder(path.dirname(at)) ? itself(at) : null);
+}
+
 /** The operands a simple command writes that the outside check follows when relative: writtenPaths' operands, and mkdir and touch */
 function writtenOperands(prog: string, args: string[], lexed: Lexed): string[] {
   const out = writtenPaths(prog, args, { ...lexed, writes: [] });
   if (prog === 'mkdir' || prog === 'touch') out.push(...args.filter((a) => !a.startsWith('-')));
+  return replacesLink(prog, args) ? out.filter((p) => args.includes(p)) : out;
+}
+
+/** Commands that set the variables they are given */
+const SETTERS = new Set(['export', 'typeset', 'declare', 'local', 'readonly', 'integer', 'float', 'read', 'vared', 'getopts', 'mapfile', 'readarray']);
+/** True when a command sets a variable, or makes a function, whose name does not show: export $n=x, $f() { … } */
+function namesUnseen({ prog, argv, lexed: { words } }: Simple): boolean {
+  if (words.includes('function') || words.some((w) => w.endsWith('()'))) return words.some((w) => /[$`*?{]./.test(w));
+  const names = SETTERS.has(prog) ? argv.slice(1) : /^print/.test(prog) || prog === 'set' ? argv.slice(1).filter((_, i, all) => /^-[a-zA-Z]*[vA]$/.test(all[i - 1] ?? '')) : [];
+  return names.some((w) => /[$`]/.test(w.split('=', 1)[0]));
+}
+
+/**
+ * $tmp and ${tmp}, for each variable that holds what mktemp made for this line and never anything else: a script may
+ * clean up after itself. Not when the line does more with the name than read it, or may have a mktemp of its own: a
+ * function, a path or an alias of that name, another PATH, or a name that does not show in a place where one is set.
+ */
+function madeTemp(raw: string): Set<string> {
+  const out = new Set<string>();
+  if (!raw.includes('mktemp')) return out;
+  const { all } = readLine(raw);
+  const texts = all.flatMap((c) => c.lexed.words);
+  // (as shell-line.ts gives them, mktemp in the $(…) is a command of its own. A message may say its name: echo "mktemp
+  // failed", but echo mktemp () { … } makes one)
+  const others = all.filter((c) => !/^mktemp(?: [\w./@%+=:, -]*)?$/.test(c.text) && !(c.kept && !/[$`()]/.test(c.text))).flatMap((c) => [...c.lexed.words, ...(c.spread ?? [])]);
+  const made = /^([A-Za-z_]\w*)=\$\(mktemp(?: [\w./@%+=:, -]*)?\)$/;
+  const names = new Set(texts.flatMap((w) => made.exec(w)?.[1] ?? []));
+  if (all.some((c) => ['eval', 'source', '.', 'alias'].includes(c.prog) || namesUnseen(c)) || others.some((w) => !made.test(w) && /mktemp|^(?:PATH|path)(?![\w./-])|\$\{(?:PATH|path):{0,2}=/.test(w))) return out;
+  for (const name of names) {
+    const used = new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)|\\$\\{${name}[^}\\w]`);
+    if (!texts.some((w) => !made.test(w) && used.test(w))) out.add(`$${name}`).add(`\${${name}}`);
+  }
   return out;
 }
 
@@ -158,12 +210,15 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
   // Where a walk with no folder named starts: it follows a `cd` earlier in the line (cd ~ && find . -name x)
   let walkCwd = cwd;
   const { ways, loose } = spelledLine(raw);
+  const temps = madeTemp(raw);
   let looseWrite: string | null | undefined;
   const judged = new Set<string>();
   // Each command with the line's own values put in, whose reasons say more, and then as it is written, where a variable
   // is a place nobody knows
   for (const [simple, again] of readLine(raw).commands.flatMap((s) => {
-    const put = (ways.get(s.text) ?? []).flatMap((w) => w.commands);
+    // (what mktemp made is known by its name alone)
+    const own = temps.size > 0 && s.prog === 'rm' && s.argv.slice(1).every((a) => a.startsWith('-') || temps.has(a));
+    const put = own ? [] : (ways.get(s.text) ?? []).flatMap((w) => w.commands);
     return [...put.map((w) => [w, false] as const), [s, put.length > 0] as const];
   })) {
     // (zsh and bash may take other words out of the same text)
@@ -176,8 +231,9 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     const targets = args.filter((a) => !a.startsWith('-'));
     // a protected file written by a redirection, cp, mv, tee, sed -i, rm, dd of=, or linked to by ln, at every
     // folder the line may be in
-    for (const p of writtenOrLinked(prog, args, lexed)) {
+    for (const p of new Set(writtenOrLinked(prog, args, lexed))) {
       if (!p || NULL_DEVICES.has(p)) continue;
+      if (tooMany()) break;
       for (const at of [p, ...(placements(p, folders) ?? [])]) {
         const why = protectedWrite(at, cwd, more);
         if (why) return why;
@@ -202,7 +258,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
       const outside = pathArgsOutsideCwd(targets, cwd, more);
       if (outside.length) return 'deletes outside the working directory';
       if (recursive && targets.some((t) => (/^\.\.(\/|$)/.test(t) && !(more.length && !writesOutside([t], folders, cwd, more))) || t === '~')) return 'recursive delete of a broad path';
-      if (writesOutside(targets, folders, cwd, more)) return 'deletes outside the working directory';
+      if (writesOutside(targets.filter((t) => !temps.has(t)), folders, cwd, more, landsAt(prog, args))) return 'deletes outside the working directory';
     }
     if (prog === 'git') {
       const { sub, rest } = gitWords(argv);
@@ -244,17 +300,21 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     // Prints a key: echo $OPENAI_API_KEY (in single quotes it is only its name)
     if ((prog === 'echo' || prog === 'printf' || prog === 'print') && printsSecret(simple.text)) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
-    if (!NO_READ_PROGRAMS.has(prog) && readArgs(simple).some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
+    if (!NO_READ_PROGRAMS.has(prog) && [...new Set(readArgs(simple))].some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
     if (followsToSecret(prog, args, folders)) return 'reads secrets';
     if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     // what it writes, relative paths too, at every folder the line may be in (rm said so above)
-    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, more)) return 'writes outside the working directory';
-    if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-' && !again) walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
+    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, more, landsAt(prog, args))) return 'writes outside the working directory';
+    // (no folder has a longer path)
+    if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-' && !again && walkCwd.length < 4096) walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
     soft ??= privacyReason(prog, args) ?? (scansHome(prog, args, walkCwd) ? SCAN_REASON : null);
   }
-  return code || loose.some((v) => secretAt(v, folders)) ? 'reads secrets' : soft;
+  if (code || loose.some((v) => secretAt(v, folders))) return 'reads secrets';
+  // (what a stronger reason above does not say: no shell of the line runs that text, but nobody has read it all)
+  if (readLine(raw).deep) return DEEP_REASON;
+  return tooMany() ? MANY_REASON : soft;
 }
 
 /** Why a file write should pause for the user, or null when the file is inside the working directory or another folder of the session (`more`). */

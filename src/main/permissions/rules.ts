@@ -17,6 +17,7 @@ import { gitWords, judgedCommand } from './paths';
 import { isReadOnlyCommand, readsUnknown } from './read-only';
 import { readLine, type Simple } from './shell-line';
 import { trimmed } from './shell-quotes';
+import { spelledLine } from './shell-values';
 import { NULL_DEVICES, programName, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
@@ -150,7 +151,7 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   else if (s.startsWith('~')) return 'only ~/ is understood, not ~user';
   else if (s.startsWith('/')) [anchor, rest] = ['cwd', s.slice(1)];
   else [anchor, rest] = ['cwd', s.startsWith('./') ? s.slice(2) : s];
-  rest = rest.replace(/\/+$/, '').replace(/\/{2,}/g, '/');
+  rest = rest.replace(/(?<!\/)\/+$/, '').replace(/\/{2,}/g, '/');
   if (rest.split('/').some((seg) => seg === '..' || seg === '.')) return 'no . or .. segments; use // or ~/ for a path outside the project';
   const src = globSource(rest);
   if (src === null) return 'an unclosed [ in the pattern';
@@ -381,8 +382,8 @@ const RANK: Record<BashStrength, number> = { broad: 0, program: 1, pattern: 2, s
 export function opaqueCommand(command: string): boolean {
   const raw = trimmed(command);
   if (!raw || /(&&|\|\||\|)\s*$/.test(raw)) return true;
-  const { commands, whole } = readLine(raw);
-  if (!whole) return true;
+  const { commands, unread } = readLine(raw);
+  if (unread) return true;
   return commands.some((c) => c.prog === 'eval' || c.lexed.docs.length > 0 || substitutions(c.text).found);
 }
 
@@ -427,6 +428,11 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
       // A variable set on its own (S=x; …) is no rule's either; what is read with it is judged with it
       readOnly++;
       if (m.assigns) reads.push(simple.text);
+      continue;
+    }
+    // (arithmetic runs nothing when no text in the line could be put into it as a command)
+    if (simple.plainSh || (m.program.startsWith('((') && !/`|\$\(/.test(raw))) {
+      readOnly++;
       continue;
     }
     if (m.program === 'cd') reads.push(simple.text);
@@ -597,9 +603,11 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
       const command = judgedCommand(name, args, cwd) ?? '';
       if (rule.spec.type === 'any') return true;
       // deny and ask look through sudo and doas too (sudo -u root rm x is rm x); allow rules do not
-      const { all, whole } = readLine(command);
+      const { all, unread } = readLine(command);
       // (one that cannot be read is matched as the widest rule would: deny and ask apply)
-      return !whole || all.some((simple) => bashSpecMatches(rule.spec, matchTexts(simple, true), true));
+      if (unread) return true;
+      // (as it stands, and with the line's own variables put in: g=git; $g push)
+      return [...new Set([...all, ...spelledLine(command).distinct])].some((simple) => bashSpecMatches(rule.spec, matchTexts(simple, true), true));
     }
   }
 }

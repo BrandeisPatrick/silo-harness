@@ -4,6 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+/** What commands run in: zsh, which a Mac always has; on Linux bash where there is no zsh (most CI machines), or sh */
+export const COMMAND_SHELL = process.platform === 'darwin' ? '/bin/zsh' : (['/bin/zsh', '/bin/bash'].find((s) => fs.existsSync(s)) ?? '/bin/sh');
+
 const runs = (file: string): boolean => {
   try {
     fs.accessSync(file, fs.constants.X_OK);
