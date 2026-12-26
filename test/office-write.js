@@ -134,7 +134,7 @@ code <b>
   let missing = has(
     out,
     '# Quarterly report\n',
-    'Sales are up by 3% in two three regions, see [the list](https://example.com/a?b=1&c=2).[^1] A second line.\n[^1]: Of the price list.',
+    'Sales are up by 3% in ~~two~~ three regions, see [the list](https://example.com/a?b=1&c=2).[^1] A second line.\n[^1]: Of the price list.',
     '## Numbers & "signs" <here>',
     '| North \\| West | 1,200 |',
     '1. First\n2. Second\n  - inner\n3. Third\n- ☐ to do\n- ☑ done\nA quote\ncode <b>\n  more',

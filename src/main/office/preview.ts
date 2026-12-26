@@ -33,6 +33,7 @@ function inlineOf(zip: Zip, pictures: Pictures): (text: string) => string {
       .replace(/\[([^[\]\n]*)\]\(((?:https?:\/\/|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
       .replace(/\{\+\+([^]*?)\+\+\}\(([^()\n]*)\)/g, '<ins title="Added by $2">$1</ins>')
       .replace(/\{--([^]*?)--\}\(([^()\n]*)\)/g, '<del title="Taken out by $2">$1</del>')
+      .replace(/~~(?=\S)([^\n]*?\S)~~/g, '<s>$1</s>')
       .replace(/\[\^(\d+)\]/g, '<sup>$1</sup>')
       .replace(/\[image (\d+)(?:: ([^\]\n]*))?\]/g, picture);
 }

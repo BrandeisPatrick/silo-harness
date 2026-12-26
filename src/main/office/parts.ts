@@ -73,6 +73,15 @@ export function properties(zip: Zip): { title: string; author: string } {
   return { title: of('dc:title'), author: of('dc:creator') };
 }
 
+/** Struck-out text while it is put together, between two signs that no file can hold; asMarked() makes ~~ of them */
+export const struck = (s: string): string => (s.trim() ? `\x01${s}\x02` : s);
+/** Runs beside each other as one, and the spaces at its ends outside of the marks */
+export const asMarked = (s: string): string =>
+  s
+    .replace(/\x02(\s*)\x01/g, '$1')
+    .replace(/\x01(\s*)([^]*?)(\s*)\x02/g, '$1~~$2~~$3')
+    .replace(/[\x01\x02]/g, '');
+
 export const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
 /**

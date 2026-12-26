@@ -2,6 +2,7 @@
 // and may take back, and what stands between the words, as pictures, page breaks, notes and bookmarks. docx-edit.ts reads
 // each change back with this, and nothing is written when anything else than the named words came out different.
 
+import { rubyOf } from './docx-read';
 import { attr, type El, els, first, textIn, write } from './xml';
 
 export interface Said {
@@ -30,6 +31,7 @@ function wordsOf(k: El): string | undefined {
   if (k.tag === 'w:tab') return '\t';
   if (k.tag === 'w:cr' || (k.tag === 'w:br' && !attr(k, 'type'))) return '\n';
   if (k.tag === 'w:noBreakHyphen') return '-';
+  if (k.tag === 'w:ruby') return rubyOf(k).base;
   return k.tag === 'w:softHyphen' || k.tag === 'w:lastRenderedPageBreak' ? '' : undefined;
 }
 
@@ -67,6 +69,7 @@ export function whatItSays(roots: El[], own: Own = { from: 0, to: 0 }, rejected 
       if (words !== undefined) {
         if (deleted) taken += words;
         else if (line) line.text += words;
+        if (k.tag === 'w:ruby') count(write(k));
         continue;
       }
       if (!HOLDS.test(k.tag)) count(`${deleted ? 'deleted ' : ''}${k.raw} ${k.attrs.join(' ')} ${k.kids.filter((x) => typeof x === 'string').join('').trim()}`);

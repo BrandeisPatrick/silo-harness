@@ -1,6 +1,6 @@
 // A PowerPoint presentation as text: slide by slide, the title first, then what is on it, its notes and comments.
 
-import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, relsOf, tableText, tree, type Rel } from './parts';
+import { asMarked, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, relsOf, struck, tableText, tree, type Rel } from './parts';
 import { attr, below, els, first, isEl, textIn, type El } from './xml';
 import type { Zip } from './zip';
 
@@ -17,8 +17,19 @@ const holderOf = (shape: El): string | undefined => {
   return ph && (attr(ph, 'type') ?? 'body');
 };
 
+const isStruck = (run: El): boolean => /^(sng|dbl)Strike$/.test(attr(first(run, 'a:rPr'), 'strike') ?? '');
 /** A paragraph's text; a line break in it is a line */
-const words = (p: El): string => p.kids.map((k) => (!isEl(k) ? '' : k.tag === 'a:r' || k.tag === 'a:fld' ? textIn(first(k, 'a:t')) : k.tag === 'a:br' ? '\n' : below(k, 'm:t').map(textIn).join(''))).join('');
+const words = (p: El): string =>
+  asMarked(
+    p.kids
+      .map((k) => {
+        if (!isEl(k)) return '';
+        if (k.tag === 'a:br') return '\n';
+        if (k.tag !== 'a:r' && k.tag !== 'a:fld') return below(k, 'm:t').map(textIn).join('');
+        return isStruck(k) ? struck(textIn(first(k, 'a:t'))) : textIn(first(k, 'a:t'));
+      })
+      .join(''),
+  );
 
 function bodyText(body: El | undefined, listed: boolean): string[] {
   return els(body, 'a:p').flatMap((p) => {

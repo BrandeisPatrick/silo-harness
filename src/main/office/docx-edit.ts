@@ -3,9 +3,10 @@
 // words to be found go across; what is put in looks like what stood there.
 
 import { firstOther, type Own, type Said, sameThings, whatItSays } from './docx-check';
+import { rubyOf, SIGNS } from './docx-read';
 import { Fields, fieldWords, lockedIn } from './docx-fields';
 import type { Package } from './package';
-import { attr, type El, els, first, isEl, parse, textIn, write } from './xml';
+import { attr, below, type El, els, first, isEl, parse, textIn, write } from './xml';
 import { OfficeError } from './zip';
 
 export interface TextEdit {
@@ -32,7 +33,7 @@ function like(el: El, name: string, attrs: [string, string][] = [], kids: El['ki
 }
 
 /** What a piece of a run shows, as docx-read.ts has it */
-const shown = (k: El): string => (k.tag === 'w:t' ? textIn(k) : k.tag === 'w:tab' ? '\t' : (k.tag === 'w:br' && !attr(k, 'type')) || k.tag === 'w:cr' ? '\n' : k.tag === 'w:noBreakHyphen' ? '-' : '');
+const shown = (k: El): string => (k.tag === 'w:t' ? textIn(k) : k.tag === 'w:tab' ? '\t' : (k.tag === 'w:br' && !attr(k, 'type')) || k.tag === 'w:cr' ? '\n' : k.tag === 'w:noBreakHyphen' ? '-' : k.tag === 'w:ruby' ? rubyOf(k).base : '');
 
 interface Run {
   run: El;
@@ -298,8 +299,10 @@ function stripped(el: El): El {
 
 /** Signs a model writes in another way than Word: each is one character on both sides */
 const alike = (s: string): string => s.replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"').replace(/[‐‑‒–—]/g, '-').replace(/[\u00a0\u2007\u202f]/g, ' ');
-/** The text as it is in the paragraph, without the marks read_file put into it */
-const unmarked = (s: string): string => s.replace(/\[comment \d+\]|\[\^\d+\]/g, '').replace(/\[([^\]]*)\]\((?:https?:|mailto:)[^)\s]*\)/g, '$1').replace(/^(?:#{1,6} |\s*- )/, '');
+/** Signs that are no letters of the text: a box of a form, a tick from a picture font */
+const BOXES = new RegExp(`[${[...new Set([...Object.values(SIGNS), '□'])].join('')}]`, 'g');
+/** The text as it is in the paragraph, without the marks read_file put into it. `rubies`: words with how they are said */
+const unmarked = (s: string, rubies: { base: string; said: string }[]): string => rubies.reduce((t, r) => t.replaceAll(`${r.base}(${r.said})`, r.base), s).replace(/~~/g, '').replace(BOXES, '').replace(/\[comment \d+\]|\[\^\d+\]/g, '').replace(/\[([^\]]*)\]\((?:https?:|mailto:)[^)\s]*\)/g, '$1').replace(/^(?:#{1,6} |\s*- )/, '');
 
 /** A paragraph and what it says before a change, with the change of its words: the places, and what goes there */
 interface Told extends Paragraph {
@@ -336,8 +339,10 @@ function expected(list: Told[]): string[] {
 const spoiled = (word: string | null): OfficeError =>
   new OfficeError(`was not changed: ${word === null ? 'a picture, a note, a page break or somebody else’s change' : `other words ("${short(word)}")`} would have been changed or lost with it. Change fewer words with one edit, or ask the user to make this change in Word`);
 
-/** Whether a place in a text is inside a word, or inside a number as 1,200.50 */
-const inWord = (s: string, i: number): boolean => /[\p{L}\p{N}]$/u.test(s.slice(Math.max(0, i - 2), i)) && /^[\p{L}\p{N}]/u.test(s.slice(i, i + 2)) || (/\d[.,]?$/.test(s.slice(0, i).slice(-2)) && /^[.,]?\d/.test(s.slice(i, i + 2)));
+/** Whether a place in a text is inside a word, or inside a number as 1,200.50. (Chinese, Japanese and Thai have no spaces: each letter counts) */
+const LETTER = '(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}])[\\p{L}\\p{N}]';
+const [ENDS_IN, BEGINS_WITH] = [new RegExp(`${LETTER}$`, 'u'), new RegExp(`^${LETTER}`, 'u')];
+const inWord = (s: string, i: number): boolean => (ENDS_IN.test(s.slice(Math.max(0, i - 2), i)) && BEGINS_WITH.test(s.slice(i, i + 2))) || (/\d[.,]?$/.test(s.slice(0, i).slice(-2)) && /^[.,]?\d/.test(s.slice(i, i + 2)));
 
 /** The words that differ: what two texts have in common before and after them stays as it is. `seen`: how a text is compared */
 function differing(old: string, next: string, seen: (s: string) => string): { from: number; old: string; next: string } {
@@ -373,6 +378,8 @@ function make(roots: El[], list: Told[], by: Tracker | null, locked: Map<El, El>
   for (const t of list) {
     const lock = t.changes.map((c) => lockOn(t, c, locked)).find(Boolean);
     if (lock) throw new OfficeError(`was not changed: "${short(t.text)}" is in ${fieldWords(lock)}, which is locked. Whoever made the form meant it to stay; ask the user, who can unlock it in Word (Developer › Properties)`);
+    const said = runsOf(t.p).runs.find((r) => first(r.run, 'w:ruby') && t.changes.some((c) => (c.from < c.to ? r.from < c.to && r.to > c.from : r.from < c.from && r.to > c.from)));
+    if (said) throw new OfficeError(`was not changed: ${t.text.slice(said.from, said.to)} has how it is said written over it, which is not changed here. Change the words around it, or ask the user to change it in Word`);
     // From the end, so that the places before stay where they are
     let { p } = t;
     for (const c of [...t.changes].reverse()) p = replaceAt(p, t.parent, c.from, c.to, c.next, by, locked);
@@ -400,9 +407,13 @@ function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
   const find = () => list.map((t) => ({ t, at: placesIn(t, old) })).filter(({ at }) => at.length);
   let hits = find();
   if (!hits.length) {
-    old = alike(unmarked(edit.old_text));
-    next = unmarked(edit.new_text);
+    const rubies = roots.flatMap((r) => below(r, 'w:ruby')).map(rubyOf);
+    old = alike(unmarked(edit.old_text, rubies));
+    next = unmarked(edit.new_text, rubies);
     hits = old.trim() ? find() : [];
+    // Read without them the two would be the same, and the box as it was
+    const boxes = (t: string) => (t.match(BOXES) ?? []).join('');
+    if (hits.length && boxes(edit.old_text) !== boxes(edit.new_text)) throw new OfficeError(`was not changed: a box or sign (${boxes(edit.old_text + edit.new_text)}) is no text in it, so it is not changed here. Give new_text with the signs of old_text, and ask the user to tick a box in Word`);
   }
   if (!hits.length && /\n/.test(old.trim())) {
     // Several paragraphs, each changed to one: one change in each
@@ -414,6 +425,7 @@ function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
     const marked = /\{(\+\+|--)|(\+\+|--)\}/.test(edit.old_text);
     throw new OfficeError(`was not changed: "${short(edit.old_text)}" is not in it${marked ? '. Give the text without the marks of tracked changes; what somebody deleted cannot be changed' : '. Copy the words as read_file shows them'}`);
   }
+  if (next.split('~~').length > edit.old_text.split('~~').length) throw new OfficeError('was not changed: new_text is plain text, so ~~ would stand in it. Nothing is struck out here; a tracked change shows the old words as taken out');
   const places = hits.reduce((n, { at }) => n + at.length, 0);
   if (places > 1 && !edit.all) throw new OfficeError(`was not changed: "${short(edit.old_text)}" is in it ${places} times. Give more of the text around it, or set all`);
   for (const { t, at } of hits) {
@@ -425,6 +437,7 @@ function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
       if (d.old !== d.next) t.changes.push({ from: from + d.from, to: from + d.from + d.old.length, next: d.next });
     }
   }
+  if (!list.some((t) => t.changes.length)) throw new OfficeError(`was not changed: "${short(edit.old_text)}" and "${short(edit.new_text)}" are the same text in it. Marks such as ~~ and [^1] are how read_file shows what is no text`);
   make(roots, list, by, lockedIn(roots));
   return places;
 }

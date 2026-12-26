@@ -4,7 +4,7 @@
 
 import { type Own, whatItSays } from './docx-check';
 import type { Package } from './package';
-import { attr, below, type El, els, first, isEl } from './xml';
+import { attr, below, type El, els, first, isEl, setAttr } from './xml';
 import { OfficeError } from './zip';
 
 /** What Word knows its own data by: the title and author, the company */
@@ -84,6 +84,7 @@ export class Fields {
       const text = now(field);
       if (text === was) continue;
       this.filled(field);
+      ticked(field, text);
       const from = this.bindingOf(field);
       if (!from) continue;
       if (!text) {
@@ -179,6 +180,13 @@ export class Fields {
     at.kids = [value];
     this.file.put(part, root);
   }
+}
+
+/** A box to tick shows one of two signs, and keeps beside it which */
+function ticked(field: El, sign: string): void {
+  const box = els(first(field, 'w:sdtPr')).find((k) => /(^|:)checkbox$/.test(k.tag));
+  const state = els(box).find((k) => /(^|:)checked$/.test(k.tag));
+  if (state && /^\S$/u.test(sign.trim())) setAttr(state, 'val', sign.trim() === '☐' ? '0' : '1');
 }
 
 /** The namespaces an element knows, by the prefix each has there */

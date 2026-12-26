@@ -160,26 +160,51 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   check('3: … but the words beside it are, and the fields in a group', same(out.bytes && paragraphsOf(out.bytes), ['See this clause, now here', 'Name: Ann']) && /this clause<\/w:t><\/w:r><\/w:sdtContent><\/w:sdt><w:r><w:t xml:space="preserve">, now/.test(text(out.bytes, 'word/document.xml')), out.error);
 }
 
-// ---- 4. The check behind it: a change that would touch anything else is not made ----
+// ---- 4. Marks that read_file puts into the text ----
+{
+  const fee = docx(para(run('The fee is ') + run('5,', '<w:strike/>') + run('000', '<w:b/><w:strike/>') + run(' 4,000 euros')));
+  check('4: words are found with the marks of what is struck out', same(both(fee, [{ old_text: 'fee is ~~5,000~~ 4,000 euros', new_text: 'fee is 4,000 dollars' }]).slice(0, 2), [['The fee is 4,000 dollars'], ['The fee is 4,000 dollars']]));
+  const ruby = '<w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>とうきょう</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>東京</w:t></w:r></w:rubyBase></w:ruby></w:r>';
+  const tokyo = docx(para(ruby + run('に行く')));
+  const went = edit(tokyo, [{ old_text: '東京(とうきょう)に行く', new_text: '東京(とうきょう)に行った' }], false);
+  const xml = went.bytes && Zip.read(went.bytes).text('word/document.xml');
+  check('4: … and beside a word with how it is said', xml && xml.includes(ruby) && /に行った|に行.*った/.test(xml.replace(/<[^>]*>/g, '')), went.error ?? xml);
+  const box = `<w:r><w:fldChar w:fldCharType="begin"><w:ffData><w:checkBox><w:default w:val="0"/></w:checkBox></w:ffData></w:fldChar></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+  const form = docx(para(box + run(' Yes, please')));
+  check('4: … and beside a box', same(both(form, [{ old_text: '☐ Yes', new_text: '☐ Oh yes' }]).slice(0, 2), [[' Oh yes, please'.trim()], ['Oh yes, please']]), both(form, [{ old_text: '☐ Yes', new_text: '☐ Oh yes' }]));
+  const why = [
+    [tokyo, '東京', '京都', /has how it is said written over it/],
+    [form, '☐ Yes', '☑ Yes', /a box or sign \(☐☑\) is no text in it.*tick a box in Word/],
+    [form, 'Yes', '~~Yes~~ No', /new_text is plain text, so ~~ would stand in it/],
+    [form, 'Yes', 'Yes', /are the same text in it/],
+  ].map(([bytes, old, now, re]) => [edit(bytes, [{ old_text: old, new_text: now }]).error, re]);
+  check('4: what is no text is not said to be changed', why.every(([e, re]) => re.test(e)), why.map(([e]) => e));
+  // (a box of a newer form is a sign in the text, with what it stands for beside it)
+  const tick = docx(para(`<w:sdt><w:sdtPr><w14:checkbox xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml"><w14:checked w14:val="0"/></w14:checkbox></w:sdtPr><w:sdtContent>${run('☐')}</w:sdtContent></w:sdt>${run(' Yes')}`));
+  const on = edit(tick, [{ old_text: '☐ Yes', new_text: '☒ Yes' }], false);
+  check('4: a newer box is ticked, also in what it keeps', same(on.bytes && paragraphsOf(on.bytes), ['☒ Yes']) && /<w14:checked w14:val="1"\/>/.test(Zip.read(on.bytes).text('word/document.xml')), on.error);
+}
+
+// ---- 5. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
   const root = (inside) => parse(`<w:document xmlns:w="${W}"><w:body>${inside}</w:body></w:document>`);
   const said = (inside, ...how) => whatItSays([root(inside)], ...how);
   const start = `${para(run('one two'))}${para(`${run('three')}<w:r><w:br w:type="page"/></w:r><w:del w:id="3" w:author="Berta"><w:r><w:delText>four</w:delText></w:r></w:del>`)}`;
   const other = (inside) => firstOther(said(start).words, said(inside).words);
-  check('4: it sees a word that is another one, one that moved, a paragraph too few', other(start.replace('two', 'too')) === 'one two' && other(start.replace('one two', 'one').replace('three', 'two three')) === 'one two' && other(start.replace(/<\/w:p><w:p>/, '')) === 'one two' && other(start) === null);
-  check('4: … an empty paragraph and a space at an end are none', other(start.replace('one two', 'one two ').replace('</w:p>', '</w:p><w:p/>')) === null);
+  check('5: it sees a word that is another one, one that moved, a paragraph too few', other(start.replace('two', 'too')) === 'one two' && other(start.replace('one two', 'one').replace('three', 'two three')) === 'one two' && other(start.replace(/<\/w:p><w:p>/, '')) === 'one two' && other(start) === null);
+  check('5: … an empty paragraph and a space at an end are none', other(start.replace('one two', 'one two ').replace('</w:p>', '</w:p><w:p/>')) === null);
   const things = (inside) => sameThings(said(start), said(inside));
-  check('4: … a page break that is gone, and what somebody else deleted', things(start) && !things(start.replace('<w:br w:type="page"/>', '')) && !things(start.replace('four', 'fo')), said(start).taken);
+  check('5: … a page break that is gone, and what somebody else deleted', things(start) && !things(start.replace('<w:br w:type="page"/>', '')) && !things(start.replace('four', 'fo')), said(start).taken);
   const mine = para(`<w:del w:id="7"><w:r><w:delText>old</w:delText><w:footnoteReference w:id="2"/></w:r></w:del><w:ins w:id="8">${run('new')}</w:ins>`);
-  check('4: … and tracked changes as they are accepted and rejected', same([said(mine, { from: 7, to: 9 }).words, said(mine, { from: 7, to: 9 }, true).words], [['new'], ['old']]) && said(mine, { from: 7, to: 9 }).things.size === 0 && said(mine, { from: 7, to: 9 }, true).things.size === 1);
+  check('5: … and tracked changes as they are accepted and rejected', same([said(mine, { from: 7, to: 9 }).words, said(mine, { from: 7, to: 9 }, true).words], [['new'], ['old']]) && said(mine, { from: 7, to: 9 }).things.size === 0 && said(mine, { from: 7, to: 9 }, true).things.size === 1);
   // (a field is worked out again as a whole, so half of one is no field)
   const simple = docx(para(`<w:fldSimple w:instr=" AUTHOR ">${run('Anna Smith')}</w:fldSimple>${run(' wrote it')}`));
   const out = edit(simple, [{ old_text: 'Anna ', new_text: 'Anna\n' }]);
-  check('4: nothing is written then, and the answer says so', /^was not changed: .* would have been changed or lost with it\. Change fewer words/.test(out.error) && !out.bytes, out);
+  check('5: nothing is written then, and the answer says so', /^was not changed: .* would have been changed or lost with it\. Change fewer words/.test(out.error) && !out.bytes, out);
 }
 
-// ---- 5. Made-up documents, made-up changes ----
+// ---- 6. Made-up documents, made-up changes ----
 {
   let state = 0;
   const next = () => {
@@ -292,6 +317,7 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
         // (a line break that is in both texts stays the one in the paragraph; any other line is a paragraph)
         ...(old.includes('\n') ? [] : [() => `${one(WORDS.slice(0, 10))}${PARAGRAPH}`, () => PARAGRAPH, () => `one${PARAGRAPH}two ${one(WORDS.slice(0, 5))}${PARAGRAPH}three`, () => old.slice(0, cut) + one(['', 'new ', PARAGRAPH]) + old.slice(cut)]),
       ])();
+      if (now === old) continue;
       edits.push({ old_text: old, new_text: now.replaceAll(PARAGRAPH, '\n'), ...(all ? { all } : {}) });
       want = changed(want, old, now);
     }
@@ -317,7 +343,7 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
     const tracked = edit(bytes, edits).bytes;
     for (const now of [thingsOf(edit(bytes, edits, false).bytes), thingsOf(tracked, { by: ME }), thingsOf(tracked, { by: ME, accept: false })]) if (!same(now, things)) wrong.push({ seed, edits, things, now });
   }
-  check(`5: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
+  check(`6: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
   // (one of them alone: node test/office-edit.js . <seed> 1)
   for (const w of wrong.slice(0, 5)) console.log(JSON.stringify(w, null, 1));
 }
