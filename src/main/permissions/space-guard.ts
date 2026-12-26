@@ -6,7 +6,8 @@
 import path from 'node:path';
 import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, otherSpaces, spaceName, SPACES_DIR_NAME } from '../platform';
 import { depthOf, expandHome, filesNamed, leadingCd, lineFolders, type LineFolders, operands, placements, reachesSpace, realish, searchWalk } from './paths';
-import { siloReaches } from './silo-guard';
+import { codeOf } from './shell-line';
+import { saysSpace, siloReaches } from './silo-guard';
 import { spelledCommands } from './shell-values';
 import { argvOf } from './shell-words';
 
@@ -132,6 +133,8 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     if (slash < 0) return false;
     return (placements(e.slice(0, slash) || '/', at) ?? []).some((dir) => reachesSpace(dir) || holdsSpaces(dir));
   };
+
+  if (codeOf(raw).some((text) => said.some((re) => re.test(text.toLowerCase())) || saysSpace(text, names))) return true;
 
   return spelledCommands(raw).some((simple) => {
     const { argv, lexed } = argvOf(simple);

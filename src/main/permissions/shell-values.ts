@@ -3,7 +3,8 @@
 // environment, from `read` or from a substitution stays a $NAME, which the guard cannot place.
 
 import os from 'node:os';
-import { ASSIGNMENT, LEADERS, lex, lineCommands, splitParts, WRAPPERS } from './shell-words';
+import { lineCommands, readLine } from './shell-line';
+import { ASSIGNMENT, LEADERS, lex, WRAPPERS } from './shell-words';
 
 /** What a line may put into one variable */
 export interface LineValue {
@@ -85,7 +86,7 @@ export function lineValues(line: string): LineValues {
   // only others like it
   let plain = true;
   const used = new Set<string>();
-  const parts = splitParts(line);
+  const { parts } = readLine(line);
   parts.forEach((p, k) => {
     for (const m of p.cmd.matchAll(/\$\{?[^A-Za-z_\s]?([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]);
     if (p.op !== '&&') plain = ['', ';', '\n'].includes(p.op);

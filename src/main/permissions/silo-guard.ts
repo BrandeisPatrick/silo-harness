@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import { spaceName } from '../platform';
+import { codeOf } from './shell-line';
 import { spelledCommands } from './shell-values';
 import { argvOf } from './shell-words';
 
@@ -55,11 +56,17 @@ export function siloReaches(words: string[], prog: string, others: string[], lin
       if (sub !== 'new' && names.some(foreign)) return true;
     }
   }
-  // Its line in the text of another program: node -e "execSync('silo --space globex audit')"
-  return words.some((w) => {
-    const said = w.toLowerCase();
-    return [...said.matchAll(/(?:--space|silo_space)\W{1,8}([a-z0-9][\w-]*)/g)].some((m) => others.includes(m[1]));
-  });
+  return words.some((w) => saysSpace(w, others));
+}
+
+/** True for a text that has its line in it: node -e "execSync('silo --space globex audit')" */
+export const saysSpace = (text: string, others: string[]): boolean =>
+  [...text.toLowerCase().matchAll(/(?:--space|silo_space)\W{1,8}([a-z0-9][\w-]*)/g)].some((m) => others.includes(m[1]));
+
+/** … or its answer to a sign-off */
+function saysSigns(text: string): boolean {
+  const at = text.search(/\bsilo\b/i);
+  return at >= 0 && /--(approve|send-back)\b/i.test(text.slice(at));
 }
 
 /**
@@ -67,7 +74,7 @@ export function siloReaches(words: string[], prog: string, others: string[], lin
  * --send-back): what is signed there carries the user's name, and an agent has none to sign with.
  */
 export function signsForPerson(command: string): boolean {
-  return spelledCommands(command).some((simple) => {
+  return codeOf(command).some(saysSigns) || spelledCommands(command).some((simple) => {
     const { argv, lexed } = argvOf(simple);
     const args = siloArgs(lexed.words);
     if (args) {
@@ -76,6 +83,6 @@ export function signsForPerson(command: string): boolean {
       if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
     }
     if (onlyText(path.basename(argv[0] ?? ''), command)) return false;
-    return lexed.words.some((w) => /\bsilo\b[\s\S]*--(approve|send-back)\b/i.test(w));
+    return lexed.words.some(saysSigns);
   });
 }

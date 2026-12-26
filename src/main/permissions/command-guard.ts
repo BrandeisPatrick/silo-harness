@@ -6,11 +6,12 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { followsToSecret } from './links';
 import { isReadOnlyCommand } from './read-only';
 import { lineValues, spelled, spelledCommands } from './shell-values';
-import { allSimpleCommands, argvOf, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
+import { allSimpleCommands, codeOf, MAX_DEPTH, sudoInner } from './shell-line';
+import { argvOf, NULL_DEVICES, type Lexed } from './shell-words';
 import { signsForPerson } from './silo-guard';
 import { reachesOtherSpace } from './space-guard';
 
@@ -133,6 +134,9 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
   if (/\b(sh|bash|zsh)\s+-c\s+["']?\$\(\s*(curl|wget)\b/.test(raw)) return 'pipes a download into a shell';
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(raw)) return 'fork bomb';
 
+  // A program in the line itself (python3 - <<EOF) that names such a file
+  const code = codeOf(raw).some((text) => [...text.matchAll(/(["'`])([^"'`\s\\]{1,300})\1/g)].some((m) => /[./]/.test(m[2]) && isSecretPath(m[2], cwd)));
+
   // A walk of the home folder or a privacy prompt (screen, camera, clipboard): kept until the whole line is read, so
   // a stronger reason anywhere in it (reads secrets, sudo, deletes …) comes first
   let soft: string | null = null;
@@ -228,7 +232,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-' && !again) walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
     soft ??= privacyReason(prog, args) ?? (scansHome(prog, args, walkCwd) ? SCAN_REASON : null);
   }
-  return soft;
+  return code ? 'reads secrets' : soft;
 }
 
 /** Why a file write should pause for the user, or null when the file is inside the working directory or another folder of the session (`more`). */

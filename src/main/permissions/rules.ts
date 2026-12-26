@@ -16,7 +16,8 @@ import { homes, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand, readsUnknown } from './read-only';
-import { allSimpleCommands, commandShape, lineCommands, readsWhole, substitutions, words } from './shell-words';
+import { allSimpleCommands, lineCommands, readsWhole } from './shell-line';
+import { commandShape, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';

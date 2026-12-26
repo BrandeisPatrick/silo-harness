@@ -2,7 +2,8 @@ import path from 'node:path';
 import { isAwsRead } from './aws';
 import { gitWords, leadingCd, lineFolders, searchWalk } from './paths';
 import { lineValues, spelled } from './shell-values';
-import { argvOf, lex, lineCommands, NULL_DEVICES, splitCommands, substitutions } from './shell-words';
+import { lineCommands, splitCommands } from './shell-line';
+import { argvOf, lex, NULL_DEVICES, substitutions } from './shell-words';
 
 const READ_ONLY_PROGRAMS = new Set([
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'ag', 'find', 'fd', 'pwd', 'which', 'whereis', 'type', 'echo', 'printf', 'tree', 'du', 'df', 'stat', 'file',
