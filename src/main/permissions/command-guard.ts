@@ -102,6 +102,15 @@ function pathsIn(arg: string): string[] {
   return out.filter(Boolean);
 }
 
+/** The arguments of a command that it may read: not the .env it makes (cp .env.example .env), nor the key openssl writes */
+function readArgs(c: Simple): string[] {
+  const args = namedArgs(c);
+  if (c.prog === 'openssl') return args.filter((_, i) => args[i - 1] !== '-keyout' && args[i - 1] !== '-out');
+  // (with -t the folder does not come last)
+  if (!['cp', 'mv', 'install'].includes(c.prog) || args.length < 2 || args.some((a) => /^-(?:[^-]*t|-t)/.test(a))) return args;
+  return /^\.env(?:\.[\w-]+)*$/.test(path.basename(args[args.length - 1])) ? args.slice(0, -1) : args;
+}
+
 /** Programs that name a path without reading what is in it */
 const NO_READ_PROGRAMS = new Set(['rm', 'rmdir', 'mkdir', 'touch', 'chmod', 'chown', 'chgrp', 'ls', 'stat', 'test', '[', 'du']);
 const WRITE_PROGRAMS = new Set(['cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'rsync', 'install', 'unzip', 'tar']);
@@ -235,7 +244,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     // Prints a key: echo $OPENAI_API_KEY (in single quotes it is only its name)
     if ((prog === 'echo' || prog === 'printf' || prog === 'print') && printsSecret(simple.text)) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
-    if (!NO_READ_PROGRAMS.has(prog) && namedArgs(simple).some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
+    if (!NO_READ_PROGRAMS.has(prog) && readArgs(simple).some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
     if (followsToSecret(prog, args, folders)) return 'reads secrets';
     if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';

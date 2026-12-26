@@ -12,6 +12,7 @@ const READ_ONLY_PROGRAMS = new Set([
   'date', 'uname', 'sw_vers', 'hostname', 'whoami', 'id', 'true', 'false', 'test', '[', 'sort', 'uniq', 'cut', 'awk', 'tr', 'diff', 'cmp', 'md5', 'shasum', 'jq', 'yq',
   'basename', 'dirname', 'realpath', 'readlink', 'column', 'nl', 'bat', 'sed', 'git', 'npm', 'pnpm', 'yarn', 'node', 'python3', 'python', 'pip', 'pip3',
   'cargo', 'go', 'rustc', 'java', 'ruby', 'php', 'perl', 'swift', 'xcodebuild', 'cmake', 'tsc', 'mdfind',
+  'comm', 'strings', 'xxd', 'unzip', 'tar',
 ]);
 const GIT_READ_ONLY = new Set(['status', 'log', 'diff', 'show', 'blame', 'rev-parse', 'ls-files', 'ls-tree', 'describe', 'shortlog', 'reflog', 'cat-file', 'grep', 'remote', 'config', 'rev-list', 'count-objects', 'branch', 'tag', 'stash', 'worktree', 'help', 'version']);
 const PKG_READ_ONLY = new Set(['ls', 'list', 'view', 'info', 'outdated', 'audit', 'why', 'explain', 'show', 'search', 'help', 'version', '-v', '--version', 'config']);
@@ -133,6 +134,14 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       return args.every(awkTextReadOnly);
     case 'sort':
       return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program', '--files0-from'));
+    // (a second name is where it writes to)
+    case 'xxd':
+      return !flags.some((f) => /r/.test(f)) && args.filter((a, i) => !a.startsWith('-') && !/^-(?:l|len|s|seek|skip|c|cols|g|groupsize|o|offset|n|name)$/.test(args[i - 1] ?? '')).length < 2;
+    // What is in an archive, not the files out of it. One with a : is on another machine, and tar starts a shell there
+    case 'unzip':
+      return flags.length > 0 && flags.every((f) => /^-(?:[lv]|Z[12sml]?)$/.test(f)) && args[0] === flags[0];
+    case 'tar':
+      return /^-?[zjJvf]*t[zjJvf]*$/.test(args[0] ?? '') && flags.every((f) => /^-[tzjJvf]+$/.test(f)) && !targets.some((t) => t.includes(':'));
     // (a file that names the files it reads: nobody can tell which)
     case 'wc':
     case 'du':
@@ -479,7 +488,7 @@ function writtenWords(simple: string): { text: string; glob: boolean; prefix: st
  * False when a wildcard could hand a read-only program something other than the file names it looks like it names:
  * a word whose wildcard has no fixed text before it, or only text that starts with - (sort *, sort -*, sort ?x),
  * for any program with an option that writes or runs something, unless the program reads every word after -- as a
- * name and the word comes after one; and any wildcard at all for uniq, whose second file name is the file it writes.
+ * name and the word comes after one; and any wildcard at all for uniq and xxd, whose second file name is the file they write.
  */
 function namesStayNames(prog: string, simple: string): boolean {
   if (NAME_SAFE_PROGRAMS.has(prog)) return true;
@@ -489,7 +498,7 @@ function namesStayNames(prog: string, simple: string): boolean {
       if (w.text === '--' && HONOURS_DASH_DASH.has(prog)) namesOnly = true;
       continue;
     }
-    if (prog === 'uniq') return false;
+    if (prog === 'uniq' || prog === 'xxd') return false;
     // (--include=*.ts stays what it is: the option's name is fixed before the wildcard)
     if (!namesOnly && (w.prefix === '' || (w.prefix.startsWith('-') && !/^--[A-Za-z0-9-]+=/.test(w.prefix)))) return false;
   }
