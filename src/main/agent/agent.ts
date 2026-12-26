@@ -484,8 +484,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {

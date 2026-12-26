@@ -352,6 +352,31 @@ code <b>
     check(`7: edit_document on ${file}: says what to do`, why.test(out), out);
   }
 
+  // What the card says besides the change
+  await copy('pandoc.docx', 'contract.docx');
+  const note = () => asked[0]?.opts?.note ?? '';
+  out = await edit({ path: 'contract.docx', edits: [{ old_text: 'the', new_text: 'that', all: true }] });
+  const n = Number(/\((\d+) places/.exec(out)?.[1]);
+  check('7: the card says how many places change when it is more than one', n > 1 && note() === `Changes ${n} places.`, { out, asked });
+  await edit({ path: 'contract.docx', edits: [{ old_text: 'Pack the goods', new_text: 'Pack it all' }] });
+  check('7: … and nothing of a single one', note() === '', asked);
+  const open = async (lock, file, args) => {
+    fs.writeFileSync(at(lock), 'x');
+    const said = await args(file);
+    fs.rmSync(at(lock));
+    return [note(), said];
+  };
+  const change = (file) => edit({ path: file, edits: [{ old_text: 'Signed on', new_text: 'Signed on or before' }] });
+  const cell = (file) => edit({ path: file, cells: [{ cell: 'A1', value: 'x' }] });
+  await copy('openpyxl.xlsx', 'contracts.xlsx');
+  for (const [lock, file, how, app] of [['~$ntract.docx', 'contract.docx', change, 'Word'], ['.~lock.contract.docx#', 'contract.docx', change, 'LibreOffice'], ['~$contracts.xlsx', 'contracts.xlsx', cell, 'Excel'], ['~$contract.docx', 'contract.docx', (f) => write({ path: f, content: 'x' }), 'Word']]) {
+    await copy(file.endsWith('x') && app === 'Excel' ? 'openpyxl.xlsx' : 'pandoc.docx', file);
+    const [card, said] = await open(lock, file, how);
+    check(`7: ${lock} beside it: the card and the answer say that ${file} is open in ${app}`, card === `Open in ${app}: saving it there would undo this change.` && said.includes(`The file is open in ${app}. Tell the user`), { card, said });
+  }
+  await copy('pandoc.docx', 'contract.docx');
+  check('7: … not when it is another one that is', same((await open('~$tract.docx', 'contract.docx', change))[0], ''));
+
   // The permission rules see them as writes
   const D = (name, mode, target, more = {}) => decideApproval(name, `${target}\n(x)`, target, {}, { mode, cwd: tmp, rules: undefined, global: undefined, mcp: () => undefined, allowed: { mcp: () => false, reason: () => false, program: () => false }, ...more }).kind;
   check('7: Accept edits runs them in the project, Ask asks, Plan refuses, a protected path asks', documentTools.every(({ name }) => D(name, 'acceptEdits', at('a.docx')) === 'allow' && D(name, 'ask', at('a.docx')) === 'ask' && D(name, 'plan', at('a.docx')) === 'refuse' && D(name, 'acceptEdits', at('.git/a.docx')) === 'ask' && D(name, 'acceptEdits', '/elsewhere/a.docx') === 'ask'));

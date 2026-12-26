@@ -57,6 +57,8 @@ export interface ApproveOptions {
   sandboxBlock?: { kind: BlockKind; line: string };
   /** bash and terminal_run: the programs the command would start because the repository names them (permissions/repo-programs.ts) */
   starts?: RepoProgram[];
+  /** What the user should know before they answer, as an amber line on the card: the file is open in Word, 40 places change */
+  note?: string;
 }
 
 /**

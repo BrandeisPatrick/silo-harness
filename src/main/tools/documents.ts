@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { PrintService } from '../app';
 import { extensionOf, isOfficePath, type OfficeAnswer, type OfficeAsk } from '../office';
+import type { Disk } from '../machines';
 import { compileRules, deniedByRule, ruleVerdict } from '../permissions';
 import { localPart, projectFolder } from '../platform';
 import { approveRead, placeOf, remember, unseenError } from './fs';
@@ -81,6 +82,24 @@ async function picturesOf(ctx: ToolContext, markdown: string, beside: string): P
   return { images, files };
 }
 
+/**
+ * The program a document is open in, by the file it keeps beside it while it is. What it holds is written over ours at its
+ * next save. Word leaves out letters of a longer name: ~$ntract.docx for contract.docx.
+ */
+async function openIn(disk: Disk, file: string): Promise<string> {
+  const [dir, name] = [path.dirname(file), path.basename(file)];
+  const there = async (n: string) => Boolean(await disk.stat(path.join(dir, n)).catch(() => null));
+  if (await there(`.~lock.${name}#`)) return 'LibreOffice';
+  const word = /^\.do/.test(extensionOf(file));
+  const long = path.basename(file, path.extname(file)).length;
+  const own = [name, ...(word && long > 6 ? [name.slice(long > 7 ? 2 : 1)] : [])];
+  for (const n of own) if (await there(`~$${n}`)) return word ? 'Word' : 'Excel';
+  return '';
+}
+
+const openWarning = (app: string): string => (app ? `Open in ${app}: saving it there would undo this change.` : '');
+const tellOpen = (app: string): string => (app ? `The file is open in ${app}. Tell the user to close it there without saving and to open it again, or this change is lost.` : '');
+
 const CELL = 'a number, true, null (empty), "=SUM(B2:B9)", a date as "2026-03-04", or text';
 
 export const writeDocument: Tool = {
@@ -151,8 +170,9 @@ export const writeDocument: Tool = {
       data = made.bytes!;
     }
 
+    const app = await openIn(disk, file);
     const what = { docx: 'Word document', xlsx: 'Excel workbook', pdf: 'PDF' }[ext];
-    const approval = await ctx.approve('write_document', `${file}\n(${what}, ${formatBytes(data.length)}${template ? `, from ${template.file}` : ''})`, file);
+    const approval = await ctx.approve('write_document', `${file}\n(${what}, ${formatBytes(data.length)}${template ? `, from ${template.file}` : ''})`, file, { note: openWarning(app) });
     if (!approval.ok) return { content: approval.message };
     // The file changed, or someone made one there, while the card waited
     const changed = await unseenError(ctx.sessionId, key, 'written');
@@ -164,6 +184,7 @@ export const writeDocument: Tool = {
     const notes = [
       made.open?.length ? `No value was given for ${made.open.map((n) => `{{${n}}}`).join(', ')}; that is still in the text.` : '',
       ext === 'xlsx' && JSON.stringify([args.sheets ?? '', args.cells ?? '', args.values ?? '']).includes('"=') ? 'Its formulas have no results until Excel opens the file.' : '',
+      tellOpen(app),
     ].filter(Boolean);
     return { content: `${existed ? 'Wrote' : 'Created'} ${file} (${what}, ${formatBytes(data.length)})${notes.length ? `\n${notes.join('\n')}` : ''}` };
   },
@@ -218,16 +239,18 @@ export const editDocument: Tool = {
     // The card shows the text or the cells, before and after
     const old = word ? edits.map((e) => e.old_text).join('\n') : (made.old ?? '');
     const next = word ? edits.map((e) => e.new_text).join('\n') : (made.next ?? '');
-    const approval = await ctx.approve('edit_document', `${file}\n--- old\n${truncate(old, 20_000)}\n+++ new\n${truncate(next, 20_000)}`, file);
+    const app = await openIn(disk, file);
+    const places = made.places ?? 0;
+    const note = [places > 1 ? `Changes ${places} places.` : '', openWarning(app)].filter(Boolean).join(' ');
+    const approval = await ctx.approve('edit_document', `${file}\n--- old\n${truncate(old, 20_000)}\n+++ new\n${truncate(next, 20_000)}`, file, { note });
     if (!approval.ok) return { content: approval.message };
     const changed = await unseenError(ctx.sessionId, key, 'changed');
     if (changed) throw new Error(changed);
     await ctx.beforeChange(key, made.bytes!);
     await disk.write(file, made.bytes!);
     await remember(ctx.sessionId, key, 0);
-    if (!word) return { content: `Edited ${file}. Formulas have no results until Excel opens the file and works them out.` };
-    const places = made.places ?? 0;
-    return { content: [`Edited ${file} (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})`, ...(made.notes ?? [])].join('\n') };
+    const how = word ? ` (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})` : '. Formulas have no results until Excel opens the file and works them out.';
+    return { content: [`Edited ${file}${how}`, ...(made.notes ?? []), tellOpen(app)].filter(Boolean).join('\n') };
   },
 };
 
