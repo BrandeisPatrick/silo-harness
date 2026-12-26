@@ -369,7 +369,8 @@ export abstract class QuoteReader {
     const written = s.slice(p.at, p.end);
     if (p.kind === 'escape') {
       const c = s.slice(p.from, p.to);
-      return c === '\n' ? '' : place === 'code' ? c || '\\' : /[$`"\\]/.test(c) ? c : written;
+      // (git push\ with nothing behind it: zsh drops the \ and runs git push)
+      return c === '\n' || !c ? '' : place === 'code' ? c : /[$`"\\]/.test(c) ? c : written;
     }
     if (p.kind === 'single') return s.slice(p.from, p.to);
     if (p.kind === 'ansi') return ansiText(s.slice(p.from, p.to));

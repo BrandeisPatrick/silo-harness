@@ -338,12 +338,13 @@ interface Matched {
 }
 
 /** What a Bash rule is matched against: the program and its arguments, quotes taken out, one space apart. */
-function matchTexts({ argv, assigns, lexed, spread }: Simple, deny: boolean): Matched {
+function matchTexts({ argv, assigns, lexed, spread, bare }: Simple, deny: boolean): Matched {
   const writes = lexed.writes.filter((t) => !NULL_DEVICES.has(t));
   const ways = [argv];
   if (deny) {
-    // Deny and ask also see `git {push,-f}` as git push -f, `git -C . push` as git push, and /bin/rm as rm
+    // Deny and ask also see `git {push,-f}` as git push -f, `git push$x` and `git -C . push` as git push, and /bin/rm as rm
     if (spread) ways.push(spread);
+    if (bare) ways.push(bare);
     for (const w of [...ways]) {
       if (programName(w[0]) !== 'git') continue;
       const { sub, rest, before } = gitWords(w);

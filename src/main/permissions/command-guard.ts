@@ -193,6 +193,44 @@ function printsSecret(simple: string): boolean {
   return found;
 }
 
+/** Why a program is asked about for what it is told to do (its sub-command, its options), whatever the place */
+function toldTo(prog: string, argv: string[]): string | null {
+  const args = argv.slice(1);
+  const flags = args.filter((a) => a.startsWith('-'));
+  const targets = args.filter((a) => !a.startsWith('-'));
+  if (prog === 'git') {
+    const { sub, rest } = gitWords(argv);
+    if (sub === 'push') return rest.some((a) => a === '-f' || a === '--force' || a.startsWith('--force')) ? 'force-pushes to a remote' : 'pushes to a remote';
+    if (sub === 'reset' && rest.includes('--hard')) return 'destructive git (reset --hard)';
+    if ((sub === 'checkout' || sub === 'restore') && rest.some((a) => a === '.' || a === '--' ) && rest.some((a) => a === '.')) return 'discards working-tree changes';
+    if (sub === 'clean' && rest.some((a) => /^-[a-zA-Z]*f/.test(a) || a === '--force')) return 'discards untracked files (git clean)';
+    if (sub === 'branch' && rest.includes('-D')) return 'deletes a branch';
+    if (sub === 'stash' && rest.includes('drop')) return 'drops a stash';
+  }
+  if (['mkfs', 'dd', 'diskutil', 'fdisk', 'parted', 'newfs_hfs', 'newfs_apfs'].includes(prog) || /^mkfs\./.test(prog)) return 'disk operation';
+  if (['shutdown', 'reboot', 'halt', 'launchctl', 'systemctl', 'killall', 'pkill'].includes(prog)) return 'system control';
+  if (prog === 'crontab' && !(args.length === 1 && args[0] === '-l')) return 'system control';
+  if (prog === 'kill' && flags.includes('-9') && targets.includes('-1')) return 'system control';
+  if (prog === 'osascript' || (prog === 'open' && (flags.includes('-a') || flags.includes('-b')))) return 'controls other apps';
+  if (['ssh', 'scp', 'sftp', 'telnet'].includes(prog)) return 'remote access';
+  if (prog === 'rsync' && targets.some((t) => /^[\w.-]+@[\w.-]+:|^[\w.-]+:[^/]/.test(t))) return 'remote access';
+  if ((prog === 'npm' || prog === 'yarn' || prog === 'pnpm') && targets[0] === 'publish') return 'publishes a package';
+  if (prog === 'cargo' && targets[0] === 'publish') return 'publishes a package';
+  if ((prog === 'twine' && targets[0] === 'upload') || (prog === 'gem' && targets[0] === 'push')) return 'publishes a package';
+  if (prog === 'gh' && ((targets[0] === 'release' && targets[1] !== 'list' && targets[1] !== 'view') || (targets[0] === 'pr' && (targets[1] === 'merge' || targets[1] === 'close')) || (targets[0] === 'repo' && targets[1] === 'delete'))) return 'publishes or merges on GitHub';
+  if (['gcloud', 'az', 'pulumi', 'flyctl', 'heroku', 'vercel', 'netlify'].includes(prog)) return 'cloud or infrastructure change';
+  if (prog === 'kubectl' && ['apply', 'delete', 'rollout', 'scale', 'drain', 'cordon', 'patch', 'replace', 'exec'].includes(targets[0] ?? '')) return 'cloud or infrastructure change';
+  if (prog === 'terraform' && ['apply', 'destroy', 'import', 'taint'].includes(targets[0] ?? '')) return 'cloud or infrastructure change';
+  if (prog === 'helm' && ['install', 'upgrade', 'uninstall', 'delete', 'rollback'].includes(targets[0] ?? '')) return 'cloud or infrastructure change';
+  if (prog === 'docker' || prog === 'podman') {
+    const sub = targets[0] ?? '';
+    if ((sub === 'system' && targets[1] === 'prune') || sub === 'rmi' || (sub === 'volume' && (targets[1] === 'rm' || targets[1] === 'prune')) || (sub === 'rm' && flags.some((f) => /^-[a-zA-Z]*f/.test(f) || f === '--force'))) return 'cloud or infrastructure change';
+  }
+  if ((prog === 'defaults' && targets[0] === 'write') || ['csrutil', 'spctl', 'tccutil', 'nvram', 'tmutil', 'pmset', 'networksetup', 'scutil', 'dscl'].includes(prog)) return 'changes macOS settings';
+  if (prog === 'security' && (flags.some((f) => /^-[^-]*[ip]/.test(f)) || targets.some((t) => /^(find|dump|export|delete|add)-/.test(t)))) return 'reads or changes the keychain';
+  return null;
+}
+
 /**
  * guardCommand for a line, with the folders the whole line may be in. A path the guard can place is checked at every
  * one of them ("inside" is always the session's folder and its other ones, `more`); a write it cannot place counts as outside.
@@ -260,41 +298,14 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
       if (recursive && targets.some((t) => (/^\.\.(\/|$)/.test(t) && !(more.length && !writesOutside([t], folders, cwd, more))) || t === '~')) return 'recursive delete of a broad path';
       if (writesOutside(targets.filter((t) => !temps.has(t)), folders, cwd, more, landsAt(prog, args))) return 'deletes outside the working directory';
     }
-    if (prog === 'git') {
-      const { sub, rest } = gitWords(argv);
-      if (sub === 'push') return rest.some((a) => a === '-f' || a === '--force' || a.startsWith('--force')) ? 'force-pushes to a remote' : 'pushes to a remote';
-      if (sub === 'reset' && rest.includes('--hard')) return 'destructive git (reset --hard)';
-      if ((sub === 'checkout' || sub === 'restore') && rest.some((a) => a === '.' || a === '--' ) && rest.some((a) => a === '.')) return 'discards working-tree changes';
-      if (sub === 'clean' && rest.some((a) => /^-[a-zA-Z]*f/.test(a) || a === '--force')) return 'discards untracked files (git clean)';
-      if (sub === 'branch' && rest.includes('-D')) return 'deletes a branch';
-      if (sub === 'stash' && rest.includes('drop')) return 'drops a stash';
-    }
-    if (['mkfs', 'dd', 'diskutil', 'fdisk', 'parted', 'newfs_hfs', 'newfs_apfs'].includes(prog) || /^mkfs\./.test(prog)) return 'disk operation';
-    if (['shutdown', 'reboot', 'halt', 'launchctl', 'systemctl', 'killall', 'pkill'].includes(prog)) return 'system control';
-    if (prog === 'crontab' && !(args.length === 1 && args[0] === '-l')) return 'system control';
-    if (prog === 'kill' && flags.includes('-9') && targets.includes('-1')) return 'system control';
+    const told = toldTo(prog, argv) ?? (simple.bare ? toldTo(prog, simple.bare) : null);
+    if (told) return told;
     if ((prog === 'chmod' || prog === 'chown' || prog === 'chgrp') && flags.some((f) => /^-[a-zA-Z]*R/.test(f) || f === '--recursive')) {
       if (targets.some((t) => BROAD_TARGETS.has(t)) || pathArgsOutsideCwd(targets, cwd, more).length || writesOutside(targets.slice(1), folders, cwd, more)) return 'broad permission change';
     }
-    if (prog === 'osascript' || (prog === 'open' && (flags.includes('-a') || flags.includes('-b')))) return 'controls other apps';
-    if (['ssh', 'scp', 'sftp', 'telnet'].includes(prog)) return 'remote access';
-    if (prog === 'rsync' && targets.some((t) => /^[\w.-]+@[\w.-]+:|^[\w.-]+:[^/]/.test(t))) return 'remote access';
-    if ((prog === 'npm' || prog === 'yarn' || prog === 'pnpm') && targets[0] === 'publish') return 'publishes a package';
-    if (prog === 'cargo' && targets[0] === 'publish') return 'publishes a package';
-    if ((prog === 'twine' && targets[0] === 'upload') || (prog === 'gem' && targets[0] === 'push')) return 'publishes a package';
-    if (prog === 'gh' && ((targets[0] === 'release' && targets[1] !== 'list' && targets[1] !== 'view') || (targets[0] === 'pr' && (targets[1] === 'merge' || targets[1] === 'close')) || (targets[0] === 'repo' && targets[1] === 'delete'))) return 'publishes or merges on GitHub';
     // A recognised aws read (isAwsRead) is a plain read only when the whole line is one (isReadOnlyCommand): never
     // inside sh -c, xargs, find -exec or a substitution, nor next to a command that is not a read
-    if (prog === 'aws' ? !(isAwsRead(simple.text) && isReadOnlyCommand(raw)) : ['gcloud', 'az', 'pulumi', 'flyctl', 'heroku', 'vercel', 'netlify'].includes(prog)) return 'cloud or infrastructure change';
-    if (prog === 'kubectl' && ['apply', 'delete', 'rollout', 'scale', 'drain', 'cordon', 'patch', 'replace', 'exec'].includes(targets[0] ?? '')) return 'cloud or infrastructure change';
-    if (prog === 'terraform' && ['apply', 'destroy', 'import', 'taint'].includes(targets[0] ?? '')) return 'cloud or infrastructure change';
-    if (prog === 'helm' && ['install', 'upgrade', 'uninstall', 'delete', 'rollback'].includes(targets[0] ?? '')) return 'cloud or infrastructure change';
-    if (prog === 'docker' || prog === 'podman') {
-      const sub = targets[0] ?? '';
-      if ((sub === 'system' && targets[1] === 'prune') || sub === 'rmi' || (sub === 'volume' && (targets[1] === 'rm' || targets[1] === 'prune')) || (sub === 'rm' && flags.some((f) => /^-[a-zA-Z]*f/.test(f) || f === '--force'))) return 'cloud or infrastructure change';
-    }
-    if ((prog === 'defaults' && targets[0] === 'write') || ['csrutil', 'spctl', 'tccutil', 'nvram', 'tmutil', 'pmset', 'networksetup', 'scutil', 'dscl'].includes(prog)) return 'changes macOS settings';
-    if (prog === 'security' && (flags.some((f) => /^-[^-]*[ip]/.test(f)) || targets.some((t) => /^(find|dump|export|delete|add)-/.test(t)))) return 'reads or changes the keychain';
+    if (prog === 'aws' && !(isAwsRead(simple.text) && isReadOnlyCommand(raw))) return 'cloud or infrastructure change';
     if (prog === 'printenv' && (!targets.length || targets.some((t) => SECRET_VARIABLE.test(t)))) return 'reads secrets';
     if ((prog === 'set' && !args.length) || (['export', 'declare', 'typeset'].includes(prog) && !targets.length && flags.every((f) => f === '-p' || f === '-x'))) return 'reads secrets';
     // Prints a key: echo $OPENAI_API_KEY (in single quotes it is only its name)

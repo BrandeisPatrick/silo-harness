@@ -19,6 +19,8 @@ export interface Simple {
   argv: string[];
   /** … with each a{b,c} written out, when it has one */
   spread?: string[];
+  /** … as they are where what the shell puts into them is empty, when that makes other words: git push$x, git $x push */
+  bare?: string[];
   prog: string;
   /** The folders `env -C` moves to for it, one after another */
   into: string[];
@@ -254,6 +256,17 @@ function instead(raw: string, said: Variable[]): string {
     at = v.end;
   }
   return out + raw.slice(at);
+}
+
+/** See Simple.bare. A word that is nothing then is left out only before others: npm install $x is not the bare npm install */
+function bareWords(argv: string[], { words, raw }: Lexed, way: Dialect): string[] | undefined {
+  if (!argv.some((w) => /[$`]/.test(w))) return undefined;
+  const from = words.length - argv.length;
+  const own = from >= 0 && argv.every((w, i) => w === words[from + i]) ? raw.slice(from) : argv;
+  let last = own.length - 1;
+  while (last > 0 && mayVanish(own[last], way)) last--;
+  const out = argv.flatMap((w, i) => (!i || !/[$`]/.test(own[i]) ? [w] : mayVanish(own[i], way) ? (i < last ? [] : [w]) : [besides(own[i], way) || w]));
+  return out.length === argv.length && out.every((w, i) => w === argv[i]) ? undefined : out;
 }
 
 /** The most commands xargs is taken to run with -I, one for each line it reads */
@@ -576,8 +589,9 @@ export function readAll(line: string): Line {
         }
         const { argv, assigns, lexed, into, spread } = argvOf(p.cmd, way);
         const clean = p.cmd.includes('\ue000') ? (list: string[]) => list.map(unmarked) : (list: string[]) => list;
+        const bare = bareWords(spread ?? argv, lexed, way);
         const node: Node = {
-          way, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: programName(argv[0]), into: clean(into), assigns, writes: lexed.writes, kept: false, runsLoaded: false, given: [], piped: false, ...(spread ? { spread } : {}),
+          way, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: programName(argv[0]), into: clean(into), assigns, writes: lexed.writes, kept: false, runsLoaded: false, given: [], piped: false, ...(spread ? { spread } : {}), ...(bare ? { bare: clean(bare) } : {}),
           lexed: { ...lexed, words: clean(lexed.words), raw: clean(lexed.raw) }, order: every.length, at: among.list.length, among, inside: [], inner: sudoInner(argv, lexed), test: p.test && !how.plain, ...(way === 'sh' && !depth && !outer && !line.includes("$'") ? { plainSh: true } : {}),
         };
         among.list.push(node);

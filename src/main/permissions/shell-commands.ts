@@ -444,7 +444,8 @@ class CommandReader {
     if (numbered && word) r.odd = true;
     if (numbered && !(word && r.zsh)) this.word = -1;
     else this.wordEnd();
-    // (f() >x cmd: what the function does starts here)
+    // (f() >x cmd, function >x cmd: what the function does starts here)
+    if (this.after === 'function') this.split = true;
     if (this.split) this.begin();
     const list = this.top();
     if (list?.kind === 'list') this.fail(list.at, '(');

@@ -112,8 +112,7 @@ function siloIs(argv: string[]): string[] | null {
   return starts ? argv.slice(at + 1) : null;
 }
 
-function why(c: Simple): string | null {
-  const { argv } = c;
+function why(argv: string[]): string | null {
   // (a Mac's disk does not tell Mail from mail)
   const prog = path.basename(argv[0] ?? '').toLowerCase();
   const args = argv.slice(1);
@@ -201,7 +200,7 @@ export function actsOutward(command: string, cwd: string, ground: Outward = {}, 
       if (outward(said)) return said;
     }
     for (const simple of parts) {
-      const said = why(simple);
+      const said = why(simple.argv) ?? (simple.bare ? why(simple.bare) : null);
       if (said) return said;
     }
     const elsewhere = ground.anywhere ? null : changesElsewhere(line, cwd, ground);
