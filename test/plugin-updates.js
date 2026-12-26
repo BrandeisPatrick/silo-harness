@@ -2,7 +2,7 @@
 // of their own, a later version that changes one of them says so with the text, theirs can be taken instead, the review
 // shows the text of every file that is not the same, and the version before can be put back.
 // Run: npm run build && node test/plugin-updates.js
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -12,6 +12,7 @@ const config = path.join(tmp, 'config');
 process.env.SILO_HARNESS_CONFIG_DIR = config;
 const dist = (f) => require(path.join(projectDir, 'dist/main', f));
 const { Plugins } = dist('plugins/service.js');
+const { reviewText } = dist('plugins/terminal.js');
 const { textDiff } = dist('plugins/text-diff.js');
 const { installedPlugins, readRecords, writeRecords } = dist('workspace/plugins.js');
 const { loadSkills } = dist('workspace/skills.js');
@@ -27,6 +28,11 @@ const from = path.join(tmp, 'kit');
 const at = (...p) => path.join(plugins, 'kit', ...p);
 const mine = (...p) => path.join(plugins, 'local', 'kit', ...p);
 const text = (f) => fs.readFileSync(f, 'utf8');
+/** The silo command, over the same plugins; `space`: in that space, over its own */
+const silo = (...args) => {
+  const r = spawnSync(process.execPath, [path.join(projectDir, 'bin/silo.js'), ...args], { cwd: tmp, env: { ...process.env, HOME: tmp, SILO_HARNESS_USER_DATA: path.join(tmp, 'data') }, encoding: 'utf8' });
+  return { code: r.status, out: r.stdout, err: r.stderr };
+};
 const trash = [];
 const svc = new Plugins({ trash: async (d) => (trash.push(path.basename(d)), fs.rmSync(d, { recursive: true, force: true })) });
 const version = (n, files = {}) => tree(from, { '.claude-plugin/plugin.json': { name: 'kit', version: `${n}.0.0` }, ...files });
@@ -198,6 +204,96 @@ const one = (r, file) => (r.mine ?? []).find((m) => m.file === file);
   check('7: without the copy kept of it, it is held against what is there', marked(r).includes('server'), marked(r));
   svc.cancel(r.token);
   await svc.remove('marks');
+
+  // ---------- 9. The same version from another place ----------
+  // (a kit made in a folder that has its Git address now)
+  const FIELDS = { userConfig: { region: { type: 'string', title: 'Region', required: true }, token: { type: 'string', title: 'Token', sensitive: true } } };
+  const home = tree(path.join(tmp, 'here'), { '.claude-plugin/plugin.json': { name: 'moving', version: '1.0.0', ...FIELDS }, 'note.md': 'one\n', 'settings.json': { maxTurns: 90 } });
+  const shop = path.join(tmp, 'shop');
+  fs.cpSync(home, path.join(shop, 'moving'), { recursive: true });
+  write(path.join(shop, '.claude-plugin/marketplace.json'), { name: 'shop', plugins: [{ name: 'moving', source: './moving', description: 'It moves' }] });
+  await svc.install((await svc.fetch(home)).review.token, { region: 'EU', token: 'SECRET-T' }, { agree: { moving: ['maxTurns'] } });
+  const mv = () => svc.list().find((p) => p.name === 'moving');
+  write(path.join(plugins, 'moving', 'note.md'), 'mine\n');
+  const whole = readRecords(plugins).moving;
+  r = (await svc.fetch(home)).review;
+  check('9: from the place it is from, it is the version that is here', r.same === true && !r.moves, r);
+  svc.cancel(r.token);
+  r = (await svc.fetch(shop)).review;
+  check('9: from another place, the review says that its updates move, and that nothing else changes', r.moves === true && !r.same && !r.replaces.other && r.sets.every((x) => x.agreed) && !r.settings.some((x) => x.isNew) && /This version is installed, from .*here\. Its updates would come from .*shop · moving from now on/.test(reviewText(r)), [r, reviewText(r)]);
+  await svc.install(r.token);
+  const rec = readRecords(plugins).moving;
+  check('9: … and so it is: the values, the yeses and your files stay', mv().source === `${shop} · moving` && same(rec.options, whole.options) && same(rec.agreed, whole.agreed) && rec.installedAt === whole.installedAt && text(path.join(plugins, 'moving', 'note.md')) === 'mine\n' && mv().version === '1.0.0', [rec, mv()]);
+  write(path.join(shop, 'moving/.claude-plugin/plugin.json'), { name: 'moving', version: '1.1.0', ...FIELDS });
+  r = await svc.check('moving');
+  await svc.install(r.token);
+  check('9: … and the next version comes from there, with them', r.version === '1.1.0' && mv().version === '1.1.0' && same(readRecords(plugins).moving.options, whole.options), readRecords(plugins).moving);
+  const [asked, went] = [silo('plugin', 'install', shop, '--pick', 'moving'), silo('plugin', 'install', path.join(shop, 'moving'))];
+  check('9: silo plugin install: the same is the same, and a new address waits for a yes', asked.code === 0 && /is installed, and this is the same version/.test(asked.out) && went.code === 1 && /nothing was changed\. Add --yes to take it from there/.test(went.err) && mv().source === `${shop} · moving`, [asked, went]);
+  const yes9 = silo('plugin', 'install', path.join(shop, 'moving'), '--yes');
+  check('9: … and says where it was from and where it is from now', yes9.code === 0 && yes9.out.includes('moving comes from ~/shop/moving now, not from ~/shop · moving any more. The version is the same.') && mv().source === path.join(shop, 'moving') && same(readRecords(plugins).moving.options, whole.options), yes9);
+  // What is given with the command is in the review that it prints
+  tree(path.join(tmp, 'asks'), { '.claude-plugin/plugin.json': { name: 'asks', version: '1.0.0', ...FIELDS } });
+  process.env.MY_T = 'SECRET-U';
+  const gives = silo('plugin', 'install', path.join(tmp, 'asks'), '--yes', '--set', 'region=EU-1', '--set-env', 'token=MY_T');
+  check('10: the review shows a value given with --set, and that a secret is there', gives.code === 0 && /region +EU-1 +Region/.test(gives.out) && /token +\(given\) +Token/.test(gives.out) && !/needed/.test(gives.out) && !/SECRET-U/.test(gives.out), gives);
+  await svc.remove('asks');
+  // Another one of that name is another plugin: nothing goes to it
+  const stranger = tree(path.join(tmp, 'stranger'), { '.claude-plugin/plugin.json': { name: 'moving', version: '1.2.0', ...FIELDS } });
+  r = (await svc.fetch(stranger)).review;
+  check('9: another version from elsewhere is another plugin, and gets none of it: that is said', !r.moves && r.replaces.other === true && r.settings.every((x) => !x.set && x.value === undefined) && /somewhere else, so it does not get what you filled in/.test(reviewText(r)), [r.settings, reviewText(r)]);
+  svc.cancel(r.token);
+  await svc.remove('moving');
+
+  // ---------- 8. An update that changed a file of yours too ----------
+  // (seen once in a review, and then nowhere: yours is used, and what its makers put right is not)
+  version(1, { 'flows/claim.md': 'a\nb\nc\n', 'INSTRUCTIONS.md': 'Be brief.\n', 'extra.md': 'x\n', 'logo.bin': 'a\0b' });
+  await svc.install((await svc.fetch(from)).review.token);
+  write(at('flows/claim.md'), 'a\nMINE\nc\n');
+  write(mine('INSTRUCTIONS.md'), 'Be kind.\n');
+  write(mine('extra.md'), 'mine\n');
+  write(mine('logo.bin'), 'm\0');
+  const upTo = async (n, files) => (version(n, files), svc.install((await svc.check('kit')).token));
+  const moved = () => info().local?.moved?.map((m) => `${m.file} ${m.theirs} ${m.version}${m.seen ? ' seen' : ''}`).sort();
+  check('8: your files over a plugin are marked by nothing at first', moved() === undefined && info().local.files.length === 3, info().local);
+  await upTo(2, { 'skills/a/SKILL.md': md('a', 'theirs, other') });
+  check('8: … nor by an update that leaves theirs as it was', moved() === undefined && info().local.files.length === 4, info().local);
+  fs.rmSync(path.join(from, 'extra.md'));
+  await upTo(3, { 'flows/claim.md': 'a\nb\nc\nd\n', 'logo.bin': 'a\0c' });
+  check('8: one that changed them, or took them out, marks them with its version', same(moved(), ['extra.md gone 3.0.0', 'flows/claim.md changed 3.0.0', 'logo.bin changed 3.0.0']), moved());
+  await upTo(4, { 'new.md': 'x' });
+  check('8: … and they stay marked when the next leaves them alone', moved()?.length === 3 && moved()[1].endsWith('3.0.0'), moved());
+  await upTo(5, { 'flows/claim.md': 'a\nb\nc\nd\ne\n' });
+  let cli = silo('plugin', 'list');
+  check('8: silo plugin list says so under it, and how to see it', /5\.0\.0 changed these too: flows\/claim\.md \(silo plugin diff kit\)/.test(cli.out) && /3\.0\.0 changed these too: extra\.md, logo\.bin/.test(cli.out), cli);
+  const seenAll = await svc.difference('kit', 'flows/claim.md');
+  check('8: both changes, against what theirs was before the first of the updates', same(seenAll, { file: 'flows/claim.md', kept: true, theirs: 'changed', yours: '@@ line 1 @@\n a\n-b\n+MINE\n c', diff: '@@ line 1 @@\n a\n b\n c\n+d\n+e' }), seenAll);
+  check('8: … and once you looked it is marked no longer, but still there to look at', same(moved(), ['extra.md gone 3.0.0', 'flows/claim.md changed 5.0.0 seen', 'logo.bin changed 3.0.0']) && !!(await svc.difference('kit', 'flows/claim.md')).diff, moved());
+  check('8: one that is no text, and one that is gone, say what can be said', same(await svc.difference('kit', 'logo.bin'), { file: 'logo.bin', kept: true, theirs: 'changed' }) && (await svc.difference('kit', 'extra.md')).theirs === 'gone' && /no file "nothing.md"/.test(await fails(svc.difference('kit', 'nothing.md'))));
+  await upTo(6, { 'flows/claim.md': 'a\nb\nc\nd\nE\n' });
+  const next = await svc.difference('kit', 'flows/claim.md');
+  check('8: the next update that changes it marks it again, with what is new since you looked', next.diff === '@@ line 2 @@\n b\n c\n d\n-e\n+E', next);
+  await svc.rollback('kit');
+  check('8: with the version before back, it is as you looked at it', !moved()?.some((m) => m.startsWith('flows/claim.md')), moved());
+  await upTo(7, { 'flows/claim.md': 'a\nb\nc\nd\nF\n' });
+  cli = silo('plugin', 'diff', 'kit', 'flows/claim.md');
+  check('8: silo plugin diff shows both changes, which is a look at them', cli.code === 0 && /yours stands over the plugin's; 7\.0\.0 changed it too/.test(cli.out) && /\+MINE[\s\S]*7\.0\.0's:[\s\S]*\+F/.test(cli.out) && !/changed (these|this one) too: flows/.test(silo('plugin', 'list').out), cli);
+  cli = silo('plugin', 'diff', 'kit', '--take', 'flows/claim.md');
+  check('8: … and --take puts the plugin\'s in the place of yours', cli.code === 0 && /the plugin's own again/.test(cli.out) && !/logo\.bin/.test(cli.out), cli);
+  check('8: the plugin\'s own taken: it is in place, yours is beside the plugin, and nothing is marked', text(at('flows/claim.md')) === 'a\nb\nc\nd\nF\n' && !fs.existsSync(mine('flows/claim.md')) && text(path.join(info().kept, 'flows/claim.md')) === 'a\nMINE\nc\n' && !moved()?.some((m) => m.startsWith('flows')), [moved(), info().kept]);
+  fs.rmSync(mine('extra.md'));
+  svc.list();
+  check('8: yours taken out by hand is marked no longer', same(moved(), ['logo.bin changed 3.0.0 seen']), moved());
+  write(at('INSTRUCTIONS.md'), 'Be kind.\n');
+  version(8, { 'INSTRUCTIONS.md': 'Be brief.\nSend nothing.\n' });
+  await svc.install((await svc.check('kit')).token, {}, { take: { kit: ['INSTRUCTIONS.md'] } });
+  check('8: theirs taken in the update itself: nothing to mark', !moved()?.some((m) => m.startsWith('INSTRUCTIONS')), moved());
+  await svc.remove('kit');
+  version(9, { 'logo.bin': 'a\0d' });
+  await svc.install((await svc.fetch(from)).review.token);
+  write(mine('logo.bin'), 'm\0');
+  check('8: nothing of it outlives the plugin', moved() === undefined, moved());
+  await svc.remove('kit');
 
   // A record written by an older version of the app reads as it did
   writeRecords({ x: { source: '/x', hash: 'h', installedAt: 1, updatedAt: 1, enabled: true } });

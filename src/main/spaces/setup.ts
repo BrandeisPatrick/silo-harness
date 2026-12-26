@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import type { SpaceInfo, SpaceShown } from '../../shared/spaces';
 import type { App } from '../app';
 import { cleanSpaceOutput } from '../tools';
-import { createSpace, findSpace, listSpaces, outerConfigDir, SPACE_COLOURS, spaceName, spacesDir, tempDir } from '../platform';
+import { createSpace, findSpace, listSpaces, noteWorkedIn, outerConfigDir, SPACE_COLOURS, spaceName, spacesDir, tempDir } from '../platform';
 import { openWindow } from './open';
 import { sendRemoved } from './remove';
 
@@ -107,6 +107,8 @@ export function setupSpaces(app: App, setMenu: (file: MenuItemConstructorOptions
   });
   // In the temp folder the system clears out what is old; a space keeps such files in a folder of its own
   if (here) void cleanSpaceOutput(tempDir());
+  // (the sessions from before a space wrote down where it works)
+  if (here) noteWorkedIn(app.store.all().filter((s) => s.messages.length > 0).flatMap((s) => [...(s.cwd ? [s.cwd] : []), ...(s.folders ?? [])]));
 
   const off = [
     app.rpc.handle('spaces.list', () => {

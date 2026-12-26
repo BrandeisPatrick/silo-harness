@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
 import { tilde } from '../platform';
-import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, pluginData, PluginError, type PluginFiles, readInstalledFiles, versionDir, versionsDir } from '../workspace';
+import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, looksLikePlugin, madeAnew, movedPath, pluginData, PluginError, type PluginFiles, readInstalledFiles, readPackage, versionDir, versionsDir } from '../workspace';
 import { plain } from './plain';
 import { textDiff } from './text-diff';
 
@@ -64,16 +64,23 @@ export async function read(root: string, known?: PluginFiles): Promise<{ files: 
 }
 
 export function forgetFiles(dir: string, name: string): void {
-  fs.rmSync(installedFilesPath(dir, name), { force: true });
+  for (const file of [installedFilesPath(dir, name), movedPath(dir, name)]) fs.rmSync(file, { force: true });
 }
 
 /** All that is kept of a plugin goes under another name, where nothing else is (`Setup` and `setup` are one folder on a Mac) */
 export function renameFiles(dir: string, from: string, to: string): void {
-  const places = (name: string) => [path.join(dir, name), localLayer(dir, name), versionsDir(dir, name), installedFilesPath(dir, name), pluginData(name, dir)];
+  const places = (name: string) => [path.join(dir, name), localLayer(dir, name), versionsDir(dir, name), installedFilesPath(dir, name), movedPath(dir, name), pluginData(name, dir)];
   const id = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.ino;
   const [old, next] = [places(from), places(to)];
   if (id(next[0]) !== undefined && id(next[0]) !== id(old[0])) throw new PluginError(`${next[0]} is in the way.`);
   for (const [i, at] of old.entries()) if (id(at) !== undefined && (id(next[i]) === undefined || id(next[i]) === id(at))) fs.renameSync(at, next[i]);
+}
+
+/** What a folder with a plugin's name is that there is no record of */
+export function inTheWay(root: string): string {
+  const count = fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
+  const pkg = looksLikePlugin(root) ? readPackage(root, { fallback: path.basename(root) }) : null;
+  return `${tilde(root)} is in the way. Silo has no record of that folder: ${[pkg && plain([pkg.name, pkg.version].filter(Boolean).join(' ')), `${count} file${count === 1 ? '' : 's'}`].filter(Boolean).join(', ')}.`;
 }
 
 /** The files of the plugin's folder that are not as they were installed, or null when that cannot be told */
@@ -185,10 +192,10 @@ export function editsText(e: Edits, place: string): string {
 const MAX_TEXT = 512 * 1024;
 /** Lines of difference in one review, and of one file */
 const MAX_LINES = 4000;
-const MAX_FILE_LINES = 400;
+export const MAX_FILE_LINES = 400;
 
 /** A file's text; undefined when there is none, null when it is no text to show */
-function textAt(root: string, file: string): string | null | undefined {
+export function textAt(root: string, file: string): string | null | undefined {
   const at = path.join(root, file);
   const st = fs.lstatSync(at, { throwIfNoEntry: false });
   if (!st) return undefined;

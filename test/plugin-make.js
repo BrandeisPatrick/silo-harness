@@ -38,7 +38,7 @@ check('1: what JSON.parse takes, it takes', ['{"a":[],"b":{},"c":-1.5e3,"d":"\\u
 
 // ---------- 2. A new one ----------
 let s = silo('new', 'acme-setup');
-check('2: silo plugin new writes a folder, and says what to do next', s.code === 0 && /silo plugin check acme-setup/.test(s.out) && ['.claude-plugin/plugin.json', 'settings.json', 'INSTRUCTIONS.md', 'README.md'].every((f) => fs.existsSync(path.join(tmp, 'acme-setup', f))), s);
+check('2: silo plugin new writes a folder, and says what to do next', s.code === 0 && /silo plugin check acme-setup/.test(s.out) && ['skills/', 'flows/', 'cases/'].every((f) => fs.readFileSync(path.join(tmp, 'acme-setup/README.md'), 'utf8').includes(`\`${f}\``)) && ['.claude-plugin/plugin.json', 'settings.json', 'INSTRUCTIONS.md', 'README.md'].every((f) => fs.existsSync(path.join(tmp, 'acme-setup', f))), s);
 s = silo('check', './acme-setup');
 check('2: … with nothing wrong in it', s.code === 0 && s.out === 'acme-setup 0.1.0 would install: 1 skill, 1 setting, instructions.\n', s);
 s = silo('install', './acme-setup', '--yes');

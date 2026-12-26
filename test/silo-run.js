@@ -90,7 +90,7 @@ const json = (r) => {
   requests();
   let j = json(r);
   check('--json: one object, and nothing on standard error', j.ok === true && j.result === 'Done what I could.' && j.reason === 'done' && r.err === '', r);
-  check('… with what was refused, once each, and the rules that would allow it', same(j.refused, [{ tool: 'edit_file', action: 'edit sum.js', allow: ['Edit'] }, { tool: 'bash', action: 'touch out/a.txt 2>&1 | tail -5', allow: ['Bash(touch out/a.txt:*)'] }]) && same(j.changed, []), j.refused);
+  check('… with what was refused, once each, and the rules that would allow it', same(j.refused, [{ tool: 'edit_file', action: 'edit sum.js', by: 'nobody', allow: ['Edit'] }, { tool: 'bash', action: 'touch out/a.txt 2>&1 | tail -5', by: 'nobody', allow: ['Bash(touch out/a.txt:*)'] }]) && same(j.changed, []), j.refused);
   check('… and the numbers', j.toolCalls === 2 && j.modelCalls === 3 && j.tokens.input > 0 && j.seconds > 0 && j.folder === cwd && j.provider === 'Acme' && j.model === 'mock-model' && j.mode === 'ask', j);
   reply(...fix());
   r = await run(['--json', '--allow', j.refused[0].allow[0], `--allow=${j.refused[1].allow[0]}`, 'fix it']);
@@ -352,7 +352,7 @@ const json = (r) => {
   r = await run(['--json', '--mode', 'acceptEdits', '--check', 'sh check.sh', 'make three.txt']);
   again = json(r);
   requests();
-  check('… one that needs a yes is refused, and the run says which rule it lacks', r.code === 1 && again.reason === 'goal' && again.error === 'The goal was not met. Its check (sh check.sh) needs a yes, and nobody is here to give it. Allow it with the rule Bash(sh check.sh:*).' && same(again.refused, [{ tool: 'bash', action: 'sh check.sh', allow: ['Bash(sh check.sh:*)'] }]), again);
+  check('… one that needs a yes is refused, and the run says which rule it lacks', r.code === 1 && again.reason === 'goal' && again.error === 'The goal was not met. Its check (sh check.sh) needs a yes, and nobody is here to give it. Allow it with the rule Bash(sh check.sh:*).' && same(again.refused, [{ tool: 'bash', action: 'sh check.sh', by: 'nobody', allow: ['Bash(sh check.sh:*)'] }]), again);
   check('… without --goal, that it passes is the goal', same(again.goal, { condition: 'sh check.sh ends without an error', check: 'sh check.sh', met: false, checks: 0 }), again.goal);
   reply(...three());
   r = await run(['--mode', 'acceptEdits', '--check', 'sh check.sh', '--allow', again.refused[0]?.allow[0] ?? 'x']);

@@ -26,6 +26,7 @@ export { asRefusal, refusalIn } from './refusal';
 export { hideKnown, remember, scrub } from './secrets';
 export { shellWord, siloCommand } from './silo-command';
 export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, noteSettingsEnv, otherSpaceFolders, otherSpaces, otherSpaceTest, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, settingsEnv, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
+export { closedFolders, noteWorkedIn, othersFolders, spacesOf, workedIn, worksHere } from './space-folders';
 export { noteRunning, runningIn } from './space-running';
 export { type AllowedSite, isThisMac, parseSite, siteFor, sitesOf } from './sites';
 export { appClosed, CLOSED_ON, notAnswered, notRun, stoppedBy, wasNotRun } from './stopped';

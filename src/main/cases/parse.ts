@@ -10,7 +10,7 @@ import { didYouMean, type FmValue, isRecord, parseFrontmatter } from '../platfor
 import { answerTool } from '../tools';
 
 /** The settings as people write them; the reader knows them with a dash for each space */
-const KEYS = ['flow', 'agent', 'files', 'answers', 'tries', 'critical', 'standins', 'schema', 'expect', 'contains', 'not contains', 'never', 'command', 'max cost', 'max time', 'judge', 'from'];
+const KEYS = ['flow', 'agent', 'files', 'answers', 'sign', 'tries', 'critical', 'standins', 'schema', 'expect', 'contains', 'not contains', 'never', 'command', 'max cost', 'max time', 'judge', 'from'];
 /** Those that say what a good answer has */
 export const GRADERS = ['expect', 'contains', 'not contains', 'never', 'command', 'max cost', 'max time', 'judge'];
 /** A name and a value on each line under them */
@@ -255,6 +255,11 @@ export function parseCase(raw: string, from: CaseSource): CaseInfo {
     const said = asText(v);
     if (said) c.answers[name] = said;
     else bad(top.lineOf('answers', name), `answers: "${name}" says nothing.`);
+  }
+  if (has('sign')) {
+    if (!c.flow) bad(top.lineOf('sign'), 'sign: only a flow has a step that a person signs.');
+    else if (String(data.sign).trim().toLowerCase() === 'approve') c.sign = 'approve';
+    else bad(top.lineOf('sign'), 'sign: write approve, or take the line out: a case ends where a person signs.');
   }
   if (has('answers') && !c.flow) bad(top.lineOf('answers'), 'answers: only a flow asks. Say it in the text, or name the flow.');
   for (const [name, v] of map('standins', 'mcp__policy__pay: ok.json')) {

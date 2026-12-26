@@ -82,6 +82,13 @@
 
 ### Improved
 
+- **Small things on the command line.** `silo space list` shows which version of a plugin each space runs, `silo config get limits` prints the block, the review of `silo plugin install --set` shows the values you gave, and the README of `silo plugin new` names `cases/`.
+- **What an update ends is said.** Where a new version asks for another value than the one you had agreed to, its card says what holds until you agree again ([details](docs/plugins.md#what-needs-your-yes)).
+- **A file you changed that an update changed too stays marked.** The plugin's row and `silo plugin list` say so until you look at both changes, on its page or with `silo plugin diff`, or take the plugin's own ([details](docs/plugins.md#updating-turning-off-removing)).
+- **What a space holds of flows.** `silo space show` and `silo space remove` count its runs of flows, those that wait for a signature and those that were signed, and so does the receipt; `silo flow list` names every run, and `silo flow record --all <folder>` writes the record of each ([details](docs/spaces.md#removing-one)).
+- **`silo plugin check` and a kit's cases.** A case is held against the kit's own flows and agents, as `silo cases` does it: a renamed step, an answer nobody asks for or a flow that is not there is found before a customer has the kit ([details](docs/cases.md#the-file)).
+- **Cases of a flow that somebody signs.** A case that ends at the signature says so, with the steps that were not tried; `sign: approve` in it goes on past every signature, in its copy ([details](docs/cases.md#where-a-person-signs)).
+- **Whose flow runs.** A flow, agent or skill of yours with the name of a plugin's is named on the plugin's row, in `silo plugin list` and in the first line of a run; `claims-kit:claim` starts the plugin's own ([details](docs/flows.md#where-the-files-are)).
 - **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
 - **What an agent hears of its flow** is one quiet line in the chat, "Flow claim · 1042 waits for you: Sign", whose name shows the run, not a bubble with the text written for the agent ([details](docs/flows.md#how-it-runs)).
 - **New flow** opens the flow it made and says where the file is.
@@ -111,6 +118,13 @@
 
 ### Fixed
 
+- **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
+- **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
+- **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).
+- **`refused` of `silo run --json` has everything that was refused,** with by whom and why: a deny rule, your organisation and its list of websites, a hook, Plan mode, a flow's step. It had only what nobody was there to allow, and the text called the others failed, or ok ([details](docs/reference.md#silo-run)).
+- **Why a try did not run** is on the page of `silo cases --report` too when a part of the case had held by then ([details](docs/cases.md#the-command)).
+- **What a group came to, in a case.** `expect: Second look: approved` counts where steps run side by side, as it does in the flow, and one of them can be named; so does a command that nobody waits for a verdict of ([details](docs/cases.md#the-file)).
+- **The plugin's name.** Settings → Flows said "Comes with the plugin claim", which is the flow's name; it names the plugin now.
 - **A question about a whole group.** When steps side by side are stuck, or do not approve, what you decide stands in their box, not in one of them ([details](docs/reference.md#flow-tab)).
 - **Forms in Settings keep your text.** An agent, a skill, a flow, a hook or an instructions file you are writing is there again after a reload or a quit; Escape asks before it goes, and dragging a selection past the edge no longer closes Settings.
 - **The right project.** A form left open for one project is saved there, or refused with its name, when another project is on screen by then ([details](docs/agents.md#settings--agents)).
@@ -172,6 +186,7 @@
 
 ### Security
 
+- **A removed space leaves no key in the Trash.** `silo space remove` takes the keys that were in the space's settings files out of them before its folder goes there, as it said it did, and the receipt names them ([details](docs/spaces.md#removing-one)).
 - **Adding a hook approves only that hook.** When a pull brought another one a moment before, the project's file asks to be reviewed again. A project's `settings.json` that links outside the project is not written ([details](docs/configure.md#trusting-a-projects-file)).
 - **A link out of the project asks.** A repository can bring a link that leads to a folder elsewhere on your Mac. An edit or a redirect through it ran without a question in Accept edits, or where a rule covered the command; it is now judged by where it lands, and the card says where that is.
 - **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
@@ -185,6 +200,8 @@
 - **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too, and so are git's own settings and hooks and files it was told not to look at: what matters most first, a build's output as a number, and all of it by name with Show all. What cannot be looked at is named beside the signature, and a log that a program keeps writing can be left out by its name ([details](docs/flows.md#signatures)).
 - **A person signs.** `silo run --approve` and `--send-back` refuse in a command an agent runs; every such command can tell by `SILO_AGENT_SESSION` ([details](docs/flows.md#signatures)).
 - **One customer's files from another's space.** A command that gets there by a variable, by taking a folder above whole or through `silo` itself now asks as one that names the folder does ([details](docs/spaces.md#what-is-apart)).
+- **A flow beside a signed one.** Where your organisation requires a plugin as it was signed, its flows run by their names, with their own agents: a file of the same name no longer takes the signature out of `silo run --flow` ([details](docs/enterprise.md#plugins-we-signed)).
+- **One customer's project from another's space.** A folder a space has worked in is that customer's: in another space, and outside all of them, reading, searching or writing there asks first, and `silo run` refuses it ([details](docs/spaces.md#what-is-apart)).
 - **More ways into another space ask.** `env -C <folder>`, a character class in a name (`[[:alpha:]]paces`) and git told to work there got past the card in Auto and Plan mode, and to files with keys as well. So did what a program is given to read: `xargs cat <<< <path>`, `bash <<< "…"`, `echo "…" | sh` ([details](docs/spaces.md#what-is-apart)).
 - **A customer's key stays in its space.** A key in the `env` block of one space's settings no longer goes along when `silo` is started from there for another space ([details](docs/spaces.md#what-is-apart)).
 - **An organisation's audit log outlives a space.** `silo space remove` moves the space's log beside your own before anything is deleted, and `silo audit --removed <name>` prints it; the receipt says where it is ([details](docs/spaces.md#removing-one)).

@@ -198,6 +198,13 @@ export function findAgent(agents: AgentFile[], name: string): AgentFile | undefi
   return by(key) ?? by(bare) ?? onlyPluginOne(agents, bare);
 }
 
+/** Whose this one is, where plugins have an agent of that name too: "yours, instead of the one of claims-kit"; '' where none has */
+export function insteadOf(agents: AgentFile[], { name, source }: AgentFile): string {
+  if (source !== 'user' && source !== 'project') return '';
+  const from = agents.filter((a) => a.source === 'plugin' && a.name.slice(a.name.indexOf(':') + 1).toLowerCase() === name.toLowerCase()).map((a) => a.name.slice(0, a.name.indexOf(':')));
+  return from.length ? `${source === 'user' ? 'yours' : "this project's"}, instead of the one of ${from.join(' and of ')}` : '';
+}
+
 /** What the window gets of an agent */
 export function agentInfo(a: AgentFile): AgentInfo {
   const { name, description, path: file, source, model, mode, tools, disallowedTools, problems } = a;

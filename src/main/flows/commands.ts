@@ -5,7 +5,7 @@ import type { CommandResult } from '../../shared/types';
 import type { Command } from '../app';
 import { titleOf } from './about';
 import { problemLines, runLine } from './describe';
-import { cameWith, type FlowFile } from './files';
+import { bareName, cameWith, type FlowFile } from './files';
 import { mayStart } from './parse';
 import type { Flows } from './service';
 
@@ -32,7 +32,7 @@ export function flowCommand(flows: Flows): Command {
     if (!all.length && !runs.length) return { notice: 'No flows here yet. A flow is a Markdown file in .silo-harness/flows/ of the project. Ask the agent to write one, or see docs/flows.md.' };
     const row = ({ info }: FlowFile): string => {
       const bad = info.problems.filter((p) => !p.warning);
-      return `- **${info.name}**: ${info.description || 'no description'}${info.asks.length ? ` Asks for: ${info.asks.map((a) => a.name).join(', ')}.` : ''}${info.source === 'project' ? '' : info.source === 'user' ? ' (yours)' : ' (from a plugin)'}${bad.length ? `\n  - Cannot start. ${problemLines({ ...info, problems: bad.slice(0, 3) }).join('\n  - ')}` : ''}`;
+      return `- **${info.name}**: ${info.description || 'no description'}${info.asks.length ? ` Asks for: ${info.asks.map((a) => a.name).join(', ')}.` : ''}${info.instead ? ` (${info.instead})` : info.source === 'project' ? '' : info.source === 'user' ? ' (yours)' : ` (from the plugin ${info.plugin})`}${bad.length ? `\n  - Cannot start. ${problemLines({ ...info, problems: bad.slice(0, 3) }).join('\n  - ')}` : ''}`;
     };
     return { card: [...(all.length ? ['**Flows**', '', ...all.map(row)] : []), ...(runs.length ? ['', '**Runs**', '', ...runs.map((r) => `- ${runLine(r)}`)] : []), '', '`/flow <name>` starts one, `/flow pause` pauses a run, `/flow end` ends it.'].join('\n').trim() };
   };
@@ -50,12 +50,12 @@ export function flowCommand(flows: Flows): Command {
     if (rest && !one) return { error: `"${rest}" answers nothing here. ${f.info.asks.length ? `Write ${f.info.asks.map((a) => `${a.name}=…`).join(' ')}.` : `"${f.info.name}" asks for nothing.`}` };
     if (rest && one) answers[one.name] = rest;
     const r = await flows.start({ sessionId, cwd, name: f.info.name, answers, ...(agreed ? { agreed } : {}) });
-    if (r.ok) return { notice: `Started the flow "${f.info.name}". ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}${r.unheld ? `${r.unheld} ` : ''}It goes on by itself, and asks when it needs you.` };
+    if (r.ok) return { notice: `Started the flow "${f.info.name}"${f.info.instead ? ` (${f.info.instead})` : ''}. ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}${r.unheld ? `${r.unheld} ` : ''}It goes on by itself, and asks when it needs you.` };
     if (r.asks) return { notice: r.asks.map((a) => `${a.question}${a.example ? ` (${a.example})` : ''}`).join('\n'), insert: `/flow ${f.info.name}${typed(answers)} ${r.asks[0].name}=` };
     if (!r.consent) return { error: r.error };
     // The user reads what it runs, and agrees by sending the line that is put into the composer
     return {
-      card: [`**"${f.info.name}" came with ${cameWith(f)}. This is what it runs:**`, '', ...r.consent.runs.map((l) => `- ${l.trim().replace(/^- /, '')}`), '', `The file: \`${f.info.file}\`. To agree, send the line that is in the message box now. You are asked again when the file changes.`].join('\n'),
+      card: [`**"${f.info.name}" ${cameWith(f)}. This is what it runs:**`, '', ...r.consent.runs.map((l) => `- ${l.trim().replace(/^- /, '')}`), '', `The file: \`${f.info.file}\`. To agree, send the line that is in the message box now. You are asked again when the file changes.`].join('\n'),
       insert: `/flow ${f.info.name}${typed(answers)} agreed:${r.consent.hash.slice(0, 16)}`,
     };
   }
@@ -63,7 +63,7 @@ export function flowCommand(flows: Flows): Command {
   /** `end`: for good; else what is at work stops, to go on later */
   function stop(which: string, end: boolean): CommandResult {
     const going = flows.runs.list().filter((r) => (end ? r.state !== 'done' && r.state !== 'stopped' : r.state === 'running'));
-    const hits = which ? going.filter((r) => r.id === which || r.name.toLowerCase() === which.toLowerCase()) : going;
+    const hits = which ? going.filter((r) => r.id === which || [r.name, bareName(r.name)].some((n) => n.toLowerCase() === which.toLowerCase())) : going;
     if (!hits.length) return { notice: which ? `No run of "${which}" is ${end ? 'going' : 'at work'}.` : end ? 'No flow is running.' : 'No flow is at work.' };
     if (hits.length > 1) return { card: ['Which one?', '', ...hits.map((r) => `- ${runLine(r)}`), '', `\`/flow ${end ? 'end' : 'pause'} ${hits[0].id}\` ${end ? 'ends' : 'pauses'} the first.`].join('\n') };
     if (!end) {

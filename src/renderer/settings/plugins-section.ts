@@ -2,8 +2,8 @@
 // with a switch and what it brings, or what it still needs of you. One opens to its parts, its settings, a look for a newer
 // version, and Remove.
 
-import type { PluginCatalog, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
-import { h } from '../dom.js';
+import type { PluginCatalog, PluginEdit, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
+import { dirname, h } from '../dom.js';
 import { tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
@@ -11,7 +11,7 @@ import { formField, formPanel } from './form.js';
 import { pluginRowId, waitsFor } from './model.js';
 import { aside, folds, type PartForm, partsPage, type Part } from './parts-page.js';
 import { settingRows } from './plugin-fields.js';
-import { changesBlock, mineBlock, setsBlocks, setsCount, toldBlock } from './plugin-sets.js';
+import { changesBlock, mineBlock, movedBlock, setsBlocks, setsCount, toldBlock } from './plugin-sets.js';
 import { actions, busy, button, chip, disclosure, iconButton, labelControls, lockButton, newChip, note, offNote, row, switchControl, textControl, type Row } from './ui.js';
 
 /** What runs comes first: that is what the user agrees to */
@@ -234,6 +234,13 @@ export function pluginsSection(ctx: Ctx): Section {
 
   // ---------- One plugin, before it is installed ----------
 
+  /** What becomes of the one that is installed */
+  function takesPlace(r: PluginReview, was: NonNullable<PluginReview['replaces']>): string {
+    if (r.moves) return `This version is installed, from ${was.source}. Its updates would come from ${r.source} from now on. What you filled in and agreed to stays.`;
+    if (was.other) return `A plugin ${r.name} from ${was.source} is installed. This one takes its place. It is from somewhere else, so it does not get what you filled in and agreed to there.`;
+    return `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.`;
+  }
+
   function reviewCard(r: PluginReview, back?: () => void): HTMLElement {
     const runs = [r, ...r.brings].some((x) => x.parts.some((p) => p.kind === 'hook' || p.kind === 'server'));
     const values: Record<string, unknown> = {};
@@ -241,15 +248,16 @@ export function pluginsSection(ctx: Ctx): Section {
     const asked = askedOf(r, answers);
     const bad = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
     const go = button(
-      r.replaces ? (r.replaces.source === r.source ? 'Update' : 'Replace') : 'Install',
+      r.moves ? 'Change the source' : r.replaces ? (r.replaces.other ? 'Replace' : 'Update') : 'Install',
       (b) =>
         void busy(b, async () => {
           try {
             const list = await ctx.call('plugins.install', r.token, values, { ...answers, over: [r, ...r.brings].filter((x) => x.inWay).map((x) => x.name) });
             // Its details say where your files went
             for (const x of [r, ...r.brings]) if (x.edited || x.mine?.length) open.add(x.name);
-            const same = was?.source === r.source;
-            done = { name: r.name, text: `${[same ? 'Updated' : 'Installed', same && r.version ? 'to' : '', r.version, was && !same ? 'in its place' : ''].filter(Boolean).join(' ')}.`, back: !!was };
+            const same = was && !was.other;
+            if (r.moves) done = { name: r.name, text: `It comes from ${r.source} now. The version is the same.`, back: false };
+            else done = { name: r.name, text: `${[same ? 'Updated' : 'Installed', same && r.version ? 'to' : '', r.version, was && !same ? 'in its place' : ''].filter(Boolean).join(' ')}.`, back: !!was };
             render(list);
             token = '';
             drop();
@@ -268,7 +276,7 @@ export function pluginsSection(ctx: Ctx): Section {
       { class: 'sp-form sp-plug-review', role: 'group', 'aria-label': `What ${r.title} brings`, tabindex: '-1' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r, 'not signed'))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
-      was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      was ? note(takesPlace(r, was)) : null,
       ...inWayNote(r),
       ...asked.mine,
       r.edited ? h('div', { class: 'sp-plug-about' }, r.edited) : null,
@@ -342,6 +350,9 @@ export function pluginsSection(ctx: Ctx): Section {
 
   let plugins: PluginInfo[] = [];
   const open = new Set<string>();
+  /** Of files both changed: which are open, by plugin, and both changes as they were got */
+  const bothOpen: Record<string, Set<string>> = {};
+  const both = new Map<string, PluginEdit>();
   let fieldRows: { name: string; key: string; row: Row }[] = [];
   const fieldOf = (name: string, key: string) => fieldRows.find((f) => f.name === name && f.key === key)?.row;
   const rowOf = (name: string) => page.part(name)?.row;
@@ -456,6 +467,27 @@ export function pluginsSection(ctx: Ctx): Section {
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
       ...(p.local && !p.unused ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.instead ?? []).map((i) => {
+        const whose = i.whose === 'user' ? 'yours' : 'project';
+        const mine = i.whose === 'user' ? `Your ${i.kind}` : `The project's ${i.kind}`;
+        const says = i.behind ? `Its ${i.kind} ${i.name} goes before ${i.whose === 'user' ? 'yours' : "the project's"}, as your organisation requires it. The other one is ${whose}:${i.name}.` : `${mine} ${i.name} is used instead of its own${i.kind === 'case' ? '' : `, which is ${p.name}:${i.name}`}.`;
+        return h('div', { class: 'sp-plug-kept' }, h('span', {}, says), revealButton(dirname(i.file).replace(/\/$/, ''), `Reveal ${i.whose === 'user' ? 'your' : "the project's"} ${i.kind} ${i.name}`));
+      }),
+      ...movedBlock(
+        p,
+        (bothOpen[p.name] ??= new Set()),
+        async (m) => {
+          const key = [p.name, p.hash, m.file, m.version].join('\n');
+          if (!both.has(key) || !m.seen) both.set(
+              key,
+              await ctx.call('plugins.difference', p.name, m.file).catch((err: unknown) => {
+                throw new Error(ctx.cleanError(err));
+              }),
+            );
+          return both.get(key)!;
+        },
+        (m, b) => void busy(b, async () => ctx.call('plugins.useOwn', p.name, m.file).then(render, (err) => r.problem(ctx.cleanError(err)))),
+      ),
       ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files of yours an update replaced: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
       ...sets,
@@ -508,6 +540,11 @@ export function pluginsSection(ctx: Ctx): Section {
     // (there may be plugins, only which ones cannot be told)
     page.list.hidden = !!text && !plugins.length;
   }
+  // (a file of yours with the name of something in one)
+  page.follow(async () => {
+    const list = await ctx.call('plugins.list');
+    if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+  });
   onPush('plugins:changed', (list) => {
     if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
     void sayRecord();

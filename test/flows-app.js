@@ -24,14 +24,14 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   t.flow('bad', flow('bad', '## Do\n- gets: Dop\nDo {wek}.'), inProject);
   fs.writeFileSync(path.join(inProject, 'README.md'), '# How we use flows');
   const all = await list();
-  check('the flows of the project and the user, by name, those with mistakes too', same(all.map((f) => [f.name, f.source]), [['bad', 'project'], ['both', 'project'], ['mine', 'user']]), all.map((f) => [f.name, f.source]));
+  check('the flows of the project and the user, by name, those with mistakes too', same(all.map((f) => [f.name, f.source]), [['bad', 'project'], ['both', 'project'], ['yours:both', 'user'], ['mine', 'user']]), all.map((f) => [f.name, f.source]));
   check("the project's file comes before the user's of that name", all[1].steps[0].brief === "The project's.");
   check('mistakes come with their lines', all[0].problems.length === 2 && all[0].problems.every((p) => p.line > 1), all[0].problems);
   const pushes = () => t.pushes.filter((p) => p.channel === 'flows:changed').length;
   const before = pushes();
   t.flow('mine', flow('mine', '## Do\nDo it better.'));
   await waitFor(() => pushes() > before, 3000, 'flows:changed');
-  check('an edit is seen, and read at the next start', (await list())[2].steps[0].brief === 'Do it better.');
+  check('an edit is seen, and read at the next start', (await list())[3].steps[0].brief === 'Do it better.');
   check('one with mistakes does not start, and says the first', !(await t.rpc('flows.start', front, 'bad', {})).ok && (await t.rpc('flows.start', front, 'bad', {})).error.includes('Line '));
   check('an unknown name gets the nearest', (await t.rpc('flows.start', front, 'mien', {})).error.includes('Did you mean "mine"?'));
 
@@ -85,7 +85,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     const there = (await list()).find((f) => f.name === 'from-plugin');
     check("a plugin's flows/ folder is read", there?.source === 'plugin', (await list()).map((f) => [f.name, f.source]));
     const asks = await t.rpc('flows.start', front, 'from-plugin', {});
-    check('and its flow shows what it runs before its first start, like a project\'s', asks.consent && /came with a plugin/.test(asks.error), asks);
+    check('and its flow shows what it runs before its first start, like a project\'s', asks.consent && /came with the plugin pack/.test(asks.error), asks);
     const yes = await t.rpc('flows.start', front, 'from-plugin', {}, asks.consent.hash);
     await t.until(yes.runId, 'done');
     fs.rmSync(path.join(home, 'plugins'), { recursive: true });

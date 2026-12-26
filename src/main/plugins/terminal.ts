@@ -1,8 +1,9 @@
 // What the silo command prints of plugins: the installed ones, what a fetched one holds before it is installed, and
 // what a check found (bin/silo.js asks the questions). First what runs, in full, then what needs a yes, then the rest.
 
-import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
-import { tilde } from '../platform';
+import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginInstead, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import { isPermissionMode, modeWords } from '../permissions';
+import { siloCommand, tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
 
 const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], case: ['case', 'cases'], mod: ['mod', 'mods'] };
@@ -20,21 +21,30 @@ export function partsLine(p: Pick<PluginFacts, 'parts' | 'sets' | 'instructions'
 }
 
 /** A plugin's settings, a line each: the key, what it is set to, what it is */
-export function settingLines(settings: PluginSetting[]): string[] {
+export function settingLines(settings: PluginSetting[], given: Record<string, unknown> = {}): string[] {
   const wide = Math.max(0, ...settings.map((s) => s.key.length));
-  const shown = (s: PluginSetting) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  const shown = (s: PluginSetting) => {
+    const value = given[s.key] || s.value;
+    return (s.secret ? (given[s.key] ? '(given)' : s.set ? '(saved)' : '') : value === undefined ? '' : [value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
+  };
   const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
   return settings.flatMap((s) => [`  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}${mark(s)}`, ...(s.says ? [`  ${' '.repeat(wide)}  ${s.says}`] : [])]);
 }
 
 const indent = (text: string, by: number): string => text.split('\n').join(`\n${' '.repeat(by)}`);
 
+/** "Until you agree: Ask (you had agreed to Accept edits)" */
+function untilText(key: string, { holds, had }: NonNullable<PluginSet['until']>): string {
+  const word = (text: string): string => (/^(permissionMode|subagents\.mode)$/.test(key) && isPermissionMode(text) ? modeWords(text).name : text || 'not set');
+  return `Until you agree: ${word(holds).split('\n').join(', ')} (${had.includes('\n') ? 'what you had agreed to ends with this version' : `you had agreed to ${word(had)}`})`;
+}
+
 /** One value its settings.json sets: "maxTurns  90  (now 40)", and why it needs a yes */
 export function setText(s: PluginSet, wide = s.key.length): string {
   const by = wide + 4;
   const now = s.yours ? '(yours is used)' : s.before === undefined ? '' : `(now ${s.before ? s.before.split('\n').join(', ') : 'not set'})`;
   const many = s.after.includes('\n');
-  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ` (${s.by ? 'your organisation' : 'you'} said yes)` : ''}`] : [])].join(`\n${' '.repeat(by)}`);
+  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.until && !s.agreed ? [untilText(s.key, s.until)] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ` (${s.by ? 'your organisation' : 'you'} said yes)` : ''}`] : [])].join(`\n${' '.repeat(by)}`);
 }
 
 function setLines(sets: PluginSet[]): string[] {
@@ -54,13 +64,20 @@ export function editText(m: PluginEdit): string {
   return [`  ${m.file}  ${m.kept ? 'yours stands over the plugin\'s; ' : ''}${THEIRS[m.theirs]}`, ...(m.yours ? ['your change:', ...m.yours.split('\n')] : []), ...(m.diff ? ['the new version\'s:', ...m.diff.split('\n')] : [])].join('\n      ');
 }
 
+/** … and one of an update that is done (PluginMoved) */
+export function differenceText(m: PluginEdit, version: string): string {
+  const its = m.theirs === 'gone' ? `${version || 'the new version'} no longer has it` : `${version || 'the new version'} changed it too`;
+  const none = m.yours || m.diff ? [] : ['Not text, or too long to show.'];
+  return [`${m.file}  yours stands over the plugin's; ${its}`, ...(m.yours ? ['your change:', ...m.yours.split('\n')] : []), ...(m.diff ? [`${version || 'the new version'}'s:`, ...m.diff.split('\n')] : []), ...none].join('\n    ');
+}
+
 const CHANGE = { changed: 'changed', new: 'new', gone: 'gone' };
 const changeText = (c: PluginFileChange): string => [`  ${c.file}  ${CHANGE[c.kind]}${c.note ? ` (${c.note})` : ''}`, ...(c.diff ? c.diff.split('\n') : [])].join('\n      ');
 
 /** Whose key signed it, by the name its marketplace gives that key */
 const signedText = ({ signed: s }: Pick<PluginFacts, 'signed'>): string => (!s ? 'not signed' : s.by ? `signed by ${s.by}` : `signed, with a key that nobody here names (${s.key.slice(-12)})`);
 
-function factsText(r: PluginFacts & Partial<PluginReview>): string {
+function factsText(r: PluginFacts & Partial<PluginReview>, given: Record<string, unknown> = {}): string {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p: PluginPart) => {
     const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
@@ -74,7 +91,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
     [r.title, r.version].filter(Boolean).join(' '),
     [r.source, r.commit, signedText(r)].filter(Boolean).join(' · '),
     ...(r.description ? [r.description] : []),
-    ...(r.replaces ? [`Takes the place of ${[r.replaces.source, r.replaces.version, r.replaces.commit].filter(Boolean).join(' · ')}. What is new or changed is marked.`] : []),
+    ...(r.replaces ? [placeText(r.replaces, r)] : []),
     ...(r.inWay ? ['', r.inWay] : []),
     ...(r.mine?.length ? ['', 'You changed these files of it:', ...r.mine.map(editText)] : []),
     ...(r.edited ? ['', r.edited] : []),
@@ -83,7 +100,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
     ...(r.parts.length || r.sets.length || r.instructions ? [] : ['', r.needs.length ? `Brings together ${r.needs.map((n) => n.name).join(', ')}.` : 'Holds nothing this app uses.']),
     ...setLines(r.sets),
     ...(told.length ? ['', 'Tells every session:', ...told.slice(0, MAX_TOLD).map((l) => `  ${l}`.trimEnd()), ...(told.length > MAX_TOLD ? [`  … and ${told.length - MAX_TOLD} more lines`] : [])] : []),
-    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings)] : []),
+    ...(r.settings.length ? ['', 'Its settings:', ...settingLines(r.settings, given)] : []),
     ...(r.changes?.length ? ['', 'Its files that are not the same:', ...r.changes.map(changeText)] : []),
     ...(r.gone?.length ? ['', `No longer in it: ${r.gone.join(', ')}`] : []),
     ...(r.notes.length ? ['', `Not used here: ${r.notes.join('; ')}`] : []),
@@ -91,18 +108,48 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
   ].join('\n');
 }
 
-/** What a fetched plugin holds, and before it the plugins it brings */
-export function reviewText(r: PluginReview): string {
-  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
+/** What becomes of the one that is here */
+function placeText(was: NonNullable<PluginReview['replaces']>, r: Pick<PluginReview, 'moves' | 'source'>): string {
+  if (r.moves) return `This version is installed, from ${was.source}. Its updates would come from ${r.source} from now on. What you filled in and agreed to stays.`;
+  const place = `Takes the place of ${[was.source, was.version, was.commit].filter(Boolean).join(' · ')}.`;
+  return was.other ? `${place} It is from somewhere else, so it does not get what you filled in and agreed to there.` : `${place} What is new or changed is marked.`;
+}
+
+/** What a fetched plugin holds, and before it the plugins it brings. `given`: values for its settings that came with the command */
+export function reviewText(r: PluginReview, given: Record<string, unknown> = {}): string {
+  return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r, given)].join('\n');
+}
+
+/** "the flow claim (~/.silo-harness/flows/claim.md)" */
+const named = (list: PluginInstead[]): string => list.map((i) => `the ${PART_WORDS[i.kind][0]} ${i.name} (${tilde(i.file)})`).join(', ');
+
+/** Files of yours that have the name of a part of it, and which of the two that name stands for */
+export function insteadText(p: Pick<PluginInfo, 'name' | 'instead'>): string[] {
+  const [mine, behind] = [(p.instead ?? []).filter((i) => !i.behind), (p.instead ?? []).filter((i) => i.behind)];
+  const say = (list: PluginInstead[], how: string): string[] => (list.length ? [`${how}: ${named(list)}`] : []);
+  // (a case has no name with its plugin's in it)
+  const its = mine.find((i) => i.kind !== 'case');
+  return [
+    ...say(mine, `Yours instead of its own${its ? ` (its own is ${p.name}:${its.name})` : ''}`),
+    ...say(behind, `Its own goes before yours, as your organisation requires it${behind.length ? ` (yours is ${behind[0].whose === 'user' ? 'yours' : 'project'}:${behind[0].name})` : ''}`),
+  ];
 }
 
 /** What of the user's files is in use over a plugin's, or why it is not */
 function yoursText(p: PluginReport): string[] {
-  if (p.unused) return [`${AS_SIGNED}: ${p.unused.join(', ')}`];
+  if (p.unused) return [`${AS_SIGNED}: ${p.unused.join(', ')}`, ...insteadText(p)];
   return [
+    ...insteadText(p),
     ...(p.local ? [`Yours over its files: ${p.local.files.join(', ')} (${tilde(p.local.dir)})`] : []),
+    ...movedText(p),
     ...(p.changed?.length ? [`Changed in its own folder${p.signed ? ', so no longer as it was signed' : ''}: ${p.changed.join(', ')}`] : []),
   ];
+}
+/** "1.1.0 changed these too: flows/claim.md", until the user has looked */
+function movedText(p: PluginReport): string[] {
+  const moved = (p.local?.moved ?? []).filter((m) => !m.seen);
+  const versions = [...new Set(moved.map((m) => m.version))];
+  return versions.map((v) => `${v || 'An update'} changed ${moved.length === 1 ? 'this one' : 'these'} too: ${moved.filter((m) => m.version === v).map((m) => m.file).join(', ')} (${siloCommand(`plugin diff ${p.name}`)})`);
 }
 const AS_SIGNED = 'Your organisation allows it only as it was signed, so what you changed in it is not used';
 
@@ -119,8 +166,8 @@ export function listText(plugins: PluginReport[]): string {
         ...(p.refused ? [`Off: ${p.refused}`] : []),
         ...yoursText(p),
         ...(mine.length ? [`Yours over its settings: ${mine.join(', ')}`] : []),
-        ...(waits.length ? [`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${p.name})`] : []),
-        ...(p.before ? [`Kept beside it: ${[p.before.version, p.before.commit].filter(Boolean).join(' · ') || 'another version'} (silo plugin rollback ${p.name})`] : []),
+        ...(waits.length ? [`Not used until you say yes: ${waits.join(', ')} (${siloCommand(`plugin agree ${p.name}`)})`] : []),
+        ...(p.before ? [`Kept beside it: ${[p.before.version, p.before.commit].filter(Boolean).join(' · ') || 'another version'} (${siloCommand(`plugin rollback ${p.name}`)})`] : []),
         ...p.problems.map((x) => `Problem: ${x}`),
       ].join('\n  ');
     })

@@ -1,4 +1,4 @@
-// Removing a space: its keys and sign-ins are deleted, its folder goes to the Trash, and a receipt says what was there
+// Removing a space: its keys and sign-ins are deleted, those in its settings files too, its folder goes to the Trash, and a receipt says what was there
 // and when it went, for a customer whose work has ended. What is secret goes first, while the folder is still a space: a
 // removal that is cut off, or that the Keychain refuses, can be run again. Only then does the folder leave its place, in
 // one step: from there on the app may take it to the Trash at any moment (sendRemoved).
@@ -9,9 +9,10 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dropSpaceKeys, REMOVED_SPACES, runningIn, spaceFolder, SpaceError, spacesDir, tempDir, trashItem, trashStandIn, writeJsonAtomic } from '../platform';
+import { dropSpaceKeys, REMOVED_SPACES, runningIn, shownPath, spaceFolder, SpaceError, spacesDir, tempDir, trashItem, trashStandIn, writeJsonAtomic } from '../platform';
 import { formatBytes } from '../tools';
-import { readRemoving, removingFile, secretsIn, spaceContents, type SpaceContents } from './contents';
+import { readRemoving, removingFile, secretsIn, signInsOf, type SpaceContents } from './contents';
+import { fileKeys, takeKeysOut } from './file-keys';
 
 const TRASH_TOOL = '/usr/bin/trash';
 
@@ -24,6 +25,8 @@ export interface Receipt {
   size: string;
   sessions: number;
   runs: number;
+  /** Runs of flows: how many there were, how many waited for a signature, and how many somebody had signed */
+  flowRuns: SpaceContents['flowRuns'];
   /** Days of its audit log and of its usage totals, which went with the folder (but for `auditLog`) */
   auditDays: number;
   usageDays: number;
@@ -34,6 +37,11 @@ export interface Receipt {
   /** Where the folder is: 'the Trash', or the folder the app takes it from */
   movedTo: string;
   notes: string[];
+}
+
+/** "5 runs, 2 of them waiting for a signature, 3 signed" */
+export function flowRunsText({ runs, waiting, signed }: SpaceContents['flowRuns']): string {
+  return [`${runs} ${runs === 1 ? 'run' : 'runs'}`, waiting && `${waiting} of them waiting for a signature`, signed && `${signed} signed`].filter(Boolean).join(', ');
 }
 
 export interface KeptAs {
@@ -75,7 +83,7 @@ const both = (a: readonly string[], b: readonly string[]): string[] => [...new S
  * `keepLog`: puts the audit log where it stays, for an organisation that keeps it. It is given where an earlier try put
  * it, and called before anything is deleted: when it throws, nothing is.
  */
-export async function removeSpace(name: string, was: SpaceContents = spaceContents(name), keepLog?: (before?: string) => KeptAs | null): Promise<Receipt> {
+export async function removeSpace(name: string, was: SpaceContents, keepLog?: (before?: string) => KeptAs | null): Promise<Receipt> {
   const problem = removeProblem(name);
   if (problem) throw new SpaceError(problem);
   const nothing = (what: string, err: unknown): never => {
@@ -89,7 +97,7 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
     nothing('Your organisation keeps the audit log, and the one of this space could not be moved to yours', err);
   }
   const gone = first && [...(was.gone?.keys ?? []), ...(was.gone?.signIns ?? [])];
-  const deleted = { keys: both(first?.keys ?? [], was.keys), signIns: both(first?.signIns ?? [], was.signIns) };
+  const deleted = { keys: both(first?.keys ?? [], [...was.keys, ...was.keysInFiles]), signIns: both(first?.signIns ?? [], was.signIns) };
   const list = (names: { keys: string[]; signIns: string[] }): void => writeJsonAtomic(removingFile(name), { at: first?.at ?? new Date().toISOString(), ...names, ...(log ? { log: log.movedTo } : {}) }, { mode: 0o600 });
   try {
     list(deleted);
@@ -98,8 +106,9 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
   }
   /** Ends the try. On the list stays only what is gone: the rest may be deleted by hand, or used again, before the next */
   const stop = (keys: string[], why: string): never => {
-    const signIns = spaceContents(name).signIns;
-    list({ keys, signIns: deleted.signIns.filter((s) => !signIns.includes(s)) });
+    const signIns = signInsOf(name);
+    const { held } = fileKeys(spaceFolder(name));
+    list({ keys: keys.filter((k) => !held.includes(k)), signIns: deleted.signIns.filter((s) => !signIns.includes(s)) });
     throw new SpaceError(why);
   };
   const again = `The space "${name}" is still there: run the same command again`;
@@ -107,6 +116,8 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
   if (!dropped.all) stop(dropped.removed ? deleted.keys : (first?.keys ?? []), `Not all of its keys could be deleted from the Keychain (is it locked?). They are the items named "Silo Harness (${name})" in Keychain Access. ${again} when the Keychain is open.`);
   const left = deleteSecrets(spaceFolder(name));
   if (left.length) stop(deleted.keys, `Its sign-ins could not all be deleted: ${left.join(', ')}. ${again}.`);
+  const unwritten = takeKeysOut(spaceFolder(name));
+  if (unwritten.length) stop(deleted.keys, `The keys in its files could not all be taken out: ${unwritten.join(', ')}. ${again}.`);
   // What sandboxed installs downloaded for its projects
   fs.rmSync(tempDir('cache', name), { recursive: true, force: true });
 
@@ -117,8 +128,10 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
   for (const f of [path.basename(removingFile(name)), ...(log ? ['audit'] : [])]) fs.rmSync(path.join(aside, 'data', f), { recursive: true, force: true });
 
   let movedTo = 'the Trash';
-  if (trashStandIn()) await trashItem(aside);
   // (or the app was quicker: then it is in the Trash)
+  if (trashStandIn()) await trashItem(aside).catch((err: unknown) => {
+    if (fs.existsSync(aside)) throw err;
+  });
   else if (!trashed(aside) && fs.existsSync(aside)) movedTo = `${path.dirname(aside)} (the app moves it to the Trash the next time it is open)`;
   return {
     receipt: `The space "${name}" was removed from this computer.`,
@@ -128,6 +141,7 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
     size: formatBytes(was.bytes),
     sessions: was.sessions,
     runs: was.runs,
+    flowRuns: was.flowRuns,
     auditDays: was.auditDays,
     usageDays: was.usageDays,
     settings: was.settings,
@@ -138,9 +152,11 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
       'What is in the Trash is gone for good once the Trash is emptied.',
       ...(log ? [`Your organisation keeps the audit log: the one of this space was moved to ${log.movedTo}. Read it with: silo audit --removed ${name}`] : []),
       ...(log ? (was.usageDays ? ['Its usage totals went to the Trash with its folder.'] : []) : was.auditDays || was.usageDays ? ['Its audit log and usage totals went to the Trash with its folder.'] : []),
+      ...(was.flowRuns.runs ? [`Its runs of flows went to the Trash with its folder, and their records with them: ${flowRunsText(was.flowRuns)}.`] : []),
       ...(gone?.length ? [`A first try, on ${first!.at.slice(0, 10)}, had already deleted ${gone.join(', ')}.`] : []),
-      ...(was.keysInFiles ? [`${was.keysInFiles} ${was.keysInFiles === 1 ? 'key was' : 'keys were'} in its files, not in the Keychain, and went to the Trash with them.`] : []),
-      'Projects in other folders of this computer were not touched, nor what model providers and other services keep.',
+      ...(was.keysInFiles.length ? [`Not in the Keychain but in its files, and taken out of them before they went to the Trash: ${was.keysInFiles.join(', ')}.`] : []),
+      ...(was.filesUnread.length ? [`${was.filesUnread.join(' and ')} could not be read: keys that were in there may still be in the Trash.`] : []),
+      `Projects in other folders of this computer were not touched${was.worksIn.length ? ` (${was.worksIn.map(shownPath).join(', ')})` : ''}, nor what model providers and other services keep.`,
     ],
   };
 }
@@ -153,6 +169,7 @@ export async function sendRemoved(trash: (p: string) => Promise<void> = trashIte
   const dir = path.join(spacesDir(), REMOVED_SPACES);
   for (const n of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
     deleteSecrets(path.join(dir, n));
+    takeKeysOut(path.join(dir, n));
     await trash(path.join(dir, n)).catch((err: unknown) => console.warn('[spaces] not moved to the Trash:', err instanceof Error ? err.message : err));
   }
 }

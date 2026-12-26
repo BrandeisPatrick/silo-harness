@@ -45,6 +45,7 @@ const { sandboxGuardPaths } = dist('permissions/paths.js');
 const { decideApproval } = dist('agent/permissions.js');
 const { resolvePrompt } = dist('agent/prompt-changes.js');
 const { launchOf, removeProblem, spaceContents } = dist('spaces/index.js');
+const { countRuns } = dist('flows/index.js');
 
 const realPlatform = process.platform;
 const on = (platform, fn) => {
@@ -285,10 +286,10 @@ const silo = (args, { env = {}, input } = {}) => {
   const none = { mcp: () => false, reason: () => false, program: () => false, custom: () => false };
   // Everything that can be allowed is, for the session and by the rules: another customer's folder is still the user's to open
   const all = { mcp: () => true, reason: () => true, program: () => true, custom: () => true };
-  const loose = { edits: true, reasons: ['reads secrets', 'writes outside the working directory', 'reaches into another space'], allow: ['Bash', 'Read(//**)', 'Edit(//**)', 'Bash(cat:*)'] };
+  const loose = { edits: true, reasons: ['reads secrets', 'writes outside the working directory', SPACE_REASON], allow: ['Bash', 'Read(//**)', 'Edit(//**)', 'Bash(cat:*)'] };
   for (const [given, allowed, rules] of [['nothing allowed', none, undefined], ['everything allowed', all, loose]]) {
     const ways = inSpace('acme', () => ['ask', 'plan', 'acceptEdits', 'auto'].flatMap((m) => [['read_file', path.join(other, 'notes.txt')], ['grep', other], ['write_file', path.join(other, 'notes.txt')], ['bash', `cat ${other}/notes.txt`], ['bash', `ls ${other}`]].map(([tool, target]) => [m, tool, decideApproval(tool, target, target, {}, { mode: m, auto: 'check', cwd: project, rules, mcp: () => undefined, allowed })])));
-    const slipped = ways.filter(([m, tool, d]) => !(d.kind === 'ask' && d.custom === true && d.reason === 'reaches into another space') && !(m === 'plan' && tool === 'write_file' && d.kind === 'refuse'));
+    const slipped = ways.filter(([m, tool, d]) => !(d.kind === 'ask' && d.custom === true && d.reason === SPACE_REASON) && !(m === 'plan' && tool === 'write_file' && d.kind === 'refuse'));
     check(`… and with ${given} each mode but Bypass asks the user, Allow and Deny only, Auto mode's check included`, !slipped.length, slipped);
   }
   check('… nor does a hook\'s yes open it (approvals.ts goes by the same list)', PROTECTED_REASONS.has(SPACE_REASON));
@@ -301,6 +302,17 @@ const silo = (args, { env = {}, input } = {}) => {
   // ---------- The command ----------
   const listed = silo(['space', 'list', '--json'], { env: { SILO_SPACE: 'acme' } });
   check('silo space list: every space, and the one it is in', listed.code === 0 && same(JSON.parse(listed.out).spaces.map((s) => [s.name, s.colour]), [['acme', 'blue'], ['globex', 'red']]) && JSON.parse(listed.out).here === 'acme', listed);
+  // Which customer has which version of a kit (all of it as it is on the disk: another space's files are only read)
+  const kitIn = (name, version, enabled) => {
+    write(at(`.silo-harness/spaces/${name}/plugins/claims-kit/.claude-plugin/plugin.json`), { name: 'claims-kit', version });
+    write(at(`.silo-harness/spaces/${name}/plugins/.installed.json`), { version: 1, plugins: { 'claims-kit': { source: 'https://x.example/kit.git', hash: 'x', enabled } } });
+  };
+  kitIn('acme', '1.1.0', true);
+  kitIn('globex', '1.0.0', false);
+  const beside = () => fs.readdirSync(at('.silo-harness/spaces/globex/plugins')).sort();
+  const [kits, kitsJson] = [silo(['space', 'list']), JSON.parse(silo(['space', 'list', '--json']).out)];
+  check('silo space list: the plugins of each with their versions', /^ +acme +blue +claims-kit 1\.1\.0$/m.test(kits.out) && /^ +globex +red +claims-kit 1\.0\.0 \(off\)$/m.test(kits.out) && same(kitsJson.spaces.map((s) => s.plugins), [[{ name: 'claims-kit', version: '1.1.0', on: true }], [{ name: 'claims-kit', version: '1.0.0', on: false }]]) && same(beside(), ['.installed.json', 'claims-kit']), [kits, kitsJson, beside()]);
+  for (const name of ['acme', 'globex']) fs.rmSync(at(`.silo-harness/spaces/${name}/plugins`), { recursive: true });
   const made = silo(['space', 'new', 'initech', '--colour', 'teal', '--git', 'Bo <bo@initech.example>', '--mine', 'skills, agents']);
   check('silo space new: colour, name for git and what it shares', made.code === 0 && same([P.readSpace('initech')].map(({ createdAt, ...s }) => s), [{ name: 'initech', colour: 'teal', git: { name: 'Bo', email: 'bo@initech.example' }, useMine: ['skills', 'agents'] }]), made);
   check('… and says what is wrong with them', [['space', 'new'], ['space', 'new', 'x', '--colour', 'mauve'], ['space', 'new', 'x', '--git', 'Bo'], ['space', 'new', 'x', '--mine', 'keys'], ['space', 'new', 'a', 'b'], ['space', 'show'], ['space', 'fly']].every((a) => silo(a).code !== 0) && P.listSpaces().length === 3);
@@ -396,9 +408,9 @@ const silo = (args, { env = {}, input } = {}) => {
   write(inBox('data/Partitions/browser/Network/Cookies'), 'SESSION-OF-ACME');
   for (const d of ['2026-12-01', '2026-12-02', '2026-12-05']) write(inBox(`data/audit/${d}.jsonl`), '{}\n');
   for (const d of ['2026-12-01', '2026-12-02']) write(inBox(`data/usage/${d}.json`), { rows: [] });
-  const held = spaceContents('acme');
-  check('what a space holds: sessions, runs, keys by name, sign-ins', held.sessions === 1 && held.runs === 1 && same(held.keys, ['env.A_TOKEN', 'gateway']) && held.keysInFiles === 1 && held.signIns.some((s) => /linear/.test(s)) && held.signIns.includes('ChatGPT') && held.bytes > 0 && ['settings.json', '1 agent', '1 changed part of the prompt', '1 plugin'].every((s) => held.settings.includes(s)) && !JSON.stringify(held).includes('SECRET'), held);
-  const days = [spaceContents('acme').auditDays, spaceContents('acme').usageDays];
+  const held = spaceContents('acme', countRuns);
+  check('what a space holds: sessions, runs, keys by name, sign-ins', held.sessions === 1 && held.runs === 1 && same(held.keys, ['env.A_TOKEN', 'gateway']) && same(held.keysInFiles, ['providers.raw.apiKey']) && held.signIns.some((s) => /linear/.test(s)) && held.signIns.includes('ChatGPT') && held.bytes > 0 && ['settings.json', '1 agent', '1 changed part of the prompt', '1 plugin'].every((s) => held.settings.includes(s)) && !JSON.stringify(held).includes('SECRET'), held);
+  const days = [held.auditDays, held.usageDays];
   const shown = silo(['space', 'remove', 'acme']);
   check('silo space remove without anybody to ask only lists it', shown.code === 1 && /sessions +1/.test(shown.out) && /gateway/.test(shown.out) && /--yes/.test(shown.err) && fs.existsSync(box) && !shown.out.includes('SECRET'), shown);
   const lists = [shown.out, silo(['space', 'show', 'acme']).out];
@@ -421,9 +433,9 @@ const silo = (args, { env = {}, input } = {}) => {
   const note = json(receipt);
   const trash = path.join(tmp, 'trash');
   const inTrash = fs.readdirSync(trash).map((n) => path.join(trash, n));
-  check('removing it empties its place: the folder is in the Trash, without its sign-ins', gone.code === 0 && !fs.existsSync(box) && inTrash.length === 1 && fs.existsSync(path.join(inTrash[0], 'data/sessions/one.json')) && !secrets.some((f) => fs.existsSync(path.join(inTrash[0], f))), [gone, inTrash]);
+  check('removing it empties its place: the folder is in the Trash, without its sign-ins', gone.code === 0 && !fs.existsSync(box) && inTrash.length === 1 && fs.existsSync(path.join(inTrash[0], 'data/sessions/one.json')) && !secrets.some((f) => fs.existsSync(path.join(inTrash[0], f))) && !fs.readFileSync(path.join(inTrash[0], 'settings.json'), 'utf8').includes('SECRET'), [gone, inTrash]);
   check('… its keys are out of the Keychain, those no file named too, and nobody else\'s', same(Object.keys(items()).sort(), ['Silo Harness (globex) gateway', 'Silo Harness gateway']), items());
-  check('… and the receipt says what and when, with no secret in it', note.space === 'acme' && Math.abs(Date.now() - Date.parse(note.removedAt)) < 60_000 && note.sessions === 1 && same(note.deleted.keys, ['env.A_TOKEN', 'gateway']) && note.movedTo === 'the Trash' && note.notes.some((n) => /Projects in other folders/.test(n)) && !JSON.stringify(note).includes('SECRET') && (fs.statSync(receipt).mode & 0o777) === 0o600, note);
+  check('… and the receipt says what and when, with no secret in it', note.space === 'acme' && Math.abs(Date.now() - Date.parse(note.removedAt)) < 60_000 && note.sessions === 1 && same(note.deleted.keys, ['env.A_TOKEN', 'gateway', 'providers.raw.apiKey']) && note.movedTo === 'the Trash' && note.notes.some((n) => /Projects in other folders/.test(n)) && !JSON.stringify(note).includes('SECRET') && (fs.statSync(receipt).mode & 0o777) === 0o600, note);
   check('… and that its audit log and usage totals went too', note.auditDays === days[0] && note.usageDays === days[1] && note.notes.some((n) => /audit log/.test(n)), note);
   const outer = JSON.parse(silo(['audit', '--json']).out).lines.filter((l) => l.event === 'space');
   check('your own audit log says who removed it, when, and which receipt is the true one', outer.length === 1 && outer[0].target === 'acme' && outer[0].change === 'removed' && outer[0].user === os.userInfo().username && Math.abs(Date.parse(outer[0].time) - Date.parse(note.removedAt)) < 60_000 && outer[0].value === createHash('sha256').update(fs.readFileSync(receipt)).digest('hex') && /space acme: removed, receipt [0-9a-f]{64}/.test(silo(['audit']).out), outer);

@@ -143,12 +143,13 @@ silo provider test
 | `provider use <name> [--model ID]` | Selects it, and sets its model. Works for `ollama` and `portkey` too. |
 | `provider test [<name>]` | One tiny chat completion: `ok  OpenRouter · anthropic/claude-sonnet-4.5  (812 ms)`, or the service's error in plain words. |
 | `config path` | Where settings.json and config.json are. |
-| `config get [<key>]` | What the app uses: one field, or all of them. Keys show as `set` / `not set`. |
+| `config get [<key>]` | What the app uses: one field, a block by its name (`config get limits`), or all of them. Keys show as `set` / `not set`. |
 | `config set <key> <value>` | Sets a field in settings.json, checked by the app's own rules (`config set theme dark`, `config set maxTurns 60`, `config set dreaming.time 04:30`). |
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |
 | `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
 | `cases [<name>…]`, `cases list` | Tries your own examples, and says which came out right ([cases.md](cases.md), `silo cases --help`). |
+| `flow list`, `flow record <run> [<file>]`, `flow record --all <folder>` | The runs of flows there are, and the record of one or of each ([flows.md](flows.md#the-record-of-a-run)). |
 | `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
 | `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |

@@ -75,12 +75,16 @@ export interface FlowProblem {
 
 /** A flow file, as read */
 export interface FlowInfo {
-  /** From the front matter, or the file's name */
+  /** From the front matter, or the file's name. Where another flow goes before it under that name, whose it is goes with it: "claims-kit:claim", "yours:claim", "project:claim" */
   name: string;
   description: string;
   /** The file's path */
   file: string;
   source: 'project' | 'user' | 'plugin';
+  /** The plugin it is from */
+  plugin?: string;
+  /** Whose it is, where a plugin has a flow of this name too: "yours, instead of the one of claims-kit" */
+  instead?: string;
   /** What every agent gets before its brief: the text before the first step */
   background: string;
   steps: FlowStep[];

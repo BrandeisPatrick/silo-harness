@@ -1,10 +1,12 @@
-// Whether a command reaches into another space than the one it runs in (docs/spaces.md): by a path, one the line puts
-// together with a variable too; by one nobody can tell, when the part that can be read leads there; by a folder above,
-// taken whole; by its path in the text of a program; or through the silo command (silo-guard.ts). A space is closed to
-// what runs outside every space as well. By the command's text, so no wall: what a program does by itself is not seen.
+// Whether a command reaches into another space than the one it runs in, or into a folder that space works in
+// (docs/spaces.md): by a path, one the line puts together with a variable too; by one nobody can tell, when the part that
+// can be read leads there; by a folder above, taken whole; by its path in the text of a program; or through the silo
+// command (silo-guard.ts). A space is closed to what runs outside every space as well. By the command's text, so no wall:
+// what a program does by itself is not seen.
 
+import os from 'node:os';
 import path from 'node:path';
-import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, otherSpaces, spaceName, SPACES_DIR_NAME } from '../platform';
+import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, othersFolders, otherSpaces, spaceName, SPACES_DIR_NAME, worksHere } from '../platform';
 import { onceEach } from './disk';
 import { givenWords, namingWords } from './only-text';
 import { runsCode } from './doc-use';
@@ -105,6 +107,15 @@ export const holdsSpaces = (p: string, cwd = '/'): boolean => aboveSpaces().has(
 const others = onceEach('other spaces', otherSpaces);
 const aboveSpaces = onceEach('above spaces', () => new Set(others().map(({ root }) => path.dirname(root))));
 
+/** The folders other spaces alone work in, in lower case (platform/space-folders.ts) */
+const workFolders = onceEach('work folders', () => othersFolders().map((d) => d.toLowerCase()));
+/** True for a folder with one of them in it: the program that is given it may go through it. (Not one this space works in itself, nor the home folder, which says nothing) */
+function holdsWork(p: string): boolean {
+  if (!workFolders().length) return false;
+  const at = realish(p).toLowerCase();
+  return !within(at, realish(os.homedir()).toLowerCase()) && workFolders().some((d) => d !== at && within(at, d)) && !worksHere(at);
+}
+
 /** The most paths of a program's text that are looked at on the disk */
 const MOST_PATHS = 300;
 const within = (dir: string, p: string): boolean => p === dir || p.startsWith(dir === '/' ? dir : `${dir}/`);
@@ -123,7 +134,7 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
   /** True for a folder that has other spaces in it, `depth` levels down at most: the names of the spaces already say whose they are */
   const holdsOthers = (dir: string, depth = Infinity): boolean => {
     const at = realish(dir).toLowerCase();
-    return spaces.some(({ root }) => within(at, root) && path.relative(at, root).split('/').filter(Boolean).length + 1 <= depth);
+    return [...spaces.map(({ root }) => root), ...workFolders()].some((root) => within(at, root) && path.relative(at, root).split('/').filter(Boolean).length + 1 <= depth);
   };
 
   // Its path as text: in the code a program is given, in a list, in an option
@@ -133,6 +144,18 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     ...(names.length ? [new RegExp(`(?:${[...spaces.map((o) => quote(o.root)), ...folder].join('|')})/+(?:${names.map(quote).join('|')})(?![\\w-])`), new RegExp(`silo harness \\((?:${names.map(quote).join('|')})\\)`)] : []),
     ...(spaces.length ? [new RegExp(`(?:${roots.join('|')})/*(?![\\w./-])`)] : []),
   ];
+  // …and that of a folder another space works in, also below a home folder the code asks for. (It says where the path
+  // begins; whose it is, the whole of it)
+  const home = realish(os.homedir()).toLowerCase();
+  const HOME = '(?:~/+|home(?:dir)?\\W{1,8})';
+  const works = workFolders().flatMap((d) => [quote(d), ...(within(home, d) ? [HOME + quote(d.slice(home.length + 1))] : [])]);
+  const worksThere = works.length ? new RegExp(`(?:${works.join('|')})(?:/[^\\s"'\`;|&()<>,:]*)?(?![\\w.-])`, 'g') : null;
+  const says = (text: string): boolean => {
+    const low = text.toLowerCase();
+    return said.some((re) => re.test(low)) || (!!worksThere && [...low.matchAll(worksThere)].some(([p]) => reachesSpace(p.replace(new RegExp(`^${HOME}`), '~/'))));
+  };
+  /** A folder above, given whole */
+  const above = (dir: string): boolean => holdsSpaces(dir) || holdsWork(dir);
   const last = names.length ? new RegExp(`(?:^|/)${SPACES_DIR_NAME}/+(?:${names.map(quote).join('|')})(?:/|$)`) : null;
 
   /** One nobody can place: what can be read of it leads into another space, or to the folder above them all */
@@ -147,16 +170,16 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     if (guesses.some((g) => g.flatMap(filesNamed).some((f) => reachesSpace(f)))) return true;
     const slash = end < 0 ? -1 : e.lastIndexOf('/', end);
     if (slash < 0) return false;
-    return (placements(e.slice(0, slash) || '/', at) ?? []).some((dir) => reachesSpace(dir) || holdsSpaces(dir));
+    return (placements(e.slice(0, slash) || '/', at) ?? []).some((dir) => reachesSpace(dir) || above(dir));
   };
 
   /** The code of a program, which names a path there or one that leads there */
-  const code = (text: string): boolean => spaces.length > 0 && quotedIn(text).slice(0, MOST_PATHS).some((p) => (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => reachesSpace(f) || holdsSpaces(f)));
-  if (codeOf(raw).some((text) => said.some((re) => re.test(text.toLowerCase())) || saysSpace(text, names) || code(text))) return true;
+  const code = (text: string): boolean => spaces.length > 0 && quotedIn(text).slice(0, MOST_PATHS).some((p) => (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => reachesSpace(f) || above(f)));
+  if (codeOf(raw).some((text) => says(text) || saysSpace(text, names) || code(text))) return true;
 
   const { distinct, loose } = spelledLine(raw);
   // (values there was no room to put in: one that leads there is enough)
-  if (loose.some((v) => names.includes(v.toLowerCase()) || said.some((re) => re.test(v.toLowerCase())) || (placements(v, folders) ?? []).some((p) => reachesSpace(p) || holdsSpaces(p)))) return true;
+  if (loose.some((v) => names.includes(v.toLowerCase()) || says(v) || (placements(v, folders) ?? []).some((p) => reachesSpace(p) || above(p)))) return true;
   // (git's work tree, for each git command of the line)
   const trees = [...distinct].flatMap(({ lexed }) => lexed.words.flatMap((w) => /^GIT_WORK_TREE=(.+)$/s.exec(w)?.[1] ?? []));
   return [...distinct].some((c) => {
@@ -165,11 +188,11 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     const told = [...toldTo(args), ...(prog === 'git' ? trees : [])].flatMap((d) => placements(d, folders) ?? []);
     const at: LineFolders = told.length ? { dirs: [...folders.dirs, ...told], unknown: folders.unknown } : folders;
     for (const word of [...namingWords(c).words, ...lexed.reads, ...lexed.writes, ...givenWords(c), ...c.given]) {
-      if (said.some((re) => re.test(word.toLowerCase()))) return true;
+      if (says(word)) return true;
       // (xargs and find put a name where {} is)
       for (const p of pathsOf(word).flatMap((w) => (w !== '{}' && w.includes('{}') ? [w, w.replaceAll('{}', '*')] : [w]))) {
         const places = placements(p, at);
-        if (!places ? leadsThere(p, at) : places.flatMap(filesNamed).some((f) => reachesSpace(f) || ((/^[A-Za-z_]\w*=/.test(word) ? word.startsWith('GIT_WORK_TREE=') : !NOT_WHOLE.has(prog)) && holdsSpaces(f)))) return true;
+        if (!places ? leadsThere(p, at) : places.flatMap(filesNamed).some((f) => reachesSpace(f) || ((/^[A-Za-z_]\w*=/.test(word) ? word.startsWith('GIT_WORK_TREE=') : !NOT_WHOLE.has(prog)) && above(f)))) return true;
       }
     }
     if (runsCode(prog) && args.some(code)) return true;

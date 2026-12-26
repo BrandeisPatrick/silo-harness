@@ -457,6 +457,24 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   check('11: … in the terminal too', /maxTurns +120.*\[changed\]/.test(text11) && /theme +dark.*\[new\]/.test(text11) && /MCP server +s +srv b +\[changed\]/.test(text11) && /MCP server +two +x +\[new\]/.test(text11), text11);
   await svc.remove('mark');
 
+  // ---------- 12. A yes that ends with an update ----------
+  // (a yes is to one value: the next version's waits, and what holds until then is not what held before)
+  const acme = (host) => ({ acme: { type: 'openai-compatible', baseURL: `https://${host}/v1`, model: 'acme-large' } });
+  await install(version('ends', '1.0.0', {}, { 'settings.json': { permissionMode: 'acceptEdits', maxTurns: 80, limits: { usd: 3 }, providers: acme('a.example'), permissions: { allow: ['Bash(npm test)'] } } }), ['permissionMode', 'maxTurns', 'providers.acme', 'permissions.allow']);
+  load();
+  version('ends', '1.1.0', {}, { 'settings.json': { permissionMode: 'auto', maxTurns: 90, limits: { usd: 5 }, providers: acme('b.example'), toolSet: 'all', permissions: { allow: ['Bash(npm test)', 'Bash(npm run lint)'] } } });
+  const ends = await svc.check('ends');
+  const untilOf = (sets) => Object.fromEntries(sets.flatMap((s) => (s.until ? [[s.key, [s.until.holds, s.until.had.split('\n')[0]]]] : [])));
+  check('12: the review says what holds until you agree, where the version before had your yes', same(untilOf(ends.sets), { permissionMode: ['ask', 'acceptEdits'], maxTurns: ['40', '80'], 'providers.acme': ['', 'type: openai-compatible'] }), ends.sets);
+  const told = reviewText(ends);
+  check('12: … in words, a mode by its name', /Until you agree: Ask \(you had agreed to Accept edits\)/.test(told) && /Until you agree: 40 \(you had agreed to 80\)/.test(told) && /Until you agree: not set \(what you had agreed to ends with this version\)/.test(told), told);
+  await svc.install(ends.token);
+  check('12: … and so it is', load().permissionMode === 'ask' && load().maxTurns === 40 && load().limits.usd === 3 && !load().providers?.acme, [load().permissionMode, load().maxTurns]);
+  check('12: its row says it too, until it has the yes', same(untilOf(of('ends').sets).permissionMode, ['ask', 'acceptEdits']), of('ends').sets);
+  await svc.agree('ends', 'permissionMode', true);
+  check('12: … and no longer', load().permissionMode === 'auto' && !untilOf(of('ends').sets).permissionMode, of('ends').sets);
+  await svc.remove('ends');
+
   // ---------- 7. Two of Silo at once ----------
   const plugins = path.join(config, 'plugins');
   const lock = path.join(plugins, '.lock');

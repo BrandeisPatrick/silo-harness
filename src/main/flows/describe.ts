@@ -4,6 +4,7 @@ import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '..
 import type { PermissionMode } from '../../shared/types';
 import { modeWords } from '../permissions';
 import { titleOf } from './about';
+import { whoseText } from './files';
 import { limitsText } from './limits';
 import { clip } from './material';
 import { allSteps } from './parse';
@@ -48,6 +49,7 @@ export function whatItRuns(flow: FlowInfo, { limits, unheld }: { limits: FlowLim
   const commands = steps.some((s) => s.may !== 'look');
   const models = [...new Set(steps.flatMap((s) => (s.kind === 'agent' && (s.model ?? flow.model) ? [s.model ?? flow.model!] : [])))];
   return [
+    ...(whoseText(flow) ? [whoseText(flow)] : []),
     ...stepLines(flow),
     `Stops and asks at: ${limitsText(limits)}`,
     ...(unheld ? [unheld] : []),
@@ -63,7 +65,7 @@ export function whatItRuns(flow: FlowInfo, { limits, unheld }: { limits: FlowLim
 /** "Line 12: Nothing fills in {wek}. …" */
 export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) => `Line ${p.line}${p.warning ? ' (it can run, but look at this)' : ''}: ${p.text}`);
 
-const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
+export const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
 
 export const runLine = (r: FlowRunSummary): string => `${titleOf(r)} (${r.id}): ${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
 

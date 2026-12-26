@@ -3,12 +3,12 @@
 // text of the files an update changes, and the files you changed that it meets. Also the line a settings row gets when
 // a plugin sets its field.
 
-import type { PluginEdit, PluginFacts, PluginFileChange, PluginSet } from '../../shared/plugins';
+import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginMoved, PluginSet } from '../../shared/plugins';
 import type { SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { type DiffRow, diffStats, renderDiff, statHtml } from '../widgets/index.js';
 import { settingName } from './setting-names.js';
-import { changeRow } from './trust-dialog.js';
+import { changeRow, valueWords } from './trust-dialog.js';
 import { button, disclosure, newChip, segmented, type Row } from './ui.js';
 
 const block = (title: string, ...content: (HTMLElement | null)[]): HTMLElement => h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, title), ...content);
@@ -33,6 +33,12 @@ export function setsBlocks(p: PluginFacts, answer: (key: string, yes: boolean, t
     const own = p.settings.find((o) => s.key === `userConfig.${o.key}`)?.title;
     li.dataset.key = s.key;
     li.querySelector('.trust-key')!.replaceChildren(h('span', { class: 'sp-plug-name' }, own ?? settingName(s.key), newChip(s)), h('span', { class: 'sp-plug-key' }, s.key));
+    // (what ends with an update, though nobody said no to it)
+    if (s.until && !s.agreed) {
+      const { holds, had } = s.until;
+      const ended = had.includes('\n') ? 'what you had agreed to ends with this version' : `you had agreed to ${valueWords(s.key, had)}`;
+      li.querySelector('.trust-values')!.append(h('span', { class: 'sp-plug-until' }, `Until you agree: ${valueWords(s.key, holds).split('\n').join(', ') || 'not set'} (${ended})`));
+    }
     if (s.yours) li.querySelector('.trust-values')!.append(h('span', { class: 'sp-plug-reads' }, 'yours is used'));
     return li;
   };
@@ -88,6 +94,13 @@ function diffFold(label: string, file: string, text: string, open: boolean): HTM
   return el;
 }
 
+/** … and one that is there at once */
+function diffUnder(label: string, file: string, text: string): HTMLElement {
+  const rows = diffRows(text);
+  const { added, removed } = diffStats(rows);
+  return h('div', { class: 'sp-plug-file' }, h('div', { class: 'sp-plug-difflabel' }, label, h('span', { class: 'diff-stat', html: statHtml(added, removed) })), renderDiff(file, rows));
+}
+
 const KIND: Record<PluginFileChange['kind'], string> = { changed: '', new: 'new', gone: 'no longer there' };
 /** So many differences are open when the card comes up */
 const OPEN = 3;
@@ -119,6 +132,45 @@ export function mineBlock(mine: PluginEdit[], choose: (file: string, take: boole
     );
   };
   return [block(mine.length === 1 ? 'You changed this file' : 'You changed these files', h('ul', { class: 'trust-changes' }, ...mine.map(one)))];
+}
+
+/**
+ * Files of yours whose own one an update changed too, on the plugin's page until you take one of the two: both changes are
+ * a click away. `open`: those that are open, by name; `look` gets them, and `use` puts the plugin's in the place of yours.
+ */
+export function movedBlock(p: Pick<PluginInfo, 'local' | 'unused'>, open: Set<string>, look: (m: PluginMoved) => Promise<PluginEdit>, use: (m: PluginMoved, b: HTMLButtonElement) => void): HTMLElement[] {
+  const moved = p.local?.moved ?? [];
+  if (!moved.length || p.unused) return [];
+  const one = (m: PluginMoved) => {
+    const by = m.version || 'An update';
+    const fold = disclosure('Both changes', { cls: 'sp-inner-fold sp-plug-both' });
+    let filled = false;
+    const fill = () => {
+      if (!fold.isOpen()) return void open.delete(m.file);
+      open.add(m.file);
+      if (filled) return;
+      filled = true;
+      look(m).then(
+        (both) => {
+          const shown = [...(both.yours ? [diffUnder('Your change', m.file, both.yours)] : []), ...(both.diff ? [diffUnder(m.version ? `The change in ${m.version}` : 'Theirs', m.file, both.diff)] : [])];
+          fold.body.replaceChildren(...(shown.length ? shown : [h('div', { class: 'sp-plug-reads' }, 'Not text, or too long to show.')]));
+        },
+        (err: unknown) => {
+          filled = false;
+          fold.body.replaceChildren(h('div', { class: 'sp-plug-reads' }, err instanceof Error ? err.message : String(err)));
+        },
+      );
+    };
+    fold.querySelector('.sp-disclosure')!.addEventListener('click', fill);
+    if (open.has(m.file)) {
+      fold.setOpen(true);
+      fill();
+    }
+    const says = m.theirs === 'gone' ? `${by} no longer has it. Yours is used.` : `${by} changed it too. Yours is used.`;
+    const take = m.theirs === 'gone' ? 'Go without it' : 'Use the plugin’s';
+    return h('li', {}, h('div', { class: 'sp-plug-mine' }, h('div', {}, h('div', { class: 'sp-plug-name' }, m.file), h('div', { class: 'sp-plug-reads' }, says)), button(take, (b) => use(m, b), { aria: `${take}: ${m.file}` })), fold);
+  };
+  return [block(moved.length === 1 ? 'An update changed a file you changed too' : 'An update changed files you changed too', h('ul', { class: 'trust-changes' }, ...moved.map(one)))];
 }
 
 // ---------- A settings row whose field a plugin sets ----------

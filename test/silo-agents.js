@@ -96,7 +96,7 @@ const call = (name, args) => ({ id: `c${++n}`, name, args });
   };
   both();
   r = await run(['--json', 'make it']);
-  check('a card of a sub-session is a refusal, listed with the rule that would allow it', !exists('made.txt') && same(json(r).refused, [{ tool: 'bash', action: 'touch made.txt', allow: ['Bash(touch made.txt:*)'] }]), json(r).refused);
+  check('a card of a sub-session is a refusal, listed with the rule that would allow it', !exists('made.txt') && same(json(r).refused, [{ tool: 'bash', action: 'touch made.txt', by: 'nobody', allow: ['Bash(touch made.txt:*)'] }]), json(r).refused);
   requests();
   both();
   r = await run(['--json', '--allow', 'Bash(touch made.txt:*)', 'make it']);

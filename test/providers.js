@@ -495,6 +495,17 @@ const headersOf = (client) => {
     check('config get of a secret says set, never the key', r.code === 0 && r.out.trim() === 'set');
     r = await run(['config', 'get']);
     check('config get: everything, no key', r.code === 0 && JSON.parse(r.out).maxTurns === 60 && !r.out.includes(PLANTED));
+    // A block by its name: what is set in it, as in the file, with no key
+    r = await run(['config', 'get', 'limits']);
+    check('config get of a block with nothing set in it says so', r.code === 1 && /"limits" is not set/.test(r.err), r);
+    await run(['config', 'set', 'limits.usd', '5']);
+    await run(['config', 'set', 'limits.tokens', '3000']);
+    r = await run(['config', 'get', 'limits', '--json']);
+    check('config get of a block prints it', r.code === 0 && JSON.stringify(r.json.value) === '{"usd":5,"tokens":3000}' && r.json.source === 'settings.json', r);
+    r = await run(['config', 'get', 'portkey']);
+    check('… without the keys in it', r.code === 0 && JSON.parse(r.out).apiKey === 'set' && !r.out.includes(PLANTED), r);
+    await run(['config', 'unset', 'limits.usd']);
+    await run(['config', 'unset', 'limits.tokens']);
     r = await run(['config', 'get', 'nope']);
     check('config get of an unknown key: exit 2', r.code === 2);
     r = await run(['config', 'unset', 'theme']);

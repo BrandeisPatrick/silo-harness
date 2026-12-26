@@ -9,7 +9,7 @@ import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
 import type { NetworkStatus, ReachResult } from '../../shared/network';
 import type { PartSource } from '../../shared/parts';
-import type { PluginFacts } from '../../shared/plugins';
+import type { PluginInfo } from '../../shared/plugins';
 import type { IconName } from '../icons.js';
 import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
@@ -518,7 +518,9 @@ export function relativeDays(ms: number, now = Date.now()): string {
 // ---------- Settings → Plugins ----------
 
 /** What an installed plugin still needs of the user, for its row: "5 settings wait for your yes", "Your token is empty" */
-export function waitsFor(p: Pick<PluginFacts, 'sets' | 'settings'>): string[] {
+export function waitsFor(p: Pick<PluginInfo, 'sets' | 'settings' | 'local'>): string[] {
+  const moved = (p.local?.moved ?? []).filter((m) => !m.seen);
+  const by = new Set(moved.map((m) => m.version)).size === 1 && moved[0].version;
   const asks = p.sets.filter((s) => s.asks && !s.agreed);
   const yes = new Set(asks.map((s) => s.key)).size;
   const empty = p.settings.filter((s) => !s.set && (s.value ?? s.default ?? '') === '');
@@ -527,6 +529,7 @@ export function waitsFor(p: Pick<PluginFacts, 'sets' | 'settings'>): string[] {
   const its = must.length ? must : asks.some((s) => s.waits) ? empty : [];
   return [
     ...(yes ? [yes === 1 ? '1 setting waits for your yes' : `${yes} settings wait for your yes`] : []),
+    ...(moved.length ? [`${by || 'An update'} changed ${moved.length === 1 ? 'a file' : `${moved.length} files`} you changed too`] : []),
     ...(its.length === 1 ? [`${its[0].title} is empty`] : its.length ? [`${its.length} of its own settings are empty`] : []),
   ];
 }

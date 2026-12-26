@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, realPlace, spaceDataDir, spaceName, tempDir } from '../platform';
+import { closedFolders, configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, realPlace, spaceDataDir, spaceName, spacesOf, tempDir } from '../platform';
 import { entriesOf, lookedUp, namedIn, onceEach } from './disk';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { spelledLine } from './shell-values';
@@ -140,15 +140,16 @@ export function secretAt(p: string, folders: LineFolders): boolean {
 }
 
 /**
- * Why a call that reaches into another space than this one asks: what is there is another customer's (platform/space.ts).
- * The names of the files say a lot already, so ls asks too. What a command reaches is in space-guard.ts.
+ * Why a call that reaches into another space than this one asks, or into a folder that space works in: what is there is
+ * another customer's (platform/space.ts, space-folders.ts). The names of the files say a lot already, so ls asks too. What a
+ * command reaches is in space-guard.ts.
  */
-export const SPACE_REASON = 'reaches into another space';
+export const SPACE_REASON = 'belongs to another space';
 
 const spaceTest = onceEach('space test', otherSpaceTest);
-const inSpace = (abs: string): boolean => lookedUp('space', abs, () => spaceTest()(abs));
+const inSpace = (abs: string): boolean => lookedUp('space', abs, () => spaceTest()(abs) || spacesOf(abs).length > 0);
 
-/** True for a path in another space, or the folder of them all (not the one above it) */
+/** True for a path in another space or a folder that is its, and for the folder of them all (not the one above it) */
 export function reachesSpace(p: string, cwd = '/'): boolean {
   const abs = path.resolve(cwd, expandHome(p));
   return inSpace(path.join(realish(abs), '.in'));
@@ -351,8 +352,8 @@ const configDirs = onceEach('config folders', forASecond(() => [...new Set([conf
 
 /**
  * True when a path names keys or credentials: ~/.ssh, ~/.aws, .env files (not .env.example and the like), *.pem …,
- * or the app's own data (config.json holds provider keys) and the user's settings.json (its env block may), or is in
- * another space than this one (platform/space.ts).
+ * or the app's own data (config.json holds provider keys) and the user's settings.json (its env block may), or is
+ * another space's (platform/space.ts, space-folders.ts).
  */
 export function isSecretPath(p: string, cwd = '/'): boolean {
   const e = expandHome(p);
@@ -647,8 +648,8 @@ function protectedPlace(file: string, cwd: string, folders: readonly string[]): 
   // (a session in a space's own folder still does not write what the app keeps beside it, nor what the space shares)
   if ([...spaceSecrets(), ...(spaceName() ? [path.join(own, 'space.json')] : [])].some((d) => holds(d, file))) return 'writes a protected file';
   for (const h of homes()) for (const p of [...PROTECTED_IN_HOME, ...APP_DATA]) if (holds(path.join(h, p), file)) return 'writes a protected file';
-  // The journals of the flows' runs, where the app's data is elsewhere: a signature in one is a person's
-  if (appDataDir && ['flows', 'runs/flows'].some((d) => holds(path.join(appDataDir!, d), file))) return 'writes a protected file';
+  // The journals of the flows' runs, where the app's data is elsewhere: a signature in one is a person's; and whose folders are whose
+  if (appDataDir && ['flows', 'runs/flows', 'folders.json'].some((d) => holds(path.join(appDataDir!, d), file))) return 'writes a protected file';
   return null;
 }
 
@@ -664,7 +665,7 @@ export function sandboxGuardPaths(cwd: string): { secretNames: string[]; secretP
   const both = (list: string[]) => [...new Set(list.flatMap((p) => [path.resolve(p), realish(path.resolve(p))]))];
   const configs = [...new Set([configDir(), outerConfigDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')])];
   const data = [...APP_DATA.map((d) => path.join(h, d)), ...(appDataDir ? [appDataDir] : []), ...spaceSecrets()];
-  const others = otherSpaceFolders();
+  const others = [...otherSpaceFolders(), ...closedFolders()];
   const rules = ruleFiles();
   // (a path inside another one on the same list adds nothing)
   const outermost = (list: string[]) => list.filter((p) => !list.some((q) => q !== p && holds(q, p)));

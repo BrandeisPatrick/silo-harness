@@ -72,12 +72,25 @@ export function skillSources(cwd: string, appRoot: string, opts: SkillOptions = 
 export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}): Skill[] {
   lastAppRoot = appRoot;
   lastOptions = opts;
+  const byName = skillsIn(skillSources(cwd, appRoot, opts));
+  // A home folder of a test's own has no plugins of the user's
+  if (!opts.home) for (const p of pluginsOn()) for (const s of skillsOfPlugin(p)) addTo(byName, s);
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The project's and the user's own */
+export const ownSkills = (cwd: string): Skill[] => [...skillsIn(skillSources(cwd, '')).values()];
+
+function addTo(byName: Map<string, Skill>, s: Skill): void {
+  const key = s.name.toLowerCase();
+  if (!byName.has(key)) byName.set(key, s);
+}
+
+/** What these folders hold, by name */
+function skillsIn(sources: ReturnType<typeof skillSources>): Map<string, Skill> {
   const byName = new Map<string, Skill>();
-  const add = (s: Skill) => {
-    const key = s.name.toLowerCase();
-    if (!byName.has(key)) byName.set(key, s);
-  };
-  for (const src of skillSources(cwd, appRoot, opts)) {
+  const add = (s: Skill) => addTo(byName, s);
+  for (const src of sources) {
     if (src.kind === 'command') {
       for (const s of readCommands(src.dir, src.source)) add(s);
       continue;
@@ -97,9 +110,7 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
       if (raw !== null) add(parseSkill(raw, e.name, file, src.source));
     }
   }
-  // A home folder of a test's own has no plugins of the user's
-  if (!opts.home) for (const p of pluginsOn()) for (const s of skillsOfPlugin(p)) add(s);
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return byName;
 }
 
 /** The text of a skill, a command or an agent, whose words go to the model: null when it cannot be read, or is a link to a secret (a repository can hold one) */

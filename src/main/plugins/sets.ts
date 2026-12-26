@@ -10,7 +10,7 @@ import { configDir, isRecord } from '../platform';
 import type { InstalledPlugin } from '../workspace';
 import { plain } from './plain';
 
-type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record?: Partial<Pick<InstalledPlugin['record'], 'options' | 'agreed' | 'held' | 'hash'>> };
+type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record?: Partial<Pick<InstalledPlugin['record'], 'options' | 'agreed' | 'held' | 'hash' | 'before'>> };
 
 const at = (cfg: object | null, path: string): unknown => {
   const i = path.indexOf('.');
@@ -38,6 +38,14 @@ function promptIsYours(v: PluginValue, layer: SettingsLayer): boolean {
   return ids.every((id) => replace?.[id] !== undefined || off?.includes(id) === true || fs.existsSync(path.join(configDir(), 'prompts', `${id}.md`)));
 }
 
+/** What holds while a value waits that had a yes in the version before, to another value: an update takes that away without a word (PluginSet.until) */
+function until(v: PluginValue, p: Read, below: AppConfig): PluginSet['until'] {
+  // (in a review the yes is the installed version's, on its row that of the version kept beside it)
+  const had = [p.record?.agreed, p.record?.before?.agreed].flatMap((yes) => yes?.[v.path] ?? []).find((text) => text !== v.text);
+  const holds = textOf(v.held !== undefined ? v.held : at(below, v.path));
+  return had === undefined || had === holds ? undefined : { holds: plain(holds), had: plain(had) };
+}
+
 /**
  * What a plugin sets, those that need a yes first; and what of its settings.json cannot be used. `here`: the plugins that
  * are on now, where some of `on` only come along with it; what one of those sets is what holds before it then.
@@ -51,7 +59,9 @@ export function setsOf(p: Read, layer: SettingsLayer, on: readonly InstalledPlug
   const sets = values.map((v): PluginSet => {
     const was = v.adds || v.path === 'permissions.allow' || v.path.startsWith('prompt.') ? undefined : before(v, layer, comes(v.path) ? below : null);
     const yours = v.path.startsWith('prompt.') ? promptIsYours(v, layer) : !v.adds && !v.path.startsWith('permissions.') && !v.path.startsWith('env.') && layer.isYours(v.path);
-    return { key: v.path, after: plain(v.text), ...(was !== undefined && was !== v.text ? { before: plain(was) } : {}), ...(v.asks ? { asks: plain(v.asks), ...(v.agreed ? { agreed: true } : {}) } : {}), ...(v.waits ? { waits: true } : {}), ...(yours ? { yours: true } : {}) };
+    // (a list of rules keeps those that had a yes)
+    const then = v.asks && !v.agreed && !yours && !v.adds && v.path !== 'permissions.allow' ? until(v, p, below) : undefined;
+    return { key: v.path, after: plain(v.text), ...(was !== undefined && was !== v.text ? { before: plain(was) } : {}), ...(v.asks ? { asks: plain(v.asks), ...(v.agreed ? { agreed: true } : {}) } : {}), ...(then ? { until: then } : {}), ...(v.waits ? { waits: true } : {}), ...(yours ? { yours: true } : {}) };
   });
   return { sets: [...sets.filter((s) => s.asks), ...sets.filter((s) => !s.asks)], problems };
 }
