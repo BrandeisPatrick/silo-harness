@@ -221,6 +221,22 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   repo('acme/nothing', plugin('nothing', '1.0.0'));
   r = await silo('plugin', 'update');
   check('silo plugin update gets it', r.code === 0 && /Installed nothing, which your organisation requires\./.test(r.out) && /tools: the newest version/.test(r.out) && !!readRecords().nothing, r);
+  // failClosed is asked for in every command that starts a run or says whether one can
+  write(config, { 'cases/one.md': '---\ncontains: hello\n---\nSay hello\n' });
+  fs.mkdirSync(path.join(tmp, 'home'), { recursive: true });
+  mock.state.replies = [{ content: 'hello' }];
+  r = await silo('cases', '--json');
+  check('silo cases: they are there, so its tries run', r.code === 0 && /"state": "passed"/.test(r.out), r);
+  r = await silo('doctor');
+  check('… and silo doctor has nothing against it', r.code === 0 && !/No run can start/.test(r.out), r);
+  r = await silo('doctor', '--policy');
+  check('… nor silo doctor --policy', r.code === 0 && !/No run can start/.test(r.out), r);
+  wipe();
+  r = await silo('doctor');
+  check('none is there yet: silo doctor says what gets it', r.code === 1 && /No run can start\. The plugin github\.com\/acme\/tools, .*: It was not fetched yet \("silo plugin update" fetches it\)\./.test(r.out), r);
+  mock.state.replies = [{ content: 'hello' }];
+  r = await silo('cases', '--json');
+  check('… and silo cases gets it itself, as silo run does', r.code === 0 && !!readRecords().tools, r);
   await mock.close?.();
   org.end();
   fs.rmSync(tmp, { recursive: true, force: true });

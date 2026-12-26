@@ -39,7 +39,7 @@ const failed = new Map<string, string>();
 /** Why it is not in use here, or null */
 function lacks(r: RequiredPlugin, dir = pluginsDir()): string | null {
   const [name, record] = Object.entries(readRecords(dir)).find(([n, rec]) => isIt(r, n, rec)) ?? [];
-  if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(dir, name))) return failed.get(JSON.stringify(r)) ?? 'It was not fetched yet';
+  if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(dir, name))) return failed.get(JSON.stringify(r)) ?? 'It was not fetched yet ("silo plugin update" fetches it)';
   return pluginRefused(record) ?? (record.enabled ? null : 'It is switched off');
 }
 gateRequired((r) => lacks(r));

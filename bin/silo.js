@@ -463,13 +463,15 @@ function writeSettings(file, data) {
 
 /** What the app would use now: config.json with the settings files applied, the way the app loads it. */
 function effective() {
-  const { readStoredConfig, normalizeConfig } = load('config/index.js');
-  const { SettingsLayer } = load('config/index.js');
+  const { normalizeConfig, policy, readStoredConfig, SettingsLayer } = load('config/index.js');
   const layer = new SettingsLayer();
   const stored = readStoredConfig(configJsonFile());
   // (a ChatGPT plan's sign-in is the app's, kept beside its settings)
   load('providers/index.js').useChatGptFile(path.join(path.dirname(configJsonFile()), 'chatgpt.json'));
   const cfg = normalizeConfig(layer.load(stored));
+  if (policy.current()?.required.plugins.length) {
+    load('plugins/index.js'); // says which of them are there (layer.info)
+  }
   layer.addCheck(load('providers/index.js').modelProblems);
   layer.addCheck(load('agent/index.js').promptProblems);
   return { cfg, stored, layer, info: layer.info(cfg) };
@@ -911,7 +913,6 @@ function managedLines(m) {
 async function doctorPolicy() {
   const { cfg, info, layer } = effective();
   const { policy } = load('config/index.js');
-  load('plugins/index.js'); // says which required plugins are there
   const r = await load('app/index.js').checkPolicy(cfg);
   if (!r) {
     const at = policy.place();
@@ -1329,6 +1330,7 @@ async function casesCmd(words, flags, models) {
   // Standard output is the result's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   const { folders, model, ...how } = runHow(flags, mode);
+  await requiredPlugins(PLUGIN_WAIT_MS.run);
   if (words[0] === 'list') {
     if (words.length > 1) fail('cases list takes no names', 2);
     const cases = await listCases(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 3));
