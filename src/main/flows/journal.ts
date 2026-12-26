@@ -50,8 +50,8 @@ export interface KeptUnit {
 }
 
 export type Fact =
-  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `batch`: others were started with it. `after`: it goes on from another run, after its flow was changed; `baseAt`: when `base`, which is that run's then, had been looked at */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; batch?: FlowBatch; after?: { run: string; startedAt: number; signed: FlowSigned[] }; baseAt?: number }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `batch`: others were started with it. `after`: it goes on from another run, after its flow was changed, and so many `kept` lines (`parts`) belong to how it began; `baseAt`: when `base`, which is that run's then, had been looked at */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; batch?: FlowBatch; after?: { run: string; startedAt: number; signed: FlowSigned[]; parts: number }; baseAt?: number }
   /** Of the run before, right after the start: what this step has of it already. `of`: how many parts it had there */
   | { t: 'kept'; step: string; of: number; units: KeptUnit[] }
   /** copy: the worktree the run works in */

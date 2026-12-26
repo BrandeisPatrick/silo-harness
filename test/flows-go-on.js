@@ -108,6 +108,22 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     check('after a restart it all reads the same', t.run(third).state === 'done' && t.step(third, 'Read').kept === 3 && t.run(third).after.run === second && t.run(second).next === third && t.run(second).state === 'done');
   }
 
+  // ---------- Closed in the middle of the start ----------
+  {
+    flow(LIST, READ, SORT, SIGN);
+    const id = await t.start('contracts');
+    await t.until(id, 'waiting');
+    flow(LIST, READ, SORT, SIGN, LEGAL);
+    const next = await go(id);
+    await t.until(next, 'waiting');
+    await t.quit();
+    const file = path.join(t.tmp, 'data', 'flows', id, 'journal.jsonl');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').trimEnd().split('\n').slice(0, -2).join('\n') + '\n');
+    t.open();
+    check('the run before had no line of it yet: it ends when the app opens, so that no two go on', t.run(id).state === 'stopped' && t.run(id).next === next && t.run(next).state === 'waiting', [t.run(id).state, t.run(id).next]);
+    await t.rpc('flows.stop', next);
+  }
+
   // ---------- Sent back: what comes after is no longer what it was ----------
   {
     flow(LIST, READ, SORT, SIGN, LEGAL, LETTER, '\n## Report\nSay what was done, and when.\n');

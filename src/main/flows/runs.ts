@@ -230,6 +230,8 @@ export class Runs {
       if (rest !== null) this.rests.set(id, rest);
       run.wake();
     }
+    // (closed between the first lines of a run and the last of the one it goes on from)
+    for (const { now: { id, after } } of [...this.going.values()]) if (after && !workedOn(this.whereIs(after.run)) && replay(readJournal(this.whereIs(after.run)))?.next === undefined) this.wentOn(after.run, id);
   }
 
   private close(): void {
@@ -543,17 +545,17 @@ export class Runs {
     const journal = Journal.create(this.root, id, raw);
     const base = marked ? keepBase(this.folderOf(id), marked) : old && !flow.copy ? sameBase(this.whereIs(old.id), this.folderOf(id), old.base) : undefined;
     const entries = [journal.add(
-      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), ...(batch ? { batch } : {}), ...(old ? { after: { run: old.id, startedAt: old.startedAt, signed: from1!.plan.signed }, ...(marked ? {} : { baseAt: old.baseAt }) } : {}) },
+      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), ...(batch ? { batch } : {}), ...(old ? { after: { run: old.id, startedAt: old.startedAt, signed: from1!.plan.signed, parts: from1!.plan.facts.length }, ...(marked ? {} : { baseAt: old.baseAt }) } : {}) },
       this.host.now(),
       0,
     )];
+    // (it goes on in the copy of the project that one worked in)
+    if (flow.copy && old?.worktree && old.base && fs.existsSync(old.cwd)) entries.push(journal.add({ t: 'copy', ...old.worktree, cwd: old.cwd, base: sameBase(this.whereIs(old.id), this.folderOf(id), old.base)! }, this.host.now(), 0));
     for (const fact of from1?.plan.facts ?? []) {
       entries.push(journal.add(fact, this.host.now(), 0));
       const number = allSteps(flow.steps).findIndex((s) => s.name === fact.step) + 1;
       for (const u of fact.units) journal.result(fact.step, number, 1, u.entry, outText(u.out));
     }
-    // (it goes on in the copy of the project that one worked in)
-    if (flow.copy && old?.worktree && old.base && fs.existsSync(old.cwd)) entries.push(journal.add({ t: 'copy', ...old.worktree, cwd: old.cwd, base: sameBase(this.whereIs(old.id), this.folderOf(id), old.base)! }, this.host.now(), 0));
     journal.close();
     const run = new Runner(this.host, replay(entries)!);
     this.going.set(id, run);

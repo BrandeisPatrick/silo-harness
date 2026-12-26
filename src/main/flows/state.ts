@@ -131,6 +131,14 @@ export function sameEntries(state: RunState, from: string, to: string): Set<stri
 export function replay(entries: readonly Entry[]): RunState | null {
   const first = entries[0];
   if (first?.t !== 'start') return null;
+  const state = firstOf(first);
+  for (const e of entries.slice(1)) apply(state, e);
+  // (cut off while it was written: it would do again what it was to keep. The run before is as it was)
+  return first.after && state.after!.kept.length < first.after.parts ? null : state;
+}
+
+/** After the first line alone */
+export function firstOf(first: Entry & { t: 'start' }): RunState {
   const steps = new Map<string, StepState>();
   first.flow.steps.forEach((s, top) => {
     for (const step of allSteps([s])) steps.set(step.name, { step, top, phase: 'todo', units: [], left: 0, round: 0, sessions: [] });
@@ -147,7 +155,7 @@ export function replay(entries: readonly Entry[]): RunState | null {
     baseAt: first.baseAt ?? first.at,
     ...(first.tell ? { tell: true } : {}),
     ...(first.batch ? { batch: first.batch } : {}),
-    ...(first.after ? { after: { ...first.after, kept: [] } } : {}),
+    ...(first.after ? { after: { run: first.after.run, startedAt: first.after.startedAt, signed: first.after.signed, kept: [] } } : {}),
     startedAt: first.at,
     at: 0,
     steps,
@@ -155,7 +163,6 @@ export function replay(entries: readonly Entry[]): RunState | null {
     spent: new Map(),
     ms: 0,
   };
-  for (const e of entries.slice(1)) apply(state, e);
   return state;
 }
 

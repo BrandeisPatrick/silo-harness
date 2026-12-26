@@ -11,7 +11,7 @@ import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
 import { exitOf, shownFor, throughLines, toldFiles } from './material';
 import type { Shown } from './signature';
-import { apply, replay, runOf, type RunState, signedBefore } from './state';
+import { apply, firstOf, replay, runOf, type RunState, signedBefore } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
 export interface RecordPart {
@@ -182,8 +182,8 @@ const kindOf = (s: FlowStep): RecordStep['what'] => (s.kind === 'group' ? 'side 
 /** null: the journal does not say how the run began */
 export function recordOf(entries: readonly Entry[], raw: string, made: { now: number; by: string }): FlowRecord | null {
   const first = entries[0];
-  const state = replay(entries.slice(0, 1));
-  if (!state || first.t !== 'start') return null;
+  if (first?.t !== 'start' || !replay(entries)) return null;
+  const state = firstOf(first);
   const steps = new Map<string, RecordStep>();
   for (const [name, { step, top }] of state.steps) {
     const above = state.flow.steps[top];

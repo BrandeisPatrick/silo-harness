@@ -402,6 +402,10 @@ const sign = '## Write\nx\n\n## Check\n- gets: Write\n- if not approved: back to
   moved.go({ ...script, List: items('C', 'B', 'A') });
   check('an entry keeps what it gave when it is the same one in the same place', moved.beganSteps().filter((x) => x !== 'List').join() === 'Read#0,Read#2,Sort', moved.beganSteps());
 
+  // (the lines a run begins with, cut off at any of them)
+  const start = { ...readJournal(p.journal.dir)[0], after: { run: one.id, startedAt: 1, signed: [{ step: 'Sign', by: 'ada', at: 2 }], parts: 4 } };
+  const lines = [start, ...readJournal(p.journal.dir).slice(1, 5)];
+  check('one that was cut off while it began is no run, and does nothing again', lines.every((_, n) => replay(lines.slice(0, n + 1)) === null || n === 4) && replay(lines).after.kept.length === 4, lines.map((l) => l.t));
   one.add({ t: 'next', run: 'later', by: 'ada' });
   check('the run before says where it went on, and stays what it was', one.run().next === 'later' && one.run().state === 'done');
 }
