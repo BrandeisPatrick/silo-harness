@@ -12,6 +12,8 @@ import type { Attrs } from './sftp';
 export interface Entry {
   name: string;
   dir: boolean;
+  /** A symlink (`dir` is false for one, whatever it leads to) */
+  link?: boolean;
 }
 
 export interface Disk {
@@ -87,7 +89,7 @@ const here: Disk = {
     return true;
   },
   remove: async (p) => fs.rmSync(p, { force: true }),
-  list: async (dir) => (await fs.promises.readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory() })),
+  list: async (dir) => (await fs.promises.readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory(), ...(e.isSymbolicLink() ? { link: true } : {}) })),
   full: (p) => p,
 };
 
@@ -136,7 +138,7 @@ function there(host: string): Disk {
     async list(dir) {
       const f = await m.sftp();
       // (a link says nothing of what it leads to; this Mac's list shows one as a file too)
-      return (await f.list(dir)).map((e) => ({ name: e.name, dir: !e.link && e.attrs.kind === 'dir' }));
+      return (await f.list(dir)).map((e) => ({ name: e.name, dir: !e.link && e.attrs.kind === 'dir', ...(e.link ? { link: true } : {}) }));
     },
     full: (p) => machinePath(host, p),
   };

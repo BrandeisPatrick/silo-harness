@@ -301,8 +301,10 @@ export interface ModelPrice {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /** A one-hour cache write (default: cacheWrite); of the table's prices, no settings file has it */
+  cacheWrite1h?: number;
   /** The prices of a request whose prompt is over `over` tokens, for a model that costs more past a length */
-  long?: { over: number; input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  long?: { over: number; input: number; output: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number };
 }
 
 /** AppConfig.webSearch: the provider, its key (a secret, masked in the window) and SearXNG's address. */

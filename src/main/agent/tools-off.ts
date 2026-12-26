@@ -39,11 +39,11 @@ export const deniedWhole = (cfg: AppConfig, name: string, mcp?: Pick<McpTools, '
 
 /** The audit log's word on a call of such a tool: whose setting or rule took it away */
 export function offBy(cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'lookup'> | null): ToolDecision {
-  if (turnedOff(cfg, name)) {
+  const denied = deniedWhole(cfg, name, mcp);
+  if (turnedOff(cfg, name) && !policy.owns(denied?.file)) {
     const theirs = toolsTaken().find(({ tool }) => !allowsTool({ disallowedTools: readTools('disallowedTools', [tool], []) ?? [] }, name));
     return theirs ? { ok: false, by: 'organisation', rule: theirs.key } : { ok: false, by: 'settings' };
   }
-  const denied = deniedWhole(cfg, name, mcp);
   return denied ? refusedByRule(denied.rule, denied.file) : { ok: false, by: 'settings' };
 }
 

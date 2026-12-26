@@ -7,7 +7,7 @@ import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../.
 import { defaultTimeout, handlerKey, handlerLabel, hookName, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { portableInput, readPortable } from './portable';
-import { GOAL_WORDS, type GoalSaid, readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type RunOptions, type Verdict } from './run';
+import { GOAL_WORDS, type GoalSaid, readResult, hookStart, runHandler, startText, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type HookStart, type RawResult, type RunOptions, type Verdict } from './run';
 import { isRecord, localPart, onMachine } from '../platform';
 
 const RUNS_MAX = 200;
@@ -52,8 +52,8 @@ export interface EngineOptions {
   mods?: () => ModHookSet[];
   /** Asks a mod's views to handle a hook */
   runMod?: (mod: string, event: HookEvent, input: Record<string, unknown>, timeoutMs: number) => Promise<ModHookReply>;
-  /** Why this handler may not run (an organisation's list of the addresses a hook may post to), or null. It then counts as one that cannot start. */
-  refuses?: (h: HookHandler, source: HookSourceKind) => string | null;
+  /** Why this may not run (an organisation's list of what a hook may start and where it may post), or null. It then counts as one that cannot start. */
+  refuses?: (at: HookStart, source: HookSourceKind) => string | null;
   /** The recent runs changed */
   onRuns?: () => void;
   log?: (line: string) => void;
@@ -90,7 +90,7 @@ export interface FireContext {
  * Where a hook's process runs. Hooks are this Mac's: for a session on another machine theirs starts in the home folder, is
  * told the project's path there, and finds the machine's name in $SILO_MACHINE.
  */
-function whereOf(ctx: FireContext): { cwd: string; projectDir: string; env?: NodeJS.ProcessEnv } {
+function whereOf(ctx: Pick<FireContext, 'cwd' | 'projectDir' | 'env'>): { cwd: string; projectDir: string; env?: NodeJS.ProcessEnv } {
   const there = onMachine(ctx.cwd);
   if (!there) return { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, env: ctx.env };
   return { cwd: os.homedir(), projectDir: localPart(ctx.projectDir ?? ctx.cwd), env: { ...(ctx.env ?? process.env), SILO_MACHINE: there.host } };
@@ -183,6 +183,7 @@ export class HookEngine {
 
   /** Every hook there is for a session in `cwd`, in the order they would run; those turned off say so. */
   entries(cwd: string): HookEntryInfo[] {
+    const where = whereOf({ cwd });
     return this.candidates(cwd).map((c) => {
       const h = c.handler;
       const e: HookEntryInfo = {
@@ -201,8 +202,14 @@ export class HookEngine {
         if (h.onFailure) e.onFailure = h.onFailure;
         if (h.statusMessage) e.statusMessage = h.statusMessage;
         if (h.type === 'command' && h.async) e.async = true;
-        const refused = this.o.refuses?.(h, c.source);
-        if (refused) e.refused = refused;
+        try {
+          const at = hookStart(h, { ...where, plugin: c.plugin });
+          const refused = this.o.refuses?.(at, c.source);
+          if (refused) e.refused = refused;
+          if (c.plugin && startText(at) !== e.command) e.runs = startText(at);
+        } catch {
+          /* it cannot run, and its last run says why */
+        }
       }
       return e;
     });
@@ -302,8 +309,7 @@ export class HookEngine {
         const plugin = c.plugin;
         const text = plugin?.portable ? JSON.stringify(portableInput(event, input)) : json;
         const read = (r: RawResult, o: { onFailure?: 'continue' | 'block' }) => asHeard(c, plugin?.portable ? readPortable(event, r) : readResult(event, o, r));
-        const refused = h.type === 'mod' ? null : (this.o.refuses?.(h, c.source) ?? null);
-        const run = (cmd: HookHandler, o: RunOptions): Promise<RawResult> => (refused ? Promise.resolve({ kind: 'error', message: refused }) : runHandler(cmd, text, o));
+        const run = (cmd: HookHandler, o: RunOptions): Promise<RawResult> => runHandler(cmd, text, { ...o, refuses: (at) => this.o.refuses?.(at, c.source) ?? null });
         const own = h.type === 'mod' ? h.timeoutMs : (h.timeout ?? defaultTimeout(event)) * 1000;
         const left = budget === undefined ? own : Math.max(1, budget - (Date.now() - started));
         const timeoutMs = event === 'SessionEnd' ? left : Math.min(own, left);

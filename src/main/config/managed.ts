@@ -9,6 +9,7 @@ import type { AppConfig, FileRules, ManagedRules, PromptChanges } from '../../sh
 import type { ManagedProblem } from '../../shared/settings-info';
 import type { ManagedSource } from './managed-file';
 import { policy } from './policy';
+import { pricesNoLower } from './prices';
 import { namesFile } from '../workspace';
 import { analyse, getPath, setPath } from './settings-file';
 
@@ -19,6 +20,25 @@ const STARTS = 'permissionMode';
 
 /** How long sessions and runs are kept: their number is the most, and a shorter one in your own file holds */
 const AT_MOST: readonly string[] = ['retention.sessionsDays', 'retention.runsDays', 'retention.trashDays', 'historyTrashDays'];
+
+/**
+ * What lets things run without a question beside a rule, with what it is where nobody but the organisation may say it:
+ * sites, and of Auto mode's check its rules in words, what it is told of the place, and the model that answers
+ */
+const LOOSENS: [string, string | string[]][] = [
+  ['browser.alwaysAllowed', []],
+  ['browser.exempt', []],
+  ['autoMode.allow', []],
+  ['autoMode.environment', ''],
+  ['autoMode.model', ''],
+];
+
+/** What makes the sandbox wider, with what it is where nobody but the organisation may open it */
+const OPENS: [string, boolean | string[]][] = [
+  ['sandbox.loopback', false],
+  ['sandbox.allowWrite', []],
+  ['sandbox.allowSites', []],
+];
 
 const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*'], ['flows', 'flow_*']] as const;
 
@@ -63,14 +83,19 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   if (rules.length || only) out.rules = { files: rules, ...(only ? { only } : {}) };
   // The model is not offered the tools of what is turned off
   for (const [feature, tools] of FEATURE_TOOLS) if (policy.current()?.features[feature] === false) out.lists.set('tools.off', [...new Set([...(out.lists.get('tools.off') ?? []), tools])]);
-  // What else lets things run without a question, when only theirs count: sites, and the check's rules in words
-  if (only) for (const p of ['browser.alwaysAllowed', 'browser.exempt', 'autoMode.allow']) if (!out.values.has(p)) out.values.set(p, []);
+  // What else lets things run without a question, when only theirs count
+  if (only) for (const [p, none] of LOOSENS) if (!out.values.has(p)) out.values.set(p, none);
   // Their proxy is for every host they do not except themselves: a list of yours, or the shell's, would lead round it
   if (out.values.has('network.proxy') && !out.values.has('network.noProxy')) out.values.set('network.noProxy', []);
+  // Their telemetry goes to their address with their headers, and with no others
+  if (out.values.has('telemetry.endpoint') && !out.values.has('telemetry.headers')) out.values.set('telemetry.headers', undefined);
   // A log that is kept is not made short either: unless they say for how long, all of it stays
   if (out.values.get('audit.off') === false && !out.values.has('retention.auditDays')) out.values.set('retention.auditDays', undefined);
-  // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set
-  if (policy.current()?.flags.sandboxRequired) out.values.set('sandbox.enabled', true);
+  // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set, and open where they say
+  if (policy.current()?.flags.sandboxRequired) {
+    out.values.set('sandbox.enabled', true);
+    for (const [p, none] of OPENS) if (!out.values.has(p)) out.values.set(p, none);
+  }
   return out;
 }
 
@@ -83,9 +108,16 @@ export function letShorter(m: Managed, yours: ReadonlyMap<string, unknown>): Man
   return m;
 }
 
+let last: Managed | null = null;
+/** What they set one setting to, or undefined */
+export function managedValue(key: string): unknown {
+  if (last?.from !== policy.files()) last = readManagedSettings();
+  return last.values.get(key);
+}
+
 /** The most days they allow for one of these settings, or undefined (`silo config set`) */
 export function mostDays(key: string): number | undefined {
-  const most = AT_MOST.includes(key) ? readManagedSettings().values.get(key) : undefined;
+  const most = AT_MOST.includes(key) ? managedValue(key) : undefined;
   return typeof most === 'number' ? most : undefined;
 }
 
@@ -121,6 +153,11 @@ export function withManaged(cfg: AppConfig, m: Managed, start = false): AppConfi
     const has = strings(getPath(out, p));
     const missing = items.filter((i) => !has.includes(i));
     if (missing.length) out = setPath(out, p, [...has, ...missing]);
+  }
+  // (their limit in dollars is as good as the prices it is counted with)
+  if (m.values.has('limits.usd') && !m.values.has('prices')) {
+    const prices = pricesNoLower(out.prices);
+    if (!same(prices, out.prices)) out = { ...out, prices };
   }
   if (!same(out.prompt?.managed, m.prompt)) out = { ...out, prompt: withPrompt(out.prompt, m.prompt) };
   if (out.permissions?.managed !== m.rules) out = { ...out, permissions: withRules(out.permissions, m.rules) };

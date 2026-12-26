@@ -1,0 +1,20 @@
+// Which file a program's name starts. An organisation's list may name a program by its whole path (config/policy-lists.ts),
+// and a command may name it another way: from the folder it starts in, or by a name the PATH finds.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+const runs = (file: string): boolean => {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** The file `command` starts in `cwd`, as the system looks for it; undefined for a name that no folder of the PATH has */
+export function programFile(command: string, cwd: string, PATH = ''): string | undefined {
+  if (command.includes('/')) return path.resolve(cwd, command);
+  return PATH.split(':').map((dir) => path.resolve(cwd, dir, command)).find(runs);
+}

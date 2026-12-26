@@ -19,7 +19,7 @@ import { editUserSettings } from '../providers';
 import type { SettingsFilesService } from '../app';
 import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform';
 import { envChanges } from './env-changes';
-import { policy } from './policy';
+import { LOOK_MS, policy } from './policy';
 import { pluginsOn } from '../workspace';
 import { backToPlugin } from './plugin-settings';
 import { settingsLayer, type SettingsLayer } from './settings';
@@ -91,15 +91,16 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     }, debounceMs);
   };
   // An organisation's files: looked at by what is asked of them at every step anyway, so here only for what is running
-  policy.look();
-  const managed = setInterval(() => {
-    if (!policy.look()) return;
-    recompute();
-    policy.tell();
+  policy.refresh();
+  const offPolicy = [
+    policy.onChange(() => void recompute(), true),
     // (which hooks, modes and features there are may have changed with no field of the config)
-    app.push('settings:changed', layer.info());
-    app.push('config:changed', app.windowConfig());
-  }, pollMs * 4);
+    policy.onChange(() => {
+      app.push('settings:changed', layer.info());
+      app.push('config:changed', app.windowConfig());
+    }),
+  ];
+  const managed = setInterval(() => policy.refresh(), opts.pollMs ? pollMs * 4 : LOOK_MS);
   managed.unref?.();
 
   /** Watches exactly the user file, the current folder's project file and those of the plugins that are on (their words for the prompt too). */
@@ -220,6 +221,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     if (recomputeNow === mine) recomputeNow = null;
     if (timer) clearTimeout(timer);
     clearInterval(managed);
+    for (const off of offPolicy) off();
     for (const stop of watched.values()) stop();
     watched.clear();
     for (const d of disposers) d();

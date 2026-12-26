@@ -44,6 +44,7 @@
 - **Spaces.** One closed place per customer: a window with its own sessions, keys, sign-ins, approvals and settings, and a receipt when you remove it ([details](docs/spaces.md)).
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Settings for an organisation.** One file an administrator puts on the Mac sets what nobody else can change: models, modes, rules, servers, plugins, websites; `silo doctor --policy` tries each lock ([details](docs/enterprise.md)).
+- **Plugins everybody in an organisation has.** Its file names them; they are installed at the next start, and stay on ([details](docs/enterprise.md#plugins-everybody-has)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 - **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
 - **A goal a command checks.** `/goal --check "npm test" the tests pass` goes by the command's exit code instead of a model's reading, and so does `silo run --check` ([details](docs/reference.md#goals)).
@@ -55,6 +56,7 @@
 - **A hook can take things out of a tool's result.** `updatedToolOutput` of a `PostToolUse` hook stands for what the call returned: in the chat, for the model and in the saved conversation. With `failClosed` the result is withheld when the hook breaks. ([details](docs/hooks.md#changing-what-a-tool-returned))
 - **An audit log.** What the agent did and what allowed it, a rule, a person or the mode, in small local files that deleting a session leaves alone; `silo audit` prints them ([details](docs/records.md#the-audit-log)).
 - **What it all costs.** Settings → Usage adds up the last 7 and 30 days by project and model; `silo usage` exports them as CSV, with a label per project for invoices ([details](docs/records.md#usage)).
+- **Numbers for your own dashboard.** `telemetry` in your settings.json, or your organisation's file, sends runs, model calls and tool calls with their tokens, dollars and times to an OpenTelemetry server of yours: names and numbers, never a text; off unless set ([details](docs/telemetry.md)).
 - **Keep things as long as you want.** `retention` in your settings.json moves old sessions to the trash and removes old runs and days of the audit log; what runs or waits for you stays ([details](docs/records.md#how-long-things-are-kept)).
 - **Sub-sessions and custom agents in `silo run` and in your editor.** A script's run and an editor's thread start them as the app does, and wait for what they report; `silo run --agent <name>` runs as one of your agents ([details](docs/reference.md#silo-run)).
 - **Word, Excel and PowerPoint.** The agent reads these files with their comments, tracked changes and formulas, and a preview of them opens beside the chat ([details](docs/reference.md#word-excel-and-powerpoint)).
@@ -122,6 +124,7 @@
 ### Security
 
 - **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them.
+- **A `Read` rule holds from the folder above too.** `grep`, `glob` and a folder's listing leave out the files a `Read` rule closes or asks about, and say how many; an `@`-file, an `@import` and the Browser pane follow the rule as well ([details](docs/reference.md#permission-rules)).
 - **A flow's file from elsewhere is not your own.** `silo run --flow <path>` shows what it runs and needs `--yes`, unless the file lies in your own flows folder ([details](docs/flows.md#without-the-window)).
 - **What a flow's commands may have done outside.** The record lists every `run:` command with its exit code, and `may: act outside` on one says it for sure ([details](docs/flows.md#the-record-of-a-run)).
 - **A hook that takes something out of a long result** now sees all of it, and what it took out stays in no file on this computer ([details](docs/hooks.md#changing-what-a-tool-returned)).

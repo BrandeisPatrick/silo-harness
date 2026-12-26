@@ -76,6 +76,8 @@ const silo = (...args) => {
   const sides = (k) => locks[k].tries.map((t) => t.is).join();
   check('each was tried with a thing that is not allowed', wanted.every((k) => locks[k].tries.some((t) => t.is === 'refused' && t.said)), locks);
   check('… and, where there is one, with a thing that is', ['allowedModes', 'managedRulesOnly', 'managedHooksOnly', 'minimumVersion', 'use.provider', 'use.model', 'use.mcp', 'use.plugin', 'use.web'].every((k) => sides(k).startsWith('allowed')), locks);
+  check('… Auto mode’s check too, which a person must not bring', locks.managedRulesOnly.tries.filter((t) => t.is === 'refused' && /autoMode\.(model|environment)/.test(t.what)).length === 2, locks.managedRulesOnly);
+  check('… and the command of a key: none of theirs in this file, so one of a person’s alone', locks['features.keyCommand'].tries.length === 1, locks['features.keyCommand']);
   check('a list of both is tried with one of each and one it does not name', locks['use.provider'].tries.map((t) => t.what).join() === 'https://sample.acme.com/,https://old.acme.com/,https://not-listed.example/', locks['use.provider']);
   r = silo('doctor', '--policy');
   check('as text', r.code === 0 && /Every lock holds\./.test(r.out) && r.out.includes(org.file) && /maxTurns = 40/.test(r.out) && /prompt: replaces permissions; leaves out tasks; adds a text at the end/.test(r.out) && /refused  bypass mode/.test(r.out) && !r.out.includes('top-secret'), r);
@@ -88,6 +90,17 @@ const silo = (...args) => {
   org.write({ policy: { managedHooksOnly: true, use: { hook: { allow: ['https://hooks.acme.com/*'] } } } });
   r = silo('doctor', '--policy', '--json');
   check('… and where no other hook runs at all, one that is on it does not either', r.json.ok && r.json.locks.every((l) => l.holds), r.json.locks);
+
+  org.write({ policy: { sandboxRequired: true }, sandbox: { allowSites: ['registry.acme.com'] } });
+  r = silo('doctor', '--policy', '--json');
+  check('the sandbox: what opens it further is theirs alone, and is told', r.json.ok && r.json.locks[0].tries.length === 4 && r.json.locks[0].tries.every((t) => t.is === 'refused') && /^Open in it: the session's folders and the temp folders; websites registry\.acme\.com\./.test(r.json.locks[0].note), r.json.locks[0]);
+  org.write({ providers: { org: { type: 'openai-compatible', baseURL: 'https://api.acme.com/v1', model: 'm', keyCommand: 'org-key' } }, policy: { features: { keyCommand: false } } });
+  r = silo('doctor', '--policy', '--json');
+  check('the command of their own service is tried at its address and at another', r.json.ok && r.json.locks[0].tries.map((t) => t.is).join() === 'allowed,refused,refused', r.json.locks[0]);
+
+  org.write({ policy: { use: { mcp: { allow: ['npx -y @acme/server *'] } } } });
+  r = silo('doctor', '--policy', '--json');
+  check('a server on the list is tried with a variable that has it run something else', r.json.ok && r.json.locks[0].tries.map((t) => `${t.is} ${t.what}`).join() === 'allowed npx -y @acme/server sample,refused npx -y @acme/server sample with NODE_OPTIONS set,refused https://not-listed.example/mcp', r.json.locks[0]);
 
   // ---------- What is wrong ----------
   org.write({ policy: { use: { web: { deny: [3] }, plugin: { allow: ['*'] } }, features: { plugins: false } } });
@@ -137,15 +150,19 @@ const silo = (...args) => {
   const app = path.join(tmp, 'Silo Harness.app', 'Contents');
   const put = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text, { mode: 0o755 }));
   const text = fs.readFileSync(path.join(root, 'bin', 'silo'), 'utf8');
-  check('the launcher looks where the app does', text.includes('org="/Library/Application Support/Silo Harness/managed-settings"') && fs.readFileSync(path.join(root, 'dist/main/config/managed-file.js'), 'utf8').includes("dir: '/Library/Application Support/Silo Harness'"));
+  const places = fs.readFileSync(path.join(root, 'dist/main/config/managed-file.js'), 'utf8');
+  check('the launcher looks where the app does', text.includes('in "/Library/Application Support/Silo Harness/managed-settings" /etc/silo-harness/managed-settings;') && places.includes("dir: '/Library/Application Support/Silo Harness'") && places.includes("dir: '/etc/silo-harness'"));
   put(path.join(app, 'Resources', 'bin', 'silo'), text.replace('/Library/Application Support/Silo Harness', org.dir));
   put(path.join(app, 'Resources', 'app.asar'), '');
-  put(path.join(app, 'MacOS', 'Silo Harness'), '#!/bin/sh\necho "$ELECTRON_RUN_AS_NODE [$NODE_OPTIONS]"\n');
-  const launched = (options) => spawnSync(path.join(app, 'Resources', 'bin', 'silo'), ['doctor'], { env: { ...base, NODE_OPTIONS: options }, encoding: 'utf8' }).stdout.trim();
-  check('no script is loaded before silo where an organisation manages it', ['--require=/tmp/x.js', '-r /tmp/x.js', '--max-old-space-size=99 --import /tmp/x.mjs', '--experimental-loader=/tmp/x.mjs'].every((o) => launched(o) === '1 []'), launched('--require=/tmp/x.js'));
-  check('… and other options stay', launched('--max-old-space-size=99') === '1 [--max-old-space-size=99]');
+  put(path.join(app, 'MacOS', 'Silo Harness'), '#!/bin/sh\necho "$ELECTRON_RUN_AS_NODE [$NODE_OPTIONS$NODE_PATH$NODE_REPL_EXTERNAL_MODULE] $ACME_KEPT"\n');
+  const launched = (env) => spawnSync(path.join(app, 'Resources', 'bin', 'silo'), ['doctor'], { env: { ...base, NODE_PATH: '', NODE_REPL_EXTERNAL_MODULE: '', ACME_KEPT: 'yes', ...env }, encoding: 'utf8' }).stdout.trim();
+  const loads = [{ NODE_OPTIONS: '--require=/tmp/x.js' }, { NODE_OPTIONS: '--max-old-space-size=99' }, { NODE_PATH: '/tmp/modules' }, { NODE_REPL_EXTERNAL_MODULE: '/tmp/x.js' }];
+  check('nothing is loaded before silo where an organisation manages it', loads.every((e) => launched(e) === '1 [] yes'), loads.map(launched));
   org.clear();
-  check('… as all of them do where nobody does', launched('--require=/tmp/x.js') === '1 [--require=/tmp/x.js]');
+  org.part('10-only', {});
+  check('… also with files in the folder alone', launched(loads[0]) === '1 [] yes', launched(loads[0]));
+  org.clear();
+  check('… and all of it stays where nobody does', loads.every((e) => launched(e) === `1 [${Object.values(e)[0]}] yes`), loads.map(launched));
 
   org.end();
   fs.rmSync(org.dir, { recursive: true, force: true });

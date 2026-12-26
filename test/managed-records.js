@@ -175,6 +175,12 @@ const force = (data, cfg = testConfig({ workingDirectory: cwd })) => {
   check('the log says when the organisation refused or allowed a call, and by which entry of its file', same(got, want), got.filter((g, i) => !same(g, want[i])));
   r = await silo('audit');
   check('… in words', r.out.includes('curl https://x.example: refused by your organisation (permissions.deny: Bash(curl:*))') && r.out.includes('refused by your organisation (the hook echo') && r.out.includes('touch theirs.txt: allowed by your organisation (permissions.allow: Bash(touch theirs.txt))'), r.out.split('\n').slice(-15));
+  // The same thing refused by the person's settings too: the organisation is the one to name
+  write(settings, { ...acme, permissions: { deny: ['Bash(curl:*)', 'Read(~/kept/**)', 'Read(kept/**)', 'Bash(date:*)'] }, tools: { off: ['web_search'] } });
+  org.write({ permissions: { deny: ['Bash(curl https://x.example:*)', 'web_search', 'Read(kept/*.txt)'], ask: ['Bash(date:*)'] } });
+  write(path.join(cwd, 'kept', 'a.txt'), {});
+  got = await calls([['bash', { command: 'curl https://x.example' }], ['web_search', { query: 'x' }], ['read_file', { path: 'kept/a.txt' }], ['bash', { command: 'curl http://x.example' }], ['bash', { command: 'date' }]]);
+  check('… and names it where a rule or a setting of yours refuses the same', same(got.map((g) => g[3]), ['permissions.deny: Bash(curl https://x.example:*)', 'permissions.deny: web_search', 'permissions.deny: Read(kept/*.txt)', 'Bash(curl:*)', 'Bash(date:*)']) && same(got.map((g) => g[2]), ['organisation', 'organisation', 'organisation', 'rule', 'rule']), got);
   org.write({ policy: { sandboxRequired: true, use: { web: { allow: ['docs.acme.example'] } } }, network: { offline: true } });
   got = await calls([['bash', { command: 'touch c.txt', outside: true }], ['web_fetch', { url: 'https://example.com/' }]], '--mode', 'auto');
   check('… a command that asks to run outside the sandbox where it must not; and what is offline', same(got[0], ['bash', 'refused', 'organisation', 'policy.sandboxRequired']) && same(got[1], ['web_fetch', 'refused', 'organisation', 'network.offline']), got);

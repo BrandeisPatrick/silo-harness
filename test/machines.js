@@ -152,6 +152,21 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   out = await run('fail', { toolCalls: [call('read_file', { path: 'nope.txt' }), call('bash', { command: 'false', description: 'Fail' })] });
   check('what fails there says so', /nope\.txt/.test(out[0]) && /exit code 1|Exit code: 1/i.test(out[1]) && !out.join().includes('/ssh:'), out);
 
+  {
+    // The rules for Read leave files out there as here, and a link there is judged by where it leads
+    put('customers/list.csv', 'KEEP-CLOSED\n');
+    put('customers/acme/deal.csv', 'KEEP-CLOSED\n');
+    put('drafts/plan.md', 'KEEP-ASKS\n');
+    fs.symlinkSync(path.join(proj, 'customers/list.csv'), path.join(proj, 'notes.link'));
+    config = { ...config, permissions: { deny: ['Read(customers/**)'], ask: ['Read(drafts/**)'], allow: [] } };
+    out = await run('look', { toolCalls: [call('list_directory', { path: '.' }), call('glob', { pattern: '**/*.csv' }), call('grep', { pattern: 'KEEP' }), call('read_file', { path: 'notes.link' }), call('read_file', { path: 'customers/list.csv' })] });
+    const said = /\(1 folder is closed by a rule and left out\.\)\n\(A rule asks first, so this is left out: drafts\//;
+    check('what a rule closes there is left out of a listing and a search from above, and counted', out.slice(0, 3).every((t) => said.test(t.replace(/drafts\/plan\.md/, 'drafts/')) && !/KEEP-|list\.csv|customers\//.test(t)), out);
+    check('… and not read through a link there', out.slice(3).every((t) => /deny rule Read\(customers/.test(t)), out.slice(3));
+    config = { ...config, permissions: undefined };
+    for (const f of ['customers', 'drafts', 'notes.link']) fs.rmSync(path.join(proj, f), { recursive: true });
+  }
+
   // ---- The Diff pane ----
   const s = agent.session;
   let list = await listChanges(s, cwd);

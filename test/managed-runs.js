@@ -74,6 +74,33 @@ const failed = async (fn) => {
   sent = await say('hello');
   check('with the file gone it runs', sent.ok && !errors().length && good.state.requests.length > 0, errors());
 
+  // ---------- A copy that is too old ----------
+  {
+    org.write({ policy: { minimumVersion: '99.0.0' } });
+    good.state.requests.length = bad.state.requests.length = 0;
+    const c = app.config();
+    const on = providers.resolveProvider({ ...c, provider: 'good' });
+    const jobs = {
+      'the test of a service': async () => {
+        const t = await providers.testProvider(on);
+        if (!t.ok) throw new Error(t.error);
+      },
+      'its list of models': () => providers.listModels({ ...on, models: [] }),
+      'a title': () => dist('agent/titles.js').generateTitle({ ...c, provider: 'good' }, 'A title for: hello'),
+      'a commit message': () => dist('agent/commit-message.js').writeCommitMessage({ ...c, provider: 'good' }, 'one change'),
+      voice: () => providers.transcribe({ ...c, voice: { provider: 'good' } }, new Uint8Array(50)),
+      'a mod’s call': () => completeOnce({ ...c, provider: 'good' }, [{ role: 'user', content: 'x' }], 10, new AbortController().signal, () => {}),
+      'Ollama': () => ollamaComplete({ baseURL: at(bad), model: 'fine', messages: [], options: {} }),
+      'a client that is there already': () => providers.clientFor({ ...on, error: undefined, refused: undefined }),
+    };
+    for (const [what, job] of Object.entries(jobs)) {
+      const e = await failed(job);
+      check(`too old a copy: ${what} asks no model`, /asks for Silo Harness 99\.0\.0 or newer/.test(e), e);
+    }
+    check('… and no server was asked', !good.state.requests.length && !bad.state.requests.length);
+    org.clear();
+  }
+
   // ---------- Modes ----------
   app = open(cfg({ permissionMode: 'bypass' }));
   await say('first');
@@ -220,6 +247,57 @@ const failed = async (fn) => {
   check('… nor chosen for a session, nor a model', /model service/.test(await rpc('sessions.setModel', app.runtime.foregroundId(), 'bad', 'fine')) && /the model secret-1/.test(await rpc('sessions.setModel', app.runtime.foregroundId(), 'good', 'secret-1')) && /the model secret-1/.test(await rpc('providers.setModel', 'good', 'secret-1')));
   off?.();
 
+  // ---------- A limit in dollars, and the prices it is counted with ----------
+  {
+    good.state.replies.length = 0;
+    const known = 'claude-sonnet-4-5';
+    const on = (model, more = {}) => cfg({ providers: { good: { type: 'openai-compatible', baseURL: at(good), model } }, ...more });
+    const asks = async (c, file) => {
+      org.write(file);
+      open(c);
+      good.state.requests.length = 0;
+      await say('hello');
+      return { requests: good.state.requests.filter((q) => q.payload?.messages).length, prices: app.config().prices, errors: errors() };
+    };
+    const free = { input: 0, output: 0 };
+    let r = await asks(on('fine', { prices: { fine: free } }), {});
+    check('nobody limits it: a price of your own is what counts', r.requests === 1 && r.prices.fine.input === 0, r);
+    r = await asks(on('fine', { prices: { fine: free } }), { limits: { usd: 1 } });
+    check('a limit in dollars of the organisation’s: a price only you set is none, and a model without one is not asked', !r.requests && /the price of fine is not known, so it is not asked\. Ask whoever looks after this .*"prices" in the managed settings/.test(r.errors[0]), r);
+    r = await asks(on('fine', { prices: { fine: free } }), { limits: { usd: 1, tokens: 5_000_000 } });
+    check('… but where they limit the tokens too, which hold for any', r.requests === 1, r);
+    r = await asks(on('fine', { prices: { fine: free } }), { limits: { usd: 1 }, prices: { fine: { input: 2, output: 2 } } });
+    check('… and with a price of theirs, which is the one that counts', r.requests === 1 && r.prices.fine.input === 2, r);
+    r = await asks(on(known, { prices: { [known]: free } }), { limits: { usd: 1 } });
+    check('of a model with a known price yours counts where it is no lower', r.requests === 1 && r.prices[known].input === 3 && r.prices[known].output === 15 && r.prices[known].cacheRead === 0.3, r);
+    r = await asks(on(known, { prices: { [known]: { input: 9, output: 1 } } }), { limits: { usd: 1 } });
+    check('… number by number', r.prices[known].input === 9 && r.prices[known].output === 15, r);
+    org.write({ limits: { usd: 1 } });
+    const c3 = app.config();
+    const by3 = (name, model) => providers.resolveProvider(providers.withModel(c3, name, model), name).refused;
+    check('Ollama and Claude’s own service are asked as before', !by3('ollama', 'qwen3:8b') && !providers.resolveProvider({ ...c3, providers: { claude: { type: 'anthropic', apiKey: 'sk-ant-1', model: 'claude-opus-4-8' } } }, 'claude').refused);
+    check('… and a ChatGPT plan, whose calls have no price', !providers.resolveProvider({ ...c3, providers: { plan: { type: 'chatgpt', model: 'gpt-6-sol' } } }, 'plan').refused);
+    const mend = await failed(() => completeOnce(providers.withModel(c3, 'good', 'other'), [{ role: 'user', content: 'x' }], 10, new AbortController().signal, () => {}));
+    check('a mod’s call neither, nor anything else that asks a model', /the price of other is not known/.test(mend), mend);
+    // At a limit: who set it says who can raise it
+    const ls = (n) => ({ content: '', toolCalls: [{ id: `l${n}`, name: 'list_directory', args: { path: '.' } }], usage: { prompt_tokens: 5000, completion_tokens: 0 } });
+    const ends = async (file, own) => {
+      good.state.replies.push(ls(1));
+      await asks(on('fine', own), file);
+      good.state.replies.length = 0;
+      return [...errors(), ...events.filter((e) => e.type === 'run_end').map((e) => e.message)].filter(Boolean).join(' ');
+    };
+    const ASK = /sk whoever looks after this (Mac|computer) to raise it: your organisation sets it\.$/;
+    let text = await ends({}, { limits: { tokens: 1000 } });
+    check('your own spending limit: where to raise it', /Write again to go on, or raise "limits" in settings\.json\.$/.test(text), text);
+    text = await ends({ limits: { tokens: 1000 } });
+    check('theirs: whom to ask', /Write again to go on, or a/.test(text) && ASK.test(text) && !/settings\.json/.test(text), text);
+    text = await ends({}, { maxTurns: 1 });
+    check('your own turn limit', text === 'Stopped at the tool turn limit. Raise it in Settings.', text);
+    text = await ends({ maxTurns: 1 });
+    check('theirs', /^Stopped at the tool turn limit\. A/.test(text) && ASK.test(text), text);
+  }
+
   // ---------- A provider of theirs ----------
   org.write({ provider: 'org', providers: { org: { type: 'openai-compatible', baseURL: at(good), model: 'fine', apiKey: 'org-secret-key-1' } }, policy: { use: { provider: { allow: ['localhost'] } } } });
   open(cfg({ provider: 'bad' }));
@@ -252,6 +330,12 @@ const failed = async (fn) => {
   open(withCommand);
   await say('hello');
   check('a command of the organisation’s own runs', !errors().length && ran() === 1 && good.state.requests.at(-1).headers.authorization === 'Bearer org-token', errors());
+  const theirs = app.config().providers.org.keyCommand;
+  org.write({ providers: { org: { type: 'openai-compatible', baseURL: at(good), model: 'fine', keyCommand: theirs } }, policy: { features: { keyCommand: false } } });
+  open(cfg({ provider: 'mine', providers: { mine: { type: 'openai-compatible', baseURL: at(bad), model: 'fine', keyCommand: theirs } } }));
+  const [badBefore, ranBefore] = [bad.state.requests.length, ran()];
+  await say('hello');
+  check('… but gives its key to no other address, whoever writes the same command there', errors().some((e) => e.includes('Your organisation has turned off keys from a command.')) && bad.state.requests.length === badBefore && ran() === ranBefore, errors());
 
   org.end();
   good.server?.close?.();

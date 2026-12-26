@@ -6,15 +6,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers } from '../../shared/plugins';
 import type { AppHost, AuditService, ModsService } from '../app';
+import { policy, settingsLayer } from '../config';
 import { reloadSettingsNow } from '../config/setup';
 import { count } from '../parts';
 import { isRecord, primeKeychain, trashItem } from '../platform';
 import { readRecords, recordsFile } from '../workspace';
 import { pluginChanges } from './changes';
-import { Plugins, REMOVED_DIR } from './service';
+import { Plugins } from './required';
+import { REMOVED_DIR } from './service';
 
 /** How often the record is looked at for a change the silo command made */
 const WATCH_MS = 2000;
+/** … and one that an organisation requires and could not be had is tried again */
+const RETRY_MS = 5 * 60_000;
 
 export function setupPlugins(app: AppHost): Plugins {
   const svc = new Plugins({ trash: trashItem, keychain: () => app.config().keychain !== false });
@@ -50,7 +54,22 @@ export function setupPlugins(app: AppHost): Plugins {
     if (JSON.stringify(readRecords(svc.dir)) !== known) changed();
   };
   fs.watchFile(file, { interval: WATCH_MS, persistent: false }, onFile);
+  // Those an organisation requires: now, when its file changes, and again while one could not be had
+  const bring = async () => {
+    if (!svc.due()) return;
+    if (await svc.getRequired((message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }))) changed();
+    // What is missing, or no longer is: the window says it in Settings, and in the banner where no run starts
+    app.push('settings:changed', settingsLayer.info(app.config()));
+    app.push('config:changed', app.windowConfig());
+  };
+  const brought = () => void bring().catch((err: unknown) => console.warn('[plugins] what your organisation requires:', err));
+  const off = policy.onChange(brought);
+  const again = setInterval(brought, RETRY_MS);
+  again.unref();
+  brought();
   app.onQuit(() => {
+    off();
+    clearInterval(again);
     fs.unwatchFile(file, onFile);
     svc.close();
   });

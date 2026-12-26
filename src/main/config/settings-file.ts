@@ -9,7 +9,7 @@ import type { AppConfig, FileRules, ManagedRules, ModelPrice } from '../../share
 import type { ProjectChange, SettingOwner, SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
-import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
+import { between, bool, describe, headerMap, httpUrl, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
 import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
@@ -155,11 +155,18 @@ const flowLimits: Check = Object.assign((v: unknown): string | null => {
   return null;
 }, { schema: { type: 'object', additionalProperties: false, properties: Object.fromEntries(['usd', 'minutes', 'tokens'].map((k) => [k, { type: 'number', exclusiveMinimum: 0 }])) } });
 
+/** telemetry.endpoint: a password belongs in a header, which is never shown */
+const collector: Check = Object.assign((v: unknown): string | null => {
+  if (v === '') return null;
+  const u = httpUrl(v) ? null : new URL(String(v).trim());
+  return !u ? httpUrl(v) : u.username || u.password ? 'expected an address without a name and password; put them in telemetry.headers' : null;
+}, { schema: { type: 'string' } });
+
 /** retention: whole days, up to a hundred years */
 const days = intBetween(1, 36_500);
 
 /** Sections a settings file may set field by field. */
-const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'audit' | 'retention' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
+const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode' | 'models' | 'prompt' | 'sandbox' | 'webSearch' | 'voice' | 'subagents' | 'guards' | 'limits' | 'audit' | 'retention' | 'telemetry' | 'worktrees' | 'tools' | 'flows' | 'network', Record<string, Check>> = {
   ollama: {
     baseURL: describe(str, "The Ollama server's OpenAI-compatible endpoint, e.g. http://localhost:11434/v1."),
     model: describe(str, 'The Ollama model tag, e.g. qwen3:8b.'),
@@ -249,6 +256,10 @@ const SECTIONS: Record<'ollama' | 'portkey' | 'dreaming' | 'browser' | 'autoMode
     auditDays: describe(days, 'How many days of the audit log are kept. All of them unless set. Your own settings.json only.'),
     runsDays: describe(days, 'How many days the runs of silo run, the conversations of silo acp, the results of cases and the runs of flows that are over are kept. Unless set, the newest 50, 200, 300 and all of the app\'s. Your own settings.json only.'),
     trashDays: describe(nonNegative, 'Days a deleted session stays in the trash; 0 deletes it for good at once. The same as historyTrashDays, over which it goes. Your own settings.json only.'),
+  },
+  telemetry: {
+    endpoint: describe(collector, 'Where Silo sends numbers about runs, model calls and tool calls, as OpenTelemetry (OTLP over HTTP with JSON), e.g. "https://otel.example.com": names, times, tokens and dollars, never a text. Empty: nowhere (the default). Your own settings.json only.'),
+    headers: describe(headerMap, 'Headers for that address, e.g. { "authorization": "Bearer ${OTEL_TOKEN}" }; ${VAR} is expanded in the values. Your own settings.json only.'),
   },
   worktrees: {
     setup: describe(str, 'A command that runs in each new git worktree before the session starts there, e.g. "npm ci".'),
@@ -576,8 +587,8 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
   for (const [key, rawValue] of Object.entries(parsed)) {
     let value = rawValue;
     if (key === 'env' || IGNORED.has(key)) continue;
-    if (key === 'policy') {
-      // (theirs is read by policy.ts)
+    if (key === 'policy' || key === 'plugins') {
+      // (theirs are read by policy.ts)
       if (!managed) bad(key, 'only an organisation sets it, in its managed settings (docs/enterprise.md)');
       continue;
     }

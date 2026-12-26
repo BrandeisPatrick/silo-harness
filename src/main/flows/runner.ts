@@ -5,8 +5,9 @@
 import path from 'node:path';
 import type { FlowLimits, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
+import { limitIsTheirs } from '../agent';
 import { type App, type AuditService, makeWorktree } from '../app';
-import { policy } from '../config';
+import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
 import { WorkClock } from './clock';
 import { type AskWhy, type Fact, Journal, readJournal } from './journal';
@@ -284,7 +285,11 @@ export class Runner {
         if (why !== undefined) this.tryWrite({ t: 'fail', ...id, why });
         this.pump();
       },
-      dear: (spent) => this.pause(`"${step.step.name}" stopped at your spending limit${spent.replace(/^Stopped at the spending limit/, '') || '.'} Go on, and it may use that much again; raise "limits" in settings.json first if that is too little; or stop the run.`),
+      dear: (over) => {
+        const theirs = over && limitIsTheirs(over.key, over.of);
+        const spent = over?.text.replace(/^Stopped at the spending limit/, '') ?? '.';
+        this.pause(`"${step.step.name}" stopped at your ${theirs ? "organisation's " : ''}spending limit${spent} Go on, and it may use that much again; ${theirs ? `if that is too little, ask ${WHO} to raise it` : 'raise "limits" in settings.json first if that is too little'}; or stop the run.`);
+      },
       stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or stop the run.`),
       mayGoOn: () => {
         if (!limitReached(this.state, this.clock.ms())) return true;

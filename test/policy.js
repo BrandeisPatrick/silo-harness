@@ -46,7 +46,9 @@ check('features: false is off, a value that is none is off too', why('feature', 
 set({ features: false });
 check('… and no object at all: all of them', ['remoteControl', 'voice', 'mods', 'browser', 'plugins', 'schedules', 'machines', 'keyCommand'].every((f) => why('feature', f)));
 set({ features: { keyCommand: false } }, { providers: { org: { type: 'openai', keyCommand: 'org-key --print' }, odd: 5 } });
-check('keys from a command: off, but for the command of a service of their own', why('keyCommand', 'org-key --print') === null && why('keyCommand', 'org-key') === 'Your organisation has turned off keys from a command.');
+const key = (command, baseURL) => why('keyCommand', { command, baseURL });
+check('keys from a command: off, but for the command of a service of their own', key('org-key --print', 'https://api.openai.com/v1/') === null && key('org-key', 'https://api.openai.com/v1') === 'Your organisation has turned off keys from a command.');
+check('… which gives the key to that service alone', ['https://evil.example/v1', 'http://api.openai.com/v1', 'https://api.openai.com/other', 'https://api.openai.com.evil.example/v1', ''].every((u) => !!key('org-key --print', u)));
 set({ features: { plugins: false } });
 check('plugins off: no plugin from anywhere', !!why('plugin', 'https://github.com/acme/tools'));
 
@@ -58,6 +60,7 @@ for (const [what, p] of [['a lock it does not know', { allowedMode: ['ask'] }], 
 set({ minimumVersion: version });
 check('this very version is new enough', why('run') === null);
 set({ minimumVersion: '99.0.0' });
+check('… and so is a request to a model, whatever it is for', why('call') === `Your organisation asks for Silo Harness 99.0.0 or newer, and this is ${version}. Update the app.`, why('call'));
 check('an older one is not', why('run') === `No run can start: your organisation asks for Silo Harness 99.0.0 or newer, and this is ${version}. Update the app.`, why('run'));
 
 // ---------- Lists ----------

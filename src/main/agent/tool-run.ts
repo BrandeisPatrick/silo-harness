@@ -117,6 +117,8 @@ function askedByManaged(host: ToolRunHost, name: string, args: unknown, cwd: str
  * not in the conversation (goal-command.ts), so the window gets no row for it.
  */
 export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer, opts: { row?: boolean } = {}): Promise<{ result: ToolResult } | PreparedTool> {
+  // (a rule that came a moment ago holds for the next call already)
+  policy.refresh();
   let args: unknown = readArgs(call.function.arguments);
   const row = (ev: Extract<AgentEvent, { type: 'tool_start' | 'tool_end' }>) => {
     if (opts.row !== false) host.emit(ev);

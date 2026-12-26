@@ -77,6 +77,8 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 - **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
 - **Remove:** its folder, and what it kept, move to the Trash, your files in `local/<plugin>` too. Permissions given to its mods are forgotten.
 
+One that [your organisation requires](enterprise.md#plugins-everybody-has) has a lock at its switch: it stays, and stays on.
+
 ## Where it is kept
 
 `~/.silo-harness/plugins/`: a folder for each plugin, `local/<plugin>` (your files over its own), `.installed.json` (where each came from, at which commit, on or off, what you agreed to), `.files/` (what each file was as installed), `.versions/` (each plugin as it came, and the version before) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.

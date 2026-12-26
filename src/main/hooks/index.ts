@@ -4,5 +4,5 @@
 export { handlerLabel, HOOK_EVENTS, type HookHandler, type HooksBlock, hooksSchema, isHookEvent, OTHER_CLAUDE_EVENTS, validateHooks } from './config';
 export { type FireContext, HookEngine, type HookOutcome, type HooksInEffect, MOD_HOOK_TIMEOUT_MS, type ModHookReply, type ModHookSet, type SettingsHookSet } from './engine';
 export { validatePortableHooks } from './portable';
-export { type HookPlugin } from './run';
+export { type HookPlugin, type HookStart, hookStart } from './run';
 export { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames } from './tools';

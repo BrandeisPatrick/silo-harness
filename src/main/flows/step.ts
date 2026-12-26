@@ -4,7 +4,7 @@
 
 import type { FlowAccess, FlowStep } from '../../shared/flows';
 import type { AgentEvent, PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
-import { accessOf, actsOutside, completedHooks, overLimit } from '../agent';
+import { accessOf, actsOutside, completedHooks, type OverLimit, overLimit } from '../agent';
 import type { App, Disposer, SubagentsService } from '../app';
 import type { McpManager } from '../mcp';
 import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
@@ -33,7 +33,7 @@ export interface StepHost {
   /** The user stopped it, in its session */
   stopped(): void;
   /** It used up what the user lets a request cost (`limits` in settings.json). `spent`: how much that was */
-  dear(spent: string): void;
+  dear(over: OverLimit | null): void;
   /** Whether it may go on: at a limit it is not reminded */
   mayGoOn(): boolean;
 }
@@ -232,7 +232,7 @@ export class StepAtWork {
     if (ev.reason === 'aborted') return this.host.stopped();
     if (ev.reason === 'error') return this.over({ why: this.error || 'It gave no reason.' });
     // (a reminder would be stopped at once, and a new request would have as much again: that is for the user to say)
-    if (ev.reason === 'max_spend') return this.host.dear(overLimit(this.app.store.get(this.session)!, this.app.configIn(this.state.cwd)) ?? '');
+    if (ev.reason === 'max_spend') return this.host.dear(overLimit(this.app.store.get(this.session)!, this.app.configIn(this.state.cwd)));
     // (nor does a reminder go around a hook of the user's)
     if (ev.hook) return this.giveUp(`A hook stopped it: ${ev.hook}`);
     if (!this.host.mayGoOn()) return;

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
+import type { AgentEvent, AppConfig, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
+import { readRules } from '../permissions';
 import { fileShown } from '../tools';
 import { expandMentions, expandSlashCommand, type Skill } from '../workspace';
 import { type Msg, shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
@@ -22,6 +23,7 @@ export interface QueueHost {
   readonly skillUse: SkillUse;
   readonly opts: Pick<AgentOptions, 'closing'>;
   modelView(): Msg[];
+  sessionConfig(): AppConfig;
   cwd(): string;
   cut(): void;
   addHookNote(event: HookEvent, lines: string[], what?: string): void;
@@ -59,8 +61,8 @@ export function queue(host: QueueHost): QueuedMessage[] {
 }
 
 /** A message as the model gets it: the files it mentions with @ and the skill it runs with /, filled in. */
-export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'modelView'>, text: string, cwd: string, skills: Skill[]): string {
-  const { content, whole, mentions } = expandMentions(text, cwd, host.session.folders);
+export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'modelView' | 'sessionConfig'>, text: string, cwd: string, skills: Skill[]): string {
+  const { content, whole, mentions } = expandMentions(text, cwd, host.session.folders, readRules(host.sessionConfig(), cwd));
   for (const file of whole) void fileShown(host.session.id, file);
   const run = expandSlashCommand(content, skills);
   if (run.skill) host.skillUse.loaded(run.skill);

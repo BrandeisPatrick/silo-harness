@@ -47,12 +47,13 @@ The Keychain holds [your API keys](configure.md#keys-in-the-keychain), stored an
 | A plugin's Git repository | When you look inside a link, or look for a newer version. |
 | Public websites | `web_fetch`, `web_search` and the Browser pane, each behind the site approval. See [web.md](web.md). |
 | MCP servers | The ones you add. See [mcp.md](mcp.md). |
+| A telemetry server of yours | [Off until you name one](telemetry.md): numbers about runs, model calls and tool calls, never a text. |
 | Other machines | Over your own `ssh`, when a session [works on one](reference.md#another-machine). |
 | Your phone | Remote control, off until you turn it on. It listens on your network only then, over [HTTPS](reference.md#remote-control) if you like. |
 
 Behind a company's proxy, or with no internet at all: [the `network` block](configure.md#the-network). Settings → Developer → Network → Check connections shows which of these answer.
 
-There is no telemetry and no account. The [audit log](records.md#the-audit-log) stays on this Mac.
+Nothing is sent to us, and there is no account. The [audit log](records.md#the-audit-log) stays on this Mac.
 
 An organisation can fix this for every Mac it looks after: which services, sites and servers, which modes, what is off. See [For an organisation](enterprise.md), which also lists the hosts to allow.
 

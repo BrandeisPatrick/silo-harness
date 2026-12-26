@@ -153,10 +153,11 @@ export async function commitFiles(cwd: string, req: CommitRequest): Promise<{ ha
 }
 
 /** The changes in these files, for a model that names them: each file's part cut to a share of `max` characters */
-export async function diffText(cwd: string, wanted: string[], max: number): Promise<string> {
+export async function diffText(cwd: string, wanted: string[], max: number, closed: (file: string) => boolean = () => false): Promise<string> {
   const top = await gitTop(cwd);
   if (!top) return '';
-  const files = (await changed(top)).filter((f) => wanted.includes(f.path));
+  const { at: root } = diskOf(top);
+  const files = (await changed(top)).filter((f) => wanted.includes(f.path)).map((f) => ({ ...f, secret: f.secret || closed(path.join(root, f.path)) }));
   const parts: string[] = [];
   let left = max;
   for (const [i, f] of files.entries()) {

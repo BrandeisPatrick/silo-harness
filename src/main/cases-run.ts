@@ -33,7 +33,7 @@ export interface SiloCasesOptions extends Omit<TryOptions, 'model'> {
 /** An app that has the flows, for as long as `use` looks at the cases */
 async function withCases<T>(o: Pick<SiloCasesOptions, 'dataDir' | 'appRoot' | 'version'>, config: AppConfig, use: (cases: Cases, tidy: () => void) => Promise<T> | T): Promise<T> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-cases-'));
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir: dir, config, mcp: false, unattended: () => {}, audit: { source: 'silo cases' } });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir: dir, config, again: (now) => settingsLayer.recompute(now), mcp: false, unattended: () => {}, audit: { source: 'silo cases' } });
   try {
     setupFlows(app, { root: path.join(dir, 'flows') });
     return await use(new Cases(app), () => tidyRecords(app));

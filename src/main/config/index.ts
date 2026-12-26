@@ -4,10 +4,12 @@
 // carry-over.ts (with migrate.ts) and reset-at-launch.ts run first at launch, imported by the entry directly.
 export { agreedInCopy, type CopyOf, inCopy, rulesAsIn } from './as-in';
 export { baseConfig, bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeConfig, normalizeDreaming, readStoredConfig, saveConfig, withRecentDir } from './config';
-export { hookRefused, hooksOfPlugin, SettingsHooks } from './hooks-source';
+export { hooksOfPlugin, SettingsHooks } from './hooks-source';
+export { hookRefused, serverRefused } from './starts';
 export { policy } from './gates';
-export { FEATURES, type HookWhat, type McpWhat, type PolicyAction, type UseKind } from './policy';
-export { mostDays, toolsTaken } from './managed';
+export { FEATURES, gateRequired, type HookWhat, LOOK_MS, type McpWhat, type PolicyAction, type RequiredPlugin, type UseKind, WHO } from './policy';
+export { managedValue, mostDays, readManagedSettings, toolsTaken, withManaged } from './managed';
+export { listPriced, longPrice, ownPrice, priced, type Rates, ratesFor, tableEntry } from './prices';
 export { managedText } from './managed-file';
 export { covers, mcpText, sampleOf, UNLISTED } from './policy-lists';
 export { agreeTo, belowPlugin, hasSettings, pluginLayer, type PluginValue, readPluginSettings, textOf } from './plugin-settings';

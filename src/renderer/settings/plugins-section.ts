@@ -9,7 +9,7 @@ import type { Ctx, Section } from './ctx.js';
 import { pluginRowId } from './model.js';
 import { settingRows } from './plugin-fields.js';
 import { changesBlock, mineBlock, setsBlocks, setsCount, toldBlock } from './plugin-sets.js';
-import { actions, busy, button, card, chip, disclosure, iconButton, labelControls, note, offNote, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
+import { actions, busy, button, card, chip, disclosure, iconButton, labelControls, lockButton, note, offNote, row, sectionTitle, switchControl, textControl, type Row } from './ui.js';
 
 /** What runs comes first: that is what the user agrees to */
 const KINDS: { kind: PluginPartKind; one: string; many: string }[] = [
@@ -116,6 +116,8 @@ export function pluginsSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('Plugins'));
   const reviewEl = h('div', { class: 'sp-plug-review-slot' });
   const listEl = h('div', {});
+  /** What the organisation requires and could not be had */
+  const lacksEl = h('div', {});
 
   // ---------- The link ----------
 
@@ -135,12 +137,13 @@ export function pluginsSection(ctx: Ctx): Section {
     void fetchLink();
   });
   const off = offNote();
-  el.append(off, form, reviewEl, listEl);
+  el.append(off, lacksEl, form, reviewEl, listEl);
   /** Turned off by the organisation: nothing can be added, and what is there says it is not used */
   function showOff(): void {
     const why = ctx.managed()?.features.plugins;
     off.show(why);
     look.disabled = input.input.disabled = Boolean(why);
+    lacksEl.replaceChildren(...(why ? [] : (ctx.managed()?.lacks ?? []).map((text) => note(text))));
   }
 
   /** The one thing being looked at; a newer look drops it */
@@ -322,7 +325,8 @@ export function pluginsSection(ctx: Ctx): Section {
         r.problem(ctx.cleanError(err));
       });
     });
-    r.control.append(reveal, check, sw);
+    sw.disabled = Boolean(p.required);
+    r.control.append(reveal, check, ...(p.required ? [lockButton('Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
     labelControls(sw, r.titleId, r.descEl.id);
     r.el.classList.add('sp-skill', 'sp-plug');
     r.el.classList.toggle('sp-off', !p.enabled);
@@ -367,7 +371,7 @@ export function pluginsSection(ctx: Ctx): Section {
       ...settings,
       ...(p.instructions ? [disclosure('What it tells every session', { cls: 'sp-inner-fold' }, h('div', { class: 'sp-plug-told', tabindex: '0' }, p.instructions))] : []),
       ...(p.notes.length ? [note(`Not used here: ${p.notes.join('; ')}.`)] : []),
-      actions(h('span', { class: 'spacer' }), rollback, remove),
+      actions(h('span', { class: 'spacer' }), rollback, p.required ? null : remove),
     );
     r.el.append(detail);
     if (p.problems.length) r.problem(p.problems.join('\n'));

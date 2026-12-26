@@ -35,10 +35,14 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
   const settings = (): { cfg: AppConfig; layer: SettingsLayer } => {
     const layer = new SettingsLayer();
     const stored = { ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: dir };
-    let cfg = layer.recompute({ ...layer.load(stored), workingDirectory: dir });
+    return { cfg: read(layer, layer.load(stored)), layer };
+  };
+  /** The files over `current`, and what this start asks for over them */
+  const read = (layer: SettingsLayer, current: AppConfig): AppConfig => {
+    let cfg = layer.recompute({ ...current, workingDirectory: dir });
     if (o.provider) cfg = { ...cfg, provider: o.provider };
     if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
-    return { cfg, layer };
+    return cfg;
   };
   /** Throws what keeps a session from working */
   const mustWork = (cfg: AppConfig): void => {
@@ -56,20 +60,24 @@ export async function serveEditor(o: AcpOptions): Promise<void> {
     mustWork(cfg);
     // What the app was left in, except that nothing goes unasked in a new place unless it is said here
     const mode = o.mode ?? (cfg.permissionMode === 'bypass' ? 'ask' : cfg.permissionMode);
+    /** `all` for this thread; `is`: the mode it starts sessions with */
+    const here = (all: AppConfig, is: PermissionMode): AppConfig =>
+      normalizeConfig({
+        ...all,
+        workingDirectory: s.cwd,
+        permissionMode: is,
+        timingLog: false,
+        // One of the same name in Silo's own settings stands
+        mcpServers: { ...s.servers, ...(o.mcp === false ? {} : all.mcpServers) },
+      });
     const app = headlessApp({
       dataDir: o.dataDir,
       appRoot: o.appRoot,
       version: o.version,
       sessionsDir: s.dir,
       settings: layer,
-      config: normalizeConfig({
-        ...cfg,
-        workingDirectory: s.cwd,
-        permissionMode: mode,
-        timingLog: false,
-        // One of the same name in Silo's own settings stands
-        mcpServers: { ...s.servers, ...(o.mcp === false ? {} : cfg.mcpServers) },
-      }),
+      config: here(cfg, mode),
+      again: (now) => here(read(layer, now), now.permissionMode),
       mcp: o.mcp,
       editor: { questions: s.can.questions },
       audit: { source: 'silo acp' },

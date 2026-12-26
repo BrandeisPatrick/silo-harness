@@ -232,7 +232,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog`, `costCode` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `telemetry`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -405,7 +405,7 @@ For a company's network: a proxy, a certificate authority of its own, or no inte
 
 #### Check the connections
 
-`silo doctor --reach`, or **Check connections** in Settings → Developer → Network, calls each thing you use: the model, its list of models, the search service, MCP servers over HTTP, the update check, and the Git hosts of your plugins.
+`silo doctor --reach`, or **Check connections** in Settings → Developer → Network, calls each thing you use: the model, its list of models, the search service, MCP servers over HTTP, the update check, the Git hosts of your plugins, and your [telemetry](telemetry.md) server.
 
 ```
 ok      Work gateway · default            llm.example.com      412 ms
@@ -420,7 +420,7 @@ The model is asked for one word, which costs a little. The last line also shows 
 
 #### Offline
 
-With `"offline": true` there is no update check, no `web_search` or `web_fetch`, and nothing from public CDNs in artifacts. Each says so when it comes up. A SearXNG on your own network still works.
+With `"offline": true` there is no update check, no `web_search` or `web_fetch`, and nothing from public CDNs in artifacts. Each says so when it comes up. A SearXNG and a [telemetry](telemetry.md) server on your own network still work.
 
 It is not a sandbox. The model, MCP servers, hooks, the Browser pane, plugins you install and the agent's commands still connect to what they are pointed at. The [shell sandbox](reference.md#the-shell-sandbox) is what keeps commands off the network.
 
@@ -542,7 +542,7 @@ To see the text as it is sent, type `/prompt` in a session, or run `silo run --s
 
 ### Prices
 
-The cost estimate (see [Cost](reference.md#cost)) knows Claude's list prices on Anthropic's own API. For any other model, or to override those, set `prices`: dollars per million tokens, by model id. `cacheRead` and `cacheWrite` are optional and default to the input price. Only your own settings.json sets prices: a project's file may not, so a repository cannot make its sessions look free.
+The cost estimate (see [Cost](reference.md#cost)) knows Claude's list prices on Anthropic's own API. For any other model, or to override those, set `prices`: dollars per million tokens, by model id. `cacheRead` and `cacheWrite` are optional and default to the input price. Only your own settings.json sets prices: a project's file may not, so a repository cannot make its sessions look free. Where an organisation limits the dollars of a request, [its prices count](enterprise.md#what-to-set).
 
 ```json
 {
@@ -603,6 +603,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
 
 `retention` (in your own file only; default: everything is kept): after how many days [things go](records.md#how-long-things-are-kept): `sessionsDays`, `trashDays` (which is `historyTrashDays`), `runsDays` and `auditDays`.
+
+`telemetry` (`endpoint`, `headers`; in your own file only; default: off): a server of yours that gets the runs, model calls and tool calls as numbers, in OpenTelemetry's format. See [telemetry.md](telemetry.md).
 
 `costCode` (a label of up to 64 letters, digits, spaces and `. _ / : # -`; default none): what the model calls are counted under in the [usage totals](records.md#usage), as `"costCode": "ACME-12"` in the file of a customer's project.
 

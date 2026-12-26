@@ -12,16 +12,16 @@ while [ -L "$self" ]; do
 done
 dir=$(cd "$(dirname "$self")" && pwd -P)
 
+# Where an organisation manages this computer (docs/enterprise.md) nothing is loaded before silo's own script: it could
+# change what silo reads there. The app does not take these variables either.
+for org in "/Library/Application Support/Silo Harness/managed-settings" /etc/silo-harness/managed-settings; do
+  for file in "$org.json" "$org.d"; do
+    if [ -e "$file" ] || [ -L "$file" ]; then unset NODE_OPTIONS NODE_PATH NODE_REPL_EXTERNAL_MODULE; fi
+  done
+done
+
 app="$dir/../../MacOS/Silo Harness"
 if [ -x "$app" ] && [ -f "$dir/../app.asar" ]; then
-  # Where an organisation manages this Mac (docs/enterprise.md) no script is loaded before silo's own: it could change
-  # what silo reads there. The app does not take these options either.
-  org="/Library/Application Support/Silo Harness/managed-settings"
-  if [ -e "$org.json" ] || [ -e "$org.d" ]; then
-    case " $NODE_OPTIONS" in
-      *" -r"* | *" --require"* | *" --import"* | *loader* | *" --env-file"*) unset NODE_OPTIONS ;;
-    esac
-  fi
   ELECTRON_RUN_AS_NODE=1 exec "$app" "$dir/../app.asar/bin/silo.js" "$@"
 fi
 

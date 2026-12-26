@@ -18,7 +18,7 @@ import type { AppConfig, EffortInfo, EffortLevel, ErrorHelp, ModelCapabilities, 
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
 import { netFetch, networkCause, networkMessage, remember, scrub, shownProxy } from '../platform';
-import { modelsRefused, mustAllow, notAllowed } from './allowed';
+import { costUnknown, modelsRefused, mustAllow, notAllowed } from './allowed';
 import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
@@ -272,7 +272,7 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
 /** One provider (default: the one in use), resolved over its preset, the config's blocks and the environment. */
 export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider {
   const r = name === 'ollama' ? resolveOllamaBlock(cfg) : name === 'portkey' ? resolvePortkeyBlock(cfg, env) : resolveNamed(cfg, name, env);
-  const no = notAllowed(r.baseURL, r.model, r.keyCommand);
+  const no = notAllowed(r.baseURL, r.model, r.keyCommand) ?? costUnknown(r, cfg.prices);
   return no ? { ...r, error: no, refused: no } : r;
 }
 
@@ -417,8 +417,9 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, SettingOwner>
     // MCP env and header values stay in the main process (config:set keeps the current ones)
     mcpServers: Object.fromEntries(Object.entries(cfg.mcpServers ?? {}).map(([n, c]) => [n, maskedConfig(n, c)])),
     mcpProjectValues: {},
-    // (nor the files you approved: the question before one applies says what is in it)
+    // (nor the files you approved: the question before one applies says what is in it; nor the headers of a telemetry server)
     settingsApproved: undefined,
+    telemetry: undefined,
   };
 }
 
@@ -432,6 +433,7 @@ export function acceptFromWindow<T extends Partial<AppConfig>>(current: AppConfi
   delete (out as Partial<AppConfig>).folders;
   delete (out as Partial<AppConfig>).sessionMode;
   delete (out as Partial<AppConfig>).managed;
+  delete (out as Partial<AppConfig>).telemetry;
   delete (out as Partial<AppConfig>).providers;
   if (next.portkey) {
     const pk = { ...next.portkey };
