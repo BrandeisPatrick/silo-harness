@@ -347,6 +347,13 @@ const js = (v) => JSON.stringify(v);
     await push(at('paused'));
     check('paused at a limit: why, and what it goes on with; nothing turns', (await text('.flow-notice p')) === 'It has used the $8 it may cost.' && !(await state()).turning && !(await state()).ticking && !(await app.count('#flow-pane .flow-mark.running')), [await text('.flow-notice'), await state()]);
     await shoot('12-paused');
+    // What tells a run from the others is at the end of its name: it is not what a narrow tab cuts off
+    await push(at('paused', { about: 'claim 1042, checkout' }));
+    await width(390);
+    const head = await ev(`(() => { const t = document.querySelector('#flow-pane .flow-title'); const h = t.closest('.flow-head'); return { name: t.innerText, cut: t.scrollHeight > t.clientHeight + 1, inside: t.offsetHeight <= h.clientHeight && h.scrollWidth <= h.clientWidth }; })()`);
+    check('… a long name stands whole in a narrow tab, in two lines', head.name === 'audit-and-fix · claim 1042, checkout' && !head.cut && head.inside, head);
+    await width(640);
+    await push(at('paused'));
     check('"Go on up to $14" raises that limit', (await press('Go on up to $14')) === 'ok' && js((await calls()).at(-1)) === js(['resume', 'run-audit', { usd: 14 }]), (await calls()).at(-1));
     await sleep(80);
     check('… and it runs on', (await text('.flow-words')) === 'Running' && !(await shown('.flow-notice')) && /of \$14/.test(await text('.flow-meters')));

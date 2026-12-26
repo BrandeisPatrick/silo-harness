@@ -5,9 +5,10 @@
 .flow-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .flow-pane[hidden], .flow-pane [hidden] { display: none; }
 
-.flow-head { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 8px 0 16px; }
+.flow-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 5px 8px 5px 16px; }
 .flow-home { margin-left: -8px; color: var(--text-400); }
-.flow-title { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text-100); }
+/* (two lines have room: what a run was started with is at the end of its name, and tells it from the others) */
+.flow-title { flex: 0 1 auto; min-width: 0; margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 600; color: var(--text-100); }
 .flow-words { flex: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .flow-head .btn { flex: none; }
 .flow-head .flow-end { border-color: transparent; background: none; box-shadow: none; color: var(--text-400); }
