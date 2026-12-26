@@ -18,7 +18,7 @@ import type {
   TranscriptItem,
 } from '../shared/types';
 import { brandMark, hydrateIcons, icon } from './icons.js';
-import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
+import { byId, chatHasKeys, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './bars/index.js';
@@ -50,7 +50,7 @@ import { appNotice, unframe } from './transcript/index.js';
 import { sessionProvider } from './bars/index.js';
 import { type ActionId, actionOfKeys, createShortcutsSheet } from './widgets/index.js';
 import { createPalette } from './palette/index.js';
-import { createSlashMenu } from './composer/index.js';
+import { createCommandRuns, createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
@@ -186,7 +186,7 @@ const tray = createAttachmentTray({
   root: $('attachments'),
   onChange: () => {
     updateSendButton();
-    statusLine.syncPlanHint();
+    statusLine.syncKeys();
     void refreshVisionNote();
   },
   onPreview: (a) => openLightbox(a.dataUrl, a.name, attachmentLabel(a)),
@@ -321,7 +321,7 @@ const turnFold = createTurnFold({
 const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), openRun: (id) => pane.showRun(id), addUserRow: transcript.addUserRow });
 
 // Tool rows, and the runs of them that fold into one line (tool-groups.ts)
-const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow });
+const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow, toBackground: (call) => void rpc('sessions.toBackground', currentSessionId(), call) });
 const { summaryMode, foldable, settleRun, refoldAll, endLiveRun, addToolCard, finishToolCard } = toolGroups;
 
 // Pull request and document cards under the replies (chat-cards.ts)
@@ -363,6 +363,7 @@ const approvals = createApprovals({
   finishThinking,
   scrollToBottom,
   settleRun,
+  send: () => sendBar(),
   onWaiting: (card) => {
     statusLine.setWaiting(card);
     turnFold.setWaiting(card !== null);
@@ -479,7 +480,7 @@ function renderTranscript(items: TranscriptItem[]): void {
     } else if (item.role === 'tool') {
       if (item.name === 'submit_plan' && item.ok) return;
       const card = addToolCard(item.name, item.args);
-      finishToolCard({ name: item.name, result: item.result, ok: item.ok, ...(item.sandbox ? { sandbox: item.sandbox } : {}) }, card);
+      finishToolCard({ name: item.name, result: item.result, ok: item.ok, sandbox: item.sandbox, change: item.change }, card);
       chatCards.toolEnded(item.name, item.args, item.result, item.ok);
     } else {
       // A role a feature registered (transcript-items.ts)
@@ -537,7 +538,7 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
 
 // ---------- Rewind: user bubbles carry their checkpoint (turn); Rewind goes back to it ----------
 
-const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewind({
+const { syncTurns, clearTurns, syncBusyUi, chooseMessage, rewindTo } = createRewind({
   state,
   oc,
   shell,
@@ -719,6 +720,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       addToolCard(ev.name, ev.args, ev.id);
       break;
     }
+    case 'tool_output':
+      toolGroups.notePrinted(ev);
+      break;
     case 'tool_end': {
       const id = ev.id ?? ev.name;
       chatCards.toolEnded(ev.name, callArgs.get(id), ev.result, ev.ok);
@@ -891,7 +895,7 @@ function searchFiles(query: string, limit: number): Promise<FileHit[]> {
   return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(currentSessionId(), query, limit);
 }
 
-const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { drafts, sending, send: sendBar, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
   sessionId: () => currentSessionId(),
   state,
   oc,
@@ -929,7 +933,6 @@ const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentio
   addSystemMessage,
   running,
   compacting,
-  compactNow,
   statusState,
   setStatus,
   dialogOpen,
@@ -943,10 +946,10 @@ const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentio
   hideSlashMenu: () => hideSlashMenu(),
   updateSlashMenu: () => updateSlashMenu(),
   moveSlashSelection: (delta) => moveSlashSelection(delta),
-  acceptSlashSelection: () => acceptSlashSelection(),
+  acceptSlashSelection: (enter) => acceptSlashSelection(enter),
   titleEditing: () => titleEditing(),
   startTitleEdit: () => startTitleEdit(),
-  addMcpCard: () => addMcpCard(),
+  commandRuns: () => commandRuns,
   syncBrowserView: () => syncBrowserView(),
 });
 
@@ -980,7 +983,7 @@ document.addEventListener('keydown', (e) => {
   } else if (e.key === 'Escape') {
     if (escCounts(e) && escEsc.counts()) {
       e.preventDefault();
-      rewindLatest();
+      chooseMessage();
     }
   } else if (e.key === 'Tab' && e.shiftKey && document.activeElement === inputEl) {
     e.preventDefault();
@@ -991,6 +994,10 @@ document.addEventListener('keydown', (e) => {
     startTitleEdit();
   } else if (!meta) {
     return;
+  } else if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && k === 'b' && deeds.background.can?.()) {
+    // (⌃B is ⌘B's other key, but not while a command runs that can go to the background)
+    e.preventDefault();
+    deeds.background.run();
   } else if (e.altKey && e.code === 'KeyI' && !e.shiftKey) {
     // ⌥⌘I with the browser's chrome focused: the page's DevTools (elsewhere the View menu's, for the app's own window)
     if (!pane.browserFocused()) return;
@@ -1026,7 +1033,8 @@ const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   fork: { can: hasTurns, run: () => void forkSession(currentSessionId()) },
   'copy-reply': { can: () => !dialogOpen(), run: () => void copyLastReply() },
   stop: { can: running, run: () => void oc.abort(currentSessionId()) },
-  rewind: { can: hasTurns, run: () => rewindLatest() },
+  background: { can: () => onSession() && !!toolGroups.leaving(), run: () => toolGroups.leaving()?.() },
+  rewind: { can: hasTurns, run: () => chooseMessage() },
   voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
   sidebar: { run: toggleSidebar },
   browser: { run: () => togglePane('browser') },
@@ -1198,6 +1206,7 @@ const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection
   closeMentions: () => mentionPicker.close(),
   autosize,
 });
+const commandRuns = createCommandRuns({ act: deeds, header, statusLine, openSettings, showPaneTab: (tab) => showPaneTab(tab), commit: (message, ready) => changesPane.commit(message, ready), addMcpCard: () => addMcpCard(), listSkills: () => oc.skills.list(), slashItems, config: () => config });
 
 // ---------- Side pane: one strip of page tabs and tool tabs (Diff, Terminal, the mods' panes) ----------
 
@@ -1451,6 +1460,8 @@ async function openFromPage(id: string): Promise<void> {
     return;
   }
   await switchSession(id);
+  // Whoever opens a session goes on in its chat bar (not from a row whose name is being changed)
+  if (!dialogOpen() && !document.activeElement?.closest('.rename-input')) inputEl.focus();
 }
 
 Object.assign(window.__oc_debug!, {
@@ -1567,7 +1578,7 @@ setupNextStep({
   canPick: (e) => {
     if (dialogOpen() || pageOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
-    if (isTextField(t) && t !== inputEl) return false;
+    if (!chatHasKeys(t) || (isTextField(t) && t !== inputEl)) return false;
     return composerEmpty();
   },
 });

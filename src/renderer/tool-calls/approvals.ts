@@ -6,11 +6,11 @@
 // shows the action, the model's reason in grey under it, a browser_eval's code, and the amber note of a sensitive site.
 
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
-import { lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
-import { basename, cardPlace, composerListOpen, escapeHtml, isTextField } from '../dom.js';
+import { changeNote, changeRows, lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
+import { basename, cardPlace, chatHasKeys, composerListOpen, composerWords, escapeHtml, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
-import { cardShown, closeMenu, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
+import { cardRead, cardShown, closeMenu, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
 import { createQuestionCard, unfinishedAnswers } from './questions.js';
 import { savedRule } from './saved-rule.js';
 import { approvalList } from './approval-list.js';
@@ -18,7 +18,8 @@ import { agentApproval, browserApproval, browserDecision } from './tool-labels.j
 import { argsListHtml, argsObject } from '../mcp/index.js';
 import { documentLines, isEdit, isWrite, mcpParts } from './labels.js';
 import { displayPath, linkPath } from './paths.js';
-import { approvalTitle, editStartLine, fileLines, type ToolCard } from './tool-card.js';
+import { fileLines } from './blocks.js';
+import { approvalTitle, editStartLine, type ToolCard } from './tool-card.js';
 
 /** What a card needs of the window, wherever it is shown */
 export interface CardDeps {
@@ -51,11 +52,13 @@ export interface ApprovalsDeps extends CardDeps {
   settleRun(anchor: Element): void;
   /** A card came up, or the last one left (null): the status line and the turn's clock follow */
   onWaiting(card: 'approval' | 'question' | null): void;
+  /** Sends what stands in the chat bar, as Enter does; settled once it is with the agent */
+  send?(): Promise<void>;
   /** The cards of other sessions than the one on screen, beside its own (`ownCard`: one of those waits) */
   aside?: { ownCard(): boolean };
 }
 
-export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError, aside }: ApprovalsDeps) {
+export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError, aside, send: sendBar }: ApprovalsDeps) {
   /** The approval card waiting for an answer, if any */
   let pendingApproval: {
     id: string;
@@ -83,17 +86,17 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
    * What a key may do to a waiting card. Only a card the user can see is answered: behind a page or a dialog it takes no
    * key, and one scrolled out of view is shown first. ⌘↵ and Esc work with the chat bar focused, whatever is typed in it;
    * ↓ (in an empty one) and Tab move the focus from there onto the card, and every other key needs the focus on the
-   * card. In any other text field all keys are that field's, and on another card that card's. The chat bar answers no card
-   * from aside: ↓ and Tab only move onto one, when the session on screen has none. A key that says yes, or picks an
-   * answer, does so only once the card was in view for a moment, and never while it is held (card-keys.ts); one that is
-   * held denies nothing either.
+   * card. In any other text field all keys are that field's, on another card that card's, and in the side bar and the
+   * side pane theirs. The chat bar answers no card from aside: ↓ and Tab only move onto one, when the session on screen
+   * has none. A key that says yes, or picks an answer, does so only once the card was in view for a moment, and never
+   * while it is held (card-keys.ts); one that is held denies nothing either.
    */
   function cardKey(e: KeyboardEvent, el: HTMLElement): 'yes' | 'esc' | 'move' | 'show' | 'nothing' | 'on-card' | null {
     if (e.isComposing || e.altKey || dialogOpen()) return null;
     const t = e.target as HTMLElement;
     const inCard = el.contains(t);
     const inBar = t === inputEl;
-    if (!inCard && !inBar && (isTextField(t) || t.closest?.('.prompt-card'))) return null;
+    if (!inCard && !inBar && (!chatHasKeys(t) || isTextField(t) || t.closest?.('.prompt-card'))) return null;
     const plain = !e.metaKey && !e.ctrlKey;
     let key: 'yes' | 'esc' | 'move' | null = null;
     if (e.key === 'Enter' && !plain && !e.shiftKey) key = 'yes';
@@ -158,8 +161,9 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     // A tool's own question (sub-sessions, messages, schedules): its wording comes from the detail the main process sent
     const agent = mcp ? null : browser ? browserApproval(browser) : agentApproval(ev.name, ev.detail);
     if (agent && !browser) card?.noteApproval(ev.detail);
+    if (ev.change) card?.noteChange?.(ev.change);
     if (mcp) el.classList.add('mcp');
-    el.innerHTML = `<div class="prompt-head"><div class="title" id="${uid}-title">${escapeHtml(approvalTitle(ev.name, ev.detail, card?.args, browser ?? undefined))}${mcp?.title ? ` <span class="prompt-sub">${escapeHtml(mcp.title)}</span>` : ''}</div></div>`;
+    el.innerHTML = `<div class="prompt-head"><div class="title" id="${uid}-title">${escapeHtml(approvalTitle(ev.name, ev.detail, card?.args, browser ?? undefined, ev.change))}${mcp?.title ? ` <span class="prompt-sub">${escapeHtml(mcp.title)}</span>` : ''}</div></div>`;
     const body = document.createElement('div');
     body.className = 'approval-body prompt-body';
     body.id = `${uid}-body`;
@@ -210,6 +214,13 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     } else if (ev.name === 'bash' || ev.name === 'terminal_run') {
       subject = ev.detail.split('\n')[0];
       body.insertAdjacentHTML('beforeend', `<div class="cmd"><span class="cmd-prompt">$</span><code>${highlight(ev.detail, 'sh')}</code></div>`);
+    } else if (ev.change && !ev.change.unshown) {
+      // The file on the disk against what will be written there, from the main process, which writes that or nothing
+      const file = ev.detail.split('\n')[0];
+      subject = basename(file);
+      const diff = renderDiff(displayPath(file), changeRows(ev.change), { stat: ev.change });
+      linkPath(diff.querySelector<HTMLElement>('.diff-head .path'), file);
+      if (ev.change.hunks.length) body.appendChild(diff);
     } else if (isEdit(ev.name) && parseEditPreview(ev.detail)) {
       const p = parseEditPreview(ev.detail)!;
       subject = basename(p.path);
@@ -244,6 +255,8 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       pre.textContent = isWrite(ev.name) || isEdit(ev.name) ? ev.detail.replace(/^[^\n]+/, (line) => displayPath(line)) : ev.detail;
       body.appendChild(pre);
     }
+    const about = ev.change ? changeNote(ev.change, true) : '';
+    if (about) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${escapeHtml(about)}</p>`);
     if (sandboxLine) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">It ran once in the sandbox and was blocked: <code class="prompt-line">${escapeHtml(sandboxLine)}</code> Allowed, it runs again outside.</p>`);
     // The amber line under the rest: "This looks like a sign-in site"
     const note = typeof ev.note === 'string' ? ev.note.trim() : '';
@@ -338,13 +351,15 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       );
       scrollToBottom();
     };
-    const decide = async (ok: boolean, answer: Answer = 'once') => {
+    /** `saying`: with what stands in the chat bar. It is sent first, so the agent reads it right after the refusal */
+    const decide = async (ok: boolean, answer: Answer = 'once', saying = false) => {
       if (settled) return;
       settled = true;
       const kind: Answer = ok ? answer : 'once';
       settle(words(ok, kind), ok);
       if (synthetic) return;
       const before = currentMode();
+      if (saying) await sendBar?.();
       try {
         const next = kind === 'project' || kind === 'skill' ? await api.respondApproval(ev.id, true, true, kind) : await api.respondApproval(ev.id, ok, kind === 'session');
         if (next && typeof next === 'object' && 'permissionMode' in next) setConfig(next);
@@ -376,7 +391,8 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       const what = menu ? (e.key === 'Enter' && (e.metaKey || e.ctrlKey) ? yes(e, el) : e.metaKey || e.ctrlKey || e.altKey ? null : 'on-card') : cardKey(e, el);
       let action: (() => void) | null = null;
       if (what === 'yes') action = () => void decide(true);
-      else if (what === 'esc') action = () => void decide(false);
+      // (not into a card that just came up: whoever was writing has not read it yet, and the words stay)
+      else if (what === 'esc') action = () => void decide(false, 'once', e.target === inputEl && composerWords() && cardRead(el));
       else if (what === 'move') action = () => allow.focus();
       else if (what === 'show' || what === 'nothing') action = () => {};
       else if (what === 'on-card') {

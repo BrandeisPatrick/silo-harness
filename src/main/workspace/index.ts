@@ -23,7 +23,7 @@ export { type Changed, changedSince, type Held, heldAt, markProject, NAMED_LEFT,
 export { contentHash, GONE, holds, type Listing } from './listing';
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
-export { expandSlashCommand, findSkill, isSkillOff, loadSkills, ownSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';
+export { expandSlashCommand, findSkill, isSkillOff, loadSkills, ownSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir, unknownCommand } from './skills';
 export { copiesIn, MAX_COPY } from './copies';
 export { asLeft, forked, isKept, keep, type Kept, keptBytes, type Mark, markOf, MAX_LOG, readNow, realFile, replaceFile, setLeft, type Snapshot, snapshotOf, type Written } from './snapshots';
 export { createWorktree, INCLUDE_FILE, inWorktree, listWorktrees, type NewWorktree, noteWorktree, removeUntouched, removeWorktree, whyNoWorktree, worktreeBranch, WorktreeError, worktreeInfo, worktreeNote } from './worktrees';

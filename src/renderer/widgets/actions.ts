@@ -5,7 +5,7 @@
 import type { IconName } from '../icons.js';
 
 export type ActionId =
-  | 'palette' | 'new-session' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'rewind' | 'voice'
+  | 'palette' | 'new-session' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'background' | 'rewind' | 'voice'
   | 'sidebar' | 'browser' | 'diff' | 'terminal' | 'new-terminal' | 'flow' | 'mods-rail'
   | 'model' | 'mode' | 'folder' | 'settings' | 'customize' | 'cases' | 'scheduled' | 'new-task' | 'dreaming' | 'new-space' | 'shortcuts';
 
@@ -31,7 +31,8 @@ export const ACTIONS: Action[] = [
   { id: 'fork', label: 'Fork session', icon: 'git-branch', also: 'copy duplicate branch' },
   { id: 'copy-reply', label: 'Copy the last reply', keys: ['⌘', '⇧', 'C'], icon: 'copy' },
   { id: 'stop', label: 'Stop the run', keys: ['Esc'], icon: 'square', also: 'cancel abort' },
-  { id: 'rewind', label: 'Rewind to your last message', keys: ['Esc', 'Esc'], icon: 'undo', also: 'undo back' },
+  { id: 'background', label: 'Let the running command go on in the background', keys: ['⌃', 'B'], icon: 'terminal', also: 'move detach' },
+  { id: 'rewind', label: 'Rewind to a message…', keys: ['Esc', 'Esc'], icon: 'undo', also: 'undo back' },
   { id: 'voice', label: 'Speak a message, when voice input is on', keys: ['⌘', '⇧', 'M'], icon: 'mic', also: 'dictate microphone' },
   { id: 'sidebar', label: 'Toggle sidebar', keys: ['⌘', 'B'], icon: 'panel-left', also: 'show hide' },
   { id: 'browser', label: 'Toggle browser', keys: ['⌘', '⇧', 'B'], icon: 'globe', also: 'show hide open web page' },
@@ -67,6 +68,7 @@ export const ACTIONS: Action[] = [
   { label: 'On a question: pick an answer', keys: ['1'], alt: ['4'] },
   { label: 'Go back a page', keys: ['⌘', '['] },
   { label: 'New line in the chat bar', keys: ['⇧', '↵'] },
+  { label: 'In an empty chat bar: the last message you sent', keys: ['↑'] },
   { label: 'Previous or next message you sent', keys: ['⌘', '↑'], alt: ['⌘', '↓'] },
   { label: 'Mention a file', keys: ['@'] },
   { label: "Add to the project's instructions", keys: ['#'] },

@@ -87,6 +87,32 @@ export interface ChangeDiff extends ChangeEntry {
   others?: true;
 }
 
+/** Some lines of a file's change: each has ' ' (unchanged), '-' or '+' before it */
+export interface FileHunk {
+  /** 1-based: where its first line stands in the file as it was, and as it will be */
+  old: number;
+  new: number;
+  lines: string[];
+}
+
+/**
+ * What one write or edit does to the file on the disk, in whole lines: what its card asks about, and what its row says
+ * afterwards. `new`: no file is there; `overwrite`: write_file replaces one.
+ */
+export interface FileChange {
+  kind: 'new' | 'overwrite' | 'edit';
+  added: number;
+  removed: number;
+  /** The changed lines with three unchanged ones around them. None of a new file's once it is written: the call has its text */
+  hunks: FileHunk[];
+  /** So many added and removed lines are in no hunk: it was too long to keep, or to send to a phone */
+  cut?: number;
+  /** It was not compared, and why: the counts are then 0 and mean nothing */
+  unshown?: 'large' | 'binary';
+  /** Its line ends change (Windows or not); with no line added or removed it is all that changes, or the end of the last line */
+  ends?: true;
+}
+
 /** One change of a file's diff: the lines that stood there and those there now. Either may be none. */
 export interface ChangePart {
   /** 1-based: the first of `oldLines` in the original, or the line they would stand before */

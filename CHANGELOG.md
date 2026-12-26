@@ -4,6 +4,13 @@
 
 ### New
 
+- **The commands you know.** `/clear`, `/model`, `/resume`, `/rewind`, `/diff`, `/plan`, `/commit`, `/init` and the rest do here what they do in Claude Code and Codex; a `/word` nothing knows stays in the chat bar instead of going to the model ([details](docs/coming-from.md)).
+- **A card shows what changes in the file.** A write or an edit is compared with the file on the disk, line by line, and one that replaces a file asks to overwrite it; its row and the turn's list count the same, on the phone too ([details](docs/reference.md#approval-cards)).
+- **See what a command prints while it runs.** Its last five lines stand under its line, more in the opened row; **Run in background** or `⌃B` lets it go on in the Terminal pane while the agent works on, which is told when it ends ([details](docs/reference.md#sessions)).
+- **`↑` brings back what you sent.** In an empty chat bar the last message, again for the one before, `↓` back again; with something typed `⌘↑` still does it ([details](docs/reference.md#keyboard)).
+- **A single call says its name.** Its line reads `npm test · exit 1` or "Read src/cart.js", not "Ran a command", and one you stopped says "stopped", in grey, where it had a red mark ([details](docs/reference.md#tools)).
+- **Deny with your words.** With something typed while a card waits, `Esc` denies and sends it, so the agent reads why; before, it stayed in the chat bar. The line over the bar says so, and **Deny** on the card only denies ([details](docs/reference.md#approval-cards)).
+- **Go back to any message by keyboard.** `Esc` `Esc` or `/rewind` lists your messages; the question names the files that go back, and can take back only the conversation or only the files ([details](docs/reference.md#undoing-changes)).
 - **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
 - **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).
 - **One pattern for what you add.** Agents, skills, flows, mods, servers and plugins are lists of the same kind: by whose they are, a line and a switch each, a click opens the editor, and New has Import and Open folder ([details](docs/customize.md#agents-skills-flows-mods-servers-plugins)).
@@ -118,6 +125,8 @@
 
 ### Fixed
 
+- **After a commit you are back in the chat bar.** The words typed next went nowhere before; `Esc` out of a form opened with `/commit` goes there too ([details](docs/reference.md#committing)).
+- **Esc and ⌘↵ answer a card from the chat only.** In the sidebar's search and in the right pane they no longer deny or allow the one that waits beside it; opening a session puts the focus into its chat bar ([details](docs/reference.md#approval-cards)).
 - **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
 - **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
 - **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).

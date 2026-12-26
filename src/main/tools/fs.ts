@@ -8,6 +8,7 @@ import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../p
 import { isOffice, isOfficePath, type Shown } from '../office';
 import type { Tool, ToolContext } from './types';
 import { askToRead, LeftOut, othersNote } from './closed';
+import { fileChange, keptChange } from './file-change';
 import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
 import { isCsvPath, officeImage, officeText, tableOf, wantsCells } from './office-files';
@@ -287,6 +288,20 @@ export const readFile: Tool = {
   },
 };
 
+/** What a write_file call will write, settled before anybody is asked: the bytes, and what they change in the file as it is now */
+async function planWrite(args: Record<string, unknown>, ctx: ToolContext) {
+  const { disk, file } = await placeOf(ctx, args.path);
+  const key = disk.full(file);
+  const content = String(args.content ?? '');
+  if (isOfficePath(file)) throw new Error(`Not written: ${path.basename(file)} would be a text file that its program cannot open. write_document makes Word and Excel files (load_tools: documents).`);
+  const refused = await overwriteError(ctx.sessionId, key);
+  if (refused) throw new Error(refused);
+  const before = await disk.stat(file);
+  const was = before ? await disk.read(file) : null;
+  const { data, kept } = was ? likeBefore(was, content) : { data: Buffer.from(content), kept: '' };
+  return { disk, file, key, content, before, was, data, kept, change: fileChange('write', was, data) };
+}
+
 export const writeFile: Tool = {
   name: 'write_file',
   description: 'Create a file, or replace all of one you have read, with the given content. Parent directories are created as needed.',
@@ -298,27 +313,57 @@ export const writeFile: Tool = {
     },
     required: ['path', 'content'],
   },
+  changeOf: async (args, ctx) => (await planWrite(args, ctx)).change,
   async run(args, ctx) {
-    const { disk, file } = await placeOf(ctx, args.path);
-    const key = disk.full(file);
-    const content = String(args.content ?? '');
-    if (isOfficePath(file)) throw new Error(`Not written: ${path.basename(file)} would be a text file that its program cannot open. write_document makes Word and Excel files (load_tools: documents).`);
-    const refused = await overwriteError(ctx.sessionId, key);
-    if (refused) throw new Error(refused);
-    const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file);
+    const { disk, file, key, content, before, was, data, kept, change } = await planWrite(args, ctx);
+    const approval = await ctx.approve('write_file', `${file}\n(${content.length} characters)`, file, { change });
     if (!approval.ok) return { content: approval.message };
-    // The file changed, or someone made one there, while the card waited
+    // Those bytes are written, or nothing is: the file may have changed, or someone made one there, while the card waited
     const changed = await overwriteError(ctx.sessionId, key);
     if (changed) throw new Error(changed);
-    const existed = Boolean(await disk.stat(file));
-    const { data, kept } = existed ? likeBefore(await disk.read(file), content) : { data: Buffer.from(content), kept: '' };
+    const moved = `Not written: ${file} changed on disk before it could be written. Read it again first.`;
+    const now = await disk.stat(file);
+    if ((before || now) && !same(before, now)) throw new Error(moved);
     await ctx.beforeChange(key, data);
-    await disk.write(file, data);
+    if (!(await disk.swap(file, was, data))) throw new Error(moved);
     await remember(ctx.sessionId, key, Infinity);
     // "Created" or "Wrote": the window's summary of a run of calls says which
-    return { content: existed ? `Wrote ${data.length} bytes to ${file}${kept}` : `Created ${file} (${data.length} bytes)` };
+    return { content: was ? `Wrote ${data.length} bytes to ${file}${kept}` : `Created ${file} (${data.length} bytes)`, change: keptChange(change) };
   },
 };
+
+/** What an edit_file call will write, settled before anybody is asked (planWrite) */
+async function planEdit(args: Record<string, unknown>, ctx: ToolContext) {
+  const { disk, file } = await placeOf(ctx, args.path);
+  const key = disk.full(file);
+  const { edits, multi } = editList(args);
+  if (isOfficePath(file)) throw new Error(`${path.basename(file)} is not a text file. edit_document changes Word and Excel files (load_tools: documents).`);
+  const stale = await staleError(ctx.sessionId, key);
+  if (stale) throw new Error(stale);
+  const before = await disk.stat(file);
+  const was = await disk.read(file);
+  const { data, encoding } = textToEdit(was, file, edits.map((e) => e.oldStr + e.newStr).join(''));
+  // Every replacement is found and made in memory first: one that does not match writes nothing
+  let updated = data;
+  const done: Applied[] = [];
+  for (const [i, e] of edits.entries()) {
+    try {
+      const r = (isNotebookPath(file) && applyToCells(updated, e, file)) || applyEdit(updated, e, file);
+      updated = r.text;
+      done.push(r);
+    } catch (err) {
+      if (!multi) throw err;
+      throw new Error(`edits[${i}]: ${(err as Error).message} Nothing was written: none of the ${edits.length} edits was made.`);
+    }
+  }
+  // In words, for rules, hooks and Auto mode's check: one replacement as it is; several as the lines of the file they
+  // span, before and after
+  const shown = multi ? changedLines(data, updated) : { old: done[0].target, new: edits[0].newStr };
+  const max = multi ? 20_000 : 800;
+  const preview = `${file}\n--- old\n${truncate(shown.old, max)}\n+++ new\n${truncate(shown.new, max)}`;
+  const next = encodeText(updated, encoding)!;
+  return { disk, file, key, edits, multi, before, was, next, encoding, done, preview, change: fileChange('edit', was, next) };
+}
 
 export const editFile: Tool = {
   name: 'edit_file',
@@ -343,45 +388,21 @@ export const editFile: Tool = {
     },
     required: ['path'],
   },
+  changeOf: async (args, ctx) => (await planEdit(args, ctx)).change,
   async run(args, ctx) {
-    const { disk, file } = await placeOf(ctx, args.path);
-    const key = disk.full(file);
-    const { edits, multi } = editList(args);
-    if (isOfficePath(file)) throw new Error(`${path.basename(file)} is not a text file. edit_document changes Word and Excel files (load_tools: documents).`);
-    const stale = await staleError(ctx.sessionId, key);
-    if (stale) throw new Error(stale);
-    const before = await stat(key);
-    const { data, encoding } = textToEdit(await disk.read(file), file, edits.map((e) => e.oldStr + e.newStr).join(''));
-    // Every replacement is found and made in memory first: one that does not match writes nothing
-    let updated = data;
-    const done: Applied[] = [];
-    for (const [i, e] of edits.entries()) {
-      try {
-        const r = (isNotebookPath(file) && applyToCells(updated, e, file)) || applyEdit(updated, e, file);
-        updated = r.text;
-        done.push(r);
-      } catch (err) {
-        if (!multi) throw err;
-        throw new Error(`edits[${i}]: ${(err as Error).message} Nothing was written: none of the ${edits.length} edits was made.`);
-      }
-    }
-    // The card shows every change: one replacement as it is; several as the lines of the file they span, before and after
-    const shown = multi ? changedLines(data, updated) : { old: done[0].target, new: edits[0].newStr };
-    const max = multi ? 20_000 : 800;
-    const preview = `${file}\n--- old\n${truncate(shown.old, max)}\n+++ new\n${truncate(shown.new, max)}`;
-    const approval = await ctx.approve('edit_file', preview, file);
+    const { disk, file, key, edits, multi, before, was, next, encoding, done, preview, change } = await planEdit(args, ctx);
+    const approval = await ctx.approve('edit_file', preview, file, { change });
     if (!approval.ok) return { content: approval.message };
     // The file changed while the card waited
-    const after = await stat(key);
-    if (!same(after, before)) throw new Error(`${file} changed on disk since you read it; read it again before editing.`);
-    const next = encodeText(updated, encoding)!;
+    const moved = `${file} changed on disk since you read it; read it again before editing.`;
+    if (!same(await disk.stat(file), before)) throw new Error(moved);
     await ctx.beforeChange(key, next);
-    await disk.write(file, next);
-    const was = seenOf(ctx.sessionId, key);
-    await remember(ctx.sessionId, key, was?.lines ?? 0, was?.asCells);
+    if (!(await disk.swap(file, was, next))) throw new Error(moved);
+    const read = seenOf(ctx.sessionId, key);
+    await remember(ctx.sessionId, key, read?.lines ?? 0, read?.asCells);
     const count = done.reduce((n, r) => n + r.count, 0);
     const notes = [...done.map((r, i) => (r.note ? `${multi ? `edits[${i}] ` : ''}${r.note}` : '')), encoding === 'latin1' ? 'not UTF-8, so edited as Latin-1' : ''].filter(Boolean).map((n) => `; ${n}`).join('');
-    return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})` };
+    return { content: `Edited ${file} (${multi ? `${edits.length} edits, ` : ''}${count} replacement${count === 1 ? '' : 's'}${notes})`, change: keptChange(change) };
   },
 };
 

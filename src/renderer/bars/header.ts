@@ -7,6 +7,7 @@ import { bus } from '../bus.js';
 import { setDiffBaseDir } from '../widgets/index.js';
 import { basename, byId, escapeHtml } from '../dom.js';
 import { shortPath, tilde, worktreeOf } from '../home.js';
+import { modelNamed } from './model-name.js';
 import { MODE_CHIP_CLASSES, MODE_CYCLE, MODES, modeOf, nextMode } from './modes.js';
 import { closeMenu, menuAnchoredTo, openChatGptUsage, openMenu, type MenuItem, type MenuSection } from '../widgets/index.js';
 import { activeProvider, allProviders, sessionProvider } from './provider-view.js';
@@ -132,6 +133,22 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
   /** The session on screen has another model from its next message on; other sessions keep theirs. */
   const setModel = (provider: string, model: string) => chooseModel(`Couldn't choose ${model || provider}`, () => rpc('sessions.setModel', sessionId(), provider, model));
 
+  /** "/model <name>": the session gets the model of that name. Why it does not, when it does not. */
+  async function setModelNamed(word: string): Promise<string | void> {
+    const own = sessionProvider(config());
+    const asked = async (p: ProviderView) => ({
+      name: p.name,
+      label: p.label,
+      names: p.modelNames,
+      models: [...new Set([p.model, ...p.models, ...(await (p.type === 'ollama' ? api.listOllamaModels() : rpc('providers.models', p.name)).catch(() => []))])].filter(Boolean),
+    });
+    const mine = await asked(own);
+    const found = modelNamed(word, [mine]) ?? modelNamed(word, await Promise.all(allProviders(config()).filter((p) => p.name !== own.name && !p.error).map(asked)));
+    if (!found) return `No model ${word}. /model alone shows what there is.`;
+    if (found.several) return `More than one has that name: ${found.several.slice(0, 4).join(', ')}${found.several.length > 4 ? ' …' : ''}.`;
+    await setModel(found.provider, found.model);
+  }
+
   /** The session's choice differs from what new sessions start with: the menu offers to make it theirs too. */
   function onItsOwn(): boolean {
     const own = sessionProvider(config());
@@ -233,5 +250,11 @@ export function createHeader({ modeBtn, modelBtn, cwdBtn, boundary: transcriptWr
     void refreshContext();
   });
 
-  return { currentMode, announceMode, setMode, toggleMode, applyConfigToUi };
+  /** What the session on screen works with, in the words of the chips */
+  function choice(): { model: string; provider: string; effort?: string; mode: string } {
+    const p = sessionProvider(config());
+    return { model: p.modelNames?.[p.model] ?? p.model, provider: p.label, effort: p.effort?.chosen ?? undefined, mode: MODES[currentMode()].label };
+  }
+
+  return { currentMode, announceMode, setMode, toggleMode, setModelNamed, choice, applyConfigToUi };
 }

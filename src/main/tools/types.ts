@@ -1,9 +1,10 @@
-import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, FileChange, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser';
 import type { Skill } from '../workspace';
+import type { LiveRun } from './running';
 import type { TerminalManager } from './terminal-manager';
 import type { App } from '../app';
 import type { GroupId } from './groups';
@@ -71,6 +72,8 @@ export interface ApproveOptions {
   starts?: RepoProgram[];
   /** What the user should know before they answer, as an amber line on the card: the file is open in Word, 40 places change */
   note?: string;
+  /** write_file and edit_file: what the call does to the file (tools/file-change.ts). The card shows it, and the tool writes that or nothing */
+  change?: FileChange;
 }
 
 /**
@@ -156,6 +159,11 @@ export interface ToolContext {
   setTasks(tasks: TaskItem[]): void;
   /** ask_user: show the questions and wait for the answers, one per question (null: the user skipped them) */
   askUser?(questions: UserQuestion[]): Promise<QuestionAnswer[] | null>;
+  /**
+   * bash: a run of the command begins. What it prints goes to the call's row while it runs, and `leave` lets it go on
+   * without the call, when it can. Not there when nobody is to see the output yet: a hook looks at it first.
+   */
+  live?(leave?: () => void): LiveRun;
   /** The calls of the same tool that come after this one in the reply, with their arguments as the model wrote them */
   others?(): { id: string; args: unknown }[];
 }
@@ -166,6 +174,8 @@ export interface ToolResult {
   exit?: number | string;
   /** bash: how the call went in the shell sandbox (its row's mark; never sent to the model) */
   sandbox?: SandboxMark;
+  /** write_file, edit_file: what was written (its row; never sent to the model) */
+  change?: FileChange;
   /** Optional data: URL of an image (PNG) produced by the tool, e.g. a screenshot */
   image?: string;
   /**
@@ -217,6 +227,9 @@ export interface Tool {
    */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   shownArgs?(args: any, ctx: ToolContext): Promise<Record<string, unknown> | null>;
+  /** write_file, edit_file: what the call would do to the file now, for a card that a rule or a hook asks for before it runs */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  changeOf?(args: any, ctx: ToolContext): Promise<FileChange>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   run(args: any, ctx: ToolContext): Promise<ToolResult>;
 }

@@ -12,7 +12,7 @@ const { check, done } = require('./support/check.js');
 (async () => {
   // tool-activity.js imports nothing, so its source loads as a data: module (as test/tool-labels.js does)
   const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/tool-calls/tool-activity.js'), 'utf8');
-  const { activityWords, groupSummary, splitRun, turnPhrases, MAX_KINDS } = await import('data:text/javascript,' + encodeURIComponent(src));
+  const { activityWords, groupSummary, oneCall, splitRun, turnPhrases, MAX_KINDS } = await import('data:text/javascript,' + encodeURIComponent(src));
   const say = (calls) => groupSummary(calls);
 
   // ---------- Counts, plurals, order ----------
@@ -117,6 +117,22 @@ const { check, done } = require('./support/check.js');
   check('present: every kind of tool has a present verb', Object.entries({ read_file: 0, edit_file: 0, list_directory: 0, glob: 0, terminal_read: 0, terminal_list: 0, terminal_stop: 0, skill: 0, create_artifact: 0, show_image: 0, update_tasks: 0, ask_user: 0, submit_plan: 0, session_spawn: 0, session_send: 0, session_list: 0, session_read: 0, session_merge: 0, session_rename: 0, schedule_create: 0, schedule_list: 0, schedule_update: 0, schedule_delete: 0, mod_check: 0, history_search: 0, propose_skill: 0, propose_memory: 0, propose_mod: 0, withdraw_proposal: 0, browser_screenshot: 0, web_fetch: 0, browser_click: 0, write_file: 0, unknown_tool: 0 }).every(([n]) => /^[A-Z][a-z]+ing\b/.test(now([n]))), ['read_file', 'withdraw_proposal', 'browser_click', 'unknown_tool', 'write_file'].map((n) => now([n])));
   check('present: a line of denials only stays as it is', now([{ name: 'bash', denied: true }]) === 'Denied a command');
   check('past is still the default', say(['bash']) === 'Ran a command' && groupSummary(['bash'], { tense: 'past' }) === 'Ran a command');
+
+  // ---------- A run of one call names it ----------
+  const one = (c) => {
+    const o = oneCall(c);
+    return o && [[o.verb, o.what].filter(Boolean).join(' '), o.how].filter(Boolean).join(' · ');
+  };
+  const cmd = { name: 'bash', verb: 'Bash', what: 'npm test' };
+  check('one command: its line, and how it failed', one(cmd) === 'npm test' && one({ ...cmd, failed: true, failure: 'exit 1' }) === 'npm test · exit 1' && one({ ...cmd, failed: true, failure: 'timed out' }) === 'npm test · timed out');
+  check('… denied, never run, stopped', one({ ...cmd, denied: true }) === 'npm test · denied' && one({ ...cmd, notRun: true }) === 'npm test · not run' && one({ ...cmd, stopped: true }) === 'npm test · stopped');
+  check('one in the Terminal pane is a command too', one({ name: 'terminal_run', verb: 'Terminal', what: 'npm run dev' }) === 'npm run dev');
+  const read = { name: 'read_file', verb: 'Read', what: 'src/cart.js' };
+  check('one read', one(read) === 'Read src/cart.js' && one({ ...read, failed: true }) === 'Read src/cart.js · failed');
+  check('one search, one page, one skill', one({ name: 'grep', verb: 'Search', what: 'maxBytes' }) === 'Searched for maxBytes' && one({ name: 'web_fetch', verb: 'Fetch', what: 'example.com/docs' }) === 'Fetched example.com/docs' && one({ name: 'skill', verb: 'Skill', what: '/tidy' }) === 'Loaded /tidy');
+  check('one MCP call: the tool and its server', one({ name: 'mcp__docs__search', server: 'docs', verb: 'search', what: '"limits"' }) === 'Called search on docs' && one({ name: 'mcp__docs__search', server: 'docs', verb: 'search', denied: true }) === 'search on docs · denied');
+  check('a changed file has its name and lines already; one that was not changed says so', one({ name: 'edit_file', verb: 'Edit', what: 'src/cart.js' }) === null && one({ name: 'edit_file', verb: 'Edit', what: 'src/cart.js', denied: true }) === 'Edit src/cart.js · denied');
+  check('a kind without a name of its own keeps its words', one({ name: 'update_tasks', verb: 'Tasks', what: '1 of 3' }) === null && one({ name: 'bash' }) === null);
 
   // ---------- write_file says whether it made the file ----------
   const { writeFile } = require(path.join(projectDir, 'dist/main/tools/fs.js'));

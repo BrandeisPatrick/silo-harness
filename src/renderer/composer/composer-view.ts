@@ -6,7 +6,7 @@
 import type { AppConfig, CommandInfo, CommandResult, FileHit, ImageAttachment, ModelCapabilities, QueuedMessage, SendResult, SiloHarnessApi } from '../../shared/types';
 import type { createStatusLine } from '../bars/index.js';
 import { bus } from '../bus.js';
-import { byId as $, cleanError, escapeHtml, isTextField } from '../dom.js';
+import { byId as $, chatHasKeys, cleanError, escapeHtml, isTextField } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
@@ -17,7 +17,9 @@ import { createComposerHistory, createDoublePress, createInstructionFiles, memor
 import { createDrafts, messageId } from './drafts.js';
 import { createMentionPicker, normalizeMention } from './mentions.js';
 import type { QueueList } from './queue.js';
+import type { CommandRuns } from './command-runs.js';
 import type { SlashMenu } from './slash-menu.js';
+import { WINDOW_COMMANDS, windowCommand } from './window-commands.js';
 
 type Transcript = ReturnType<typeof createTranscript>;
 type StatusLine = ReturnType<typeof createStatusLine>;
@@ -48,7 +50,7 @@ export interface ComposerViewDeps {
   queueList: QueueList;
   pickedPaths: Set<string>;
   transcript: Pick<Transcript, 'userText' | 'atBottom'>;
-  statusLine: Pick<StatusLine, 'syncPlanHint'>;
+  statusLine: Pick<StatusLine, 'syncKeys'>;
   approvals: { waiting(): unknown };
   DEFAULT_PLACEHOLDER: string;
   setBasePlaceholder(text: string): void;
@@ -62,7 +64,6 @@ export interface ComposerViewDeps {
   addSystemMessage: Transcript['addSystemMessage'];
   running: StatusLine['running'];
   compacting: StatusLine['compacting'];
-  compactNow: StatusLine['compactNow'];
   statusState: StatusLine['state'];
   setStatus: StatusLine['setStatus'];
   confirmAction(opts: ConfirmOptions): Promise<boolean>;
@@ -72,7 +73,8 @@ export interface ComposerViewDeps {
   acceptSlashSelection: SlashMenu['acceptSlashSelection'];
   titleEditing(): boolean;
   startTitleEdit(): void;
-  addMcpCard(): Promise<void>;
+  /** What the window's own slash commands do (command-runs.ts) */
+  commandRuns(): CommandRuns;
   syncBrowserView(): void;
   openSettings(section?: string): void;
   dialogOpen(): boolean;
@@ -84,7 +86,7 @@ export interface ComposerViewDeps {
 }
 
 export function createComposerView(deps: ComposerViewDeps) {
-  const { sessionId, state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, sessionProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree, worktreeWanted } = deps;
+  const { sessionId, state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, sessionProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, running, compacting, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, commandRuns, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree, worktreeWanted } = deps;
 
   /**
    * The chat bar's action: the return glyph, muted with nothing to send and in the text colour once there is; while a
@@ -121,6 +123,8 @@ export function createComposerView(deps: ComposerViewDeps) {
     rest?: Promise<ImageAttachment[]>;
     /** The session starts in a worktree of its own, made first */
     worktree?: boolean;
+    /** Not read as a command: a space stands before its "/", or Enter was pressed again on what nothing knows */
+    plain?: boolean;
     plan: PlanCard | null;
   }
 
@@ -144,20 +148,26 @@ export function createComposerView(deps: ComposerViewDeps) {
   /** A message of the session on screen is on its way to the main process */
   const sending = (): boolean => lines.has(sessionId());
 
-  function send(): void {
+  /** What came back into the chat bar because nothing knows its command: Enter again sends it as it is */
+  let held: { session: string; text: string } | null = null;
+
+  /** Settled once the message is with the main process (or back in the chat bar) */
+  async function send(): Promise<void> {
     const session = sessionId();
     if (!session || state.rewinding || !composerHasContent()) return;
     // "#…" goes to the project's instructions, never to the model
     const memory = memoryText(inputEl.value);
-    if (memory !== null) return void addToInstructions(session, memory);
+    if (memory !== null) return addToInstructions(session, memory);
     const text = inputEl.value.trim();
+    const plain = /^\s/.test(inputEl.value) || (held?.session === session && held.text === text);
+    held = null;
     const { items, waits, rest } = tray.take();
     inputEl.value = '';
     autosize();
     hideSlashMenu();
     mentionPicker.close();
-    const out: Outgoing = { text, images: items, ...(waits ? { rest } : {}), worktree: worktreeWanted(), plan: waitingPlan() };
-    void inLine(session, () => sendTyped(session, out)).catch(() => undefined);
+    const out: Outgoing = { text, images: items, ...(waits ? { rest } : {}), worktree: worktreeWanted(), plain, plan: waitingPlan() };
+    await inLine(session, () => sendTyped(session, out)).catch(() => undefined);
   }
 
   /**
@@ -323,7 +333,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     if (inputEl.value === typed) {
       inputEl.value = '';
       autosize();
-      statusLine.syncPlanHint();
     }
     const left = tray.items().length;
     const imagesLeft = left ? ` · ${left === 1 ? 'the image stays' : 'images stay'} in the composer` : '';
@@ -347,52 +356,52 @@ export function createComposerView(deps: ComposerViewDeps) {
       endAssistant();
       return addUserMessage(text, [], null, { local: true });
     };
-    const compactCmd = alone ? /^\/compact(?:\s+([\s\S]*))?$/.exec(text) : null;
-    if (compactCmd) {
-      // Not sent anywhere: it goes back into the composer for after the run.
-      if (shown(session) && running()) return back('Compact after the run ends, or stop it with Esc.');
-      if (shown(session) && compacting()) return back('Already compacting.');
-      row();
-      void compactNow(session, compactCmd[1]?.trim());
-      return;
+    const typed = !out.plain && /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text);
+    if (typed) {
+      const [skills, registered] = await Promise.all([oc.skills.list().catch(() => []), registeredCommand(typed[1])]);
+      const own = registered || skills.some((sk) => !sk.off && sk.userInvocable !== false && sk.name.toLowerCase() === typed[1].toLowerCase()) ? null : windowCommand(text);
+      if (own) return runWindowCommand(session, out, own, row, back);
+      if (registered && alone) {
+        const line = row();
+        // Not waited for: the session's next message does not depend on it
+        void runCommand(session, registered, typed[2]?.trim() ?? '', () => line?.remove());
+        return;
+      }
     }
-    if (alone && text === '/mcp') {
-      row();
-      if (shown(session)) await addMcpCard();
-      return;
+    // (a plugin's skill has a ":" in its name)
+    const unknown = out.plain || !text.startsWith('/') ? '' : await rpc('commands.unknown', text, WINDOW_COMMANDS.map((c) => c.name)).catch(() => '');
+    if (unknown) {
+      held = { session, text };
+      return back(`${unknown} ↵ again sends it as it is.`);
     }
-    if (alone && text === '/plugins') return openSettings('plugins');
-    if (alone && (text === '/skills' || text === '/help')) {
-      row();
-      const all = await oc.skills.list();
-      const list = all.filter((sk) => !sk.off);
-      const off = all.filter((sk) => sk.off).map((sk) => `\`${sk.name}\``);
-      const card = all.length
-        ? `**Skills**\n\n${list
-            // A skill with `user-invocable: false` has no slash command: its name shows bare, marked as the agent's
-            .map((sk) => {
-              const typed = sk.userInvocable !== false;
-              return `- \`${typed ? '/' : ''}${sk.name}\` ${sk.description || 'No description'} *(${sk.source}${typed ? '' : ', agent only'})*`;
-            })
-            .join('\n')}${off.length ? `\n\nTurned off in Settings → Skills: ${off.join(', ')}` : ''}`
-        : 'No skills yet. Add one under `.silo-harness/skills`.';
-      return say(session, card, 'card');
-    }
-    const cmd = alone ? /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text) : null;
-    const registered = cmd ? await registeredCommand(cmd[1]) : undefined;
-    if (registered) {
-      const typed = row();
-      // Not waited for: the session's next message does not depend on it
-      void runCommand(session, registered, cmd![2]?.trim() ?? '', () => typed?.remove());
-      return;
-    }
-    const skillName = alone ? /^\/([\w:.-]+)(?:\s|$)/.exec(text)?.[1].toLowerCase() : undefined;
-    if (skillName && (await oc.skills.list().catch(() => [])).some((sk) => sk.off && sk.name.toLowerCase() === skillName)) return back(`/${skillName} is turned off in Settings → Skills.`);
     const waits = shown(session) && running();
     const error = await sendMessage(session, out);
     if (!error) return;
     if (waits && shown(session)) showInlineError(sendBtn, `Couldn't queue the message: ${error}`);
     else say(session, error, 'error');
+  }
+
+  /** One of the window's own commands (window-commands.ts) */
+  async function runWindowCommand(session: string, out: Outgoing, { command, words }: NonNullable<ReturnType<typeof windowCommand>>, row: () => unknown, back: (why: string) => void): Promise<void> {
+    if (out.images.length || out.rest) return back(`/${command.name} takes no images.`);
+    if (words && !command.words) {
+      held = { session, text: out.text };
+      return back(`/${command.name} stands alone. ↵ again sends the text as it is.`);
+    }
+    // (they act on what is on screen)
+    if (!shown(session)) return back(`/${command.name} did not run: another session was on screen.`);
+    const no = await commandRuns()[command.name]({
+      session,
+      words,
+      row: () => void row(),
+      card: (markdown) => say(session, markdown, 'card'),
+      note: (text) => say(session, text, 'notice'),
+      send: async (text) => {
+        const error = await sendMessage(session, { text, images: [], plan: null });
+        if (error) say(session, error, 'error');
+      },
+    });
+    if (no) back(no);
   }
 
   // ---------- Registered slash commands (app.commands in the main process) ----------
@@ -448,6 +457,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     inputEl.style.height = 'auto';
     inputEl.style.height = `${Math.min(240, Math.max(44, inputEl.scrollHeight))}px`;
     updateSendButton();
+    statusLine.syncKeys();
     drafts.touch();
   }
 
@@ -464,7 +474,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }).observe(inputEl);
   }
 
-  /** ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
+  /** ↑ in an empty bar, ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
   const composerHistory = createComposerHistory({
     input: inputEl,
     entries: () => [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not(.session-msg)')].map((el) => transcript.userText(el) ?? ''),
@@ -472,7 +482,6 @@ export function createComposerView(deps: ComposerViewDeps) {
       hideSlashMenu();
       mentionPicker.close();
       autosize();
-      statusLine.syncPlanHint();
     },
   });
 
@@ -489,7 +498,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     autosize();
     mentionPicker.sync();
     void updateSlashMenu();
-    statusLine.syncPlanHint();
   });
   inputEl.addEventListener('blur', () =>
     setTimeout(() => {
@@ -506,7 +514,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   inputEl.addEventListener('keydown', (e) => {
     // ↑ ↓ ↵ Tab Esc go to the @ picker while it shows rows; otherwise Enter sends as usual.
     if (mentionPicker.handleKey(e)) return;
-    // ⌘↑ / ⌘↓ on the first / last line walk the sent messages (also while the slash menu shows)
+    // ↑ in an empty bar, and ⌘↑ / ⌘↓ on the first / last line, walk the sent messages (also while the slash menu shows)
     if (composerHistory.handleKey(e)) return;
     if (!slashMenu.hidden) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -516,7 +524,8 @@ export function createComposerView(deps: ComposerViewDeps) {
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault();
-        acceptSlashSelection();
+        // (a command typed whole is run by Enter, not written once more)
+        if (!acceptSlashSelection(e.key === 'Enter') && e.key === 'Enter' && !stillAnswering(e)) send();
         return;
       }
       if (e.key === 'Escape') {
@@ -668,7 +677,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   }
   new ResizeObserver(() => syncQueueHeight()).observe(queueEl);
 
-  // Esc Esc between runs opens the rewind confirmation. Every Esc is seen here first; only the ones that reach the
+  // Esc Esc between runs opens the list of messages to go back to. Every Esc is seen here first; only the ones that reach the
   // shortcut handler below unused count, so an Esc that closed a menu or answered a card in between breaks the pair.
   const escEsc = createDoublePress(600);
   window.addEventListener(
@@ -680,10 +689,10 @@ export function createComposerView(deps: ComposerViewDeps) {
     true,
   );
 
-  /** An Esc that can be half of Esc Esc: a plain press, nothing running(), no dialog or menu open, no card waiting for an answer. */
+  /** An Esc that can be half of Esc Esc: a plain press in the chat, nothing running(), no dialog or menu open, no card waiting for an answer. */
   function escCounts(e: KeyboardEvent): boolean {
     return (
-      !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented &&
+      !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented && chatHasKeys(e.target) &&
       !running() && compacting() === null && !state.rewinding && !approvals.waiting() && !titleEditing() && !dialogOpen() && !isMenuOpen() && !pageOpen()
     );
   }
@@ -698,5 +707,5 @@ export function createComposerView(deps: ComposerViewDeps) {
     flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
   }
 
-  return { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
+  return { drafts, sending, send, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
 }
