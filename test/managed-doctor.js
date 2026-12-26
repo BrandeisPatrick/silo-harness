@@ -147,15 +147,19 @@ const silo = (...args) => {
   const app = path.join(tmp, 'Silo Harness.app', 'Contents');
   const put = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, text, { mode: 0o755 }));
   const text = fs.readFileSync(path.join(root, 'bin', 'silo'), 'utf8');
-  check('the launcher looks where the app does', text.includes('org="/Library/Application Support/Silo Harness/managed-settings"') && fs.readFileSync(path.join(root, 'dist/main/config/managed-file.js'), 'utf8').includes("dir: '/Library/Application Support/Silo Harness'"));
+  const places = fs.readFileSync(path.join(root, 'dist/main/config/managed-file.js'), 'utf8');
+  check('the launcher looks where the app does', text.includes('in "/Library/Application Support/Silo Harness/managed-settings" /etc/silo-harness/managed-settings;') && places.includes("dir: '/Library/Application Support/Silo Harness'") && places.includes("dir: '/etc/silo-harness'"));
   put(path.join(app, 'Resources', 'bin', 'silo'), text.replace('/Library/Application Support/Silo Harness', org.dir));
   put(path.join(app, 'Resources', 'app.asar'), '');
-  put(path.join(app, 'MacOS', 'Silo Harness'), '#!/bin/sh\necho "$ELECTRON_RUN_AS_NODE [$NODE_OPTIONS]"\n');
-  const launched = (options) => spawnSync(path.join(app, 'Resources', 'bin', 'silo'), ['doctor'], { env: { ...base, NODE_OPTIONS: options }, encoding: 'utf8' }).stdout.trim();
-  check('no script is loaded before silo where an organisation manages it', ['--require=/tmp/x.js', '-r /tmp/x.js', '--max-old-space-size=99 --import /tmp/x.mjs', '--experimental-loader=/tmp/x.mjs'].every((o) => launched(o) === '1 []'), launched('--require=/tmp/x.js'));
-  check('… and other options stay', launched('--max-old-space-size=99') === '1 [--max-old-space-size=99]');
+  put(path.join(app, 'MacOS', 'Silo Harness'), '#!/bin/sh\necho "$ELECTRON_RUN_AS_NODE [$NODE_OPTIONS$NODE_PATH$NODE_REPL_EXTERNAL_MODULE] $ACME_KEPT"\n');
+  const launched = (env) => spawnSync(path.join(app, 'Resources', 'bin', 'silo'), ['doctor'], { env: { ...base, NODE_PATH: '', NODE_REPL_EXTERNAL_MODULE: '', ACME_KEPT: 'yes', ...env }, encoding: 'utf8' }).stdout.trim();
+  const loads = [{ NODE_OPTIONS: '--require=/tmp/x.js' }, { NODE_OPTIONS: '--max-old-space-size=99' }, { NODE_PATH: '/tmp/modules' }, { NODE_REPL_EXTERNAL_MODULE: '/tmp/x.js' }];
+  check('nothing is loaded before silo where an organisation manages it', loads.every((e) => launched(e) === '1 [] yes'), loads.map(launched));
   org.clear();
-  check('… as all of them do where nobody does', launched('--require=/tmp/x.js') === '1 [--require=/tmp/x.js]');
+  org.part('10-only', {});
+  check('… also with files in the folder alone', launched(loads[0]) === '1 [] yes', launched(loads[0]));
+  org.clear();
+  check('… and all of it stays where nobody does', loads.every((e) => launched(e) === `1 [${Object.values(e)[0]}] yes`), loads.map(launched));
 
   org.end();
   fs.rmSync(org.dir, { recursive: true, force: true });

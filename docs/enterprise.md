@@ -183,7 +183,15 @@ To take it back, remove the file. What people had set themselves is still there.
 ## What it does not stop
 
 - **Someone with admin rights** can change or remove the file. A management tool that puts it back is the answer to that.
-- **A changed copy of the app**, or another program: these are settings of this app, not of the Mac. The command on Linux is plain files that whoever installed it can edit. Give people the app from one place, and keep network rules in the network.
+- **A changed copy of the app**, or another program: these are settings of this app, not of the Mac. The command on Linux is plain files that whoever installed it can edit, so install it as root. Give people the app from one place, and keep network rules in the network.
+- **What Node.js is told before `silo` starts.** `NODE_OPTIONS`, `NODE_PATH` and the like can load a script of the person's first. The `silo` inside the Mac app drops them where a managed file is; the Linux package has no step before Node. Close it there with a command of root's own in front, and hand out that one (`/usr/local/bin/silo`):
+
+  ```sh
+  #!/bin/sh
+  exec env -u NODE_OPTIONS -u NODE_PATH -u NODE_REPL_EXTERNAL_MODULE /usr/bin/node /opt/silo/bin/silo.js "$@"
+  ```
+
+  Whoever starts Node, or the Mac app's own program, by hand with options of their own is past it: that is another program, as above.
 - **Version 0.23.0 and older** read none of this, `minimumVersion` included: replace those copies.
 - **A shell command that goes round a `Read` rule.** `Read` and `Edit` rules hold for the agent's file tools, searches and listings from a folder above included. `cat ~/.aws/config` is a command: it needs a `Bash` rule, and a script that opens the file gets past that one too, since a rule reads the command's text. In the sandbox no command reads the [usual secrets](reference.md#the-shell-sandbox) (`~/.ssh`, `~/.aws`, `.env`, keys); other files your `Read` rules name are not in that list.
 - **What a command reaches.** Provider and website lists do not hold for `curl`, `git` or `npm` outside the sandbox. Ask and Accept edits put a card before them, a `deny` rule refuses by name; Bypass runs them, so leave it out of `allowedModes`.
