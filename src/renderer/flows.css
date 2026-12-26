@@ -153,7 +153,7 @@
 .flow-folder .flow-how { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .flow-others { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .flow-others span { color: var(--text-400); }
-.flow-uncovered, .flow-left-out, .flow-through { color: var(--text-100); overflow-wrap: anywhere; }
+.flow-uncovered, .flow-left-out, .flow-before, .flow-through { color: var(--text-100); overflow-wrap: anywhere; }
 .flow-may-leave { display: flex; flex-direction: column; align-items: flex-start; margin-top: -8px; }
 .flow-may-leave .flow-text-btn { max-width: 100%; margin-top: 4px; text-align: left; overflow-wrap: anywhere; }
 .flow-left-out .flow-text-btn { display: inline; margin: 0; line-height: inherit; }

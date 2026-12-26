@@ -783,7 +783,6 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       consent: (c: FlowConsent) => mock?.consent(c),
       held: (h: Held | null) => mock?.held(h),
       changed: (all: FlowFileChange[] | null) => mock?.changed(all),
-      goOn: (on: FlowGoOn | null) => mock?.goOn(on),
       calls: () => mock?.calls(),
       state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),
     },

@@ -56,7 +56,7 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
   const form = h('form', { class: 'flow-back field' }, note, h('div', { class: 'flow-actions' }, send, cancel));
   const error = h('p', { class: 'flow-error', role: 'alert' });
   /** They signed this in the run before, which does not count here */
-  const before = h('p', { class: 'flow-through' });
+  const before = h('p', { class: 'flow-before' });
   /** What the run went on without: above every signature after that */
   const through = h('div', { class: 'flow-through' });
   /** Above the buttons: the last thing to read before a signature */

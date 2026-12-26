@@ -82,7 +82,7 @@ A `##` heading is a step. Its settings are the lines `- key: value` right under 
 2. Tell the user in two or three sentences what it does, where it stops for them, and what it may cost.
 3. Offer to start it. If they want that, call `flow_start` with the answers, then end your turn. Without you they start it with `/flow <name>`.
 
-To change a flow, read its file first and give `flow_write` all of it. A run that is under way keeps the file it began with.
+To change a flow, read its file first and give `flow_write` all of it. A run that is under way keeps the file it began with. When the user wants the change in a run that waits, failed or is over, `flow_start` with `keep` and that run starts one that keeps every result whose step did not change. Move and rename no steps then, and leave the text above them as it is: what changed is done anew, and so is all after it.
 
 ## Examples
 Whole flows in `examples/` of this skill's folder. Read the one closest to what is wanted:
