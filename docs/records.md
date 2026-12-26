@@ -29,7 +29,7 @@ silo audit --from 7d
 | A key added or removed | Its name, never the key. |
 | Plugins and MCP servers | Added, removed, updated, on, off; each value of a plugin's settings you [said yes to](plugins.md#what-needs-your-yes). |
 | Remote control | A new link, and each address that connected with it. |
-| A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
+| A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. One that a [case](cases.md) gave in its copy says "approved by the case" (`from`: `case`): nobody signed. |
 | A session deleted, restored, or removed for good | Its id. |
 | A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. Where your organisation keeps the log on, also where the space's own log went and the hash of its last line. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. A run of a flow has a line of its own: its name, whether somebody signed in it, and why it went. |

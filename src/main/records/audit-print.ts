@@ -44,7 +44,7 @@ function familyOf(lines: readonly AuditLine[], start: string): Set<string> {
   return family;
 }
 
-const PLACE = { window: 'in the window', phone: 'on the phone', editor: 'in the editor', 'command line': 'on the command line' };
+const PLACE = { window: 'in the window', phone: 'on the phone', editor: 'in the editor', 'command line': 'on the command line', case: '' };
 const HOLDS = { once: '', session: 'for the session', project: 'for the project', skill: 'for the skill' };
 const BY: Record<string, string> = { mode: 'by the mode', sandbox: 'to run in the sandbox', 'earlier answer': 'by an earlier answer', check: "by Auto mode's check", flow: 'by the flow', settings: 'by the settings', nobody: 'since nobody was there to ask', stop: 'since it was stopped' };
 
@@ -99,7 +99,8 @@ function said(l: AuditLine): [string, string] {
     case 'remote':
       return [`phone access`, [l.change, target].filter(Boolean).join(' ')];
     case 'flow.sign':
-      return [`flow ${target}`, `${l.change} by a person${l.from ? ` ${PLACE[l.from]}` : ''}`];
+      // (lines of an earlier Silo call a case's signature a person's on the command line)
+      return [`flow ${target}`, l.source === 'silo cases' ? `${l.change} by the case` : `${l.change} by a person${l.from ? ` ${PLACE[l.from]}` : ''}`];
     case 'space':
       return [`space ${target}`, [l.change, l.value && `${l.change === LOG_KEPT ? 'its last line' : 'receipt'} ${l.value}`].filter(Boolean).join(', ')];
     case 'session.delete':

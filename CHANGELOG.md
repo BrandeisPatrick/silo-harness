@@ -185,6 +185,7 @@
 - **The list of your plugins.** When its file cannot be read, it is kept beside the new one and the Plugins page says so; it was replaced by an empty one.
 - **A signed run of a flow does not go because there are fifty newer ones.** `silo run --flow` keeps every run that waits or that somebody signed until the days you set, and the audit log names each run that goes ([details](docs/records.md#how-long-things-are-kept)).
 - **A skill that a plugin's agent names** goes along with it. `skills: letter` in an agent of a plugin was "not available", though `silo plugin check` found it ([details](docs/plugins.md#its-parts-once-installed)).
+- **A case signs as a case.** The audit log called the signature that `silo cases` gives in its copy a person's on the command line, and noted trust that nobody gave. It says "approved by the case" now, and nothing about trust ([details](docs/records.md#the-audit-log)).
 
 ### Security
 

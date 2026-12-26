@@ -108,6 +108,7 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
     await f.flows.runs.sign(run, { step: 'Boss', hash: waits.signoff.hash, approve: true, ...(via ? { via } : {}) });
     await f.until(run, 'done');
   }
+  check('… and one that a case gave is no person\'s, in a log of before too', auditText([{ time: day(1).toISOString(), user: 'me', source: 'silo cases', event: 'flow.sign', target: 'letters: Boss', change: 'approved', from: 'command line' }]).endsWith('flow letters: Boss: approved by the case'));
   const signatures = auditLines(f.app.userData, {}).lines.filter((l) => l.event === 'flow.sign').map((l) => l.from);
   check('… as the flow is signed in the window, or from a phone', same(signatures, ['window', 'phone']), signatures);
   await f.end();

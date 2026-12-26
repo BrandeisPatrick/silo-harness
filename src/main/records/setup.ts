@@ -46,7 +46,7 @@ export function setupRecords(app: App, o: AuditOptions): void {
 export const tidyRecords = (app: App): void => void applyRetention(app);
 
 /** Where a person sits who signs a flow in this process, when it is not somewhere else that the signature names */
-const SIGNS: Record<AuditSource, AnsweredFrom> = { app: 'window', 'silo run': 'command line', 'silo cases': 'command line', silo: 'command line', 'silo acp': 'editor' };
+const SIGNS: Record<AuditSource, AnsweredFrom> = { app: 'window', 'silo run': 'command line', 'silo cases': 'case', silo: 'command line', 'silo acp': 'editor' };
 
 export function setupAudit(app: App, o: AuditOptions): AuditService {
   const log = new AuditLog({
@@ -57,11 +57,14 @@ export function setupAudit(app: App, o: AuditOptions): AuditService {
     copy: o.copy,
     tell: (message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }),
   });
-  const service: AuditService = { note: (n) => log.note(n.event === 'flow.sign' ? { ...n, from: n.from ?? SIGNS[o.source] } : n), noteNow: (n) => log.noteNow(n) };
-  app.provide('audit', service);
   // (a copy is gone when somebody reads this; the source says that it was one)
   const placed = (n: AuditNote): AuditNote => (o.project && n.folder ? { ...n, folder: o.project } : n);
-  const off = follow(app, (n, always) => log.note(placed(n), always), o.run);
+  const service: AuditService = { note: (n) => log.note(placed(n.event === 'flow.sign' ? { ...n, from: n.from ?? SIGNS[o.source] } : n)), noteNow: (n) => log.noteNow(n) };
+  app.provide('audit', service);
+  const off = follow(app, (n, always) => {
+    // What a try takes for agreed, for as long as it lasts, nobody agreed to there
+    if (o.source !== 'silo cases' || n.event !== 'trust') log.note(placed(n), always);
+  }, o.run);
   app.onQuit(() => {
     off();
     log.close();
