@@ -28,6 +28,19 @@ const longIs = (a: string, ...names: string[]): boolean => {
   return names.includes(name) || (/^--./.test(name) && !WHOLE_NAMES.has(name) && names.some((n) => n.startsWith(name)));
 };
 
+/** Where a [ ] of a pattern ends: [^]a], [[:alpha:]b]; at the end of the text when nothing closes it */
+function afterSet(s: string, from: number): number {
+  let i = from + 1;
+  if (s[i] === '^') i++;
+  if (s[i] === ']') i++;
+  while (i < s.length && s[i] !== ']') {
+    const end = s[i] === '[' && /[:.=]/.test(s[i + 1] ?? '') ? s.indexOf(']', i + 2) : i;
+    if (end < 0) return s.length;
+    i = end + 1;
+  }
+  return Math.min(i + 1, s.length);
+}
+
 /**
  * True when a sed script only prints or edits the stream: no w/W/e/r/R commands, no s///w or s///e flag. Anything it
  * cannot read is false.
@@ -42,11 +55,10 @@ export function sedScriptReadOnly(script: string): boolean {
     let j = from + 1;
     while (j < s.length && s[j] !== delim) {
       if (pattern && s[j] === '[') {
-        const open = /\[\^?\]?(?:\[[:.=][^\]]*\]|[^\]])*\]?/y;
-        open.lastIndex = j;
-        const set = open.exec(s)![0];
+        const from = j;
+        j = afterSet(s, from);
+        const set = s.slice(from, j);
         unsure ||= set.includes(delim) || set.includes('\n');
-        j += set.length;
       } else j += s[j] === '\\' ? 2 : 1;
     }
     return j + 1;

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { isAwsRead } from './aws';
 import { BROAD_TARGETS, DEEP_REASON, expandHome, gitWords, insideCwd, lineFolders, MANY_REASON, pathArgsOutsideCwd, placements, Places, privacyReason, protectedWrite, reallyInside, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { isReadOnlyCommand } from './read-only';
-import { MAX_DEPTH, readLine, sudoInner } from './shell-line';
+import { MAX_DEPTH, readLine, sudoInner, type Simple } from './shell-line';
 import { trimmed } from './shell-quotes';
 import { type Lexed, NULL_DEVICES } from './shell-words';
 
@@ -91,18 +91,30 @@ function writtenOperands(prog: string, args: string[], lexed: Lexed): string[] {
   return replacesLink(prog, args) ? out.filter((p) => args.includes(p)) : out;
 }
 
+/** Commands that set the variables they are given */
+const SETTERS = new Set(['export', 'typeset', 'declare', 'local', 'readonly', 'integer', 'float', 'read', 'vared', 'getopts', 'mapfile', 'readarray']);
+/** True when a command sets a variable, or makes a function, whose name does not show: export $n=x, $f() { … } */
+function namesUnseen({ prog, argv, lexed: { words } }: Simple): boolean {
+  if (words.includes('function') || words.some((w) => w.endsWith('()'))) return words.some((w) => /[$`*?{]./.test(w));
+  const names = SETTERS.has(prog) ? argv.slice(1) : /^print/.test(prog) || prog === 'set' ? argv.slice(1).filter((_, i, all) => /^-[a-zA-Z]*[vA]$/.test(all[i - 1] ?? '')) : [];
+  return names.some((w) => /[$`]/.test(w.split('=', 1)[0]));
+}
+
 /**
  * $tmp and ${tmp}, for each variable that holds what mktemp made for this line and never anything else: a script may
- * clean up after itself. Not when the line does more with the name than read it, or has a mktemp of its own.
+ * clean up after itself. Not when the line does more with the name than read it, or may have a mktemp of its own: a
+ * function, a path or an alias of that name, another PATH, or a name that does not show in a place where one is set.
  */
 function madeTemp(raw: string): Set<string> {
   const out = new Set<string>();
   if (!raw.includes('mktemp')) return out;
   const { all } = readLine(raw);
   const texts = all.flatMap((c) => c.lexed.words);
+  // (as shell-line.ts gives them, mktemp in the $(…) is a command of its own)
+  const others = all.filter((c) => !/^mktemp(?: [\w./@%+=:, -]*)?$/.test(c.text)).flatMap((c) => [...c.lexed.words, ...(c.spread ?? [])]);
   const made = /^([A-Za-z_]\w*)=\$\(mktemp(?: [\w./@%+=:, -]*)?\)$/;
   const names = new Set(texts.flatMap((w) => made.exec(w)?.[1] ?? []));
-  if (all.some((c) => ['eval', 'source', '.', 'alias'].includes(c.prog)) || texts.some((w) => /^mktemp\(|^PATH=/.test(w))) return out;
+  if (all.some((c) => ['eval', 'source', '.', 'alias'].includes(c.prog) || namesUnseen(c)) || others.some((w) => !made.test(w) && /mktemp|^(?:PATH|path)(?![\w./-])|\$\{(?:PATH|path):{0,2}=/.test(w))) return out;
   for (const name of names) {
     const used = new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)|\\$\\{${name}[^}\\w]`);
     if (!texts.some((w) => !made.test(w) && used.test(w))) out.add(`$${name}`).add(`\${${name}}`);

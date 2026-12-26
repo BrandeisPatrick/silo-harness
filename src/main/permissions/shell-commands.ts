@@ -84,17 +84,20 @@ class CommandReader {
   private after = '';
   /** … and how many came after it */
   private names = 0;
-  /** In a [[ … ]] */
+  /** In a [[ … ]]; `known`: that is the shell's own there, not a program of that name (x=1 [[ a && b ]]) */
   private test = false;
+  private known = false;
 
+  /** `joins`: what stands in the brackets of a pattern is one word: *.(js|map) */
   constructor(
     private readonly r: ShellReader,
     private i: number,
     private readonly nested: boolean,
+    private readonly joins = false,
   ) {
     this.s = r.s;
     this.out = { end: this.s.length, closed: true, commands: [], docs: [] };
-    this.cur = { op: '', at: i, spans: [] };
+    this.cur = { op: '', at: i, spans: [], test: false };
     this.span = i;
   }
 
@@ -160,7 +163,7 @@ class CommandReader {
   private endCommand(op: string, from: number, to: number): void {
     this.cut(from, to);
     this.out.commands.push(this.cur);
-    this.cur = { op, at: to, spans: [] };
+    this.cur = { op, at: to, spans: [], test: this.test && this.known };
     this.word = -1;
     this.first = !this.test;
     this.target = this.split = this.set = this.sent = false;
@@ -262,7 +265,10 @@ class CommandReader {
       this.first = false;
       if (raw === 'case' && this.sent) this.r.odd = true;
       if (raw === 'case' && !this.set && (this.r.zsh || !this.sent)) this.frames.push({ kind: 'case', at: this.i - raw.length, word: -1, first: false, state: 'head', words: 0 });
-      else if (raw === '[[') this.test = true;
+      else if (raw === '[[') {
+        this.test = true;
+        this.known = !this.set && !this.sent && this.r.dialect !== 'sh';
+      }
       else if (['function', 'for', 'select', 'foreach', 'repeat'].includes(raw)) this.reads(raw);
     } else if (this.first && raw === 'coproc') this.reads(raw);
     else if (this.first && SETS.test(raw)) this.set = true;
@@ -394,9 +400,13 @@ class CommandReader {
   }
 
   private operator(): void {
-    this.wordEnd();
     const { s, r, i } = this;
     const f = this.top();
+    if (f?.kind === 'group' && s[i] === '|') {
+      r.patterns = true;
+      if (this.joins) return void this.i++;
+    }
+    this.wordEnd();
     if (f?.kind === 'list') {
       // x=(a; b): zsh takes the ; for a blank, and nothing else of the kind may stand there
       if (s[i] !== ';' || !r.zsh) this.fail(f.at, '(');
@@ -536,9 +546,16 @@ export interface HereDoc {
 /** Stands after << for a here-document that was taken out of the line: its number, between two characters no command has */
 const docMark = (n: number): string => `\ue000${n}\ue001`;
 
+interface Said {
+  cmd: string;
+  op: string;
+  at: number;
+  test: boolean;
+}
+
 export interface Reading {
-  /** The simple commands and the operator before each, without comments and the text of here-documents; `at`: where one starts */
-  commands: { cmd: string; op: string; at: number }[];
+  /** The simple commands and the operator before each, without comments and the text of here-documents; `at`: where one starts, `test`: see Command */
+  commands: Said[];
   docs: HereDoc[];
   /** Every quote, bracket and here-document in it has its end */
   closed: boolean;
@@ -548,10 +565,11 @@ export interface Reading {
   odd: boolean;
   commented: boolean;
   recalls: boolean;
+  patterns: boolean;
 }
 
 /** The commands that hold a word. After a |, && or || the next one may stand on another line: a |⏎ b (to zsh behind a ; too) */
-function said(all: { cmd: string; op: string; at: number }[]): { cmd: string; op: string; at: number }[] {
+function said(all: Said[]): Said[] {
   let waits = '';
   return all.flatMap((c) => {
     const op = (c.op === '\n' || c.op === ';') && waits ? waits : c.op;
@@ -560,10 +578,10 @@ function said(all: { cmd: string; op: string; at: number }[]): { cmd: string; op
   });
 }
 
-/** A text as one shell splits it into commands. `numbered`: how many here-documents have a number already */
-export function readCommands(text: string, dialect: Dialect = 'zsh', numbered = 0): Reading {
+/** A text as one shell splits it into commands. `numbered`: how many here-documents have a number already. `joins`: see CommandReader */
+export function readCommands(text: string, dialect: Dialect = 'zsh', numbered = 0, joins = false): Reading {
   const r = new ShellReader(text, dialect);
-  const code = new CommandReader(r, 0, false).read();
+  const code = new CommandReader(r, 0, false, joins).read();
   const docs = code.docs.sort((a, b) => a.from - b.from);
   // The name of a here-document gives way to its number, and its text goes, where it is in a $(…) of a command
   const cuts = docs.flatMap((d, n): [number, number, string][] => [[d.from, d.to, docMark(numbered + n)], [d.at, d.after, '']]).sort((x, y) => x[0] - y[0]);
@@ -581,12 +599,13 @@ export function readCommands(text: string, dialect: Dialect = 'zsh', numbered = 
     return out + text.slice(at, to);
   };
   return {
-    commands: said(code.commands.map((c) => ({ cmd: trimmed(c.spans.map(written).join('')), op: c.op, at: c.at }))),
+    commands: said(code.commands.map((c) => ({ cmd: trimmed(c.spans.map(written).join('')), op: c.op, at: c.at, test: c.test }))),
     docs: docs.map((d) => ({ body: text.slice(d.at, d.end), at: d.at, end: d.end, literal: d.literal, closed: d.closed })),
     closed: code.closed,
     open: code.open,
     odd: r.odd,
     commented: r.commented,
     recalls: r.recalls,
+    patterns: r.patterns,
   };
 }

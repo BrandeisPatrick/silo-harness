@@ -25,10 +25,11 @@ export function words(cmd: string): string[] {
 /**
  * The command texts inside substitutions: $(…), backticks, <(…), >(…) and zsh's =(…). `found` is also true for
  * ${…@P}, ${!…} and zsh's ${(e)…}-style flags, which expand to code or to other variables. $((…)) arithmetic and
- * plain $VAR / ${VAR} are not substitutions here. Text in single quotes is literal. `s`: one simple command.
+ * plain $VAR / ${VAR} are not substitutions here. Text in single quotes is literal. `s`: one simple command. `reads`: a
+ * >(…), which is given what the command prints.
  */
-export function substitutions(s: string, dialect?: Dialect): { inner: { text: string; tick: boolean }[]; found: boolean } {
-  const inner: { text: string; tick: boolean }[] = [];
+export function substitutions(s: string, dialect?: Dialect): { inner: { text: string; tick: boolean; reads: boolean }[]; found: boolean } {
+  const inner: { text: string; tick: boolean; reads: boolean }[] = [];
   let found = false;
   if (!/[`$(]/.test(s)) return { inner, found };
   const r = new ShellReader(s, dialect);
@@ -36,7 +37,7 @@ export function substitutions(s: string, dialect?: Dialect): { inner: { text: st
     if (p.kind === 'param' && /^[!(]|@P/.test(s.slice(p.from, p.to))) found = true;
     if (p.kind !== 'command' && p.kind !== 'process' && p.kind !== 'tick') return true;
     const tick = p.kind === 'tick';
-    inner.push({ text: tick ? r.tickText(p, place !== 'code' && place !== 'brace') : s.slice(p.from, p.to), tick });
+    inner.push({ text: tick ? r.tickText(p, place !== 'code' && place !== 'brace') : s.slice(p.from, p.to), tick, reads: p.kind === 'process' && s[p.at] === '>' });
     found = true;
     return false;
   });

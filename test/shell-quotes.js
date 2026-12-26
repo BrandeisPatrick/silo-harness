@@ -158,6 +158,35 @@ each('an allow rule covers what it did', ['git push', 'git push origin main', 'g
   const asks = (l) => P.guardCommand(l, cwd) === 'deletes outside the working directory';
   each('a folder that mktemp made in the same line is deleted without a question', ["trap 'rm -rf \"$tmp\"' EXIT; tmp=$(mktemp -d); ls", 'dir=$(mktemp -d -t x); git clone a $dir/b; cd $dir && ls; rm -rf ${dir}'], (l) => P.guardCommand(l, cwd) === null);
   each('… not one that the variable may also hold', ['rm -rf "$tmp"', 'tmp=$(mktemp -d); tmp=/etc; rm -rf "$tmp"', 'tmp=$(mktemp -d); read tmp; rm -rf "$tmp"', 'tmp=$(mktemp -d); rm -rf "$tmp/../x"', 'tmp=$(mktemp -d); for tmp in /etc; do rm -rf $tmp; done', 'tmp=$(echo /etc; mktemp -d); rm -rf $tmp', 'x=$(mktemp -d); rm -rf $tmp'], asks);
+  each('… nor when the line may have a mktemp of its own', [
+    "function mktemp { echo $HOME; }\n",
+    "mktemp () { echo $HOME; }\n",
+    "mktemp() { echo $HOME; }; ",
+    "function mktemp() { echo $HOME; }; ",
+    "a mktemp () { echo $HOME; }; ",
+    "function a mktemp { echo $HOME; }; ",
+    "mk\"te\"mp() { echo $HOME; }; ",
+    "f=mktemp; $f() { echo $HOME; }; ",
+    "f=mktemp; function $f { echo $HOME; }; ",
+    "path=(./bin $path); ",
+    "path+=(./bin); ",
+    "path[1]=./bin; ",
+    "PATH=./bin:$PATH; ",
+    "export PATH=./bin:$PATH; ",
+    "typeset -x PATH=./bin; ",
+    "n=PATH; export $n=./bin; ",
+    "read PATH < a; ",
+    "set -A path ./bin; ",
+    "for PATH in ./bin; do :; done; ",
+    ": ${PATH::=./bin}; ",
+    "printf -v PATH ./bin; ",
+    "alias mktemp=./x\n",
+    "autoload mktemp; ",
+    "enable -f ./x.so mktemp; ",
+    ". ./a.sh; ",
+    "hash -p ./x mktemp; ",
+  ].map((l) => `${l}tmp=$(mktemp -d); rm -rf "$tmp"`), asks);
+  each('… and with functions and folders beside it that are not about it', ['cleanup() { rm -rf "$tmp"; }; trap cleanup EXIT; tmp=$(mktemp -d); ls', 'export FOO=$x; tmp=$(mktemp -d); cat "$tmp/a"; rm -rf "$tmp"', 'tmp="$(mktemp -d)"; read -r a < b; rm -rf "$tmp"', 'one=$(mktemp); two=$(mktemp -d); cat path/a; rm -rf $one "$two"'], (l) => P.guardCommand(l, cwd) === null);
 }
 each('an allow rule covers a line with a sum in it', ['(( n++ )) || true', 'n=0; (( n += 2 )); true'], (l) => covered('Bash(true:*)', l));
 
@@ -174,17 +203,84 @@ each('the sign that has no end is the inner one', [["echo \"$(cat it's)\"", "'"]
 
 each('the whole of a long name is a file, a bracket or not', ["ls 'src/app/(home-page)/page.tsx'", 'ls src/\\(a\\)/b'], (l) => P.isReadOnlyCommand(l));
 
+// ---------- What may be run is no reason to refuse ----------
+everyday('a variable or a $(…) that may be a program, in a test or in what echo prints', [
+  "[[ -n $CI && $BRANCH =~ ^(main|master)$ ]] && echo a",
+  "[[ -n $CI || $1 != (a|b) ]] && echo a",
+  "if [[ -z $1 || ${1} == (a|b) ]]; then echo x; fi",
+  "while [[ -n $a && $b =~ (x|y)+ ]]; do echo a; done",
+  "bash -c '[[ -n $CI && $BRANCH =~ ^(main|master)$ ]] && echo a'",
+  "[[ -n $CI && $(git branch --show-current) =~ ^(main|master)$ ]] && echo a",
+  "[[ ( $a == b && $c =~ ^(x)$ ) || ! $d =~ ^(c|d)$ ]] && echo a",
+  "[[ -n $URL && \"$(curl -s \"$URL\" | jq -r .ok)\" == true ]] && echo a",
+  "[[ -n $CI && \"$(echo \"it's\")\" =~ ^(a|b)$ ]] && echo a",
+  "$BIN \"$(echo \"$(echo \"it's\")\")\"",
+  "timeout 5 ls *.(ts|js)",
+  "$x ls *.(ts|js)",
+  "$BIN --re '^(a|b)$'",
+  "printf '%s\\n' \"$($BIN \"$f\")\"",
+  "echo \"- $f ($($WC -l < \"$f\") lines)\"",
+  "echo \"n: $(bash -c \"$cmd\")\"",
+  "echo \"n: $(eval \"$cmd\")\"",
+  "echo \"a: $($A) b: $($B \"$($C)\")\"",
+  "echo \"a $(cat <($BIN x)) b\"",
+  "echo \"Files: $(find . -name '*.ts' | xargs -I{} sh -c 'wc -l < \"{}\"' | paste -sd+ | bc)\"",
+  "echo \"$(curl -s \"$URL\" | $JQ -r .a)\"",
+  "echo \"x $(git log | while read -r l; do $CMD \"$l\"; done)\"",
+  "cat <<< \"n: $($BIN x)\"",
+  "read -r a <<< \"$($BIN b)\"",
+  "echo $(echo $(echo $(echo $($BIN x))))",
+]);
+each('… what may be run is seen all the same', [
+  "$x git push (a|b)",
+  "[[ a ]] && $x git push (a|b)",
+  "[[ -n $CI && $BRANCH =~ ^(main|$(git push))$ ]]",
+  "X=1 [[ -n $CI && git push ]]",
+  "X=1 [[ -n $CI && $x git push ]]",
+  "sh -c '[[ -n $CI || $x git push ]]'",
+  "sh <<'E'\n[[ -n $CI || $x git push ]]\nE",
+  "echo [[ -n $CI && $x git push ]]",
+  "$x bash -c 'git push'",
+  "$x timeout 5 git push",
+  "echo \"git push\" > >(sh)",
+  "echo \"git push\" > >($SHELL)",
+  "echo \"git push\" | tee >(sh)",
+  "echo \"git push\" > >(cat | sh)",
+  "echo \"a $(echo \"git push\" > >(sh))\"",
+  "cat <<< \"git push\" > >(sh)",
+  "echo \"git push\" | cat $(sh)",
+  "echo \"$(echo \"git push\" | sh)\"",
+  "timeout 5 git push origin *.(a|b)",
+  "time -p (ls | git push)",
+], (l) => denied('Bash(git push:*)', l));
+each('… behind the | in a pattern of zsh too', [
+  "$x rm -rf ~ (a|b)",
+  "rm -rf dist/*.(js|map) ~",
+  "rm -rf ~ dist/*.(js|map)",
+  "rm -rf dist/(a|b)/c ~",
+  "timeout 5 rm -rf *.(js|map) ~",
+  "echo \"$(rm -rf (a|b) ~)\"",
+], (l) => P.guardCommand(l, cwd) === 'recursive delete of a broad path');
+each('what a command prints is not what one in its own $(…) runs', ['echo "git push done: $($CHECK)"', 'printf "%s: git push" "$($CHECK)"', 'cat <<< "git push $($CHECK)"'], (l) => !denied('Bash(git push:*)', l));
+{
+  const lines = fs.readFileSync(path.join(__dirname, 'fixtures', 'everyday-commands.txt'), 'utf8').trim().split('\n').map((l) => l.replace(/⏎/g, '\n'));
+  check('the everyday lines are there', lines.length > 600, lines.length);
+  everyday('… and neither refused nor asked about', lines);
+}
+
 // ---------- Time ----------
 {
   const many = (n, f) => Array.from({ length: n }, (_, k) => f(k)).join(' ');
   const lines = [
     ['words that look like a download', 'curl '.repeat(30000)], ['open brackets', 'echo $('.repeat(20000)], ['loops in each other', `${'for f in a; do '.repeat(3)}ls; ${'done; '.repeat(3)}`], ['a long word', `echo ${'a'.repeat(1_000_000)}`], ['quotes', `echo ${"'a'\"b\"".repeat(30000)}`],
     ['flags of a variable', `echo \${(${'j:a:'.repeat(16)})x}`], ['… with a value', `echo \${(j:,:)x//${'/s:a:b'.repeat(16)}}`], ['a!', '! '.repeat(50000)], ['if', 'if '.repeat(33000)], ['words of {a,b}', `echo ${'{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} '.repeat(2700)}`],
-    ['folders', 'cd a;'.repeat(4900)], ['scripts', many(1500, (k) => `echo b > a${k}; sh a${k};`)], ['variables in a pipe', '$x |'.repeat(2000) + 'cat'], ['a deep path', `touch ${'a/'.repeat(50000)}b`], ['names', `cp ${many(50000, () => 'a')} d`], ['names of their own', `cp ${many(20000, (k) => `a${k}`)} d`], ['words of xargs', `echo ${many(30000, (k) => k)} | xargs rm`],
+    ['folders', 'cd a;'.repeat(4900)], ['scripts', many(1500, (k) => `echo b > a${k}; sh a${k};`)], ['variables in a pipe', '$x |'.repeat(2000) + 'cat'], ['a deep path', `touch ${'a/'.repeat(50000)}b`], ['names', `cp ${many(50000, () => 'a')} d`], ['a set in a script of sed', `sed -n '/[${'[='.repeat(100_000)}/p' a`], ['names of their own', `cp ${many(20000, (k) => `a${k}`)} d`], ['words of xargs', `echo ${many(30000, (k) => k)} | xargs rm`],
   ].map(([what, l]) => {
-    const t = Date.now();
+    // (what this process worked, not the clock: other suites run beside it)
+    const t = process.cpuUsage();
     const said = [P.guardCommand(l, cwd), unread(l), P.isReadOnlyCommand(l), covered('Bash(ls:*)', l)];
-    return { what, ms: Date.now() - t, said, again: [P.guardCommand(l, cwd), unread(l), P.isReadOnlyCommand(l), covered('Bash(ls:*)', l)] };
+    const { user, system } = process.cpuUsage(t);
+    return { what, ms: Math.round((user + system) / 1000), said, again: [P.guardCommand(l, cwd), unread(l), P.isReadOnlyCommand(l), covered('Bash(ls:*)', l)] };
   });
   check('no line takes long, whatever is in it', lines.every(({ ms }) => ms < 3000), lines.map(({ what, ms }) => [what, ms]).sort((a, b) => b[1] - a[1]).slice(0, 5));
   check('… and what is too much to look at is so each time: the bound is no time', lines.every(({ said, again }) => JSON.stringify(said) === JSON.stringify(again)));

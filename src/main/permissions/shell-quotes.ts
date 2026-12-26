@@ -55,6 +55,8 @@ export interface Command {
   op: string;
   at: number;
   spans: [number, number][];
+  /** It is what follows a && or || in a [[ … ]], and no command to zsh and bash */
+  test: boolean;
 }
 
 export interface Code {
@@ -127,6 +129,8 @@ export abstract class QuoteReader {
   commented = false;
   /** A terminal's zsh puts an earlier command into it, for a ! or a ^ */
   recalls = false;
+  /** There is a | in the brackets of a pattern, which ends no command: *.(js|map) */
+  patterns = false;
   readonly zsh: boolean;
   private deep = 0;
   private readonly codes = new Map<number, Code>();
