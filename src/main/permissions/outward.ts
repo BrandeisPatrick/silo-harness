@@ -8,8 +8,8 @@ import { isLoopback } from '../platform';
 import { guardCommand } from './command-guard';
 import { oneLook } from './disk';
 import { changesElsewhere, type Ground, withKnownFolders } from './outward-places';
-import { gitWords, operands } from './paths';
-import type { Simple } from './shell-line';
+import { gitWords, MANY_REASON, operands } from './paths';
+import { type Simple, unreadReason } from './shell-line';
 import { spelledLine } from './shell-values';
 
 /** What the guard says of a command that acts elsewhere. The rest of its reasons are about reading, or about the folder itself */
@@ -31,6 +31,8 @@ const ELSEWHERE = new Set([
   'deletes a broad path',
   'recursive delete of a broad path',
   'deletes outside the working directory',
+  // (nobody looked at the last of them)
+  MANY_REASON,
 ]);
 /** Programs that are there to reach somebody or something else */
 const SENDS: Record<string, string> = {
@@ -110,8 +112,7 @@ function siloIs(argv: string[]): string[] | null {
   return starts ? argv.slice(at + 1) : null;
 }
 
-function why(c: Simple): string | null {
-  const { argv } = c;
+function why(argv: string[]): string | null {
   // (a Mac's disk does not tell Mail from mail)
   const prog = path.basename(argv[0] ?? '').toLowerCase();
   const args = argv.slice(1);
@@ -166,11 +167,13 @@ function aliasesIn(parts: readonly Simple[]): Record<string, string> {
 }
 
 const quoted = (argv: readonly string[]): string => argv.map((w) => `'${w.replace(/'/g, `'\\''`)}'`).join(' ');
+/** Commands of one line that are looked at one by one */
+const MOST_ALONE = 200;
 /** Aliases that lead to others */
 const MOST_ALIASES = 10;
 
 /** Of those: what is about a place on this computer */
-const ABOUT_PLACES = new Set(['deletes a broad path', 'recursive delete of a broad path', 'deletes outside the working directory']);
+const ABOUT_PLACES = new Set(['deletes a broad path', 'recursive delete of a broad path', 'deletes outside the working directory', MANY_REASON]);
 
 export interface Outward extends Ground {
   /** Where on this computer it works says nothing: only whether it reaches somebody or something else */
@@ -179,19 +182,37 @@ export interface Outward extends Ground {
   aliases?: Readonly<Record<string, string>>;
 }
 
+/** What nobody can read may do anything */
+export const NOT_KNOWN = 'cannot be read to its end';
+
 /** Why this command would act outside its folder, in the guard's words, or null */
-export function actsOutward(command: string, cwd: string, ground: Outward = {}, depth = 0): string | null {
+export function actsOutward(command: string, cwd: string, ground: Outward = {}): string | null {
+  try {
+    // (an agent's own line is refused before anybody asks here; a hook's is not)
+    return unreadReason(command) ? NOT_KNOWN : outwardIn(command, cwd, ground, 0);
+  } catch {
+    return NOT_KNOWN;
+  }
+}
+
+function outwardIn(command: string, cwd: string, ground: Outward, depth: number): string | null {
   const root = path.resolve(ground.root ?? cwd);
   const line = withKnownFolders(command, root);
   // (with the line's own variables put in: x=mail; $x …)
   const parts = [...spelledLine(line).distinct];
   return oneLook(() => {
-    for (const text of [line, ...parts.map((c) => c.text)]) {
+    // The guard has one reason for a line, the first it meets: where that one is about something else, each command is
+    // asked for alone. (Of a line with more than anybody reads, that reason will do)
+    const outward = (said: string | null): said is string => !!said && ELSEWHERE.has(said) && !(ground.anywhere && ABOUT_PLACES.has(said));
+    const first = guardCommand(line, cwd, [root]);
+    const texts = first ? new Set(parts.map((c) => c.text)) : [];
+    if (outward(first) || (first && [...texts].length > MOST_ALONE)) return first;
+    for (const text of texts) {
       const said = guardCommand(text, cwd, [root]);
-      if (said && ELSEWHERE.has(said) && !(ground.anywhere && ABOUT_PLACES.has(said))) return said;
+      if (outward(said)) return said;
     }
     for (const simple of parts) {
-      const said = why(simple);
+      const said = why(simple.argv) ?? (simple.bare ? why(simple.bare) : null);
       if (said) return said;
     }
     const elsewhere = ground.anywhere ? null : changesElsewhere(line, cwd, ground);
@@ -205,7 +226,7 @@ export function actsOutward(command: string, cwd: string, ground: Outward = {}, 
       const stands = aliases[name].trim();
       if (!stands || depth >= MOST_ALIASES) return 'runs an alias of git that cannot be read';
       const runs = stands.startsWith('!') ? `${stands.slice(1)} ${quoted(rest)}` : `git ${quoted(before)} ${stands} ${quoted(rest)}`;
-      const said = actsOutward(runs, cwd, { ...ground, aliases }, depth + 1);
+      const said = outwardIn(runs, cwd, { ...ground, aliases }, depth + 1);
       if (said) return said;
     }
     return null;

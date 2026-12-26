@@ -2,10 +2,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { closedFolders, configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, realPlace, spaceDataDir, spaceName, spacesOf, tempDir } from '../platform';
-import { entriesOf, lookedUp, namedIn, onceEach } from './disk';
+import { entriesOf, lookedUp, namedIn, onceEach, oneMore, tooMany } from './disk';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { spelledLine } from './shell-values';
-import { NULL_DEVICES, splitParts } from './shell-words';
+import { readCommands } from './shell-commands';
+import { trimmed } from './shell-quotes';
+import { NULL_DEVICES } from './shell-words';
 
 export function expandHome(p: string): string {
   return p.replace(/^(?:~|\$\{?HOME\}?)(?=$|\/)/, () => os.homedir());
@@ -49,7 +51,7 @@ export interface LineFolders {
 }
 
 const CD_PROGRAMS = new Set(['cd', 'pushd', 'chdir']);
-const MAX_FOLDERS = 16;
+export const MAX_FOLDERS = 16;
 
 export function lineFolders(command: string, cwd: string): LineFolders {
   const out: LineFolders = { dirs: [path.resolve(cwd)], unknown: false, dots: /\b(?:dotglob|glob_?dots)\b/i.test(command) };
@@ -66,6 +68,8 @@ export function lineFolders(command: string, cwd: string): LineFolders {
   for (const { argv, prog, into } of spelledLine(command).commands) {
     into.forEach(go);
     if (prog === 'sudo') argv.forEach((a, i) => (a === '-D' ? go(argv[i + 1] ?? '') : a.startsWith('--chdir=') && go(a.slice(8))));
+    // (nothing more can be said of it)
+    if (out.unknown && out.dirs.length >= MAX_FOLDERS) break;
     if (!CD_PROGRAMS.has(prog)) continue;
     const args = argv.slice(1);
     const dash = args.indexOf('--');
@@ -84,7 +88,7 @@ export function lineFolders(command: string, cwd: string): LineFolders {
 
 /** A path's brace alternatives (a{b,c} → ab, ac), or null past a bounded number */
 function braceVariants(p: string, limit = 32): string[] | null {
-  const m = /\{([^{}]*,[^{}]*)\}/.exec(p);
+  const m = /\{([^{},]*,[^{}]*)\}/.exec(p);
   if (!m) return [p];
   const out: string[] = [];
   for (const alt of m[1].split(',')) {
@@ -93,6 +97,20 @@ function braceVariants(p: string, limit = 32): string[] | null {
     out.push(...more);
   }
   return out;
+}
+
+/**
+ * Where a path with a .. in it is for the disk, which follows a link before it goes up: out/../f lies beside the folder
+ * that out leads to. Null where that is what it looks like.
+ */
+function pastLinks(p: string, from: string, own: string): string | null {
+  if (!/(?:^|\/)\.\.(?:\/|$)/.test(p)) return null;
+  let cur = path.isAbsolute(p) ? '/' : from;
+  for (const part of p.split('/')) cur = part === '..' ? path.dirname(realish(cur)) : path.join(cur, part);
+  const real = (f: string) => path.join(realish(path.dirname(f)), path.basename(f));
+  if (real(cur) === real(path.resolve(from, p))) return null;
+  // (named as the session names its folder, which may be reached through a link itself)
+  return holds(realish(own), real(cur)) ? path.join(own, path.relative(realish(own), real(cur))) : real(cur);
 }
 
 /**
@@ -108,19 +126,34 @@ export function placements(p: string, folders: LineFolders): string[] | null {
   for (const v of variants) {
     const e = expandHome(v) + (folders.dots && WILD.test(v) ? '(D)' : '');
     if (/[$`]/.test(e) || e.startsWith('~')) return null;
-    if (path.isAbsolute(e)) out.push(path.resolve(e));
-    else if (folders.unknown) return null;
-    else for (const d of folders.dirs) out.push(path.resolve(d, e));
+    if (!path.isAbsolute(e) && folders.unknown) return null;
+    for (const d of path.isAbsolute(e) ? folders.dirs.slice(0, 1) : folders.dirs) {
+      const past = pastLinks(e, d, folders.dirs[0]);
+      out.push(path.resolve(d, e), ...(past ? [past] : []));
+    }
   }
   return [...new Set(out)];
 }
 
-/** True when a path written by the line may be outside the session's folder and its other ones (not /tmp, not a null device), or cannot be placed. */
-export function writesOutside(paths: string[], line: LineFolders, cwd: string, folders: readonly string[] = []): boolean {
-  return paths.some((p) => {
-    if (!p || NULL_DEVICES.has(p)) return false;
+/** The place of a link itself, not of what it leads to */
+export const itself = (at: string): string => path.join(realish(path.dirname(at)), path.basename(at));
+
+/**
+ * True when a path written by the line may be outside the session's folder and its other ones (not /tmp, not a null
+ * device), or cannot be placed. A link counts as where it leads, unless `lands` says otherwise of the path and its place:
+ * rm link takes the link itself. Null: nothing is written there.
+ */
+export function writesOutside(paths: string[], line: LineFolders, cwd: string, folders: readonly string[] = [], lands: (p: string, at: string) => string | null = (_, at) => realish(at)): boolean {
+  const ours = [cwd, ...folders].map((f) => realish(path.resolve(f)));
+  return [...new Set(paths)].some((p) => {
+    if (!p || NULL_DEVICES.has(p) || tooMany()) return false;
     const at = placements(p, line);
-    return at === null || at.some((a) => (insideCwd(a, cwd, folders) ? !reallyInside(a, cwd, folders) && !TMP_RE.test(realish(a)) : !TMP_RE.test(a) && !NULL_DEVICES.has(a)));
+    if (at === null) return true;
+    return at.some((a) => {
+      if (!insideCwd(a, cwd, folders)) return !TMP_RE.test(a) && !NULL_DEVICES.has(a);
+      const real = p.endsWith('/') ? realish(a) : lands(p, a);
+      return real !== null && !ours.some((f) => holds(f, real)) && !TMP_RE.test(real);
+    });
   });
 }
 
@@ -130,6 +163,8 @@ export function writesOutside(paths: string[], line: LineFolders, cwd: string, f
  * folder (dirs[0]) by its text, as before.
  */
 export function secretAt(p: string, folders: LineFolders): boolean {
+  // (what the command itself has open: where Silo's own /dev/fd/0 leads says nothing of it)
+  if (/^\/dev\/fd\/\d+$/.test(p)) return false;
   if (folders.dirs.some((d, i) => isSecretPath(p, d) || (i > 0 && SECRET_PATH_RE.test(path.resolve(d, expandHome(p)))))) return true;
   // The files themselves, which may be links; one that is in the session's folder after all is judged by its path there
   const own = realish(folders.dirs[0]);
@@ -176,8 +211,8 @@ export const filesNamed = (abs: string): string[] => (WILD.test(abs) ? lookedUp(
 
 /** What makes a pattern of a name, zsh's groups too: s(p|q)aces */
 const WILD = /[*?[(]/;
-/** Its parts: any text, any one character, one of a set ([a-z], [[:alpha:]], []x]), one of a group */
-const PATTERN = /(\*+|\?|\[[!^]?\]?(?:\[[:.=][^\]]*[:.=]\]|[^\]])*\]|\([^()]*\)?)/;
+/** Its parts: any text, any one character, one of a set ([a-z], [[:alpha:]], []x]), one of a group. After a set that is too long to look for its end, any text */
+const PATTERN = /(\*+|\?|\[[!^]?\]?(?:\[[:.=][^\]]{0,99}[:.=]\]|[^\]]){0,999}\]|\[[^]{999,}|\([^()]*\)?)/;
 
 function matching(abs: string): string[] {
   // (*(N) and *(.om[1]) are zsh's, and only choose among them; a D in it takes the hidden ones too)
@@ -200,7 +235,7 @@ function matching(abs: string): string[] {
       continue;
     }
     // (a set of characters counts as any one of them)
-    const re = wild ? new RegExp(`^${seg.split(PATTERN).map((t, n) => (n % 2 ? (/^[*(]/.test(t) ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
+    const re = wild ? new RegExp(`^${seg.split(PATTERN).map((t, n) => (n % 2 ? (/^[*(]/.test(t) || t.length > 999 ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
     const named = (d: string): fs.Dirent[] => (re ? entriesOf(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.' || dots)) : [namedIn(d).get(seg) ?? []].flat());
     // Of the many files below a folder, only those that may be a secret (packages bring a *.pem for their tests)
     const counts = (d: string, e: fs.Dirent): boolean => !deep || !last || e.isSymbolicLink() || (!d.includes('/node_modules') && isSecretPath(path.join(d, e.name)));
@@ -253,9 +288,10 @@ function plainCdTarget(simple: string): string | null {
  * command may run in the folder the line started in, when a cd failed). The shell runs the rest in the last folder.
  */
 export function leadingCd(command: string): { dirs: string[]; rest: string } | null {
-  const raw = command.trim();
+  const raw = trimmed(command);
   if (!/^(?:cd|pushd)[ \t]/.test(raw)) return null;
-  const parts = splitParts(raw);
+  const { commands: parts, closed } = readCommands(raw);
+  if (!closed) return null;
   const dirs: string[] = [];
   let k = 0;
   while (k < parts.length && (k === 0 || parts[k].op === '&&')) {
@@ -266,7 +302,7 @@ export function leadingCd(command: string): { dirs: string[]; rest: string } | n
   }
   if (!dirs.length || k >= parts.length || parts[k].op !== '&&') return null;
   if (parts.slice(k + 1).some((p) => p.op !== '&&' && p.op !== '|')) return null;
-  const rest = raw.slice(parts[k].at).trim();
+  const rest = trimmed(raw.slice(parts[k].at));
   return rest ? { dirs, rest } : null;
 }
 
@@ -283,7 +319,7 @@ export function shellStart(folder: unknown, cwd: string): string {
  */
 export function commandIn(command: string, start: string, cwd: string): string {
   if (path.resolve(start) === path.resolve(cwd)) return command;
-  return `cd '${start.replace(/'/g, `'\\''`)}' && ${command.trim()}`;
+  return `cd '${start.replace(/'/g, `'\\''`)}' && ${trimmed(command)}`;
 }
 
 /** The command line the rules judge for a bash or terminal_run call's arguments (bash's path folded in by commandIn), or null without a command. */
@@ -365,7 +401,7 @@ export function isSecretPath(p: string, cwd = '/'): boolean {
 function isSecretPlace(abs: string): boolean {
   if (PROCESS_ENV_RE.test(abs) || inSpace(abs) || spaceSecrets().some((d) => holds(d, abs))) return true;
   if (lookedUp('secrets at home', '', () => homes().flatMap((h) => [...APP_DATA, ...SECRET_IN_HOME].map((d) => path.join(h, d)))).some((d) => holds(d, abs))) return true;
-  return configDirs().some((dir) => abs === path.join(dir, 'settings.json'));
+  return path.basename(abs) === 'settings.json' && configDirs().some((dir) => abs === path.join(dir, 'settings.json'));
 }
 
 /**
@@ -560,7 +596,7 @@ export function setAppDataDir(dir: string | null): void {
 }
 
 /** Where `p` really is, or would be made (platform/real-place.ts) */
-export const realish = (p: string): string => lookedUp('real', p, () => realPlace(p));
+export const realish = (p: string): string => lookedUp('real', p, () => (oneMore() ? realPlace(p) : p));
 
 /**
  * The files that hold permission rules: the user's settings.json (under every name the config folder has had), Claude
@@ -591,9 +627,13 @@ export function writesRuleFile(p: string, cwd: string): boolean {
 
 /** Why a command that answers a flow's sign-off asks, in every mode: a signature is a person's (silo-guard.ts) */
 export const SIGN_REASON = 'signs for a person';
+/** Why a line asks that puts a text away which was not read to its end */
+export const DEEP_REASON = 'writes a text too nested to check';
+/** … and one that names more files than were looked up */
+export const MANY_REASON = 'names too many files to check';
 
-/** The reasons no allow rule or "for this session" answer covers */
-export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON, SIGN_REASON]);
+/** The reasons no allow rule or "for this session" answer covers: a protected path, and what may hold one that nobody saw */
+export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', SPACE_REASON, SIGN_REASON, DEEP_REASON, MANY_REASON]);
 
 /** True when the path's segments hold `name` (one or more segments, a/b) starting at some depth, in any case (APFS ignores case). */
 export function segmentsHold(segs: string[], name: string): boolean {

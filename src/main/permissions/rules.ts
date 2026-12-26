@@ -15,10 +15,12 @@ import path from 'node:path';
 import { homes, realPlace, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
 import { fromClaude } from './claude-rules';
-import { judgedCommand } from './paths';
-import { cdStays, namesMore, needsNone, offerKey, offerOf, plainVariables, turned, wholeText } from './rule-offer';
-import { allSimpleCommands, lineCommands, readsWhole } from './shell-line';
-import { commandShape, substitutions, words } from './shell-words';
+import { gitWords, judgedCommand } from './paths';
+import { cdStays, namesMore, needsNone, offerKey, offerOf, onlyCounts, plainVariables, turned, wholeText } from './rule-offer';
+import { readLine, type Simple } from './shell-line';
+import { trimmed } from './shell-quotes';
+import { spelledLine } from './shell-values';
+import { NULL_DEVICES, programName, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
@@ -29,8 +31,8 @@ export type BashStrength = 'broad' | 'program' | 'pattern' | 'strong' | 'exact';
 
 type BashSpec =
   | { type: 'any' }
-  | { type: 'exact'; text: string }
-  | { type: 'pattern'; matches: (text: string) => boolean; bare: string | null; strong: boolean; program: string | null; firstWild: boolean };
+  | { type: 'exact'; text: string; first: string }
+  | { type: 'pattern'; matches: (text: string) => boolean; bare: string | null; strong: boolean; program: string | null; firstWild: boolean; first?: string };
 
 interface PathPattern {
   anchor: 'abs' | 'home' | 'cwd';
@@ -102,7 +104,7 @@ function parseBash(spec: string): BashSpec | string {
   }
   if (!s.includes('*')) {
     const text = words(s).join(' ');
-    return text ? { type: 'exact', text } : 'an empty command';
+    return text ? { type: 'exact', text, first: text.split(' ')[0] } : 'an empty command';
   }
   const tokens = norm(s).split(' ');
   const lead = tokens.findIndex((t) => t.includes('*'));
@@ -112,7 +114,7 @@ function parseBash(spec: string): BashSpec | string {
   const stars = (s.match(/\*/g) ?? []).length;
   const bare = stars === 1 && norm(s).endsWith(' *') ? literal(norm(s).slice(0, -2)) : null;
   const program = tokens.length === 2 && tokens[1] === '*' && !tokens[0].includes('*') ? literal(tokens[0]) : null;
-  return { type: 'pattern', matches: wildcard(parts.map(literal)), bare, strong: lead >= 2, program, firstWild };
+  return { type: 'pattern', matches: wildcard(parts.map(literal)), bare, strong: lead >= 2, program, firstWild, first: firstWild ? undefined : literal(tokens[0]) };
 }
 
 /** A gitignore-style glob as a regular expression over a path relative to its anchor. */
@@ -154,7 +156,7 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   else if (s.startsWith('~')) return 'only ~/ is understood, not ~user';
   else if (s.startsWith('/')) [anchor, rest] = ['cwd', s.slice(1)];
   else [anchor, rest] = ['cwd', s.startsWith('./') ? s.slice(2) : s];
-  rest = rest.replace(/\/+$/, '').replace(/\/{2,}/g, '/');
+  rest = rest.replace(/(?<!\/)\/+$/, '').replace(/\/{2,}/g, '/');
   if (rest.split('/').some((seg) => seg === '..' || seg === '.')) return 'no . or .. segments; use // or ~/ for a path outside the project';
   const src = globSource(rest);
   if (src === null) return 'an unclosed [ in the pattern';
@@ -351,20 +353,39 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
 
 // ---------- Bash ----------
 
-/** What a Bash rule is matched against: the program and its arguments, quotes taken out, one space apart. */
-function matchTexts(simple: string, deny: boolean): { texts: string[]; assigns: boolean; program: string; writes: string[] } {
-  const { argv, assigns, writes } = commandShape(simple);
-  const text = argv.join(' ');
-  const texts = [text];
-  // Deny and ask also see /bin/rm as rm
-  if (deny && argv[0] && argv[0].includes('/')) texts.push([path.basename(argv[0]), ...argv.slice(1)].join(' '));
-  return { texts, assigns, program: path.basename(argv[0] ?? ''), writes };
+interface Matched {
+  /** The program and its arguments, one space apart: in each way the rule may name them */
+  ways: string[][];
+  assigns: boolean;
+  program: string;
+  writes: string[];
 }
 
-function bashSpecMatches(spec: BashSpec, texts: string[], program: string): boolean {
+/** What a Bash rule is matched against: the program and its arguments, quotes taken out, one space apart. */
+function matchTexts({ argv, assigns, lexed, spread, bare }: Simple, deny: boolean): Matched {
+  const writes = lexed.writes.filter((t) => !NULL_DEVICES.has(t));
+  const ways = [argv];
+  if (deny) {
+    // Deny and ask also see `git {push,-f}` as git push -f, `git push$x` and `git -C . push` as git push, and /bin/rm as rm
+    if (spread) ways.push(spread);
+    if (bare) ways.push(bare);
+    for (const w of [...ways]) {
+      if (programName(w[0]) !== 'git') continue;
+      const { sub, rest, before } = gitWords(w);
+      if (before.length && sub) ways.push([w[0], sub, ...rest]);
+    }
+    for (const w of [...ways]) if (w[0]?.includes('/')) ways.push([path.basename(w[0]), ...w.slice(1)]);
+  }
+  return { ways, assigns, program: path.basename(argv[0] ?? ''), writes };
+}
+
+/** `deny`: a rule that refuses or asks, for which a Mac's RM is rm */
+function bashSpecMatches(spec: BashSpec, { ways, program }: Matched, deny: boolean): boolean {
   if (spec.type === 'any') return true;
+  const same = (name: string | undefined): name is string => name !== undefined && deny && programName(name) === programName(program) && !name.includes('/');
+  const texts = [...ways, ...(spec.first !== program && same(spec.first) ? ways.map((w) => [spec.first!, ...w.slice(1)]) : [])].map((w) => w.join(' '));
   if (spec.type === 'exact') return texts.includes(spec.text);
-  if (spec.program !== null && program === spec.program) return true;
+  if (spec.program !== null && (program === spec.program || same(spec.program))) return true;
   return texts.some((t) => spec.matches(t) || (spec.bare !== null && t === spec.bare));
 }
 
@@ -384,13 +405,11 @@ const RANK: Record<BashStrength, number> = { broad: 0, program: 1, pattern: 2, s
  * nothing after it, or more commands than the parser follows.
  */
 export function opaqueCommand(command: string): boolean {
-  const raw = command.trim();
-  if (!raw) return true;
-  if (substitutions(raw).found) return true;
-  if (/(^|[^<])<<(?!<)/.test(raw)) return true;
-  if (/(&&|\|\||\|)\s*$/.test(raw)) return true;
-  if (!readsWhole(raw)) return true;
-  return allSimpleCommands(raw).some((s) => path.basename(commandShape(s).argv[0] ?? '') === 'eval');
+  const raw = trimmed(command);
+  if (!raw || /(&&|\|\||\|)\s*$/.test(raw)) return true;
+  const { commands, unread } = readLine(raw);
+  if (unread) return true;
+  return commands.some((c) => c.prog === 'eval' || c.lexed.docs.length > 0 || substitutions(c.text).found);
 }
 
 export interface BashAllow {
@@ -418,24 +437,21 @@ export interface BashAllow {
  */
 export function bashAllow(command: string, rules: CompiledRules, sessionAllows: (p: string) => boolean, at?: { cwd: string; folders?: readonly string[] }): BashAllow {
   const none: BashAllow = { covered: false, strong: false, named: false, exact: false, broad: false, reads: '' };
-  const raw = command.trim();
-  const simples = allSimpleCommands(raw);
+  const raw = trimmed(command);
+  const line = readLine(raw);
+  const simples = line.commands;
   if (!simples.length) return none;
   const allows = rules.allow.filter((r): r is Rule & { kind: 'bash' } => r.kind === 'bash');
   const stays = !!at && /\bcd\b/.test(raw) && cdStays(raw, at.cwd, at.folders);
-  const other = turned(simples);
-  const offered = (simple: string): string | null => {
-    const o = other ? null : offerOf(simple);
+  const other = turned(line);
+  const offered = (simple: Simple): string | null => {
+    const o = other ? null : offerOf(simple, raw);
     return o && offerKey(o);
   };
-  const bySession = (simple: string, program: string) => {
-    if (sessionAllows(program)) return true;
-    const key = offered(simple);
-    return key !== null && key !== program && sessionAllows(key);
-  };
+  const bySession = (key: string | null, program: string) => sessionAllows(program) || (key !== null && key !== program && sessionAllows(key));
   if (opaqueCommand(raw)) {
-    const parts = simples.map((s) => ({ s, program: path.basename(commandShape(s).argv[0] ?? '') })).filter((x) => x.program && !(stays && x.program === 'cd'));
-    return { ...none, covered: parts.length > 0 && parts.every((x) => bySession(x.s, x.program)) };
+    const parts = simples.map((s) => ({ s, program: path.basename(s.argv[0] ?? '') })).filter((x) => x.program && !(stays && x.program === 'cd'));
+    return { ...none, covered: parts.length > 0 && parts.every((x) => bySession(offered(x.s), x.program)) };
   }
   let strong = true;
   let named = true;
@@ -448,10 +464,15 @@ export function bashAllow(command: string, rules: CompiledRules, sessionAllows: 
     if (!m.program) {
       // A variable set on its own (S=x; …) is no rule's either; what is read with it is judged with it
       readOnly++;
-      if (m.assigns) reads.push(simple);
+      if (m.assigns) reads.push(simple.text);
       continue;
     }
-    if (m.program === 'cd') reads.push(simple);
+    // (arithmetic runs nothing when no text in the line could be put into it as a command)
+    if (onlyCounts(simple, raw)) {
+      readOnly++;
+      continue;
+    }
+    if (m.program === 'cd') reads.push(simple.text);
     let best: BashStrength | null = null;
     // A whole-program rule matches past any leading VAR=value, as it always did; others past those that change nothing
     // (CI=1 npm test), and an exact one that names the variable itself
@@ -465,15 +486,15 @@ export function bashAllow(command: string, rules: CompiledRules, sessionAllows: 
         best ??= 'program';
       }
       const past = plain || (r.spec.type === 'pattern' && r.spec.program !== null) || (r.spec.type === 'exact' && r.spec.text === whole);
-      if (!past || !(bashSpecMatches(r.spec, m.texts, m.program) || (r.spec.type === 'exact' && r.spec.text === whole))) continue;
+      if (!past || !(bashSpecMatches(r.spec, m, false) || (r.spec.type === 'exact' && r.spec.text === whole))) continue;
       const s = strengthOf(r);
       if (best === null || RANK[s] > RANK[best]) best = s;
     }
-    const session = bySession(simple, m.program);
+    const session = bySession(key, m.program);
     if (best === null && !session) {
       if (!needsNone(simple, raw, stays)) return none;
       readOnly++;
-      if (m.program !== 'cd') reads.push(simple);
+      if (m.program !== 'cd') reads.push(simple.text);
       exact = false;
       continue;
     }
@@ -630,11 +651,11 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
       const command = judgedCommand(name, args, cwd) ?? '';
       if (rule.spec.type === 'any') return true;
       // deny and ask look through sudo and doas too (sudo -u root rm x is rm x); allow rules do not
-      for (const simple of lineCommands(command.trim())) {
-        const m = matchTexts(simple, true);
-        if (bashSpecMatches(rule.spec, m.texts, m.program)) return true;
-      }
-      return false;
+      const { all, unread } = readLine(command);
+      // (one that cannot be read is matched as the widest rule would: deny and ask apply)
+      if (unread) return true;
+      // (as it stands, and with the line's own variables put in: g=git; $g push)
+      return [...new Set([...all, ...spelledLine(command).distinct])].some((simple) => bashSpecMatches(rule.spec, matchTexts(simple, true), true));
     }
   }
 }

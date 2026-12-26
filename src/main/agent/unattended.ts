@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import type { AgentEvent, RefusedAction } from '../../shared/types';
-import { allSimpleCommands, cdStays, commandArgv, EDIT_TOOLS, namesMore, needsNone, offerOf, offerRule, wholeText } from '../permissions';
+import { asking, cdStays, EDIT_TOOLS, namesMore, offerOf, offerRule, wholeText } from '../permissions';
 import { tilde } from '../platform';
 import { clip } from '../sessions';
 import { plainReason } from './approval-keys';
@@ -22,11 +22,11 @@ function narrow(argv: string[]): string | null {
 
 /** The narrowest set first: by the words that name what each command does, by those words as a card would save them, and exactly */
 function commandRules(command: string, stays: boolean): string[][] {
-  const parts = allSimpleCommands(command).filter((c) => !needsNone(c, command, stays) && commandArgv(c).length);
-  const offers = parts.map(offerOf);
+  const parts = asking(command, stays);
+  const offers = parts.map((c) => offerOf(c, command));
   const close = parts.map((c, i) => {
     const o = offers[i];
-    return o && (o.exact || namesMore(o.text) ? offerRule(o) : narrow(commandArgv(c)));
+    return o && (o.exact || namesMore(o.text) ? offerRule(o) : narrow(c.argv));
   });
   const exact = parts.map((c, i) => {
     const text = offers[i] && wholeText(c);
@@ -41,8 +41,13 @@ function commandRules(command: string, stays: boolean): string[][] {
  */
 export function rulesThatAllow(name: string, detail: string, target: string | undefined, cwd: string, works: (allow: string[]) => boolean, folders?: readonly string[]): string[] {
   let sets: string[][] = [];
-  if (name === 'bash') sets = commandRules(detail, cdStays(detail, cwd, folders));
-  else if (EDIT_TOOLS.has(name)) sets = [['Edit'], ...(target ? [[`Edit(/${path.resolve(cwd, target)})`]] : [])];
+  if (name === 'bash') {
+    try {
+      sets = commandRules(detail, cdStays(detail, cwd, folders));
+    } catch {
+      // (what Silo breaks on has no rule to offer; that it is refused is decided elsewhere)
+    }
+  } else if (EDIT_TOOLS.has(name)) sets = [['Edit'], ...(target ? [[`Edit(/${path.resolve(cwd, target)})`]] : [])];
   else if (name.startsWith('mcp__')) sets = [[name]];
   return sets.find(works) ?? [];
 }

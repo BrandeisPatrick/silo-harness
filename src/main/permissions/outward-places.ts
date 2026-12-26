@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { writtenPaths } from './command-guard';
 import { namingWords } from './only-text';
-import { gitWords, type LineFolders, lineFolders, operands, placements, protectedWrite, realish, searchWalk } from './paths';
+import { gitWords, type LineFolders, lineFolders, MAX_FOLDERS, operands, placements, protectedWrite, realish, searchWalk } from './paths';
 import { isReadOnlyCommand } from './read-only';
 import { escapeRegex } from './sandbox-profile';
 import { codeOf, type Simple } from './shell-line';
@@ -70,7 +70,7 @@ function writesOf(c: Simple): string[] {
     const { values } = operands(args, takes, places.filter((p) => p.startsWith('--')));
     out.push(...places.flatMap((p) => values.get(p) ?? []));
   }
-  if (CHANGE_THEIRS.has(prog) && !args.some((a) => /^(-[a-zA-Z]*[clt][a-zA-Z]*|--(stdout|to-stdout|list|test))$/.test(a) && /z/.test(prog))) out.push(...args.filter((a) => !a.startsWith('-')));
+  if (CHANGE_THEIRS.has(prog) && !args.some((a) => ((/^-[a-zA-Z]+$/.test(a) && /[clt]/.test(a)) || /^--(stdout|to-stdout|list|test)$/.test(a)) && /z/.test(prog))) out.push(...args.filter((a) => !a.startsWith('-')));
   if (COPIES.has(prog) && takesAway(c)) out.push(...args.filter((a) => !a.startsWith('-')));
   if (prog === 'zip') out.push(...operands(args, 'bintxP').ops.slice(0, 1));
   // (an archive that is made is written, one that is unpacked is read)
@@ -196,13 +196,14 @@ export function changesElsewhere(line: string, cwd: string, ground: Ground = {})
   let left: string | null = null;
   for (const c of commands) {
     let here = left;
-    if (CHANGES_FOLDER.has(c.prog) || c.into.length) {
+    if (!left && (CHANGES_FOLDER.has(c.prog) || c.into.length)) {
       const to = dirs.map((d) => lineFolders(c.text, d));
       const gone = to.some((t) => t.dirs.slice(1).some((d) => far(d))) ? ANOTHER : to.some((t) => t.unknown) ? UNKNOWN : null;
       here ??= gone;
       if (CHANGES_FOLDER.has(c.prog)) {
         left ??= gone;
         for (const d of to.flatMap((t) => t.dirs)) if (!dirs.includes(d)) dirs.push(d);
+        if (dirs.length > MAX_FOLDERS) left ??= UNKNOWN;
       }
     }
     if (here && !onlyLooks(c)) return here;

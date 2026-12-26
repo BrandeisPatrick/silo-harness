@@ -78,8 +78,9 @@ function read({ path: file, scope }: ReturnType<typeof claudePaths>[number]): Cl
       bad(`permissions.${list}`, 'expected a list of rules');
       continue;
     }
-    // (a repository's text is held to what any project's is: short, one line, not too many. What is yours is not)
-    const { rules, problems } = scope === 'project' ? fileRules(list, given, parseClaudeRule) : own(list, given);
+    // (a repository's text is held to what any project's is: short, one line, not too many. settings.local.json too: it is
+    // meant to be yours alone, but nothing keeps a repository from bringing one. Only what is yours for certain is not)
+    const { rules, problems } = scope === 'user' ? own(list, given) : fileRules(list, given, parseClaudeRule);
     for (const p of problems) {
       const text = String(given[p.at]).slice(0, 120);
       bad(`permissions.${list}[${p.at}]`, `${text}: ${p.message}`);

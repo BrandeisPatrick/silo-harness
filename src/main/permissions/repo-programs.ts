@@ -191,7 +191,8 @@ async function buildInfo(argv: string[], folder: string, cwd: string, disk: Disk
   const home = path.dirname(left[0] ?? '');
   for (let i = 0; i < left.length && i < 20; i++) {
     const text = (await read(left[i])) ?? '';
-    const strings = (from: string) => [...from.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map((m) => unquoted(m[0]));
+    // (one with no end is matched too, and left out: else it is gone over again from each quote in it)
+    const strings = (from: string) => [...from.matchAll(/"(?:[^"\\\n]|\\.)*("?)/g)].filter((m) => m[1]).map((m) => unquoted(m[0]));
     const all = strings(text);
     // (the first that sets it wins, as the nearest config does)
     const file = all[all.indexOf('tsBuildInfoFile') + 1];

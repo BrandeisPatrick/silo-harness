@@ -4,11 +4,15 @@
 import fs from 'node:fs';
 
 let seen: Map<string, unknown> | null = null;
+/** The most places that are looked up for one decision: the guard asks about a command that names more (MANY_REASON) */
+const MOST_PLACES = 5000;
+let places = 0;
 
 /** Runs `judge`, which waits for nothing: what it looks up on the disk is looked up once */
 export function oneLook<T>(judge: () => T): T {
   if (seen) return judge();
   seen = new Map();
+  places = 0;
   try {
     return judge();
   } finally {
@@ -24,6 +28,11 @@ export function lookedUp<T>(kind: string, what: string, look: () => T): T {
   return seen.get(key) as T;
 }
 
+/** Whether one place more may be looked up; what comes after that is taken as it is written, */
+export const oneMore = (): boolean => !seen || ++places <= MOST_PLACES;
+/** and nobody can say of all of them where they are */
+export const tooMany = (): boolean => !!seen && places > MOST_PLACES;
+
 /** A list that is made once for a decision */
 export const onceEach = <T>(kind: string, list: () => T) => (): T => lookedUp(kind, '', list);
 
@@ -34,6 +43,16 @@ export const entriesOf = (dir: string): fs.Dirent[] =>
       return fs.readdirSync(dir, { withFileTypes: true });
     } catch {
       return [];
+    }
+  });
+
+/** True for a folder, by a link too */
+export const isFolder = (p: string): boolean =>
+  lookedUp('folder', p, () => {
+    try {
+      return fs.statSync(p).isDirectory();
+    } catch {
+      return false;
     }
   });
 

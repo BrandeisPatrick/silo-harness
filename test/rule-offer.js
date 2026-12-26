@@ -106,11 +106,11 @@ for (const [line, rule, more, not] of LIST) {
 }
 
 // ---------- 2. Exactly this command, and nothing at all ----------
-for (const [line, not] of [['docker run --rm node:20 ls', 'docker run --rm node:20 rm'], ['make', 'make deploy'], ['git stash', 'git stash drop'], ['npm test --prefix ../other', 'npm test --prefix ../third'], ['node --test', 'node --test a.js'], ['watch npm test', 'watch rm x'], ['API=x npm test', 'API=y npm test'], ['env -C ../other npm test', 'env -C ../third npm test'], ['gh api repos/a/b', 'gh api -X DELETE repos/a/b'], ['yarn', 'yarn deploy'], ['export A=1', 'export PATH=x']]) {
+for (const [line, not] of [['docker run --rm node:20 ls', 'docker run --rm node:20 rm'], ['make', 'make deploy'], ['git stash', 'git stash drop'], ['npm test --prefix ../other', 'npm test --prefix ../third'], ['node --test', 'node --test a.js'], ['dotenv npm test', 'dotenv rm x'], ['API=x npm test', 'API=y npm test'], ['env -C ../other npm test', 'env -C ../third npm test'], ['gh api repos/a/b', 'gh api -X DELETE repos/a/b'], ['yarn', 'yarn deploy'], ['export A=1', 'export PATH=x']]) {
   check(`${line}: exactly that`, says(line) === `Bash(${line})`, says(line));
   for (const o of [session(line), saved(line)]) check(`… covers it, and not ${not}`, runs(line, o) && !runs(not, o), [kind(line, o), kind(not, o)]);
 }
-for (const line of ['node -e "console.log(1)"', 'python3 -c "print(1)"', 'bash -c "npm test"', 'bash -lc "npm test"', 'perl -ne "x" a', 'ruby -e x', 'npx -c "a b"', 'deno eval x', 'python3', "python3 - <<'E'\nx\nE", 'eval "$X"', 'node $FILE', '$CMD x', 'awk "BEGIN{system(1)}"', 'npm $(echo x)', 'npm run "a b"', 'npm test && node -e 1', 'docker run "a b"', 'PATH=./x:$PATH; npm test', 'cd $X && npm test'])
+for (const line of ['node -e "console.log(1)"', 'python3 -c "print(1)"', 'bash -c "npm test"', 'bash -lc "npm test"', 'perl -ne "x" a', 'ruby -e x', 'npx -c "a b"', 'deno eval x', 'python3', "python3 - <<'E'\nx\nE", 'eval "$X"', 'node $FILE', '$CMD x', 'awk "BEGIN{system(1)}"', 'npm $(echo x)', 'npm run "a b"', 'npm test && node -e 1', 'docker run "a b"', 'PATH=./x:$PATH; npm test', 'cd $X && npm test', 'docker run -i alpine sh < a.sh', 'docker run -i alpine sh <<< "rm x"'])
   check(`${JSON.stringify(line)}: this time alone`, offers(line) === null, says(line));
 
 // ---------- 3. A line of several commands ----------
@@ -122,11 +122,29 @@ check('a folder of the project: the same test', runs('cd sub && npm test', o) &&
 check('… another folder is not, nor a link that leads there', !runs('cd ../other && npm test', o) && !runs('cd link && npm test', o) && !runs('cd && npm test', o) && !runs('cd $X && npm test', o));
 check('… unless the session works there too', runs('cd ../other && npm test', { ...o, folders: [path.join(root, 'other')] }));
 check('… and the card for one names it', says('cd ../other && npm test') === 'Bash(cd ../other:*) Bash(npm test:*)' && runs('cd ../other && npm test', saved('cd ../other && npm test')) && !runs('cd ../third && npm test', saved('cd ../other && npm test')));
-check('the wrapped command counts, not the wrapper', says('timeout 60 npm test') === 'Bash(timeout:*) Bash(npm test:*)' && says('time npm test') === 'Bash(npm test:*)' && !runs('timeout 60 npm run deploy', session('timeout 60 npm test')));
+check('the wrapped command counts, not the wrapper', says('timeout 60 npm test') === 'Bash(timeout:*) Bash(npm test:*)' && says('time npm test') === 'Bash(npm test:*)' && says('watch -n 2 "npm test"') === 'Bash(watch:*) Bash(npm test:*)' && !runs('timeout 60 npm run deploy', session('timeout 60 npm test')));
 check('variables that change nothing are no other command', runs('CI=1 npm test', o) && runs('NODE_ENV=test FORCE_COLOR=0 npm test', saved('npm test')) && says('CI=1 npm test') === 'Bash(npm test:*)');
 check('… one that may is', ['NODE_OPTIONS=--require=./x.js npm test', 'PATH=.:$PATH npm test', 'npm_config_prefix=../other npm test', 'CI=1 X=2 npm test', 'env -C ../other npm test', 'env NODE_OPTIONS=x npm test'].every((l) => !runs(l, o) && !runs(l, saved('npm test'))));
 check('… also when it stands on its own: every command after it is another one', ['PATH=./x:$PATH; npm test', 'NODE_OPTIONS=--require=./x.js; npm test', 'OLDPWD=../other; cd -; npm test', 'export PATH=./x; npm test'].every((l) => !runs(l, o) && !runs(l, saved('npm test'))) && runs('S=src; npm test $S', o));
 check('a loop: what it runs', says('for f in a b; do npm run build $f; done') === 'Bash(for:*) Bash(npm run build:*) Bash(done:*)' && O.offerWords(offers('for f in a b; do npm run build $f; done')) === 'npm run build');
+
+// ---------- 3b. Words that may be others than they look ----------
+const quiet = (list, yes = 'npm test') => list.filter((l) => runs(l, session(yes)) || runs(l, saved(yes)));
+const loud = (list, yes = 'npm test') => list.filter((l) => !runs(l, session(yes)) || !runs(l, saved(yes)) || !says(l)?.includes(`Bash(${yes}:*)`));
+const none = (list) => list.filter((l) => says(l) !== null);
+const HIDES = ['npm test$x', 'npm $x test', 'npm ${y:-publish}', 'npm ${y:-test}', 'npm "$x" test', '$g push', '$g npm test', 'npm test $x', 'npm test "$x"', 'npm test src/$x', 'npm test "$@"', 'npm test "a$@"', 'npm test -$x', 'npm test "--pre$x" ../other', 'npm test `cat a`', 'npm test $(cat a)', 'npm test *', 'npm test {1..3}', 'npm {test,publish}', 'npm test {a,$x}'];
+check('a variable whose value nobody sees: no answer covers it, and none is offered', !quiet(HIDES).length && !none(HIDES).length, [quiet(HIDES), none(HIDES)]);
+check('… also where only braces make it another command', !quiet(['npm test {--prefix,../other}', 'npm test --pre{fix,x} ../other']).length);
+const SHOWS = ['npm test "a $x"', "npm test '$x'", 'npm test --grep="$x"', 'npm test src/*.js', 'npm test "src/$x"', 'npm test {a,b}', "n'p'm te\\st", 'npm te\\\nst', 'npm test # as before'];
+check('… it is npm test where that can only be an argument of it', !loud(SHOWS).length, loud(SHOWS));
+check('a value the line sets is read: it may be a way out, and it may be none', !loud(['x=a; npm test $x', 'x="a b"; npm test "$x"']).length && ['npm test; for i in 1 2; do npm test $i; done', 'a=(); npm test', 'set 1 2; npm test', 'printf 1; npm test', 'NODE_ENV=test; npm test', 'export NODE_ENV=test; npm test', 'while IFS= read -r f; do npm test "a $f"; done < list'].every((l) => says(l)?.includes('Bash(npm test:*)')) && says('for d in a b; do npm test $d; done') === 'Bash(for:*) Bash(npm test:*) Bash(done:*)' && !quiet(['x=--prefix=../other; npm test $x', 'x="a --prefix ../other"; npm test $x', 'x=a; read x; npm test $x', 'read x; npm test "a"$x"b"', 'read x; npm test "$x"', 'if a; then x=a; fi; npm test $x', 'c=test; npm $c', 'g=npm; $g test']).length, quiet(['x=--prefix=../other; npm test $x', 'x="a --prefix ../other"; npm test $x', 'c=test; npm $c', 'g=npm; $g test']));
+check('what is only said may be anything: a message, a title', !loud(['git commit -m "$x"', 'git commit -am "$x"', 'git commit --message="$x"'], 'git commit').length && says(`git commit -m "$(cat <<'EOF'\nit's "done"\nEOF\n)"`) === 'Bash(git commit:*)' && says('gh pr create --title "$t" --body "$b"') === 'Bash(gh pr create:*)' && !quiet(['git commit "$x"', 'git commit -m $x'], 'git commit').length);
+check('what a script is given cannot make it another one', !loud(['node scripts/a.js $x'], 'node scripts/a.js').length && !quiet(['node $x scripts/a.js', 'node scripts/$x'], 'node scripts/a.js').length);
+const OTHERS = ['npm() { git push; }; npm test', 'npm() { npm test; }; npm test', 'npm () { npm test; }\nnpm test', 'function npm { npm test; }; npm test', 'alias npm=ls; npm test', 'alias npm=ls\nnpm test', '1=a; npm test', 'path=(./x $path); npm test', 'export PATH=./x; npm test', 'for PATH in ./x; do npm test; done', 'read PATH <<< ./x; npm test', 'printf -v PATH ./x; npm test', ': ${PATH:=./x}; npm test', "functions[npm]='ls'; npm test"];
+check('a function, an alias or a variable of the line makes npm another program: it asks, and nothing is offered', !quiet(OTHERS).length && !none(OTHERS).length, [quiet(OTHERS), none(OTHERS)]);
+check('… where only whole programs are allowed each command of it still has to be one of them', !runs('npm() { git push; }; npm test', { rules: { allow: ['Bash(npm:*)'] } }));
+const fed = (l) => runs(l, { allowed: { mcp: () => false, reason: () => false, program: (p) => ['npm test', 'xargs', 'touch'].includes(p) } });
+check('what xargs reads are words too: shown they are read, else only what takes any words is covered', fed('echo a | xargs npm test') && !fed('echo --prefix ../other | xargs npm test') && !fed('cat list | xargs npm test') && !fed('cat list | xargs -I{} npm test {}') && fed('cat list | xargs touch') && says('cat list | xargs npm test') === null && says('cat list | xargs -I% npm %') === null);
 
 // ---------- 4. One click opens no more than the card said ----------
 const reason = (line, o) => kind(line, o).reason;
@@ -149,7 +167,7 @@ check('… and says nothing of a wider answer where there is none', same(label('
 
 // ---------- 7. silo run ----------
 const allow = (line) => rulesThatAllow('bash', line, undefined, cwd, (rules) => runs(line, { rules: { allow: rules } })).join(' ');
-for (const [line, want] of [['npm test', 'Bash(npm test:*)'], ['npm run build -- x', 'Bash(npm run build:*)'], ['gh pr view 1', 'Bash(gh pr view:*)'], ['node scripts/build.js', 'Bash(node scripts/build.js:*)'], ['npx eslint .', 'Bash(npx eslint:*)'], ['CI=1 npm test', 'Bash(npm test:*)'], ['API=x npm test', 'Bash(API=x npm test)'], ['cd sub && npm test', 'Bash(npm test:*)'], ['git push --force origin main', 'Bash(git push --force origin main)'], ['docker run node:20', 'Bash(docker run node:20)'], ['timeout 9 npm test', 'Bash(timeout 9:*) Bash(npm test:*)'], ['touch made x', 'Bash(touch made:*)'], ['node -e 1', ''], ['sudo npm test', '']])
+for (const [line, want] of [['npm test', 'Bash(npm test:*)'], ['npm run build -- x', 'Bash(npm run build:*)'], ['gh pr view 1', 'Bash(gh pr view:*)'], ['node scripts/build.js', 'Bash(node scripts/build.js:*)'], ['npx eslint .', 'Bash(npx eslint:*)'], ['CI=1 npm test', 'Bash(npm test:*)'], ['API=x npm test', 'Bash(API=x npm test)'], ['cd sub && npm test', 'Bash(npm test:*)'], ['git push --force origin main', 'Bash(git push --force origin main)'], ['docker run node:20', 'Bash(docker run node:20)'], ['timeout 9 npm test', 'Bash(timeout 9:*) Bash(npm test:*)'], ['touch made x', 'Bash(touch made:*)'], ['node -e 1', ''], ['sudo npm test', ''], ['npm test $x', ''], ['prettier "$x"', 'Bash(prettier:*)']])
   check(`--allow for ${line}: ${want || 'none'}`, allow(line) === want, allow(line));
 
 fs.rmSync(root, { recursive: true, force: true });

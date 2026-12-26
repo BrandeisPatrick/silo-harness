@@ -8,7 +8,7 @@
 import path from 'node:path';
 import { quiet } from '../machines';
 import type { HooksInTry } from '../hooks';
-import { actsOutward, BASH_TOOLS, EDIT_TOOLS, judgedCommand, programsOf } from '../permissions';
+import { actsOutward, BASH_TOOLS, EDIT_TOOLS, judgedCommand, NOT_KNOWN, programsOf } from '../permissions';
 import { realPlace } from '../platform';
 import { clip } from '../sessions';
 import { placeOf, type Tool, type ToolContext } from '../tools';
@@ -56,7 +56,12 @@ const leaves: HooksInTry['leaves'] = (at, source) => {
   if (source === 'managed') return null;
   if ('url' in at) return `calls ${URL.canParse(at.url) ? new URL(at.url).host : 'an address'}`;
   const line = at.line ?? quoted([at.program, ...at.args]);
-  const calls = programsOf(line).find((p) => CALLS.has(p));
+  let calls: string | undefined;
+  try {
+    calls = programsOf(line).find((p) => CALLS.has(p));
+  } catch {
+    return NOT_KNOWN;
+  }
   return calls ? `calls an address with ${calls}` : actsOutward(line, at.cwd, { anywhere: true });
 };
 

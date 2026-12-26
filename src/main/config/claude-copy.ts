@@ -163,8 +163,8 @@ function environment(files: readonly ClaudeFile[], here: AlreadyHere): ClaudeCop
       if (ITS_OWN.test(name) || (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')) continue;
       if (has(mine ? here.user : here.project, name)) continue;
       n++;
-      // (settings.local.json is nobody else's, and git leaves it out: what is in it does not go into a file the project shares)
-      const no = f.info.scope === 'local' ? `it is in .claude/settings.local.json, which is yours alone; write it in your own settings.json` : mine ? null : projectEnvProblem(name, String(value));
+      // (settings.local.json is for one person, and git is to leave it out: what is in it does not go into a file the project shares)
+      const no = f.info.scope === 'local' ? `it is in .claude/settings.local.json, which is for one person alone; write it in your own settings.json` : mine ? null : projectEnvProblem(name, String(value));
       if (no) page.leaves.push(`${visible(name)}: ${no}`);
       else take.push([name, String(value)]);
     }
