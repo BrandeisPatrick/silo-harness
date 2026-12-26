@@ -4,7 +4,7 @@
 // kept as they were read.
 
 import path from 'node:path';
-import { COMMAND_SHELL } from '../platform';
+import { plainShell } from '../platform';
 import { oneLook } from './disk';
 import { DocUse, noScript, PASS_ON, type Placed, PRINT, type Use } from './doc-use';
 import { type HereDoc, readCommands, type Reading } from './shell-commands';
@@ -496,8 +496,6 @@ const RUNS_WITH: Record<string, Dialect[]> = { zsh: ['zsh'], bash: ['bash'], rba
 const PLAIN_SHELLS = new Set(['sh', 'dash', 'ash']);
 /** True when a plain sh may run the text a program is given */
 const runsPlain = (prog: string): boolean => PLAIN_SHELLS.has(prog) || RUNS_TEXT.has(prog) || prog === 'watch';
-/** It runs the line itself on a computer that has no other */
-const ONLY_SH = path.basename(COMMAND_SHELL) === 'sh';
 /** On a Linux sh is often dash, to which these are what they are to no other: ((a)) runs a */
 const PLAIN_SH = /\$['[]|\(\(/;
 
@@ -628,7 +626,7 @@ export function readAll(line: string): Line {
       return among;
     });
   };
-  const top = build(line.replace(/[\ue000\ue001]/g, '\ufffd'), 0, null, 'run', ['zsh', 'bash', 'tab', ...(ONLY_SH ? ['sh' as const] : [])], { must: RUN_BY, by: RUN_BY, sure: true });
+  const top = build(line.replace(/[\ue000\ue001]/g, '\ufffd'), 0, null, 'run', ['zsh', 'bash', 'tab', ...(plainShell() ? ['sh' as const] : [])], { must: RUN_BY, by: RUN_BY, sure: true });
   out.parts = top.flatMap((a) => a.list);
 
   const own = [...every];
@@ -689,17 +687,18 @@ export function readAll(line: string): Line {
   return out;
 }
 
-/** Lines kept as they were read, newest last. What is read is the text alone, so none of it gets old */
+/** Lines kept as they were read, newest last. What is read is the text alone, and by which shells, so none of it gets old */
 const KEPT = 12;
 
 /** `make`, with its last few results kept by the text they are of */
 export function kept<T>(make: (text: string) => T): (text: string) => T {
   const last = new Map<string, T>();
   return (text) => {
-    const had = last.get(text);
+    const key = `${plainShell()} ${text}`;
+    const had = last.get(key);
     const value = had ?? oneLook(() => make(text));
-    last.delete(text);
-    last.set(text, value);
+    last.delete(key);
+    last.set(key, value);
     if (last.size > KEPT) last.delete(last.keys().next().value!);
     return value;
   };

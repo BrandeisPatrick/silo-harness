@@ -212,5 +212,17 @@ const mac = spawnSync(process.execPath, ['-e', `Object.defineProperty(process, '
   console.log(JSON.stringify([P.guardCommand('RM -rf ~', '/tmp/x'), P.guardCommand('/bin/Rm -rf ~', '/tmp/x'), P.ruleVerdict(list('deny', 'Bash(git push:*)'), 'bash', { command: 'GIT push' }, '/tmp/x')?.list, P.bashAllow('GIT push', list('allow', 'Bash(git push:*)'), () => false).covered]));`], { encoding: 'utf8' });
 check('on a Mac RM is rm, and GIT push git push; an allow rule stays as it is written', mac.stdout.trim() === JSON.stringify(['recursive delete of a broad path', 'recursive delete of a broad path', 'deny', false]), mac.stdout + mac.stderr);
 
+// Another machine may have no shell but a plain sh, to which ((a)) is a group in a group, and $[ a ] a word
+{
+  const deny = compileRules(undefined, { allow: [], ask: [], deny: ['Bash(git push:*)'] });
+  const denied = (l) => ruleVerdict(deny, 'bash', { command: l }, cwd)?.list === 'deny';
+  const plain = ['((git push))', 'if ((git push)); then :; fi', 'echo $[ a; git push; ]'];
+  const before = plain.map(denied);
+  dist('platform/index.js').noteShell('/bin/bash');
+  const same_ = plain.map(denied);
+  dist('platform/index.js').noteShell('/bin/sh');
+  check('what only a plain sh runs is seen once a machine that has no other is worked on', same_.join() === before.join() && plain.every(denied) && !denied('(( x > 1 )) && git status'), { before, same_, now: plain.map(denied) });
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 done();

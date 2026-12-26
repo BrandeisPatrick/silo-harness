@@ -280,8 +280,12 @@ export abstract class QuoteReader {
   sumAt(at: number, open: number): Piece | null {
     const to = this.sumEnd(open);
     if (to < 0 || this.s[to + 1] !== ')') return null;
+    // $(( '`a' )); rm x; echo $(( '`a' )): where a ` of it stands in quotes, zsh may find no sum and take two brackets.
+    // When those end elsewhere, nobody can tell which it is
+    const text = this.zsh ? this.s.slice(open, to) : '';
+    const differ = text.includes('`') && /['"]/.test(text) && this.commandsIn('command', at, open).end !== to + 2;
     const docs = this.s.slice(open, to).includes('<<') ? this.pieces(open + 1, to, 'sum').flatMap((p) => p.docs ?? []) : [];
-    return { kind: 'sum', at, end: to + 2, from: open + 1, to, inner: 'sum', closed: true, ...(docs.length ? { docs } : {}) };
+    return { kind: 'sum', at, end: to + 2, from: open + 1, to, inner: 'sum', closed: !differ, ...(docs.length ? { docs } : {}) };
   }
 
   /** The ) that closes the ( at `open` in arithmetic; -1 without one */

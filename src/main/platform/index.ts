@@ -19,7 +19,7 @@ export { clientCert, extraCa } from './network-tls';
 export { NetworkError, networkCause, proxyName } from './network-words';
 export { checkOption, fillForModel, keptFor, type KeptOptions, namesKey, OPTION_REF, optionTexts, optionValue, type OptionValues, optionVar, readOptions, unsetOptions } from './plugin-options';
 export { isOurs } from './process';
-export { COMMAND_SHELL, commandLine, programFile } from './program-path';
+export { COMMAND_SHELL, commandLine, noteShell, plainShell, programFile } from './program-path';
 export { isGitUrl, safeGit } from './safe-git';
 export { realPlace } from './real-place';
 export { asRefusal, refusalIn } from './refusal';

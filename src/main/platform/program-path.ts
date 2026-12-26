@@ -7,6 +7,12 @@ import path from 'node:path';
 /** What commands run in: zsh, which a Mac always has; on Linux bash where there is no zsh (most CI machines), or sh */
 export const COMMAND_SHELL = process.platform === 'darwin' ? '/bin/zsh' : (['/bin/zsh', '/bin/bash'].find((s) => fs.existsSync(s)) ?? '/bin/sh');
 
+const shells = new Set([COMMAND_SHELL]);
+/** The shell that commands run in on another machine (machines/ssh.ts) */
+export const noteShell = (shell: string): void => void shells.add(shell);
+/** True when commands run in a plain sh, here or on one of those machines: it reads some signs as no zsh or bash does */
+export const plainShell = (): boolean => [...shells].some((s) => !/^(?:zsh|bash)$/.test(path.basename(s)));
+
 const runs = (file: string): boolean => {
   try {
     fs.accessSync(file, fs.constants.X_OK);

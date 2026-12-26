@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { asRefusal, envVar, noteHome, validHost } from '../platform';
+import { asRefusal, envVar, noteHome, noteShell, validHost } from '../platform';
 import { Sftp } from './sftp';
 
 /** What went wrong with a machine, in words for the user and the model */
@@ -189,6 +189,7 @@ exit
         else {
           const dir = home.replace(/(.)\/+$/, '$1');
           noteHome(dir);
+          noteShell(shell || '/bin/sh');
           resolve({ home: dir, system, shell: shell || '/bin/sh', rg: rg || null });
         }
       });

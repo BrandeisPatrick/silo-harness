@@ -370,6 +370,8 @@ each('what a command prints is not what one in its own $(…) runs', ['echo "git
     const all = ['ask', 'acceptEdits', 'auto', 'bypass'].map((mode) => decideApproval('bash', `cp ${many(6000, (k) => `a${k}`)} d`, undefined, {}, { mode, cwd, rules, auto: 'check', mcp: () => undefined, allowed: { mcp: () => true, reason: () => true, program: () => true } }));
     check('… in every mode, whatever was allowed before', all.every((d) => d.kind === 'ask' && d.custom && d.reason === 'names too many files to check'), all);
   }
+  each('a sum whose quotes end elsewhere when it is none is not run', ["echo $(( 1 + '`a' )); git push; echo $(( 1 + '`a' ))", "(( 1 + '`a' )); git push; (( 1 + '`a' ))", "echo \"${x:-$(( 1 + '`a' ))}\"; git push; echo \"${x:-$(( 1 + '`a' ))}\""], (l) => unread(l) !== null);
+  each('… and one that ends there either way is', ["echo $(( 1 + `cat 'a'` ))", "echo $(( `awk '{print $1}' f` * 2 )); ls", 'echo "$(( $(wc -l < "a b") + `wc -l < "c d"` ))"', "(( n += `grep -c 'x)' a` )); ls"], (l) => unread(l) === null && P.guardCommand(l, cwd) === null);
   each('… two thousand are none', [`cp ${many(2000, (k) => `a${k}`)} d`, `git add ${many(2000, (k) => `a${k}`)}`], (l) => unread(l) === null && P.guardCommand(l, cwd) === null);
 }
 
