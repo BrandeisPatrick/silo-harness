@@ -275,6 +275,8 @@ export function isReadOnlyCall(name: string, command: string): boolean {
 
 /** Variables that mean something to the shell itself, to what it starts or to how it finds it */
 const SHELL_VARIABLE = /^(?:IFS|.*PATH|.*path|ENV|BASH.*|Z.*|PS\d|R?PROMPT.*|SPROMPT|.*NULLCMD|TMP.*|HOME|PWD|OLDPWD|HIST.*|hist.*|FIGNORE|GLOB.*|LC_.*|LANG.*|LD_.*|DYLD_.*|GIT_.*|[A-Z]*GID|E?UID|USERNAME|SHLVL|SECONDS|RANDOM|LINENO|OPT.*|WORDCHARS|KEYTIMEOUT|TMOUT|TRAP.*|POSTEDIT|DIRSTACK.*|FUNC.*|CHAR.*|psvar|argv|status|pipestatus|signals|options|.*aliases|functions.*|commands|builtins|modules|parameters|reswords|reply|REPLY|match|mbegin|mend|M(?:ATCH|BEGIN|END)|userdirs|nameddirs|widgets|keymaps|jobstates|jobdirs|jobtexts|history|historywords|watch|WATCH.*|LOG.*|TERM.*|COLUMNS|LINES|STTY|CPUTYPE|HOST|MACHTYPE|OSTYPE|VENDOR|ERRNO|PPID|CORRECT.*|READNULLCMD|SAVEHIST|LISTMAX|MAIL.*|REPORT.*)$/;
+/** … and those that change what a program does, should they be exported already: on another machine nobody here can tell */
+const PROGRAM_VARIABLE = /^(?:.*(?:OPTS?|OPTIONS|FLAGS|ARGS|PAGER|EDITOR|VISUAL|STARTUP|CONFIG|COMMAND|PRELOAD|PROXY|_proxy|SHELL|INPUTRC|WGETRC|NETRC|CURLRC|HOOK|URL|ENDPOINT|HOST|PROFILE)|(?:NODE|NPM|npm|PNPM|YARN|BUN|DENO|PYTHON|PIP|RUBY|GEM|BUNDLE|PERL|JAVA|JDK|CARGO|RUST|GO|PHP|COMPOSER|LUA|AWS|AZURE|GOOGLE|GCP|CLOUDSDK|KUBE|DOCKER|SSH|GPG|XDG|SILO|OPEN_HARNESS|CLAUDE|RIPGREP|GREP|LESS|AWK|JQ|LS|CC|CXX|SWIFT|XCODE|DEVELOPER)(?:_.*|[A-Z0-9]*))$/;
 /** A value that is a plain word: nothing in it is put in or opened up */
 const PLAIN_VALUE = /^(?:[\w@%+:,./-]*|'[\w@%+:,./ -]*'|"[\w@%+:,./ -]*")$/;
 
@@ -293,7 +295,7 @@ function readsWithItsOwn(command: string): boolean {
     if (p.assigns && !p.argv.length) {
       const plain = p.op !== '|' && p.lexed.words.length > 0 && p.lexed.raw.every((r) => {
         const [name, ...value] = r.split('=');
-        return /^[A-Za-z_]\w*$/.test(name) && !SHELL_VARIABLE.test(name) && process.env[name] === undefined && PLAIN_VALUE.test(value.join('='));
+        return /^[A-Za-z_]\w*$/.test(name) && !SHELL_VARIABLE.test(name) && !PROGRAM_VARIABLE.test(name) && process.env[name] === undefined && PLAIN_VALUE.test(value.join('='));
       });
       if (!plain || p.lexed.writes.length) return false;
       continue;

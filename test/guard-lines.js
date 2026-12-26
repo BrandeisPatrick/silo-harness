@@ -129,11 +129,11 @@ check('… so they run in no mode without a word', ['env -C ~/.silo-harness cat 
 
 // ---------- A line that reads with a variable of its own ----------
 const modes = (c, tool = 'bash') => ['auto', 'plan'].map((mode) => decideApproval(tool, c, undefined, {}, { mode, auto: 'check', cwd, mcp: () => undefined, allowed: none }).kind).join(' ');
-const plainOnes = ['F=src/a.ts; cat $F', 'F=src/a.ts; sed -n 1,5p "$F"', 'N=5; head -n $N package.json', 'S=src; grep -rn foo $S | head -3', 'B=main; git diff $B...HEAD', "A='a b' B=c; echo \"$A\" && ls $B", 'F=a.ts\ncat $F\nwc -l $F'];
+const plainOnes = ['F=src/a.ts; cat $F', 'SRC=src; grep -rn foo $SRC', 'F=src/a.ts; sed -n 1,5p "$F"', 'N=5; head -n $N package.json', 'S=src; grep -rn foo $S | head -3', 'B=main; git diff $B...HEAD', "A='a b' B=c; echo \"$A\" && ls $B", 'F=a.ts\ncat $F\nwc -l $F'];
 check('a line that sets a variable of its own and only reads is a read', plainOnes.every((c) => modes(c) === 'allow allow'), plainOnes.map((c) => [c, modes(c)]));
 check('… in a terminal tab the variable stays', modes(plainOnes[0], 'terminal_run') === 'classify refuse');
-const odd = ['F=$X; cat $F', 'F=~/x; cat $F', 'F=$(ls); cat $F', 'cat $F; F=a', 'F=-delete; find . $F', 'F="a b"; cat $F > c', 'PATH=.; cat a', 'IFS=/; cat a', 'GIT_DIR=x; git log', 'LD_PRELOAD=x; ls', 'HOME=x; ls ~', 'F=a cat $F', 'F=a; rm $F', 'F=rm; $F a', 'F=a || cat $F', 'F=a & cat $F', 'F=(a b); cat $F', 'F=a; F+=b; cat $F', 'F=a; if x; then F=b; fi; cat $F', 'F="*"; cat $F', 'F=a', 'NODE_OPTIONS=x; node --version', 'BASH_ENV=x; ls', 'fpath=x; ls', 'process=1; F=a; cat $G'];
-check('… any other keeps its check', odd.filter((c) => c !== 'NODE_OPTIONS=x; node --version').every((c) => !modes(c).includes('allow')), odd.map((c) => [c, modes(c)]).filter(([, m]) => m.includes('allow')));
+const odd = ['F=$X; cat $F', 'F=~/x; cat $F', 'F=$(ls); cat $F', 'cat $F; F=a', 'F=-delete; find . $F', 'F="a b"; cat $F > c', 'PATH=.; cat a', 'IFS=/; cat a', 'GIT_DIR=x; git log', 'LD_PRELOAD=x; ls', 'HOME=x; ls ~', 'F=a cat $F', 'F=a; rm $F', 'F=rm; $F a', 'F=a || cat $F', 'F=a & cat $F', 'F=(a b); cat $F', 'F=a; F+=b; cat $F', 'F=a; if x; then F=b; fi; cat $F', 'F="*"; cat $F', 'F=a', 'NODE_OPTIONS=x; node --version', 'BASH_ENV=x; ls', 'fpath=x; ls', 'PAGER=./x; git log', 'GREP_OPTIONS=-f; grep a b', 'LESSOPEN=x; cat a', 'PYTHONSTARTUP=x; python3 --version', 'AWS_PROFILE=prod; aws s3 ls', 'JQ_X=1; jq . a', 'process=1; F=a; cat $G'];
+check('… any other keeps its check', odd.every((c) => !modes(c).includes('allow')), odd.map((c) => [c, modes(c)]).filter(([, m]) => m.includes('allow')));
 check('… and one that reaches a secret its reason', guardCommand('F=.ssh/id_rsa; cat ../../$F', cwd) === 'reads secrets' && !modes('F=.ssh/id_rsa; cat ../../$F').includes('allow'));
 
 // ---------- What is said, and what is done ----------
