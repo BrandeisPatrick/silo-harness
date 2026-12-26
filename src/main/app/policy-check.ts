@@ -8,6 +8,7 @@ import { siteRefused } from '../browser';
 import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, readManagedSettings, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind, withManaged } from '../config';
 import { type HookHandler, HookEngine, hookStart, type SettingsHookSet, validateHooks } from '../hooks';
 import { bashAllow, compileRules, probeSandbox, sandboxHostNow } from '../permissions';
+import { expandEnvRefs } from '../platform';
 import { mustAllow } from '../providers';
 import { checkSite } from '../web';
 import { pluginRefused } from '../workspace';
@@ -163,7 +164,13 @@ export async function checkPolicy(cfg: AppConfig): Promise<PolicyCheck | null> {
     else if (name === 'minimumVersion') r = { tries: [tried('this version', 'allowed', policy.tooOld()), ...(p?.minimum === '0.0.0' ? [] : [tried('version 0.0.0', 'refused', policy.tooOld('0.0.0'))])] };
     else if (name === 'features.keyCommand') {
       const own = p?.keyCommands[0];
-      r = { tries: [...(own ? [tried("a command of the organisation's own service", 'allowed', thrown(() => mustAllow('', '', own)))] : []), tried('a command of your own that prints a key', 'refused', thrown(() => mustAllow('', '', COMMAND)))] };
+      const door = (command: string, baseURL: string): Answer => policy.why('keyCommand', { command, baseURL });
+      r = {
+        tries: [
+          ...(own ? [tried("a command of the organisation's own service", 'allowed', door(own.command, expandEnvRefs(own.baseURL))), tried('the same command for another address', 'refused', door(own.command, UNLISTED.provider))] : []),
+          tried('a command of your own that prints a key', 'refused', door(COMMAND, UNLISTED.provider)),
+        ],
+      };
     } else if (name.startsWith('features.')) {
       const f = name.slice('features.'.length) as ManagedFeature;
       r = { tries: [tried(FEATURES[f], 'refused', (FEATURE_DOORS[f] ?? (() => policy.why('feature', f)))())] };

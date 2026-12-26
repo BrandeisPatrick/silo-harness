@@ -286,6 +286,12 @@ const failed = async (fn) => {
   open(withCommand);
   await say('hello');
   check('a command of the organisation’s own runs', !errors().length && ran() === 1 && good.state.requests.at(-1).headers.authorization === 'Bearer org-token', errors());
+  const theirs = app.config().providers.org.keyCommand;
+  org.write({ providers: { org: { type: 'openai-compatible', baseURL: at(good), model: 'fine', keyCommand: theirs } }, policy: { features: { keyCommand: false } } });
+  open(cfg({ provider: 'mine', providers: { mine: { type: 'openai-compatible', baseURL: at(bad), model: 'fine', keyCommand: theirs } } }));
+  const [badBefore, ranBefore] = [bad.state.requests.length, ran()];
+  await say('hello');
+  check('… but gives its key to no other address, whoever writes the same command there', errors().some((e) => e.includes('Your organisation has turned off keys from a command.')) && bad.state.requests.length === badBefore && ran() === ranBefore, errors());
 
   org.end();
   good.server?.close?.();

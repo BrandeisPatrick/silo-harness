@@ -11,10 +11,12 @@ import path from 'node:path';
 import { gte, valid } from 'semver';
 import type { AppConfig } from '../../shared/config';
 import type { PermissionMode } from '../../shared/permissions';
+import type { ProviderType } from '../../shared/providers';
 import type { ManagedFeature, ManagedInfo, ManagedLock, ManagedProblem } from '../../shared/settings-info';
-import { isRecord, scrub } from '../platform';
+import { expandEnvRefs, isRecord, scrub } from '../platform';
 import { managedFile, type ManagedRead, type ManagedSource, readManaged } from './managed-file';
 import { covers, entryProblem, type HookWhat, hostOf, type McpWhat, mcpText, repositoryOf, type UseKind } from './policy-lists';
+import { PRESETS } from './provider-presets';
 
 export type { HookWhat, McpWhat, UseKind } from './policy-lists';
 
@@ -27,8 +29,8 @@ export interface PolicyQuestions {
   provider: string;
   model: string;
   mcp: McpWhat;
-  /** A command that prints a service's key */
-  keyCommand: string;
+  /** A command that prints a service's key, and the address the key goes to */
+  keyCommand: KeyCommand;
   /** A plugin, by the link or the folder it is from */
   plugin: string;
   /** A website, by its address or host */
@@ -44,6 +46,10 @@ export interface PolicyQuestions {
   sandbox: void;
 }
 export type PolicyAction = keyof PolicyQuestions;
+export interface KeyCommand {
+  command: string;
+  baseURL: string;
+}
 
 /** From the one that lets the least run without a question to the one that lets everything run */
 const MODES: readonly PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
@@ -78,8 +84,8 @@ export interface Policy {
   features: Partial<Record<ManagedFeature, boolean>>;
   minimum?: string;
   use: Partial<Record<UseKind, UseList>>;
-  /** The commands that print the keys of its own services: these run whatever is turned off */
-  keyCommands: string[];
+  /** The commands that print the keys of its own services: each runs whatever is turned off, for the address of that service alone */
+  keyCommands: KeyCommand[];
   /** Why this version cannot keep it at all */
   unkept?: string;
   problems: ManagedProblem[];
@@ -96,7 +102,9 @@ const ASK = `Ask ${WHO}.`;
 export function readPolicy(files: readonly ManagedSource[]): Policy {
   const out: Policy = { modes: null, flags: {}, features: {}, use: {}, keyCommands: [], problems: [] };
   for (const { path: file, data } of files) {
-    for (const p of isRecord(data.providers) ? Object.values(data.providers) : []) if (isRecord(p) && typeof p.keyCommand === 'string') out.keyCommands.push(p.keyCommand);
+    for (const p of isRecord(data.providers) ? Object.values(data.providers) : []) {
+      if (isRecord(p) && typeof p.keyCommand === 'string') out.keyCommands.push({ command: p.keyCommand, baseURL: String(p.baseURL ?? PRESETS[p.type as ProviderType]?.baseURL ?? '') });
+    }
     if (data.policy === undefined) continue;
     const bad = (key: string, message: string) => void out.problems.push({ file, key, message });
     const unkept = (key: string, message: string) => {
@@ -293,6 +301,11 @@ function keyOf<A extends PolicyAction>(p: Policy, action: A, about: PolicyQuesti
 const given = new Map<string, string>();
 const GIVEN = 500;
 
+const sameAddress = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((u) => u.trim().replace(/\/+$/, ''));
+  return URL.canParse(x) && URL.canParse(y) && new URL(x).href === new URL(y).href;
+};
+
 type Answers = { [A in PolicyAction]: (p: Policy, about: PolicyQuestions[A]) => string | null };
 
 const ANSWERS: Answers = {
@@ -301,7 +314,7 @@ const ANSWERS: Answers = {
   provider: (p, url) => useWhy(p, 'provider', url),
   model: (p, id) => useWhy(p, 'model', id),
   mcp: (p, server) => useWhy(p, 'mcp', server),
-  keyCommand: (p, command) => (p.keyCommands.includes(command) ? null : ANSWERS.feature(p, 'keyCommand')),
+  keyCommand: (p, { command, baseURL }) => (p.keyCommands.some((k) => k.command === command && sameAddress(expandEnvRefs(k.baseURL), baseURL)) ? null : ANSWERS.feature(p, 'keyCommand')),
   plugin: (p, from) => (p.features.plugins === false ? off('plugins') : useWhy(p, 'plugin', from)),
   web: (p, site) => useWhy(p, 'web', site),
   feature: (p, name) => (p.features[name] === false ? off(name) : null),

@@ -77,6 +77,7 @@ const silo = (...args) => {
   check('each was tried with a thing that is not allowed', wanted.every((k) => locks[k].tries.some((t) => t.is === 'refused' && t.said)), locks);
   check('… and, where there is one, with a thing that is', ['allowedModes', 'managedRulesOnly', 'managedHooksOnly', 'minimumVersion', 'use.provider', 'use.model', 'use.mcp', 'use.plugin', 'use.web'].every((k) => sides(k).startsWith('allowed')), locks);
   check('… Auto mode’s check too, which a person must not bring', locks.managedRulesOnly.tries.filter((t) => t.is === 'refused' && /autoMode\.(model|environment)/.test(t.what)).length === 2, locks.managedRulesOnly);
+  check('… and the command of a key: none of theirs in this file, so one of a person’s alone', locks['features.keyCommand'].tries.length === 1, locks['features.keyCommand']);
   check('a list of both is tried with one of each and one it does not name', locks['use.provider'].tries.map((t) => t.what).join() === 'https://sample.acme.com/,https://old.acme.com/,https://not-listed.example/', locks['use.provider']);
   r = silo('doctor', '--policy');
   check('as text', r.code === 0 && /Every lock holds\./.test(r.out) && r.out.includes(org.file) && /maxTurns = 40/.test(r.out) && /prompt: replaces permissions; leaves out tasks; adds a text at the end/.test(r.out) && /refused  bypass mode/.test(r.out) && !r.out.includes('top-secret'), r);
@@ -89,6 +90,10 @@ const silo = (...args) => {
   org.write({ policy: { managedHooksOnly: true, use: { hook: { allow: ['https://hooks.acme.com/*'] } } } });
   r = silo('doctor', '--policy', '--json');
   check('… and where no other hook runs at all, one that is on it does not either', r.json.ok && r.json.locks.every((l) => l.holds), r.json.locks);
+
+  org.write({ providers: { org: { type: 'openai-compatible', baseURL: 'https://api.acme.com/v1', model: 'm', keyCommand: 'org-key' } }, policy: { features: { keyCommand: false } } });
+  r = silo('doctor', '--policy', '--json');
+  check('the command of their own service is tried at its address and at another', r.json.ok && r.json.locks[0].tries.map((t) => t.is).join() === 'allowed,refused,refused', r.json.locks[0]);
 
   org.write({ policy: { use: { mcp: { allow: ['npx -y @acme/server *'] } } } });
   r = silo('doctor', '--policy', '--json');
