@@ -228,6 +228,42 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   check('4: … and nothing is said when they are nowhere, or one place was changed', same([edit(plain, all, false).notes, edit(plain, [{ old_text: 'Acme pays', new_text: 'He pays' }]).notes, edit(plain, [{ old_text: 'Acme', new_text: 'Acme Ltd', all: true }], false).notes], [[], [], []]));
 }
 
+// ---- 4. Rows of a table as read_file shows them ----
+{
+  const cellOf = (...lines) => `<w:tc>${lines.map((l) => para(l && run(l))).join('')}</w:tc>`;
+  const row = (...cells) => `<w:tr>${cells.join('')}</w:tr>`;
+  const table = docx(`${para(run('Before | after'))}<w:tbl>${row(cellOf('Item'), cellOf('Price'))}${row(cellOf('Bolt | nut'), cellOf('Main St 1', 'Berlin'))}${row(cellOf('Screw'), cellOf(''))}${row(cellOf('5'), `<w:tc><w:p><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:p></w:tc>`)}</w:tbl>`);
+  const shown = work({ do: 'read', ext: 'docx', room: 9000 }, [table]).text.split('\n').filter((l) => l.startsWith('|') && !l.includes('---'));
+  check('4: a table as it is shown', same(shown, ['| Item | Price |', '| Bolt \\| nut | Main St 1<br>Berlin |', '| Screw |  |', '| 5 | one<br>two |']), shown);
+  const EACH = ' is a row of a table as read_file shows it. Each cell is an edit of its own: ';
+  const REFUSED = [
+    ['Item | Price', 'Thing | Cost', `"Item | Price"${EACH}"Item" to "Thing", "Price" to "Cost"`],
+    [shown[0], '| Item | Cost |', `"| Item | Price |"${EACH}"Price" to "Cost"`],
+    [shown[0], '| Item | Price | Tax |', `"| Item | Price |"${EACH}"Item", "Price"`],
+    [shown[1], '| Bolt | Main St 2<br>Berlin |', `"${shown[1]}"${EACH}"Bolt | nut" to "Bolt", "Main St 1" to "Main St 2"`],
+    [shown[2], '| Screw | 3 |', '"| Screw | |" is a row of a table as read_file shows it, and an empty cell of it cannot be filled here. Ask the user to do it in Word'],
+    [`${shown[0]}\n| --- | --- |\n${shown[1]}`, 'x', `"| Item | Price |"${EACH}"Item", "Price"`],
+    [`Before | after\n${shown[0]}`, 'Before | after\n| Item | Cost |', `"| Item | Price |"${EACH}"Price" to "Cost"`],
+    [`${shown[0]}\n${shown[1]}`, `${shown[0]}\n| Bolt \\| nut | Main St 2<br>Berlin |`, `"${shown[1]}"${EACH}"Main St 1" to "Main St 2"`],
+    ['Price | Item', 'x', '"Price | Item" is not in it. Copy the words as read_file shows them; each cell of a table is an edit of its own'],
+    ['Price now', 'x', '"Price now" is not in it. Copy the words as read_file shows them'],
+  ];
+  for (const [old, now, why] of REFUSED) {
+    const out = edit(table, [{ old_text: old, new_text: now }]);
+    check(`4: ${old.split('\n').join(' / ')}: ${why.split('. ').slice(-1)[0]}`, out.error === `was not changed: ${why}` && !out.bytes, out.error ?? 'it was changed');
+  }
+  const DONE = [
+    ['Before | after', 'Before | now', 'after', 'now'],
+    ['Bolt \\| nut', 'Bolt \\| screw', 'Bolt | nut', 'Bolt | screw'],
+    ['Main St 1<br>Berlin', 'Main St 2<br>Berlin', 'Main St 1', 'Main St 2'],
+    ['one<br>two', 'one<br>three', 'one\ntwo', 'one\nthree'],
+  ];
+  for (const [old, now, from, to] of DONE) {
+    const want = paragraphsOf(table).map((t) => t.replace(from, to));
+    check(`4: the text of one cell as it is shown is found: ${old}`, same(both(table, [{ old_text: old, new_text: now }]), [words(want), words(want), words(paragraphsOf(table))]), both(table, [{ old_text: old, new_text: now }]));
+  }
+}
+
 // ---- 4. Fields that Word works out itself ----
 {
   const char = (type, more = '') => `<w:fldChar w:fldCharType="${type}"${more}/>`;

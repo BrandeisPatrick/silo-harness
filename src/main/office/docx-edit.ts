@@ -418,6 +418,37 @@ function fillField(roots: El[], field: El, text: string, by: Tracker | null, met
   make(roots, list, by, new Map(), met);
 }
 
+/** A line of a table as read_file shows it (tableText in parts.ts): its cells, each with its lines */
+const ROW = /(?<!\\)(?:^| )\|(?: |$)/;
+const cellsOf = (line: string): string[][] => line.trim().replace(/^\|\s?/, '').replace(/(?<!\\)\s?\|$/, '').split(/(?<!\\) \| /).map((c) => cellText(c).split('\n').map((l) => l.trim()));
+const cellText = (s: string): string => s.replace(/\\\|/g, '|').replace(/<br>/g, '\n');
+
+/** What to do instead when the words of an edit are a row of a table, whose cells have no text in common; null when they are none */
+function rowWords(roots: El[], edit: TextEdit): string | null {
+  const tell = (s: string) => alike(unmarked(s, []));
+  for (const [n, line] of edit.old_text.split('\n').entries()) {
+    if (!ROW.test(line.trim())) continue;
+    const old = cellsOf(line);
+    const isIt = (tr: El): boolean => {
+      const there = below(tr, 'w:tc').map((tc) => alike(paragraphs(tc).map(({ p }) => runsOf(p).text).join('\n')));
+      let at = 0;
+      return old.every((lines) => {
+        if (!lines.some(Boolean)) return true;
+        while (at < there.length && !lines.every((l) => there[at].includes(tell(l)))) at++;
+        return at++ < there.length;
+      });
+    };
+    if (!old.some((lines) => lines.some(Boolean)) || !roots.some((r) => below(r, 'w:tr').some(isIt))) continue;
+    const next = cellsOf(edit.new_text.split('\n')[n] ?? '');
+    const row = `"${short(line)}" is a row of a table as read_file shows it`;
+    if (next.length !== old.length) return `${row}. Each cell is an edit of its own: ${old.flat().filter(Boolean).slice(0, 8).map((l) => `"${short(l)}"`).join(', ')}`;
+    const other = old.flatMap((lines, i) => (lines.join('\n') === next[i].join('\n') ? [] : lines.length === next[i].length ? lines.map((l, k) => [l, next[i][k]]).filter(([a, b]) => a !== b) : [[lines[0], '']]));
+    if (other.some(([a]) => !a)) return `${row}, and an empty cell of it cannot be filled here. Ask the user to do it in Word`;
+    return `${row}. Each cell is an edit of its own: ${other.slice(0, 8).map(([a, b]) => `"${short(a)}"${b ? ` to "${short(b)}"` : ''}`).join(', ')}`;
+  }
+  return null;
+}
+
 /** Makes one change in these trees (the body first, then headers, notes); how many places it had */
 function editText(roots: El[], edit: TextEdit, by: Tracker | null, met: string[]): number {
   const list = toldBy(roots);
@@ -434,15 +465,22 @@ function editText(roots: El[], edit: TextEdit, by: Tracker | null, met: string[]
     const boxes = (t: string) => (t.match(BOXES) ?? []).join('');
     if (hits.length && boxes(edit.old_text) !== boxes(edit.new_text)) throw new OfficeError(`was not changed: a box or sign (${boxes(edit.old_text + edit.new_text)}) is no text in it, so it is not changed here. Give new_text with the signs of old_text, and ask the user to tick a box in Word`);
   }
-  if (!hits.length && /\n/.test(old.trim())) {
+  const several = !hits.length && /\n/.test(old.trim());
+  const [from, to] = [edit.old_text, edit.new_text].map((s) => s.trim().split(/\n+/));
+  if (!hits.length && !(several && from.length === to.length)) {
+    const row = rowWords(roots, edit);
+    if (row) throw new OfficeError(`was not changed: ${row}`);
+  }
+  // (the text of one cell has its own marks for a line and for |)
+  if (!hits.length && !several && cellText(edit.old_text) !== edit.old_text) return editText(roots, { ...edit, old_text: cellText(edit.old_text), new_text: cellText(edit.new_text) }, by, met);
+  if (several) {
     // Several paragraphs, each changed to one: one change in each
-    const [from, to] = [edit.old_text, edit.new_text].map((s) => s.trim().split(/\n+/));
     if (from.length !== to.length) throw new OfficeError('was not changed: old_text goes over several paragraphs. Change one paragraph with each edit; new_text may hold several');
     return from.reduce((n, line, i) => n + (line === to[i] ? 0 : editText(roots, { old_text: line, new_text: to[i], all: false }, by, met)), 0);
   }
   if (!hits.length) {
     const marked = /\{(\+\+|--)|(\+\+|--)\}/.test(edit.old_text);
-    throw new OfficeError(`was not changed: "${short(edit.old_text)}" is not in it${marked ? '. Give the text without the marks of tracked changes; what somebody deleted cannot be changed' : '. Copy the words as read_file shows them'}`);
+    throw new OfficeError(`was not changed: "${short(edit.old_text)}" is not in it${marked ? '. Give the text without the marks of tracked changes; what somebody deleted cannot be changed' : `. Copy the words as read_file shows them${ROW.test(edit.old_text) ? '; each cell of a table is an edit of its own' : ''}`}`);
   }
   if (next.split('~~').length > edit.old_text.split('~~').length) throw new OfficeError('was not changed: new_text is plain text, so ~~ would stand in it. Nothing is struck out here; a tracked change shows the old words as taken out');
   const places = hits.reduce((n, { at }) => n + at.length, 0);
