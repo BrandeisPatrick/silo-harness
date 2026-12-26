@@ -177,6 +177,24 @@ function oldFieldText(fldChar: El): string {
 export const SIGNS: Record<string, string> = { FC: '✓', FB: '✗', A8: '☐', FE: '☑', FD: '☒', B7: '•', A7: '▪', E0: '→' };
 const ON = (el: El | undefined): boolean => Boolean(el) && !/^(0|false|off)$/.test(attr(el, 'val') ?? '');
 
+/** A cell; `under`: it is one with the cell above it. A wide one is shown with empty cells behind it */
+export interface TableCell {
+  tc: El;
+  under: boolean;
+  wide: number;
+}
+/** Also those that a content control or a tracked change is around */
+const inTable = (el: El, tag: string): El[] => els(el).flatMap((k) => (k.tag === tag ? [k] : /^w:(sdt|sdtContent|ins|del|customXml|tr)$/.test(k.tag) ? inTable(k, tag) : []));
+export const rowsOf = (table: El): TableCell[][] =>
+  inTable(table, 'w:tr').map((tr) =>
+    inTable(tr, 'w:tc').map((tc) => {
+      const down = first(tc, 'w:tcPr', 'w:vMerge');
+      return { tc, under: Boolean(down) && attr(down, 'val') !== 'restart', wide: Math.max(1, Math.min(100, Number(attr(first(tc, 'w:tcPr', 'w:gridSpan'), 'val') ?? 1) || 1)) };
+    }),
+  );
+/** One column is a frame around text, and is shown as the text */
+export const isTable = (rows: TableCell[][]): boolean => rows.some((r) => r.length > 1);
+
 export interface DocxText {
   /** What to know of the document as a whole, a line each */
   head: string[];
@@ -373,24 +391,19 @@ export function readDocx(zip: Zip, main: string, signs = false): DocxText {
   };
 
   const table = (t: El, from: Rel[]): string[] => {
-    const rows = below1(t, 'w:tr').map((tr) => below1(tr, 'w:tc'));
-    if (rows.every((r) => r.length <= 1)) return rows.flatMap((r) => r.flatMap((c) => blocks(c, from)));
+    const rows = rowsOf(t);
+    if (!isTable(rows)) return rows.flatMap((r) => r.flatMap(({ tc }) => blocks(tc, from)));
     const extra: string[] = [];
     const cells = rows.map((r) =>
-      r.flatMap((c) => {
-        const lines = blocks(c, from).filter((l) => l.trim());
+      r.flatMap(({ tc, under, wide }) => {
+        const lines = blocks(tc, from).filter((l) => l.trim());
         const own = lines.filter((l) => !/^(> \[comment|\[\^\d+\]: )/.test(l));
         extra.push(...lines.filter((l) => !own.includes(l)));
-        const down = first(c, 'w:tcPr', 'w:vMerge');
-        const wide = Math.min(100, Number(attr(first(c, 'w:tcPr', 'w:gridSpan'), 'val') ?? 1));
-        return [down && attr(down, 'val') !== 'restart' ? '' : own.join('\n'), ...Array.from({ length: Math.max(0, wide - 1) }, () => '')];
+        return [under ? '' : own.join('\n'), ...Array.from({ length: wide - 1 }, () => '')];
       }),
     );
     return cells.length ? ['', ...tableText(cells, signs), '', ...extra] : [];
   };
-
-  /** Rows and cells also where a content control or a tracked change is around them */
-  const below1 = (el: El, tag: string): El[] => els(el).flatMap((k) => (k.tag === tag ? [k] : /^w:(sdt|sdtContent|ins|del|customXml|tr)$/.test(k.tag) && k.tag !== tag ? below1(k, tag) : []));
 
   const blocks = (el: El, from: Rel[]): string[] =>
     els(el).flatMap((k) => {

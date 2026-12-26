@@ -30,12 +30,13 @@ office/        Word, Excel and PowerPoint files, with nothing but Node: the zip 
                numbers, dates and addresses), a page to look at (preview.ts), the lines the Diff pane compares
                (docx-lines.ts: which pieces of a line are tracked changes goes beside the text), writing (markdown.ts,
                docx-write.ts, xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing:
-               docx-edit.ts, with docx-check.ts (reads the text back before it is written), docx-fields.ts (forms and
-               the data behind them), docx-codes.ts (fields that Word works out itself) and docx-copies.ts (where the
-               same words stand twice); xlsx-edit.ts, with xlsx-tables.ts (tables that grow), formulas.ts (takes a
-               formula apart), functions.ts (Excel's own) and recalc.ts (which results may be wrong now). The files come
-               from strangers, so whatever opens one runs in a process of its own (child.ts, which run.ts starts with
-               limits and without the app's environment)
+               docx-edit.ts, with docx-marks.ts (what read_file shows among the words and is no text), docx-rows.ts (a
+               row of a table as an edit names it), docx-check.ts (reads the text back before it is written),
+               docx-fields.ts (forms and the data behind them), docx-codes.ts (fields that Word works out itself) and
+               docx-copies.ts (where the same words stand twice); xlsx-edit.ts, with xlsx-tables.ts (tables that grow),
+               formulas.ts (takes a formula apart), functions.ts (Excel's own) and recalc.ts (which results may be wrong
+               now). The files come from strangers, so whatever opens one runs in a process of its own (child.ts, which
+               run.ts starts with limits and without the app's environment)
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
