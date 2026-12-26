@@ -241,6 +241,7 @@ In Excel:
 
 - The results of formulas that depend on a changed cell go, since they may be wrong now; the others stay. Excel works everything out when it opens the file. Until then the preview shows a formula without a result in grey.
 - A formula that Excel could not read is refused, and the agent is told what is wrong with it. One that asks the web, another program or another workbook is refused too.
+- A table grows by the rows that are written right under it, and the agent is told. A row that held something before stays out of it, and so does a total: a table that has its own total in it counts it twice.
 - A number in quotes is written as a number, but not in a cell formatted as text, nor when it is more likely a name (`0049`, `+49 30 1234`).
 
 Signed and protected files are refused. PowerPoint files can be read, not changed.
