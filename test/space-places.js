@@ -101,6 +101,7 @@ const PLACES = {
   'platform/worktree-path.ts': ['tool', 'a name inside a project'],
   'plugins/market.ts': ['tool', 'a name inside a plugin\'s repository'],
   'plugins/sets.ts': ['config', MOVES],
+  'plugins/signature.ts': ['tmp', GONE],
   'plugins/source.ts': ['home', TILDE],
   'providers/key-command.ts': ['home', 'where a key\'s command starts; which one is the space\'s settings'],
   'providers/providers.ts': ['config home', 'settings.json, named in a sentence'],

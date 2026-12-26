@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const projectDir = path.resolve(process.argv[2] || path.join(__dirname, '..'));
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-kits-')));
 const config = path.join(tmp, 'config');
@@ -70,22 +71,34 @@ const sets = (r) => Object.fromEntries(r.sets.map((s) => [s.key, s]));
   check('1: … and the table names no other', same(Object.keys(PLUGIN_SETS).filter((k) => !fields.includes(k)), []), Object.keys(PLUGIN_SETS).filter((k) => !fields.includes(k)));
   check('1: keys, prices and where keys are kept are never a plugin\'s', ['keychain', 'prices', 'workingDirectory', 'disableAllHooks', 'hooksOff'].every((k) => pluginRule(k).never) && ['portkey.apiKey', 'portkey.providerApiKey', 'webSearch.apiKey'].every((k) => pluginRule(k) === 'key'));
 
+  // The review names them as Settings does. That file imports nothing, so a copy of it loads as it is
+  const copy = path.join(tmp, 'setting-names.mjs');
+  fs.copyFileSync(path.join(projectDir, 'dist/renderer/settings/setting-names.js'), copy);
+  const { settingName } = await import(pathToFileURL(copy).href);
+  const nameless = Object.keys(PLUGIN_SETS).filter((k) => !pluginRule(k).never && settingName(k) === k);
+  check('1: … and each a plugin may set has a name for the review (renderer/settings/setting-names.ts)', !nameless.length, nameless);
+  const pages = path.join(projectDir, 'src/renderer/settings');
+  const titled = fs.readdirSync(pages).flatMap((f) => [...fs.readFileSync(path.join(pages, f), 'utf8').matchAll(/title: '([^']+)'[^\n}]*?field: '([^']+)'/g)].map(([, title, field]) => ({ title, field })));
+  const other = titled.filter(({ title, field }) => PLUGIN_SETS[field] && !pluginRule(field).never && !settingName(field).toLowerCase().includes(title.toLowerCase()));
+  check("1: … which is the title of its row in Settings where it has one", titled.length > 20 && !other.length, [titled.length, other]);
+  check('1: … an entry is named with what it is of', same(['providers.acme', 'agentModels.x:reviewer', 'env.CI', 'prompt.replace.finish', 'toString'].map(settingName), ['Provider acme', 'Model of the agent x:reviewer', 'Variable CI', 'Prompt: finish', 'toString']));
+
   // ---------- 2. A layer under yours ----------
-  await install(kit('look', { $schema: 'x', theme: 'dark', toolActivity: 'all', dreaming: { time: '3:00' }, ollama: { model: 'qwen3:14b' }, skillsOff: ['old'] }));
+  await install(kit('look', { $schema: 'x', theme: 'dark', toolActivity: 'all', dreaming: { time: '3:00' }, ollama: { numCtx: 32768 }, skillsOff: ['old'] }));
   let cfg = load();
-  check('2: what is a matter of taste applies with the plugin', cfg.theme === 'dark' && cfg.toolActivity === 'all' && cfg.ollama.model === 'qwen3:14b' && cfg.dreaming.time === '03:00' && same(cfg.skillsOff, ['old']), [cfg.theme, cfg.ollama.model, cfg.dreaming.time]);
+  check('2: what is a matter of taste applies with the plugin', cfg.theme === 'dark' && cfg.toolActivity === 'all' && cfg.ollama.numCtx === 32768 && cfg.dreaming.time === '03:00' && same(cfg.skillsOff, ['old']), [cfg.theme, cfg.ollama.numCtx, cfg.dreaming.time]);
   check('2: the window is told which plugin sets a field, and nothing is locked', same(layer.info().plugins.theme, { name: 'look', title: 'look' }) && layer.info().owned.theme === undefined, layer.info());
   check('2: nothing of it is written to config.json', same(layer.withoutSettings(cfg), { ...normalizeConfig({ ...defaultConfig(), workingDirectory: cwd }), dreaming: defaultConfig().dreaming }), layer.withoutSettings(cfg));
   cfg = load({ theme: 'light' });
   check('2: a value you chose before it stands above it, and that is said', cfg.theme === 'light' && layer.info().plugins.theme.yours === true && cfg.toolActivity === 'all');
-  mine({ toolActivity: 'summary', ollama: { model: 'mine' } });
+  mine({ toolActivity: 'summary', ollama: { numCtx: 4096 } });
   cfg = load();
-  check('2: … and so does your settings.json', cfg.toolActivity === 'summary' && cfg.ollama.model === 'mine' && cfg.theme === 'dark' && layer.info().owned.toolActivity === 'user' && layer.info().plugins.toolActivity.yours === true, cfg.ollama);
+  check('2: … and so does your settings.json', cfg.toolActivity === 'summary' && cfg.ollama.numCtx === 4096 && cfg.theme === 'dark' && layer.info().owned.toolActivity === 'user' && layer.info().plugins.toolActivity.yours === true, cfg.ollama);
   mine(null);
   // A change in the window, back to the very default: yours from then on
   cfg = load();
   let stored = layer.withoutSettings({ ...cfg, theme: 'system' });
-  check('2: a change in Settings is kept as yours, even back to Silo\'s own value', stored.theme === 'system' && same(stored.overPlugins, ['theme']) && stored.ollama.model === defaultConfig().ollama.model, stored.overPlugins);
+  check('2: a change in Settings is kept as yours, even back to Silo\'s own value', stored.theme === 'system' && same(stored.overPlugins, ['theme']) && stored.ollama.numCtx === defaultConfig().ollama.numCtx, stored.overPlugins);
   cfg = load(stored);
   check('2: … after the next start too', cfg.theme === 'system' && layer.info().plugins.theme.yours === true && cfg.overPlugins.length === 1);
   cfg = normalizeConfig(layer.recompute(cfg));
@@ -389,6 +402,21 @@ const sets = (r) => Object.fromEntries(r.sets.map((s) => [s.key, s]));
   org.clear();
   cfg = load();
   check("10: with its file gone the plugin's settings hold again", cfg.maxTurns === 60 && cfg.permissionMode === 'acceptEdits' && same(cfg.skillsOff, ['old']), [cfg.maxTurns, cfg.permissionMode, cfg.skillsOff]);
+  await svc.remove('team');
+  // A section that is one value of the organisation's, over one entry of it that the plugin sets
+  await install(kit('agents', { agentModels: { reviewer: 'ollama:big' } }), ['agentModels.reviewer']);
+  org.write({ agentModels: { other: 'ollama:x' } });
+  cfg = load();
+  stored = layer.withoutSettings(cfg);
+  check("10: the organisation's agentModels are not taken for a change of yours to a plugin's", same(cfg.agentModels, { other: 'ollama:x' }) && !layer.changedPlugin(cfg) && !stored.overPlugins && !stored.agentModels, [layer.changedPlugin(cfg), stored.overPlugins, stored.agentModels]);
+  org.clear();
+  cfg = load(stored);
+  check("10: … and once they are gone the plugin's holds again", same(cfg.agentModels, { reviewer: 'ollama:big' }), [cfg.agentModels, cfg.overPlugins]);
+  mine({ agentModels: { other: 'ollama:y' } });
+  cfg = load();
+  stored = layer.withoutSettings(cfg);
+  check('10: … as with those of your own settings.json', same(cfg.agentModels, { other: 'ollama:y', reviewer: 'ollama:big' }) && !layer.changedPlugin(cfg) && !stored.overPlugins, [cfg.agentModels, stored.overPlugins]);
+  mine(null);
   org.end();
   layer.restoreEnv();
   fs.rmSync(tmp, { recursive: true, force: true });

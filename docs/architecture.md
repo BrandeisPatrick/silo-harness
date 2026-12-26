@@ -146,11 +146,11 @@ flows/         several agents working together after a file (docs/flows.md): the
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
-               what is shown before installing (review.ts; sets.ts: what it sets beside what holds), the plugins one needs
-               (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
-               install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too), what
-               that prints (terminal.ts), and for the one who makes a plugin a folder to start from (make.ts) and what is wrong
-               with it, by file and line (check.ts, json-lines.ts);
+               who signed one (signature.ts), what is shown before installing (review.ts; sets.ts: what it sets beside what
+               holds; runs.ts: what its hooks and servers run, and where a secret goes), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
+               install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too, one
+               process after the other: lock.ts), what that prints (terminal.ts), and for the one who makes a plugin a folder to
+               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, json-lines.ts);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in

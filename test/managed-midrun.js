@@ -142,6 +142,8 @@ const made = (f) => fs.existsSync(path.join(cwd, f));
     check('the app: the same, by the run itself', !made('w1') && !offered().includes('write_file'), offered());
     check('… which keeps the model it began with', models.every((m) => m === 'mock-model') && app.config().provider === 'other', [models, app.config().provider]);
     settings.dispose();
+    // (what it has yet to write is written before its folder goes)
+    await app.runQuit();
   }
 
   org.end();

@@ -359,8 +359,11 @@ export class SettingsLayer {
 
   /** Whether a settings file sets the path, or in `cfg` the section it is in with that very entry ("agentModels") */
   private inFile(p: string, cfg: AppConfig): boolean {
-    return this.ownedBy[p] !== undefined || (this.ownedBy[p.split('.')[0]] !== undefined && getPath(cfg, p) !== undefined);
+    return this.ownedBy[p] !== undefined || (this.isOwned(p) && getPath(cfg, p) !== undefined);
   }
+
+  /** Whether a file's value stands there, for the path or for the whole section it is in: what the config says of it is no change of yours */
+  private readonly isOwned = (p: string): boolean => this.ownedBy[p] !== undefined || this.ownedBy[p.split('.')[0]] !== undefined;
 
   /**
    * `current` with every owned field put back to its stored value: what config.json may hold. Returns `current`
@@ -372,7 +375,7 @@ export class SettingsLayer {
     // (backwards: an organisation's, the project's, then the plugins')
     let out = withPromptOf(withRulesOf('plugins', withRulesOf('project', this.beforeManaged(current))));
     if (!baseline) return out;
-    if (this.placed.size) out = takeOut(out, this.placed, baseline, (p) => this.ownedBy[p] !== undefined);
+    if (this.placed.size) out = takeOut(out, this.placed, baseline, this.isOwned);
     for (const p of paths) out = setPath(out, p, getPath(baseline, p));
     return out;
   }
@@ -392,7 +395,7 @@ export class SettingsLayer {
 
   /** Whether `current` has another value for a setting than the plugin that set it */
   changedPlugin(current: AppConfig): boolean {
-    return this.placed.size > 0 && changedAny(this.beforeManaged(current), this.placed, (p) => this.ownedBy[p] !== undefined);
+    return this.placed.size > 0 && changedAny(this.beforeManaged(current), this.placed, this.isOwned);
   }
 
   /** The config without the project on screen: what a plugin's settings are compared with. Null before the first load. */

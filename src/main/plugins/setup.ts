@@ -96,7 +96,7 @@ export function setupPlugins(app: AppHost): Plugins {
   app.rpc.handle('plugins.list', () => svc.list());
   app.rpc.handle('plugins.fetch', (source) => svc.fetch(String(source ?? '')));
   app.rpc.handle('plugins.pick', (token, name) => svc.pick(String(token), String(name)));
-  app.rpc.handle('plugins.install', (token, values, answers) => after(svc.install(String(token), isRecord(values) ? values : {}, { agree: namesIn(answers?.agree), take: namesIn(answers?.take) })));
+  app.rpc.handle('plugins.install', (token, values, answers) => after(svc.install(String(token), isRecord(values) ? values : {}, { agree: namesIn(answers?.agree), take: namesIn(answers?.take), over: Array.isArray(answers?.over) ? answers.over.map(String) : [] })));
   app.rpc.handle('plugins.agree', (name, key, yes, shown) => after(svc.agree(String(name), String(key), yes === true, shown === undefined ? undefined : String(shown))));
   app.rpc.handle('plugins.rollback', (name) => after(svc.rollback(String(name))));
   app.rpc.handle('plugins.cancel', (token) => svc.cancel(String(token)));

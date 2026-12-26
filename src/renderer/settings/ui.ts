@@ -486,6 +486,9 @@ export function chip(label: string, tone: 'neutral' | 'warn' | 'danger' | 'ok' =
   return h('span', { class: `sp-chip ${tone}` }, label);
 }
 
+/** Beside what an update brings: "New", or "Changed" where it was there with another value; null for the rest */
+export const newChip = (x: { isNew?: boolean; changed?: boolean }): HTMLElement | null => (x.isNew ? chip(x.changed ? 'Changed' : 'New', 'warn') : null);
+
 /** Runs an action with the button busy; a failure shows under the row (or is returned). */
 export async function busy<T>(btn: HTMLButtonElement | null, fn: () => Promise<T>): Promise<T> {
   if (btn) {

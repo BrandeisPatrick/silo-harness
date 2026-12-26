@@ -42,7 +42,7 @@ dialog.dialog.settings-dialog {
 /* The app and its version, quiet, at the foot of the navigation */
 .sp-side-foot { flex: none; margin-top: auto; padding: 8px 10px 2px; font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400); user-select: text; }
 
-.sp-content { position: relative; flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 4px 32px 40px; scroll-padding: 24px; }
+.sp-content { position: relative; flex: 1 1 auto; min-width: 0; overflow-y: auto; --sp-end: 40px; padding: 4px 32px var(--sp-end); scroll-padding: 24px; }
 .sp-content:focus-visible { outline: none; }
 
 /* One section at a time; while searching, every section with a match, titles included */
@@ -331,7 +331,7 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .mcp-panel .field input, .mcp-panel .field textarea, .mcp-panel .select select { border-radius: var(--r-card); }
 
 @media (max-width: 1100px) {
-  .sp-content { padding: 4px 24px 32px; }
+  .sp-content { --sp-end: 32px; padding: 4px 24px var(--sp-end); }
 }
 @media (prefers-reduced-motion: reduce) {
   .sp-row.flash { animation: none; }
@@ -509,15 +509,24 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug-name .sp-chip { margin-left: 6px; }
 .sp-plug-what { min-width: 0; color: var(--text-400); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .sp-plug-parts li.runs .sp-plug-what { display: block; font-family: var(--mono); font-size: var(--fs-code); color: var(--text-200); white-space: pre-wrap; }
+.sp-plug-parts li.runs .sp-plug-what.more { grid-column: 2; color: var(--text-400); }
 .sp-plug-reads { grid-column: 2; color: var(--text-400); overflow-wrap: anywhere; }
 .sp-plug-block .sp-row.sp-plug-setting { min-height: 0; padding: 6px 0; border: none; }
 .sp-plug-brought { display: flex; flex-direction: column; gap: 12px; padding: 12px 0 0 12px; border-left: 2px solid var(--border-subtle); }
 .sp-plug-warn { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--warn); }
 .sp-plug-problems { white-space: pre-line; }
+/* What to do with a review stays in view while its text goes by below it (sticky ends where the page's padding begins) */
+.sp-plug-foot { position: sticky; bottom: calc(-1 * var(--sp-end)); z-index: 1; display: flex; flex-direction: column; gap: 8px; margin: 0 -16px -16px; padding: 12px 16px; border-top: 1px solid var(--border-subtle); border-radius: 0 0 var(--r-pop) var(--r-pop); background: var(--bg-100); }
+.sp-plug-open { flex: 1; min-width: 0; }
+.btn.sp-plug-waits { height: auto; padding: 0; border: none; background: none; box-shadow: none; text-align: left; font-weight: 400; color: var(--text-200); }
+.btn.sp-plug-waits:hover { background: none; color: var(--text-100); text-decoration: underline; }
+.sp-plug-done { display: flex; flex: 0 0 100%; align-items: center; gap: 12px; min-width: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); }
+.sp-plug-done:focus { outline: none; }
+.sp-plug-done:focus-visible { border-radius: var(--r-card); outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .sp-plug-review .sp-note { margin: 0; }
-.sp-plug-sets .trust-key { flex-basis: 150px; }
+.sp-plug-sets .trust-key { display: flex; flex-direction: column; flex-basis: 180px; font-family: var(--font); font-size: var(--fs-small); }
+.sp-plug-key { font-family: var(--mono); font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-plug-sets .trust-value { max-height: 220px; overflow-y: auto; }
-.sp-plug-sets .sp-chip { margin-left: 6px; font-family: var(--font); }
 .sp-plug-sets .trust-tick { flex: 0 0 100%; margin-top: 4px; }
 .sp-plug-told { max-height: 220px; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--r-card); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sp-plug-told:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }

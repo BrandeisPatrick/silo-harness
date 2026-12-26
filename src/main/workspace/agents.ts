@@ -45,6 +45,9 @@ export function agentSources(cwd: string, home?: string): { dir: string; source:
   return [...project.map((dir) => ({ dir, source: 'project' as const })), ...[...new Set(user)].map((d) => ({ dir: path.join(d, 'agents'), source: 'user' as const }))];
 }
 
+/** The app's own */
+export const builtinAgents = (): AgentFile[] => BUILTIN_AGENTS.flatMap((raw) => parseAgent(raw, '', 'builtin') ?? []);
+
 /** The agents for a session in `cwd`: the project's, nearest folder first, the user's, the plugins', then the app's own. The first of a name wins. */
 export function loadAgents(cwd: string, home?: string): AgentFile[] {
   const byName = new Map<string, AgentFile>();
@@ -58,7 +61,7 @@ export function loadAgents(cwd: string, home?: string): AgentFile[] {
     }
   }
   if (!home) for (const p of pluginsOn()) agentsOfPlugin(p).forEach(add);
-  for (const raw of BUILTIN_AGENTS) add(parseAgent(raw, '', 'builtin'));
+  builtinAgents().forEach(add);
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 

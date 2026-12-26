@@ -265,10 +265,11 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check> ...
+  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check|sign> ...
 
-  plugin list                                     what is installed: version, commit, and what of yours stands above it
-  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes]
+  plugin list                                     what is installed: version, commit, what of yours stands above it, and
+                                                  what waits for your yes; for a table of many machines, --json
+  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes] [--force]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
                                                   without a name also gets those your organisation requires
   plugin rollback <name>                          the version before the last update again
@@ -279,6 +280,7 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
   plugin remove <name>
   plugin new <folder> [--needs <git>]             write a plugin to start from, on top of another one
   plugin check <folder>                           what is wrong with it, with file and line; exits 1 when it would not install or work as written
+  plugin sign <folder> --key-file <file> [--new-key]  sign its files with your private key, so that a user sees whose they are
 
 <link> is a Git link (https://github.com/owner/repo, or one of its folders), owner/repo, or a folder. Plugins made for
 Claude Code and those of agent-plugins.org both work. install and update first show what the plugin holds, with the exact
@@ -291,6 +293,7 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
                   without it such a setting is left out, also with --yes
   --take <file>   in an update, the new version's in the place of a file you changed (repeat it); without it yours stays
   --yes           install without asking
+  --force         put it in the place of a folder that is there without a record (that goes to the Trash)
 
 The app sees a change at once when it is open.`,
   space: `Usage: silo space <new|list|show|remove> ...
@@ -390,8 +393,8 @@ const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -1496,7 +1499,7 @@ function askYesNo(question, usual = false) {
  * yours give way to the new version's (--take <file>).
  */
 function answersFrom(flags, reviewed) {
-  const answers = { agree: {}, take: {} };
+  const answers = { agree: {}, take: {}, over: flags.force ? reviewed.filter((r) => r.inWay).map((r) => r.name) : [] };
   const give = (what, wanted, has, none) => {
     for (const x of wanted) {
       const of = reviewed.filter((r) => has(r, x));
@@ -1541,6 +1544,13 @@ async function agreeAndInstall(svc, r, verb, flags) {
     }
     return null;
   }
+  for (const x of reviewed.filter((r) => r.inWay && !answers.over.includes(r.name))) {
+    if (!flags.yes && (await askYesNo(`\n${x.inWay}\nPut ${x.name} in its place? The folder goes to the Trash.`))) answers.over.push(x.name);
+    else {
+      svc.cancel(r.token);
+      fail(`${x.inWay} Add --force to put ${x.name} in its place, and the folder in the Trash.`, 1);
+    }
+  }
   if (!flags.yes) await askEach(reviewed, answers);
   const plugin = await svc.install(r.token, values, answers);
   if (!JSON_OUT) for (const x of reviewed) {
@@ -1549,6 +1559,8 @@ async function agreeAndInstall(svc, r, verb, flags) {
     if (now?.kept && (x.edited || answers.take[x.name])) process.stdout.write(`Your own files that ${x.name} no longer uses are in ${now.kept}.\n`);
     if (x.mine?.some((m) => !answers.take[x.name]?.includes(m.file))) process.stdout.write(`The files you had changed in ${x.name} are kept, in ${now.local.dir}.\n`);
     if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${x.name}).\n`);
+    const lost = x.settings.filter((s) => s.set && !now?.settings.some((n) => n.key === s.key && n.set));
+    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: silo plugin set ${x.name} --set-env ${s.key}=<VAR>\n`);
   }
   return plugin;
 }
@@ -1589,8 +1601,8 @@ function openPlugins() {
 }
 
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new or check (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, listText, needOf, newPlugin, settingLines, setText } = load('plugins/index.js');
+  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
   const { svc, aside } = openPlugins();
   const [name, extra] = args;
   const only = (n, what) => {
@@ -1600,7 +1612,7 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
       const plugins = svc.list();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins });
+      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins: JSON_OUT ? await svc.report() : plugins });
     }
     if (sub === 'new') {
       only(1, 'one folder');
@@ -1615,6 +1627,12 @@ async function pluginCmd(sub, args, flags) {
       const ok = !found.findings.some((f) => f.wrong);
       if (!ok) process.exitCode = 1;
       return emit(checkText(found), { ok, installs: !!found.facts, name: found.name, version: found.version, findings: found.findings });
+    }
+    if (sub === 'sign') {
+      only(1, 'one folder');
+      if (!flags['key-file']) fail('plugin sign needs --key-file <file>: your private key, kept outside the folder (add --new-key to make one there)', 2);
+      const { key, file } = await signPlugin(path.resolve(name), path.resolve(flags['key-file']), { newKey: flags['new-key'] === true });
+      return emit(`Signed: ${file}\nCommit it with the rest. A file changed after this needs a new signature.\n\nThe public key, for the marketplace that lists the plugin:\n  ${key}`, { file, key });
     }
     if (sub === 'install' || sub === 'add') {
       only(1, 'one link');

@@ -24,6 +24,8 @@ const network = 'everything you send goes through it';
 /** Asks for a number above what holds without the plugin (`usual`: when nothing is set) */
 const above = (path: string, usual = Infinity, asks = spends): PluginRule => ({ asks, when: (v, below) => (v as number) > ((getPath(below, path) as number | undefined) ?? usual) });
 const isNot = (asks: string, ...fine: unknown[]): PluginRule => ({ asks, when: (v) => !fine.includes(v) });
+/** Asks for a step up from what holds without the plugin, `steps` from the least to the most */
+const more = (path: string, steps: readonly unknown[], asks = spends): PluginRule => ({ asks, when: (v, below) => steps.indexOf(v) > steps.indexOf(getPath(below, path) ?? steps[0]) });
 
 /** What a run of a flow may spend when nothing is set (flows/limits) */
 const FLOW_LIMITS = { usd: 5, minutes: 60, tokens: Infinity };
@@ -33,32 +35,21 @@ const flowLimits = (v: unknown): Record<keyof typeof FLOW_LIMITS, number> => ({ 
 export const PLUGIN_SETS: Record<string, PluginRule> = {
   // ---------- How it looks and works ----------
   theme: 'applies',
-  autoTitles: 'applies',
-  autoCompact: 'applies',
-  compactThreshold: 'applies',
-  pruneToolResults: 'applies',
   notifications: 'applies',
   keepAwake: 'applies',
-  toolSet: 'applies',
   toolActivity: 'applies',
   toolConcurrency: 'applies',
-  thinking: 'applies',
   timingLog: 'applies',
   costCode: 'applies',
   skillsOff: 'applies',
   agentsOff: 'applies',
-  'ollama.model': 'applies',
   'ollama.numCtx': 'applies',
   'ollama.think': 'applies',
-  'portkey.model': 'applies',
-  'portkey.contextWindow': 'applies',
-  'voice.model': 'applies',
   'dreaming.time': 'applies',
   'dreaming.skills': 'applies',
   'dreaming.mods': 'applies',
   'dreaming.memory': 'applies',
   'browser.openChatLinksInPane': 'applies',
-  'autoMode.learn': 'applies',
 
   // ---------- Tightens, beside yours ----------
   'tools.off': 'adds',
@@ -71,6 +62,8 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   provider: { asks: 'your conversation goes to this provider' },
   providers: { asks: 'your conversation goes there once a model of it is used' },
   agentModels: { asks: 'the work of this agent goes to that model' },
+  'ollama.model': { asks: 'your conversation goes to that model' },
+  'portkey.model': { asks: 'your conversation goes to that model' },
   'models.compaction': { asks: 'your conversation goes to that model when it is summarised' },
   'models.title': { asks: 'how a conversation begins goes to that model' },
   'models.goal': { asks: 'your conversation goes to that model when a goal is checked' },
@@ -84,6 +77,7 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   'webSearch.provider': { asks: 'what the agent searches for goes there' },
   'webSearch.baseUrl': { asks: 'what the agent searches for goes there' },
   'voice.provider': { asks: 'what you say to the microphone goes there' },
+  'voice.model': { asks: 'what you say to the microphone goes to that model' },
   sendScreenshotsToModel: isNot('pictures of the pages in the browser go to the model', false),
   checkForUpdates: { asks: 'it decides whether you hear of a newer version' },
   'network.proxy': { asks: network },
@@ -100,6 +94,7 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   'permissions.allow': { asks: 'these run without asking you' },
   'autoMode.environment': { asks: 'the safety check of Auto mode believes it' },
   'autoMode.allow': { asks: 'the safety check of Auto mode lets these through' },
+  'autoMode.learn': more('autoMode.learn', [false, true], 'the safety check of Auto mode goes by what you allowed before'),
   'autoMode.model': { asks: 'this model is the safety check of Auto mode, and reads your conversation' },
   'sandbox.enabled': { asks: sandboxed },
   'sandbox.loopback': { asks: sandboxed },
@@ -124,6 +119,13 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   // ---------- What it may cost ----------
   maxTurns: above('maxTurns', 40),
   goalMaxChecks: above('goalMaxChecks', 25),
+  autoTitles: more('autoTitles', [false, true]),
+  thinking: more('thinking', ['off', 'auto']),
+  toolSet: more('toolSet', ['essential', 'auto', 'all']),
+  autoCompact: more('autoCompact', [true, false]),
+  compactThreshold: above('compactThreshold', 0.8),
+  pruneToolResults: more('pruneToolResults', [true, false]),
+  'portkey.contextWindow': above('portkey.contextWindow', 128_000),
   compactBeforePriceStep: isNot('long requests cost you more', true),
   'limits.usd': above('limits.usd'),
   'limits.tokens': above('limits.tokens'),
