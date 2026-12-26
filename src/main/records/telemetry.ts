@@ -58,6 +58,8 @@ export class TelemetryOut {
   private timer: NodeJS.Timeout | null = null;
   private sending: Promise<void> | null = null;
   private told = '';
+  /** Given up at quit, what is on its way too */
+  private ending = new AbortController();
 
   constructor(
     private readonly to: () => AppConfig['telemetry'],
@@ -93,16 +95,16 @@ export class TelemetryOut {
   }
 
   /** Sends what waits; one at a time */
-  send(ms = POST_MS): Promise<void> {
+  send(): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
-    return (this.sending ??= this.post(ms).finally(() => {
+    return (this.sending ??= this.post().finally(() => {
       this.sending = null;
       if ((this.spans.length || this.changed) && !this.timer) this.timer = this.later(this.told ? AGAIN_MS : this.soonMs);
     }));
   }
 
-  private async post(ms: number): Promise<void> {
+  private async post(): Promise<void> {
     const to = this.to();
     if (!to?.endpoint) {
       this.spans = [];
@@ -114,15 +116,17 @@ export class TelemetryOut {
     const spans = this.spans.splice(0, AT_ONCE);
     const sums = this.changed;
     this.changed = false;
+    const { signal } = this.ending;
     const [a, b] = await Promise.all([
-      spans.length ? postTelemetry(to, 'traces', { resourceSpans: [{ resource, scopeSpans: [{ scope, spans }] }] }, ms) : null,
-      sums ? postTelemetry(to, 'metrics', { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics: this.metrics() }] }] }, ms) : null,
+      spans.length ? postTelemetry(to, 'traces', { resourceSpans: [{ resource, scopeSpans: [{ scope, spans }] }] }, POST_MS, signal) : null,
+      sums ? postTelemetry(to, 'metrics', { resourceMetrics: [{ resource, scopeMetrics: [{ scope, metrics: this.metrics() }] }] }, POST_MS, signal) : null,
     ]);
     // (what the server does not take is not offered again; the counters go on from where they are)
     if (a?.again) this.spans.unshift(...spans);
     if (b?.again) this.changed = true;
-    const error = (a ?? b)?.error ?? '';
-    if (error && error !== this.told) console.warn(`[telemetry] ${error}`);
+    const error = signal.aborted ? `${new URL(to.endpoint).host} did not answer in time` : ((a ?? b)?.error ?? '');
+    // (at quit it is said with what is lost)
+    if (error && error !== this.told && !signal.aborted) console.warn(`[telemetry] ${error}`);
     this.told = error;
   }
 
@@ -134,11 +138,18 @@ export class TelemetryOut {
     });
   }
 
-  /** At quit: what waits is offered for a moment, unless the server was just away */
+  /** At quit: what waits and what is on its way have a moment, unless the server was just away. What is lost then is said. */
   async close(): Promise<void> {
+    const { signal } = this.ending;
+    const last = setTimeout(() => this.ending.abort(), LAST_MS);
     await this.sending;
-    while ((this.spans.length || this.changed) && !this.told) await this.send(LAST_MS);
+    while ((this.spans.length || this.changed) && !this.told && !signal.aborted) await this.send();
+    clearTimeout(last);
+    this.ending = new AbortController();
     if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    const left = [this.spans.length ? `${this.spans.length} span${this.spans.length === 1 ? '' : 's'}` : '', this.changed ? 'the last counts' : ''].filter(Boolean).join(' and ');
+    if (left && this.on()) console.warn(`[telemetry] Not sent: ${left}. ${this.told}`);
   }
 }
 

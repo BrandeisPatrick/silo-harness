@@ -2,6 +2,7 @@
 // the file is; the modes, models and features that are not allowed are grey with the reason; an approval card offers no
 // lasting yes; the Browser pane says why a page is not opened; and a file that cannot be used stops every run and says so.
 // Run: npm run build && node test/live/managed.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -258,6 +259,24 @@ const root = path.join(__dirname, '..', '..');
     org.write({ plugins: { required: [{ source: made('acme-setup') }, { source: late }], failClosed: true }, maxTurns: 30 });
     await app.waitFor(`document.querySelector('#conn-banner').hidden`, 10_000, 'the banner to go');
     check('… until it is there', true);
+
+    // One it takes only as it was signed, with a file that was changed since
+    const signed = made('acme-signed');
+    execFileSync(process.execPath, [path.join(root, 'bin', 'silo.js'), 'plugin', 'sign', signed, '--key-file', path.join(app.profile, 'acme.pem'), '--new-key'], { env: { ...process.env, HOME: app.profile } });
+    const { key } = JSON.parse(fs.readFileSync(path.join(signed, '.silo-signature.json'), 'utf8'));
+    org.write({ plugins: { keys: { Acme: key }, required: [{ source: signed, signedBy: 'Acme' }] }, policy: { use: { plugin: { allow: [{ signedBy: 'Acme' }] } } } });
+    await page('plugins');
+    await app.waitFor(`!!document.querySelector('#sp-row-plugin-acme-signed .sp-lock')`, 10_000, 'the signed one');
+    await close();
+    fs.appendFileSync(path.join(app.profile, 'home-config', 'plugins', 'acme-signed', 'skills', 'house-style', 'SKILL.md'), 'Mine.\n');
+    // (a look at its files holds for a second)
+    await new Promise((r) => setTimeout(r, 1200));
+    await page('plugins');
+    const line = await app.evaluate(`(() => { const r = document.querySelector('#sp-row-plugin-acme-signed'); const l = r.querySelector(':scope > .sp-plug-unused'); if (!l) return r.innerText; const [a, b, name] = [l.getBoundingClientRect(), r.querySelector('.sp-row-text').getBoundingClientRect(), r.querySelector('.sp-row-desc').getBoundingClientRect()]; return { text: l.innerText, below: a.top >= b.bottom, left: Math.round(a.left - name.left) }; })()`);
+    check('one that is allowed only as it was signed: the row says that your change is not used, under its line', /only as it was signed, so what you changed in it is not used: skills\/house-style\/SKILL\.md/.test(line.text) && line.below && line.left === 0, line);
+    const not = await app.evaluate(`(() => { const r = document.querySelector('#sp-row-plugin-acme-late'); const d = r.querySelector('.sp-row-desc'); const s = r.querySelector('.switch'); return { text: d.innerText, cut: d.scrollWidth > d.clientWidth, on: s.checked, off: s.disabled }; })()`);
+    check('… and one it allows no more is off, with the whole reason', /that are not signed by Acme\.$/.test(not.text) && !not.cut && !not.on && not.off, not);
+    await app.screenshotThemes(path.join(shots, 'plugins-unused'));
   } catch (err) {
     check('went through', false, err.stack);
     await app.screenshot(path.join(shots, 'crash.png')).catch(() => {});

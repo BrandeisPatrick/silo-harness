@@ -26,6 +26,7 @@ const page = docs('enterprise.md');
   check('docs/managed-settings.schema.json is what the code gives (run npm run schema)', docs('managed-settings.schema.json') === JSON.stringify(schema, null, 2) + '\n');
   check('the settings a person has know no policy', !('policy' in JSON.parse(docs('settings.schema.json')).properties));
   check('the schema refuses a lock there is not, and an entry that is no text', validate(schema, { policy: { features: { voices: false } } }).length === 1 && validate(schema, { policy: { use: { web: { deny: [3] } } } }).length === 1);
+  check('… and takes a plugin by who signed it, there alone', validate(schema, { plugins: { keys: { Acme: 'a', Else: ['a', 'b'] }, required: [{ source: 'acme/tools', signedBy: 'Acme' }] }, policy: { use: { plugin: { allow: ['acme/*', { signedBy: 'Acme' }] } } } }).length === 0 && validate(schema, { policy: { use: { web: { allow: [{ signedBy: 'Acme' }] } } } }).length === 1 && validate(schema, { policy: { use: { plugin: { allow: [{ by: 'Acme' }] } } } }).length === 1);
 
   const locks = {};
   for (const name of ['open', 'standard', 'strict']) {

@@ -48,7 +48,7 @@ A model call that failed is not a span of its own; its run says `error`. Tokens 
 
 ## When
 
-Every five seconds while there is something to say, and once more when Silo ends. A server that does not answer is asked again after a minute; up to 2,000 spans wait for it, then the oldest go. The work never waits, but for a second and a half at the end. If Silo quits while the server is away, what waited is lost: it is a measure, not a record. The [audit log](records.md) is the record.
+Every five seconds while there is something to say, and once more when Silo ends. A server that does not answer is asked again after a minute; up to 2,000 spans wait for it, then the oldest go. The work never waits, but for a second and a half at the end. If Silo quits while the server is away, what waited is lost, and a line says so (of `silo run`, on its error output): it is a measure, not a record. The [audit log](records.md) is the record.
 
 Requests go [the way your network needs](configure.md#the-network), proxy and certificates included. With `network.offline` nothing goes to a public address, and a server on your own network still gets it. A redirect is not followed, so the headers reach no other server.
 

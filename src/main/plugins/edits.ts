@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
 import { tilde } from '../platform';
-import { digestOf, installedFilesPath, isPluginName, localFiles, localLayer, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
+import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, pluginData, PluginError, type PluginFiles, readInstalledFiles, versionDir, versionsDir } from '../workspace';
 import { plain } from './plain';
 import { textDiff } from './text-diff';
 
@@ -32,8 +32,6 @@ export interface Edits {
   link?: string;
 }
 
-/** What a run or an install puts there, not the user */
-const MADE = new Set(['node_modules', '__pycache__', '.venv']);
 const MAX_NAMED = 6;
 
 /**
@@ -43,7 +41,6 @@ const MAX_NAMED = 6;
 export async function read(root: string, known?: PluginFiles): Promise<{ files: PluginFiles; hash: string }> {
   const files: PluginFiles = {};
   const all = createHash('sha256');
-  const own = known && Object.keys(known);
   const walk = async (dir: string, rel: string): Promise<void> => {
     for (const name of (await fs.promises.readdir(dir)).sort()) {
       if (name === '.git' || name === '.DS_Store') continue;
@@ -51,7 +48,7 @@ export async function read(root: string, known?: PluginFiles): Promise<{ files: 
       const r = rel ? `${rel}/${name}` : name;
       const st = await fs.promises.lstat(at);
       if (st.isDirectory()) {
-        if (!own || !MADE.has(name) || own.some((f) => f.startsWith(`${r}/`))) await walk(at, r);
+        if (!known || !isMade(known, r)) await walk(at, r);
       } else if (st.isSymbolicLink()) {
         files[r] = `link ${await fs.promises.readlink(at)}`;
         all.update(files[r]);
@@ -70,7 +67,14 @@ export function forgetFiles(dir: string, name: string): void {
   fs.rmSync(installedFilesPath(dir, name), { force: true });
 }
 
-const madeAnew = (was: PluginFiles, f: string): boolean => !Object.hasOwn(was, f) && f.split('/').some((part) => MADE.has(part));
+/** All that is kept of a plugin goes under another name, where nothing else is (`Setup` and `setup` are one folder on a Mac) */
+export function renameFiles(dir: string, from: string, to: string): void {
+  const places = (name: string) => [path.join(dir, name), localLayer(dir, name), versionsDir(dir, name), installedFilesPath(dir, name), pluginData(name, dir)];
+  const id = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.ino;
+  const [old, next] = [places(from), places(to)];
+  if (id(next[0]) !== undefined && id(next[0]) !== id(old[0])) throw new PluginError(`${next[0]} is in the way.`);
+  for (const [i, at] of old.entries()) if (id(at) !== undefined && (id(next[i]) === undefined || id(next[i]) === id(at))) fs.renameSync(at, next[i]);
+}
 
 /** The files of the plugin's folder that are not as they were installed, or null when that cannot be told */
 export async function changedIn(dir: string, name: string, hash: string): Promise<string[] | null> {
@@ -111,12 +115,7 @@ export async function editsOf(dir: string, name: string, hash: string, next: str
 }
 
 /** Where a plugin's changed files go that are not kept over it: a folder that is not there yet */
-export function placeFor(dir: string, name: string, now: number): string {
-  const d = new Date(now);
-  const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-  const at = path.join(dir, `${name}.edits-${day}`);
-  for (let n = 1; ; n++) if (!fs.existsSync(n > 1 ? `${at}-${n}` : at)) return n > 1 ? `${at}-${n}` : at;
-}
+export const placeFor = (dir: string, name: string, now: number): string => freeName(path.join(dir, `${name}.edits-${dayOf(now)}`));
 
 /** Copies files, links as links. All of them, or it throws and leaves nothing new. */
 export async function copyFiles(root: string, files: string[], to: string): Promise<() => void> {

@@ -10,7 +10,7 @@ import { configDir, isRecord } from '../platform';
 import type { InstalledPlugin } from '../workspace';
 import { plain } from './plain';
 
-type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record?: Partial<Pick<InstalledPlugin['record'], 'options' | 'agreed' | 'hash'>> };
+type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record?: Partial<Pick<InstalledPlugin['record'], 'options' | 'agreed' | 'held' | 'hash'>> };
 
 const at = (cfg: object | null, path: string): unknown => {
   const i = path.indexOf('.');

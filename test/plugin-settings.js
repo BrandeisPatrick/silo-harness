@@ -125,7 +125,9 @@ const SECRET = 'tok-9f8e7d6c5b4a';
   commit('acme/deploy', { '.claude-plugin/plugin.json': { name: 'deploy', version: '1.1.0', userConfig: { ...next, region: { type: 'string', title: 'Region', description: '', default: 'eu' } } } });
   r = await svc.check('deploy');
   check('3: a newer version shows what is set', r.settings.find((s) => s.key === 'api_token').set === true && r.settings.find((s) => s.key === 'region').value === 'eu');
-  await svc.install(r.token);
+  // (its hook no longer gets the address, so it is started with something else than before: the secret needs a yes)
+  check('3: … and asks before a hook that is another now has the secret', /would go to the hook node .*\$\{user_config\.endpoint\}, which it does not now/.test(await fails(svc.install(r.token))));
+  await svc.install(r.token, {}, { agree: { deploy: ['userConfig.api_token'] } });
   check('3: … and keeps what still fits', same(readRecords().deploy.options, { api_token: SECRET, tone: undefined, region: undefined }) && svc.list()[0].settings.find((s) => s.key === 'tone').value === 'neutral', readRecords().deploy.options);
   write(path.join(tmp, 'deploy/.claude-plugin/plugin.json'), { name: 'deploy', userConfig });
   r = (await svc.fetch(path.join(tmp, 'deploy'))).review;

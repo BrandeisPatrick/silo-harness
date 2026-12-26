@@ -113,6 +113,7 @@ const attr = (span, key) => Object.values(span.attributes.find((a) => a.key === 
   let t0 = Date.now();
   await out.close();
   check('… and nobody waits for it at quit', Date.now() - t0 < 500);
+  check('… but what is lost is said', warned.length === 2 && /Not sent: 2000 spans\. .*answered 503/.test(warned[1]), warned);
   server.status = 200;
   const before = server.spans().length;
   await out.send();
@@ -136,7 +137,17 @@ const attr = (span, key) => Object.values(span.attributes.find((a) => a.key === 
   quits.span({ trace: 'a'.repeat(32), name: 'x', from: 1, to: 2, attributes: {} });
   t0 = Date.now();
   await quits.close();
-  check('one that never answers holds a quit up for a moment only', Date.now() - t0 < 2500, Date.now() - t0);
+  check('one that never answers holds a quit up for a moment only', Date.now() - t0 < 1900, Date.now() - t0);
+  const lost = () => /Not sent: 1 span\. 127\.0\.0\.1:\d+ did not answer in time$/.test(warned.at(-1));
+  check('… and it says what is lost, once', lost() && warned.filter((w) => /in time|abort/.test(w)).length === 1, warned);
+  const going = new TelemetryOut(() => to, {}, 60_000);
+  going.span({ trace: 'a'.repeat(32), name: 'x', from: 1, to: 2, attributes: {} });
+  void going.send();
+  going.add('silo.runs', 1, {});
+  warned.length = 0;
+  t0 = Date.now();
+  await going.close();
+  check('one that has not answered what was sent before the end has the same moment, and no more', Date.now() - t0 < 1900 && /Not sent: 1 span and the last counts\./.test(warned.join()), [Date.now() - t0, warned]);
   deaf.closeAllConnections();
   deaf.close();
   console.warn = warn;

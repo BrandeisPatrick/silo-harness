@@ -53,7 +53,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
                wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts; writing one: skill-edit.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), a file of the user's own to import (bring-in.ts) or to save (own-file.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
+               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), a file of the user's own to import (bring-in.ts) or to save (own-file.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the keys they are signed with (plugin-keys.ts), the user's own files over theirs (plugin-local.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts, a large one: copies.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
@@ -151,7 +151,7 @@ schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose sta
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
                who signed one (signature.ts), what is shown before installing (review.ts; sets.ts: what it sets beside what
-               holds; runs.ts: what its hooks and servers run, and where a secret goes), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
+               holds; runs.ts: what its hooks and servers run; sent.ts: who is handed a secret), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
                install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too, one
                process after the other: lock.ts), what that prints (terminal.ts), and for the one who makes a plugin a folder to
                start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, json-lines.ts);

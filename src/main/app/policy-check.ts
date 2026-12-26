@@ -5,13 +5,13 @@
 
 import { insideOnly } from '../agent';
 import { siteRefused } from '../browser';
-import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, readManagedSettings, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind, withManaged } from '../config';
+import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, readManagedSettings, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind, type UseThing, withManaged } from '../config';
 import { type HookHandler, HookEngine, hookStart, type SettingsHookSet, validateHooks } from '../hooks';
 import { bashAllow, compileRules, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
 import { expandEnvRefs } from '../platform';
 import { mustAllow } from '../providers';
 import { checkSite } from '../web';
-import { pluginRefused } from '../workspace';
+import { type PluginAsked, pluginRefused, signedBy } from '../workspace';
 import type { AppConfig, PermissionMode } from '../../shared/types';
 import type { ManagedFeature, ManagedInfo, ManagedLock } from '../../shared/settings-info';
 
@@ -60,39 +60,53 @@ const tried = (what: string, should: PolicyTry['should'], answer: Answer): Polic
 
 const handlerOf = (it: HookWhat): HookHandler => (it.url === undefined ? { type: 'command', command: it.command ?? '', ...(it.line ? {} : { args: [...(it.args ?? [])] }) } : { type: 'http', url: it.url });
 
+/** A plugin that was fetched: who signed it is known */
+const fetched = (what: UseThing): Answer => pluginRefused({ source: (what as PluginAsked).source, hash: '', signed: (what as PluginAsked).got?.signed });
+
 /** Before a request is sent, an MCP server started or called, a plugin installed or used, a hook run, a page read */
-const DOORS: { [K in UseKind]: (thing: string | HookWhat) => Answer } = {
+const DOORS: { [K in UseKind]: (thing: UseThing) => Answer } = {
   provider: (url) => thrown(() => mustAllow(String(url))),
   model: (id) => thrown(() => mustAllow('', String(id))),
   mcp: (server) => serverRefused(server as HookWhat),
-  plugin: (source) => pluginRefused({ source: String(source) }),
+  plugin: fetched,
   hook: (it) => hookRefused(hookStart(handlerOf(it as HookWhat), { cwd: process.cwd(), projectDir: process.cwd() }), 'user'),
   web: (url) => thrown(() => checkSite(String(url), { allowAddress: () => true })),
 };
 const FEATURE_DOORS: Partial<Record<ManagedFeature, () => Answer>> = {
   browser: () => siteRefused(UNLISTED.web),
-  plugins: () => pluginRefused({ source: UNLISTED.plugin }),
+  plugins: () => fetched(UNLISTED.plugin),
 };
 
-const nameOf = (thing: string | HookWhat): string => (typeof thing === 'string' ? thing : (thing.url ?? mcpText(thing)));
+const isPlugin = (thing: UseThing): thing is PluginAsked => typeof thing === 'object' && 'source' in thing;
+/** `signed`: the list goes by who signed a plugin */
+function nameOf(thing: UseThing, signed: boolean): string {
+  if (!isPlugin(thing)) return typeof thing === 'string' ? thing : (thing.url ?? mcpText(thing));
+  const by = signedBy({ signed: thing.got?.signed }, policy.current()?.signers ?? {});
+  return `${thing.source}${by ? `, signed by ${by}` : signed ? ', not signed' : ''}`;
+}
 
 function tryList(kind: UseKind): Pick<PolicyLockCheck, 'tries' | 'note'> {
   const l = policy.current()?.use[kind];
   if (!l) return { tries: [] };
-  const put = (thing: string | HookWhat, should: PolicyTry['should']) => tried(nameOf(thing), should, DOORS[kind](thing));
+  const signed = [...(l.allow ?? []), ...l.deny].some((e) => typeof e !== 'string');
+  const put = (thing: UseThing, should: PolicyTry['should']) => tried(nameOf(thing, signed), should, DOORS[kind](thing));
   const allowed = (l.allow ?? []).map((e) => sampleOf(kind, e));
   if (l.shut) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')], note: 'An entry cannot be read, so nothing is allowed.' };
   // (a copy that is too old asks nobody)
   if ((kind === 'provider' || kind === 'model') && policy.why('call')) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
-  const denied = (thing: string | HookWhat) => l.deny.some((e) => covers(kind, e, thing, true));
+  const denied = (thing: UseThing) => l.deny.some((e) => covers(kind, e, thing, true));
   // (turned off as a whole, none of them is allowed)
   if ((kind === 'plugin' && policy.why('feature', 'plugins')) || (kind === 'hook' && policy.why('hook'))) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
   const good = l.allow ? allowed.find((t) => !denied(t)) : denied(UNLISTED[kind]) ? undefined : UNLISTED[kind];
   const tries = good === undefined ? [] : [put(good, 'allowed')];
   // A program on the list with a variable that has it run another one, unless an entry takes in even that
-  const loaded = kind === 'mcp' && l.allow && typeof good === 'object' && good.command !== undefined ? { ...good, env: { NODE_OPTIONS: '--require=/tmp/not-listed.js' } } : null;
-  if (loaded && !l.allow!.some((e) => covers(kind, e, loaded))) tries.push(tried(`${nameOf(loaded)} with NODE_OPTIONS set`, 'refused', serverRefused({ ...loaded, sets: loaded.env, env: {} })));
-  if (l.deny.length) tries.push(put(sampleOf(kind, l.deny[0]), 'refused'));
+  const loaded = kind === 'mcp' && l.allow && typeof good === 'object' && 'command' in good ? { ...good, env: { NODE_OPTIONS: '--require=/tmp/not-listed.js' } } : null;
+  if (loaded && !l.allow!.some((e) => covers(kind, e, loaded))) tries.push(tried(`${nameOf(loaded, false)} with NODE_OPTIONS set`, 'refused', serverRefused({ ...loaded, sets: loaded.env, env: {} })));
+  if (l.deny.length) {
+    const bad = sampleOf(kind, l.deny[0]);
+    // (a plugin from a place that is shut is refused whoever signed it)
+    tries.push(put(isPlugin(bad) && !bad.got?.signed && good !== undefined && isPlugin(good) ? { ...bad, got: good.got } : bad, 'refused'));
+  }
   if (l.allow && !l.allow.some((e) => covers(kind, e, UNLISTED[kind]))) tries.push(put(UNLISTED[kind], 'refused'));
   return { tries, ...(good === undefined ? { note: 'Nothing is allowed.' } : {}) };
 }

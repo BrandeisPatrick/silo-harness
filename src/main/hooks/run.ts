@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import type { HookEvent } from '../../shared/hooks';
 import type { CommandHandler, HookHandler, HttpHandler } from './config';
-import { isRecord, netFetch, OPTION_REF, optionVar, reachMessage, scrub } from '../platform';
+import { commandLine, isRecord, netFetch, OPTION_REF, optionVar, reachMessage, scrub } from '../platform';
 import { portableArg, programOf } from './portable';
 
 /** Read of what a hook answers. It may give back a long result it was handed (agent/tool-run.ts HOOK_READS), each character as \u0000 */
@@ -49,7 +49,7 @@ export interface RunOptions {
  * What a handler comes to when it runs, with every setting of its plugin filled in. What may run is asked about this, and
  * this is what runs: there is no other way from one to the other (hookStart).
  */
-export type HookStart = { url: string } | { program: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; /** The line for the shell, when `program` is one */ line?: string };
+export type HookStart = { url: string; headers: Record<string, string> } | { program: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; /** The line for the shell, when `program` is one */ line?: string };
 
 function hookPath(from: NodeJS.ProcessEnv): string {
   const merged = (from.PATH ?? '').split(':').filter(Boolean);
@@ -69,25 +69,38 @@ const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
 /** Its settings, as a hook's process has them */
 const settingVars = (p: HookPlugin) => Object.fromEntries(Object.entries(p.settings ?? {}).map(([key, v]) => [optionVar(key), v]));
 
+/** $VAR and ${VAR} in an HTTP hook's header, and a plugin's ${user_config.key} */
+const HEADER_REF = new RegExp(`${OPTION_REF.source}|\\$\\{([A-Za-z_]\\w*)\\}|\\$([A-Za-z_]\\w*)`, 'g');
+
+/** The variables an HTTP hook sends: those its headers name and it may read */
+export const sentVars = (h: HttpHandler): string[] =>
+  [...new Set(Object.values(h.headers ?? {}).flatMap((v) => [...v.matchAll(HEADER_REF)].map((m) => m[2] ?? m[3])))].filter((name) => name && h.allowedEnvVars?.includes(name));
+
 /** The address, or the program to start with its arguments and where: a shell line, the exec form, or the open plugin format's. Throws for one that cannot run. */
 export function hookStart(h: HookHandler, o: Pick<RunOptions, 'cwd' | 'projectDir' | 'plugin' | 'env'>): HookStart {
-  if (h.type === 'http') return { url: h.url };
   const p = o.plugin;
   const from = o.env ?? process.env;
+  const setting = (all: string, key: string) => (p?.settings && Object.hasOwn(p.settings, key) ? p.settings[key] : all);
+  const option = (s: string) => s.replace(OPTION_REF, setting);
+  if (h.type === 'http') {
+    const [vars, allowed] = [{ ...from, ...(p ? settingVars(p) : {}) }, sentVars(h)];
+    const header = (v: string) => v.replace(HEADER_REF, (all, key: string | undefined, a: string | undefined, b: string | undefined) => (key !== undefined ? setting(all, key) : allowed.includes((a ?? b) as string) ? (vars[(a ?? b) as string] ?? '') : ''));
+    return { url: option(h.url), headers: Object.fromEntries(Object.entries(h.headers ?? {}).map(([k, v]) => [k, header(v)])) };
+  }
   const env = { ...from, PATH: hookPath(from), CLAUDE_PROJECT_DIR: o.projectDir, SILO_PROJECT_DIR: o.projectDir, ...(p ? { ...settingVars(p), CLAUDE_PLUGIN_ROOT: p.root, CLAUDE_PLUGIN_DATA: p.data, PLUGIN_ROOT: p.root, PLUGIN_DATA: p.data } : {}) };
   if (p?.portable) return { program: programOf(h.command, p.root) ?? h.command, args: (h.args ?? []).map((a) => portableArg(a, p)), cwd: p.root, env };
-  const fill = (s: string) => pluginPlaceholders(placeholders(s, o.projectDir), p).replace(OPTION_REF, (all, key: string) => p?.settings?.[key] ?? all);
+  const fill = (s: string) => option(pluginPlaceholders(placeholders(s, o.projectDir), p));
   if (h.args) return { program: expandHome(fill(h.command)), args: h.args.map(fill), cwd: o.cwd, env };
   // A shell would read a value again as code: it gets settings as variables alone
-  const option = p ? new RegExp(OPTION_REF.source).exec(h.command) : null;
-  if (option) throw new Error(`the plugin's hook has ${option[0]} in a shell line: it can use "args", or $CLAUDE_PLUGIN_OPTION_${option[1].toUpperCase()}`);
+  const named = p ? new RegExp(OPTION_REF.source).exec(h.command) : null;
+  if (named) throw new Error(`the plugin's hook has ${named[0]} in a shell line: it can use "args", or $CLAUDE_PLUGIN_OPTION_${named[1].toUpperCase()}`);
   // In a shell line the variables are set as well, so a folder whose name a shell would split is left to them
   const line = pluginPlaceholders(h.command, p, (dir) => SHELL_SAFE.test(dir));
   return { program: '/bin/sh', args: ['-c', line], cwd: o.cwd, env, line };
 }
 
 /** What it runs, as one line for a person: the plugin's settings filled in, a secret cut */
-export const startText = (at: HookStart): string => scrub('url' in at ? at.url : (at.line ?? [at.program, ...at.args].join(' ')));
+export const startText = (at: HookStart): string => scrub('url' in at ? at.url : (at.line ?? commandLine([at.program, ...at.args])));
 
 /** Runs a command handler: shell form through sh -c, exec form (args) directly. Never rejects. */
 export function runCommand(h: CommandHandler, input: string, o: RunOptions): Promise<RawResult> {
@@ -148,17 +161,11 @@ export function runCommand(h: CommandHandler, input: string, o: RunOptions): Pro
 
 /** POSTs the input; the status is the "exit code" (2xx is success), the body the stdout. Never rejects. */
 export async function runHttp(h: HttpHandler, input: string, o: RunOptions): Promise<RawResult> {
-  const { url } = hookStart(h, o) as Extract<HookStart, { url: string }>;
-  const no = o.refuses?.({ url });
+  const at = hookStart(h, o) as Extract<HookStart, { url: string }>;
+  const no = o.refuses?.(at);
   if (no) return { kind: 'error', message: no };
-  const allowed = new Set(h.allowedEnvVars ?? []);
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
-  for (const [k, v] of Object.entries(h.headers ?? {})) {
-    headers[k] = v.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (_m, a: string | undefined, b: string | undefined) => {
-      const name = (a ?? b) as string;
-      return allowed.has(name) ? ((o.env ?? process.env)[name] ?? '') : '';
-    });
-  }
+  const { url } = at;
+  const headers: Record<string, string> = { 'content-type': 'application/json', ...at.headers };
   const timeout = AbortSignal.timeout(o.timeoutMs);
   const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
   try {
