@@ -1,6 +1,6 @@
 // The space this window is in: its name and a dot in its colour at the start of the title bar, on every page, and beside
-// the title of Settings, which are the space's. A window
-// outside every space shows nothing. And File → New space…, which opens the dialog from here.
+// the title of Settings, which are the space's. A window outside every space shows nothing. And File → New space…, which
+// opens the dialog from here.
 
 import type { SpaceShown } from '../../shared/spaces';
 import { h } from '../dom.js';

@@ -223,7 +223,7 @@ A minimal look, with a choice in Settings:
 "commands": [{ "name": "words", "description": "Show the word count", "view": "main" }]
 ```
 
-`/words some text` opens the named view (if given) and delivers a `command` event `{ name, args }` to the mod's views.
+`/words some text` opens the named view (if given) and delivers a `command` event `{ name, args }` to the mod's views. The `/` menu lists it, and so does the command palette (`⌘K`).
 
 ### Settings
 
