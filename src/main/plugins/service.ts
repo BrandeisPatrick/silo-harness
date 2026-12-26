@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
-import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
@@ -18,7 +18,7 @@ import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
 import { newlySent, sentKey } from './sent';
-import { otherKey, signerOf } from './signature';
+import { markWithdrawn, otherKey, signerOf, withdrawnText, withdrawnWhy } from './signature';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 
 export interface PluginsOptions {
@@ -103,7 +103,7 @@ export class Plugins {
       return {
         ...facts,
         settings: facts.settings.map(left),
-        problems: [...facts.problems, ...wants(p)],
+        problems: [...facts.problems, ...wants(p), ...(p.record.signed?.withdrawn === undefined ? [] : [withdrawnText(p.record.signed.withdrawn)])],
         hash: p.record.hash,
         enabled: p.record.enabled,
         ...(p.refused ? { refused: p.refused } : {}),
@@ -385,6 +385,7 @@ export class Plugins {
       if (!r.before || !from || !fs.existsSync(from)) throw new PluginError(`There is no version of ${name} from before to go back to.`);
       const { version: _v, updatedAt: _u, agreed, options, secrets, ...record } = r.before;
       mustAllow(record);
+      if (record.signed?.withdrawn !== undefined) throw new PluginError(withdrawnWhy(name, record.signed.withdrawn));
       const dir = path.join(this.dir, `${FETCH_PREFIX}${randomBytes(8).toString('hex')}`);
       try {
         const copy = path.join(dir, 'copy');
@@ -535,7 +536,11 @@ export class Plugins {
   /** Writes one plugin's record, and leaves the others as they are now; null takes it out */
   private put(name: string, record: PluginRecord | null): void {
     const { [name]: _was, ...others } = readRecords(this.dir);
-    this.aside = writeRecords(record ? { ...others, [name]: record } : others, this.dir) ?? this.aside;
+    this.putAll(record ? { ...others, [name]: record } : others);
+  }
+
+  private putAll(records: PluginRecords): void {
+    this.aside = writeRecords(records, this.dir) ?? this.aside;
   }
 
   private must(token: string): Fetching {
@@ -573,6 +578,10 @@ export class Plugins {
       f.got = await fetchSource(src, path.join(dir, 'repo'));
       if (!this.open.has(token)) throw new PluginError('Cancelled.');
       f.market = readMarket(folderIn(f.got.root, f.got.src.path));
+      const { withdrawn } = f.market ?? {};
+      if (withdrawn && markWithdrawn(readRecords(this.dir), f.got.src.url, withdrawn)) {
+        await this.write(async () => this.putAll(markWithdrawn(readRecords(this.dir), f.got.src.url, withdrawn) ?? readRecords(this.dir)));
+      }
       return { token, f };
     } catch (err) {
       this.cancel(token);
@@ -680,6 +689,8 @@ export class Plugins {
     const name = pick?.name ?? pkg.name;
     if (name.toLowerCase() === LOCAL) throw new PluginError(`A plugin cannot be named "${LOCAL}": your own files over plugins are in the folder of that name.`);
     const { key, problem } = signerOf(copy, signable);
+    const back = key === undefined ? undefined : f.market?.withdrawn[key];
+    if (back !== undefined) throw new PluginError(withdrawnWhy(name, back));
     const adds = !!key && entryBrings(copy, pick?.entry);
     if (problem || adds) pkg.problems.push(problem ?? `${SIGNATURE}: its marketplace adds parts that are not in the signed files. The plugin counts as not signed`);
     const by = Object.entries(f.market?.keys ?? {}).find(([, k]) => k === key)?.[0];

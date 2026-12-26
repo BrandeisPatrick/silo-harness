@@ -26,7 +26,7 @@ export interface PluginRecord {
   /** The files' hash as installed */
   hash: string;
   /** The public key they were signed with (plugins/signature.ts), and the name its marketplace gives that key */
-  signed?: { key: string; by?: string };
+  signed?: { key: string; by?: string; /** Its marketplace called the key back: since when ("2026-12-01"; '' when it does not say) */ withdrawn?: string };
   installedAt: number;
   updatedAt: number;
   enabled: boolean;
@@ -189,7 +189,7 @@ function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
     ...str('commit'),
     ...(isRecord(r.entry) ? { entry: r.entry } : {}),
     hash: String(r.hash ?? ''),
-    ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}) } } : {}),
+    ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}), ...(typeof r.signed.withdrawn === 'string' ? { withdrawn: r.signed.withdrawn } : {}) } } : {}),
     updatedAt: Number(r.updatedAt) || 0,
     ...(isRecord(r.agreed) ? { agreed: Object.fromEntries(Object.entries(r.agreed).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((v) => typeof v === 'string'))) } : {}),
   };

@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isRecord, readJson, safeGit, tilde } from '../platform';
 import { policy } from '../config';
-import { PluginError, type PluginRecord, publicKey, signedBy } from '../workspace';
+import { PluginError, type PluginRecord, type PluginRecords, publicKey, signedBy } from '../workspace';
 import { copyPlugin, SIGNATURE } from './fetch';
 import { plain } from './plain';
 
@@ -63,6 +63,29 @@ export function otherKey(old: Pick<PluginRecord, 'signed'>, now: Pick<PluginReco
   const no = `${what} is not signed with the key of the version you have${old.signed.by ? ` (${plain(old.signed.by)})` : ''}, so it does not take its place.`;
   if (!required) return `${no} If its makers say that they have another key now, remove it and install it again.`;
   return `${no} Your organisation requires this plugin, so you cannot remove it. ${now.signed ? 'Whoever writes its managed settings names the new key there, under "plugins.keys".' : 'Its makers sign this version, or whoever writes the managed settings, "ref", names a signed one.'}`;
+}
+
+/** "called back on 2026-12-01", "called back" */
+const calledBack = (since: string): string => `called back${since ? ` on ${since}` : ''}`;
+
+/** Why a plugin signed with a key that its marketplace called back does not go in */
+export const withdrawnWhy = (name: string, since: string): string => `${name} is signed with a key that its marketplace ${calledBack(since)}, so it is not installed.`;
+
+/** … and what an installed one says */
+export const withdrawnText = (since: string): string => `The key that signed it was ${calledBack(since)}. Somebody else may have it: remove the plugin, and install it again once there is a version with another key.`;
+
+/** The records of a marketplace's plugins, held against the keys it calls back now; null when none of them changes */
+export function markWithdrawn(records: PluginRecords, market: string, withdrawn: Record<string, string>): PluginRecords | null {
+  let changed = false;
+  const mark = <R extends Pick<PluginRecord, 'signed'>>(r: R): R => {
+    const since = r.signed && withdrawn[r.signed.key];
+    if (!r.signed || since === r.signed.withdrawn) return r;
+    changed = true;
+    const { withdrawn: _was, ...signed } = r.signed;
+    return { ...r, signed: { ...signed, ...(since === undefined ? {} : { withdrawn: since }) } };
+  };
+  const next = Object.fromEntries(Object.entries(records).map(([name, r]) => [name, r.source === market && r.pick ? { ...mark(r), ...(r.before ? { before: mark(r.before) } : {}) } : r]));
+  return changed ? next : null;
 }
 
 /** Files in the folder that Git leaves out: they would be signed for, and nobody who installs it from there gets them */

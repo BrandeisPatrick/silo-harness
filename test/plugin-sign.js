@@ -60,7 +60,7 @@ const hook = (text) => ({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 
 
   // ---------- 2. Whose it is ----------
   commit(tools);
-  const svc = new Plugins({ dir: path.join(tmp, 'config/plugins') });
+  const svc = new Plugins({ dir: path.join(tmp, 'config/plugins'), trash: async (d) => fs.rmSync(d, { recursive: true, force: true }) });
   const look = async (link) => {
     const got = await svc.fetch(link);
     const review = got.review ?? (await svc.pick(got.catalog.token, 'tools'));
@@ -130,6 +130,37 @@ const hook = (text) => ({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 
     check(`5: ${what}: not signed, and it says why`, !r.signed && r.problems.some((p) => p.includes(FILE)), [r.signed, r.problems]);
     svc.cancel(r.token);
   }
+
+  // ---------- 6. A key that is lost ----------
+  const called = (withdrawn) => commit(market, { '.claude-plugin/marketplace.json': { name: 'acme', keys: { 'The tools team': pub }, withdrawn, plugins: [{ name: 'tools', source: { source: 'github', repo: 'acme/tools' } }, { name: 'other', source: './other' }] } });
+  const fails = (work) => work.then(() => '', (err) => err.message);
+  const tools1 = () => svc.list().find((p) => p.name === 'tools');
+  await svc.remove('tools');
+  await svc.install((await look('https://github.com/acme/market')).token);
+  called({ [pub]: '2999-01-01', nonsense: '2026-01-01' });
+  check('6: a date that is to come holds nobody up yet', !(await fails(svc.check('tools').then((x) => svc.cancel(x.token)))) && !tools1().problems.length);
+  called({ [pub]: '2026-12-01' });
+  await svc.fetch('https://github.com/acme/market').then((got) => svc.cancel(got.catalog.token));
+  check('6: once its marketplace is looked at, the installed one says so, and what to do', tools1().problems.some((p) => /^The key that signed it was called back on 2026-12-01\. .*install it again/.test(p)) && tools1().enabled, tools1().problems);
+  check('6: … in the terminal too', /Problem: The key that signed it was called back on 2026-12-01/.test(silo('list').out));
+  commit(tools, { 'h.js': '// theirs\n', '.claude-plugin/plugin.json': manifest('1.2.0') });
+  silo('sign', tools, '--key-file', key);
+  commit(tools);
+  const BACK = /tools is signed with a key that its marketplace called back on 2026-12-01, so it is not installed\./;
+  check('6: an update signed with it is refused', BACK.test(await fails(svc.check('tools'))) && tools1().version === '1.1.0');
+  s = silo('update', '--yes');
+  check('6: … by the command as well', s.code === 1 && BACK.test(s.err) && tools1().version === '1.1.0', s);
+  called({});
+  await svc.check('tools').then((x) => svc.install(x.token));
+  check('6: the list takes it back: so does the row', !tools1().problems.length && tools1().version === '1.2.0', tools1());
+  called({ [pub]: 'soon' });
+  check('6: a date that is none calls it back all the same', /called back, so it is not installed/.test(await fails(svc.check('tools'))) && /was called back\. /.test(tools1().problems.join()), tools1().problems);
+  check('6: … and nobody goes back to a version that has it', /signed with a key that its marketplace called back/.test(await fails(svc.rollback('tools'))) && tools1().version === '1.2.0');
+  await svc.remove('tools');
+  check('6: nor does it go in anew', /called back/.test(await fails(look('https://github.com/acme/market'))) && !tools1());
+  silo('sign', tools, '--key-file', other);
+  commit(tools);
+  check('6: with another key it does', !(await fails(look('https://github.com/acme/market').then((x) => svc.install(x.token)))) && !tools1().problems.length);
   fs.rmSync(tmp, { recursive: true, force: true });
   done();
 })().catch((err) => {

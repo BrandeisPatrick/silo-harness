@@ -166,9 +166,10 @@ This writes `.silo-signature.json` into the folder: your public key, and an Ed25
 
 - **Whose key it is** says the marketplace that lists the plugin, with the line the command prints: `"keys": { "The tools team": "MCowBQYDK2VwAyEA…" }` beside its `"plugins"`. The review then says "signed by The tools team". Without that it says that a key signed it which nobody here names, and of any other plugin "not signed".
 - **An update has to keep the key.** Once a signed version is installed, one without that signature is refused, `--yes` or not: whoever gets into the repository does not have the key. With a new key, remove the plugin and install it again.
+- **A key that is lost** is called back by the marketplace, in the same file: `"withdrawn": { "MCowBQYDK2VwAyEA…": "2026-12-01" }`, the key and since when. From that day on nothing signed with it is installed from there, as new or as an update, whatever date the files bear, and one that is installed says so once its marketplace was looked at again. It stays on: look at what it is, remove it, and install the version with your new key. Who installed the plugin straight from its repository hears nothing of this: tell them. An organisation takes the key out of [its own list](enterprise.md#plugins-we-signed).
 - **An organisation** can allow only what [its own keys](enterprise.md#plugins-we-signed) signed.
 - **What a marketplace adds** to a plugin in its own list is in no signature, so such a plugin counts as not signed.
-- **What it does not say:** that the plugin is harmless, or the newest. A lost key cannot be called back. Your own files over a plugin's are not in the signature: `silo plugin list` names those you changed in its folder, and where [your organisation](enterprise.md#plugins-we-signed) goes by the signature they are not used.
+- **What it does not say:** that the plugin is harmless, or the newest. Your own files over a plugin's are not in the signature: `silo plugin list` names those you changed in its folder, and where [your organisation](enterprise.md#plugins-we-signed) goes by the signature they are not used.
 
 ### The open format
 
