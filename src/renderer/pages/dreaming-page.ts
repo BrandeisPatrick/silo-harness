@@ -13,7 +13,7 @@ import { tilde } from '../home.js';
 import { openMenu, type MenuSection } from '../widgets/index.js';
 import { formatWhenAt } from '../settings/index.js';
 import { adoptDreaming, dreamingState, dreamStatus, onDreaming, proposalCard, refreshDreaming } from './dreaming.js';
-import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
+import { banner, choiceMenu, emptyPage, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
   MODE_LINES,
   MODE_WORDS,
@@ -337,14 +337,7 @@ export function createDreamingPage(d: DreamingPageDeps): DreamingPage {
     function emptyState(): HTMLElement {
       const runB = h('button', { type: 'button', class: 'btn primary', id: 'dream-empty-run' }, h('span', { html: icon('moon', 14) }), h('span', {}, 'Run a dream'));
       runB.addEventListener('click', () => void run());
-      return h(
-        'div',
-        { class: 'pg-empty', id: 'dreaming-empty' },
-        h('span', { class: 'pg-empty-icon', html: icon('moon', 20) }),
-        h('h2', { class: 'pg-empty-title' }, 'No dreams yet'),
-        h('p', { class: 'pg-empty-text' }, 'Dreams read recent sessions and suggest skills, mods and memory.'),
-        h('div', { class: 'pg-empty-actions' }, runB),
-      );
+      return emptyPage('dreaming-empty', 'moon', 'No dreams yet', 'Dreams read recent sessions and suggest skills, mods and memory.', runB);
     }
 
     function suggestions(): HTMLElement {

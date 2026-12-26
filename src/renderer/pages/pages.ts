@@ -266,6 +266,18 @@ export function banner(text: string | Node, opts: { icon?: Parameters<typeof ico
   return el;
 }
 
+/** What a list shows in place of rows: an icon, what is so, a sentence, and what to do about it */
+export function emptyPage(id: string, glyph: Parameters<typeof icon>[0], title: string, text: string, ...actions: HTMLElement[]): HTMLElement {
+  return h(
+    'div',
+    { class: 'pg-empty', id },
+    h('span', { class: 'pg-empty-icon', html: icon(glyph, 20) }),
+    h('h2', { class: 'pg-empty-title' }, title),
+    h('p', { class: 'pg-empty-text' }, text),
+    actions.length ? h('div', { class: 'pg-empty-actions' }, ...actions) : null,
+  );
+}
+
 /** Re-renders `root` with `fn`, keeping the focus on the element with the same data-focus key (or id). */
 export function keepFocus(root: HTMLElement, fn: () => void): void {
   const a = document.activeElement as HTMLElement | null;

@@ -20,7 +20,8 @@ where you change it.
 | Mods | Panels, looks and tools for the app ([mods.md](mods.md)) |
 | Window | Theme, wallpaper, chat bar and conversation |
 
-Under each value stands whose it is: **Built in**, **You**, **This project**, **Plugin** or **Organisation**.
+Under each value stands whose it is: **Built in**, **You**, **This project**, **Plugin** or **Organisation**. A part that
+your [organisation](enterprise.md) turned off says "Off", and one it narrows has a line with a lock that says how.
 
 ## This project
 
