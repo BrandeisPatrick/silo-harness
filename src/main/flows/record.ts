@@ -139,7 +139,7 @@ export interface FlowRecord {
 const PROVES = [
   'Silo Harness wrote this from the journal the run kept on the computer it ran on.',
   'A name here is that of the user account of that computer. That the person at the keyboard was its owner is not checked.',
-  'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. That a program took the variable away before is not noticed.',
+  'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. A program that takes the variable away is not noticed, nor is a script that an agent starts in a terminal the person opened on another machine or in a shell other than zsh, bash or sh.',
   'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
   'It does not cover what a command changed outside the project, or in folders of installed packages and of caches (node_modules, .venv, .cache and the like). What else it does not cover stands beside it.',

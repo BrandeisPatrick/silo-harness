@@ -11,6 +11,7 @@ import type { TerminalTabInfo } from '../../shared/types';
 import { programsOf } from '../permissions';
 import { machine, quoted } from '../machines';
 import { AGENT_SESSION, agentEnv, agentSession, onMachine, shownPath, spaceGitEnv, tilde } from '../platform';
+import { isPlainShell, markedLine, shellAtPrompt } from './terminal-mark';
 
 type IPty = import('node-pty').IPty;
 
@@ -61,6 +62,9 @@ interface Pending {
   quietTimer?: NodeJS.Timeout;
 }
 
+/** How an agent's command carries its session in a tab of the user's (terminal-mark.ts); its own tab has it already */
+type Mark = 'hook' | 'line' | 'has it';
+
 interface Tab {
   info: TerminalTabInfo;
   pty: IPty;
@@ -69,6 +73,8 @@ interface Tab {
   historyBytes: number;
   /** Seen an OSC 133 marker from this shell */
   integration: boolean;
+  /** A tab of the user's with zsh: the file that names the session of an agent's command about to be typed (terminal-mark.ts) */
+  typed?: string;
   /** Row where the running command's output starts (OSC 133;C) */
   outputStart: IMarker | undefined;
   /** A title the running program set (OSC 0/2) */
@@ -100,6 +106,9 @@ function loadPty(): typeof import('node-pty') {
   }
   return ptyModule;
 }
+
+/** Several lines as one command of the shell */
+const asOne = (command: string): string => `eval ${quoted(command)}`;
 
 function programName(command: string): string {
   const p = programsOf(command)[0] ?? command.trim().split(/\s+/)[0] ?? '';
@@ -133,9 +142,17 @@ const ZSHRC = `if [[ -f "\${SILO_HARNESS_USER_ZDOTDIR}/.zshrc" ]]; then
   ZDOTDIR="\${SILO_HARNESS_ZDOTDIR}"
 fi
 if [[ -o interactive && "\${SILO_HARNESS_TERMINAL:-\${OPEN_HARNESS_TERMINAL}}" == "1" ]]; then
-  typeset -g __oc_ran=0
+  typeset -g __oc_ran=0 __oc_prompted=0 __oc_typed=0
   __oc_preexec() {
     __oc_ran=1
+    # An agent's command, in a tab you opened: it carries the agent's session for this line alone
+    if [[ -s "\${SILO_HARNESS_TYPED:-}" ]]; then
+      if [[ -z "\${SILO_AGENT_SESSION:-}" ]]; then
+        export SILO_AGENT_SESSION="$(<"\$SILO_HARNESS_TYPED")"
+        __oc_typed=1
+      fi
+      : >| "\$SILO_HARNESS_TYPED"
+    fi
     printf '\\e]633;E;%s\\a\\e]133;C\\a' "$(print -rn -- "$1" | base64 | tr -d '\\n')"
   }
   __oc_precmd() {
@@ -144,6 +161,13 @@ if [[ -o interactive && "\${SILO_HARNESS_TERMINAL:-\${OPEN_HARNESS_TERMINAL}}" =
       printf '\\e]133;D;%s\\a' "$__oc_status"
       __oc_ran=0
     fi
+    if (( __oc_typed )); then
+      unset SILO_AGENT_SESSION
+      __oc_typed=0
+    fi
+    # (a line that was given up before it ran; what is typed before the first prompt is still to run)
+    if (( __oc_prompted )) && [[ -s "\${SILO_HARNESS_TYPED:-}" ]]; then : >| "\$SILO_HARNESS_TYPED"; fi
+    __oc_prompted=1
     printf '\\e]7;file://%s%s\\a' "\${HOST}" "\${PWD}"
     printf '\\e]133;A\\a'
   }
@@ -198,6 +222,8 @@ export class TerminalManager extends EventEmitter {
     const wanted = cols && rows ? { cols, rows } : (this.lastSize ?? { cols: 120, rows: 30 });
     const size = { cols: Math.max(2, Math.floor(wanted.cols) || 120), rows: Math.max(1, Math.floor(wanted.rows) || 30) };
     const there = onMachine(cwd);
+    const typed = !agent && !there && shell === 'zsh' ? path.join(this.ensureShim(), `typed-${process.pid}-${id}`) : undefined;
+    if (typed) env.SILO_HARNESS_TYPED = typed;
     // On another machine: ssh itself, in a terminal where it may ask what it has to (a password, a new machine's key)
     // (a commit made there carries the name of the space this window is in, and an agent's tab the agent's session, as here)
     const named = Object.entries({ ...spaceGitEnv(), ...(session ? agentEnv(session) : {}) }).map(([k, v]) => `export ${k}=${quoted(v)} && `).join('');
@@ -211,6 +237,7 @@ export class TerminalManager extends EventEmitter {
       history: [],
       historyBytes: 0,
       integration: false,
+      ...(typed ? { typed } : {}),
       outputStart: undefined,
       osTitle: '',
       lastOutputAt: 0,
@@ -262,6 +289,7 @@ export class TerminalManager extends EventEmitter {
     const tab = this.tabs.get(id);
     if (!tab) return;
     this.tabs.delete(id);
+    if (tab.typed) fs.rmSync(tab.typed, { force: true });
     this.settlePending(tab, { finished: tab.info.exitCode !== undefined, exitCode: tab.info.exitCode });
     this.settleLeft(tab, null);
     try {
@@ -301,15 +329,18 @@ export class TerminalManager extends EventEmitter {
 
   /**
    * Types the command into the tab and waits for it to finish (zsh integration) or for the timeout.
-   * Without integration the command counts as done once output has been quiet for a moment.
+   * Without integration the command counts as done once output has been quiet for a moment. `by`: the session of the agent whose
+   * command it is, which a tab of the user's does not have; with `only` the command is not typed where it cannot carry it.
    */
-  async run(id: string, command: string, timeoutMs = DEFAULT_TIMEOUT): Promise<RunResult> {
+  async run(id: string, command: string, timeoutMs = DEFAULT_TIMEOUT, by?: { session: string; only?: boolean }): Promise<RunResult> {
     const tab = this.must(id);
-    if (tab.info.exitCode !== undefined) throw new Error(`The shell in ${id} has exited; open a new tab (omit tab_id).`);
-    if (tab.pending) throw new Error(`${id} is already waiting on a command.`);
-    if (tab.info.running) throw new Error(`${id} is busy running "${tab.info.running}". Wait for it with terminal_read, interrupt it with terminal_stop, or use another tab.`);
+    this.mustBeFree(tab);
     await Promise.race([tab.ready, delay(4000)]);
     await this.settle(tab);
+    const mark = by && !tab.info.agent ? await this.markIn(tab) : 'has it';
+    this.mustBeFree(tab); // (the user types there too)
+    if (by?.only && !mark) throw new Error(`What is typed in ${id} now cannot be told from what the user types there.`);
+    const line = this.typedAs(tab, command.replace(/\r?\n$/, ''), mark, by?.session ?? '');
     const startedAt = Date.now();
     return new Promise<RunResult>((resolve) => {
       const pending: Pending = {
@@ -320,12 +351,38 @@ export class TerminalManager extends EventEmitter {
         timer: setTimeout(() => void this.finishRun(tab, 'timeout'), Math.max(500, timeoutMs)),
       };
       tab.pending = pending;
-      tab.pty.write(command.replace(/\r?\n$/, '') + '\r');
+      tab.pty.write(line + '\r');
       if (!tab.integration) this.armQuiet(tab);
     });
   }
 
+  /** Whether an agent's command typed there now would carry its session (terminal-mark.ts) */
+  async carries(id: string): Promise<boolean> {
+    const tab = this.must(id);
+    return tab.info.agent || (await this.markIn(tab)) !== null;
+  }
+
   // ---- internals ----
+
+  /** How an agent's command carries its session in a tab of the user's: by the startup file's hook, in the line, or not */
+  private async markIn(tab: Tab): Promise<Mark | null> {
+    if (tab.typed && tab.integration) return 'hook';
+    return isPlainShell(await shellAtPrompt(tab.pty.pid)) ? 'line' : null;
+  }
+
+  private typedAs(tab: Tab, command: string, mark: Mark | null, session: string): string {
+    if (mark === 'line') return markedLine(command, session);
+    if (mark !== 'hook') return command;
+    fs.writeFileSync(tab.typed!, session, { mode: 0o600 });
+    // (of several lines each would be a command of its own, and the session is for one)
+    return command.includes('\n') ? asOne(command) : command;
+  }
+
+  private mustBeFree({ info, pending }: Tab): void {
+    if (info.exitCode !== undefined) throw new Error(`The shell in ${info.id} has exited; open a new tab (omit tab_id).`);
+    if (pending) throw new Error(`${info.id} is already waiting on a command.`);
+    if (info.running) throw new Error(`${info.id} is busy running "${info.running}". Wait for it with terminal_read, interrupt it with terminal_stop, or use another tab.`);
+  }
 
   private must(id: string): Tab {
     const tab = this.tabs.get(id);
@@ -384,7 +441,9 @@ export class TerminalManager extends EventEmitter {
     screen.parser.registerOscHandler(633, (data) => {
       if (data.startsWith('E;')) {
         try {
-          info.running = Buffer.from(data.slice(2), 'base64').toString('utf8').trim() || '(command)';
+          const line = Buffer.from(data.slice(2), 'base64').toString('utf8').trim();
+          const agents = tab.pending?.command.trim();
+          info.running = (agents && line === asOne(agents) ? agents : line) || '(command)';
         } catch {
           info.running = '(command)';
         }
@@ -546,8 +605,11 @@ export class TerminalManager extends EventEmitter {
     const buf = tab.screen.buffer.active;
     let from: number;
     if (tab.outputStart && !tab.outputStart.isDisposed) from = tab.outputStart.line;
-    else if (p.promptRow && !p.promptRow.isDisposed) from = p.promptRow.line + 1; // skip the echoed command line
-    else from = 0;
+    else if (p.promptRow && !p.promptRow.isDisposed) {
+      // Skip the echoed command: each of its lines, over as many rows as it takes
+      from = p.promptRow.line;
+      for (let left = p.command.trimEnd().split('\n').length; left > 0; left--) for (from++; buf.getLine(from)?.isWrapped; ) from++;
+    } else from = 0;
     const cursorRow = buf.baseY + buf.cursorY;
     // When finished, the cursor sits on the row the next prompt will use; while running, include the cursor's row.
     const to = (finished && buf.cursorX === 0) || quiet ? cursorRow : cursorRow + 1;
