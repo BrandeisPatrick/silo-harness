@@ -105,7 +105,7 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : [])
 
 /** Settings whose value in a project's file goes with yours, not in its place */
 export function addsToYours(path: string): boolean {
-  return path === 'skillsOff' || path === 'agentsOff' || path === 'tools.off' || path === 'browser.sensitive' || path === 'systemPromptExtra' || path === 'prompt.append';
+  return path === 'skillsOff' || path === 'agentsOff' || path === 'flowsOff' || path === 'tools.off' || path === 'browser.sensitive' || path === 'systemPromptExtra' || path === 'prompt.append';
 }
 
 /** What a project's value comes to: what it adds to yours, where replacing yours would take a limit of yours away. */
@@ -113,6 +113,7 @@ export function projectValue(path: string, value: unknown, own: AppConfig): unkn
   switch (path) {
     case 'skillsOff':
     case 'agentsOff':
+    case 'flowsOff':
       return [...new Set([...list(own[path]), ...list(value)])];
     case 'tools.off':
       return [...new Set([...list(own.tools?.off), ...list(value)])];

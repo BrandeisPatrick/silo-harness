@@ -81,6 +81,7 @@ const SCALARS: Record<string, Check> = {
   goalMaxChecks: describe(intBetween(1, 1000), 'How many times the check of a goal (/goal) may send the agent back to work before the goal is paused until your next message. Default 25. A project file may lower it.'),
   skillsOff: describe(stringList, 'Skills turned off, by name, e.g. ["release"]: the agent is not offered them and /name does not run them. A project file adds to yours.'),
   agentsOff: describe(stringList, 'Custom agents turned off, by name, e.g. ["release"]: the agent is not told of them and they do not start. A project file adds to yours.'),
+  flowsOff: describe(stringList, 'Flows turned off, by name, e.g. ["release"]: they are not offered and do not start. A project file adds to yours.'),
   hooksOff: describe(stringList, 'Hooks turned off, by name, as Settings → Hooks writes them, e.g. ["PreToolUse(Bash) ./check.sh"]: the event, the matcher if there is one, and the command or URL. Your own settings.json only.'),
   agentModels: describe(stringMap, 'The model each custom agent runs on, by its name: "<provider>:<model>", or "inherit" for the model of the session that starts it. It wins over the model in the agent\'s file. Your own settings.json only.'),
   costCode: describe(costCode, 'A label the model calls are counted under in the usage totals (silo usage --csv), such as a customer or a cost centre: "ACME-12". A project file may set it.'),

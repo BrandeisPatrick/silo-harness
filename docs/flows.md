@@ -93,6 +93,20 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 
 `/flow` lists your flows and runs, `/flow stop` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you.
 
+## In Settings
+
+Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text. A mistake in it stands on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar.
+
+A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
+
+## In the sidebar
+
+A run is one row with the name of its flow: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu stops the run, or deletes the sessions of its steps.
+
+A run that waits, is stuck or paused has the amber dot, and so has the session that started it: both are on top of the list, under **Waiting for you**, unless one of them is on screen. The Flow tab of every other session of the project has the dot too, and lists the run first, so you can open and sign it from there.
+
+A step that did its work marks nothing unread. The run does, once, when it is over, unless it was in front of you.
+
 ## Limits
 
 A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.
@@ -154,6 +168,8 @@ silo run --flow weekly-report --record record.json
 ```
 
 One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+
+In the app a run that is done or stopped has **Export** at the top of the Flow tab, as Markdown or JSON.
 
 `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
 

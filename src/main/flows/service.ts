@@ -1,9 +1,10 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
+import { isSkillOff } from '../workspace';
 import { whatItRuns } from './describe';
 import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
@@ -40,8 +41,18 @@ export class Flows implements FlowsService {
     return this.app.store.get(sessionId)?.cwd || this.app.config().workingDirectory;
   }
 
-  files(cwd: string): FlowFile[] {
+  /** Every flow there is, those that are off included */
+  all(cwd: string): FlowFile[] {
     return loadFlows(this.app, cwd);
+  }
+
+  /** … without those that are off (AppConfig.flowsOff): what can start */
+  files(cwd: string): FlowFile[] {
+    return this.all(cwd).filter((f) => !this.off(cwd, f.info.name));
+  }
+
+  off(cwd: string, name: string): boolean {
+    return isSkillOff(name, this.app.configIn(cwd).flowsOff);
   }
 
   list(cwd: string): FlowInfo[] {
@@ -53,6 +64,7 @@ export class Flows implements FlowsService {
   }
 
   unknown(cwd: string, name: string): string {
+    if (this.off(cwd, name.trim())) return `The flow "${name.trim()}" is turned off (Settings → Flows).`;
     const names = this.list(cwd).map((f) => f.name);
     return `There is no flow "${name}" here.${didYouMean(name, names) || (names.length ? ` There are: ${names.join(', ')}.` : '')}`;
   }
@@ -124,6 +136,14 @@ export class Flows implements FlowsService {
 
   changed(id: string): FlowFileChange[] | null {
     return this.runs.changed(id);
+  }
+
+  /** Those that want the user, in the project of this session and started from another one. (A run in a copy of the project belongs to it.) */
+  waitingBeside(sessionId: string): FlowRunSummary[] {
+    const cwd = this.cwdOf(sessionId);
+    const own = new Set(this.runs.list(sessionId).map((r) => r.id));
+    const projectOf = (r: FlowRunSummary): string => (r.sessionId && this.app.store.get(r.sessionId) ? this.cwdOf(r.sessionId) : r.cwd);
+    return this.runs.list().filter((r) => (r.state === 'waiting' || r.state === 'stuck' || r.state === 'paused') && !own.has(r.id) && projectOf(r) === cwd);
   }
 
   sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {

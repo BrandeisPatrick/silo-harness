@@ -44,7 +44,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       if (!mayStart(info)) return says(`Not written: the file has mistakes.\n${problemLines(info).map((l) => `- ${l}`).join('\n')}\nPut them right and call flow_write again with the whole file.`);
       let place: ReturnType<typeof placeFor>;
       try {
-        place = placeFor(cwd, info.name, flows.files(cwd));
+        place = placeFor(cwd, info.name, flows.all(cwd));
       } catch (err) {
         return says(`Not written: ${why(err)}`);
       }

@@ -172,6 +172,7 @@ const js = (v) => JSON.stringify(v);
     await mock([audit], [at('looking')]);
     check('a run: three side by side at work, their arcs turning', (await app.count('#flow-pane .flow-mark.running')) === 2 && (await state()).turning && (await state()).ticking, await state());
     check('nothing lies over anything', (await drawnWell()).length === 0, await drawnWell());
+    check('… and no Export while it runs', (await press('Export')).startsWith('no button'));
     await shoot('5-looking');
     await push(at('refixing'));
     s = await state();
@@ -329,6 +330,24 @@ const js = (v) => JSON.stringify(v);
     await shoot('14-done');
     check('… and the dot is gone', await ev(`document.querySelector('#pane-tab-flow .busy-dot').hidden`));
 
+    // ---------- Its record as a file ----------
+    const menu = () => ev(`[...document.querySelectorAll('.popover .pop-title')].map((e) => e.innerText)`);
+    check('a run that is over has Export', (await press('Export')) === 'ok' && js(await menu()) === js(['Markdown', 'JSON']), await menu());
+    await app.screenshotThemes(path.join(shots, '14-export'), '#side-pane');
+    await app.key('Escape');
+    check('… Escape closes the menu, and the focus is on the button again', !(await menu()).length && (await ev('document.activeElement.innerText.trim()')) === 'Export');
+    await app.key('Enter');
+    await app.key('ArrowDown');
+    await app.key('ArrowDown');
+    await app.key('Enter');
+    await sleep(120);
+    check('… with the keyboard: the second is JSON, it says that it is saved, and the focus stays', js((await calls()).at(-1)) === js(['record', 'run-audit', 'json']) && (await text('.flow-words')) === 'Exported' && (await ev('document.activeElement.innerText.trim()')) === 'Export', [(await calls()).at(-1), await text('.flow-words')]);
+    await ev(`window.__oc_debug.flow.refuse('The disk is full.')`);
+    await press('Export');
+    await ev(`document.querySelector('.popover .pop-item').click()`);
+    await sleep(120);
+    check('… and why, when it was not', js((await calls()).at(-1)) === js(['record', 'run-audit', 'markdown']) && (await text('.flow-error')) === "Couldn't export it: The disk is full.", await text('.flow-error'));
+
     // ---------- Reduced motion ----------
     await app.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await push(at('refixing'));
@@ -355,6 +374,22 @@ const js = (v) => JSON.stringify(v);
     await sleep(80);
     check('back to all flows: this session\'s runs, then what it can start', /In this session[\s\S]*audit-and-fix[\s\S]*Waiting for you at Your turn[\s\S]*Start a flow/.test(await text('.flow-list')), await text('.flow-list'));
     await shoot('15-list-with-run');
+
+    // One of another session of the project waits: this session's tab says so, and the run is opened and signed from here
+    await mock([audit]);
+    const tabSays = () => ev(`(() => { const t = document.getElementById('pane-tab-flow'); return [!t.querySelector('.busy-dot').hidden, t.getAttribute('aria-label')].join(); })()`);
+    const other = (moment) => ({ ...at(moment), id: 'elsewhere', sessionId: 'another' });
+    await push(other('looking'));
+    check('a run of another session that works: no word of it', (await tabSays()) === 'false,Flow' && !/another session/.test(await text('.flow-list')), [await tabSays(), await text('.flow-list')]);
+    await push(other('signing'));
+    await sleep(80);
+    check('… it waits: the dot, the name of the tab, and a row on top of the list', (await tabSays()) === 'true,Flow, one of another session waits for you' && /^Waiting for you in another session\s+audit-and-fix\s+Waiting for you at Your turn[\s\S]*Start a flow/.test(await text('.flow-list')), [await tabSays(), await text('.flow-list')]);
+    await shoot('15b-waits-in-another-session');
+    await ev(`document.querySelector('#flow-pane .flow-part-beside .flow-row').click()`);
+    await sleep(80);
+    check('… opened from here, it can be signed', (await state()).run === 'waiting' && (await shown('.flow-sign')) && (await press('Approve')) === 'ok', await text('.flow-sign'));
+    await sleep(150);
+    check('… which goes on in front of the user, and the dot is gone', (await state()).run === 'running' && (await tabSays()) === 'false,Flow', [await state(), await tabSays()]);
 
     await mock([audit], [{ ...at('done'), id: 'older', startedAt: now - 9e6 }, at('refixing')]);
     check('of two runs the newest is on screen', (await state()).view.id === 'run-audit', (await state()).view);

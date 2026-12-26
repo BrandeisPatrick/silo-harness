@@ -5,8 +5,10 @@
 import path from 'node:path';
 import type { App } from '../app';
 import { count, tally, whose } from '../parts';
+import { pickFile, readPicked } from './bring-in';
 import { instructionFiles, readInstructionFile, scopeOf, writeInstructionFile } from './instruction-files';
 import { loadInstructions, userInstructionsFile } from './instructions';
+import { openSkill, saveSkill } from './skill-edit';
 import { loadSkills, skillsOn } from './skills';
 
 export function setupWorkspace(app: App): void {
@@ -22,6 +24,26 @@ export function setupWorkspace(app: App): void {
     app.parts.changed();
     return list();
   });
+  // ---------- Settings → Skills: a skill's file ----------
+
+  /** The folder of the skill Import… read last. The window says that it goes along, never which folder it is. */
+  let brought: string | undefined;
+  const folderOf = (session?: string): string => (session && app.store.get(String(session))?.cwd) || here().workingDirectory;
+  app.rpc.handle('skills.open', (name, session) => openSkill(folderOf(session), app.appRoot, String(name)));
+  app.rpc.handle('skills.import', async () => {
+    const file = await pickFile(app, 'A skill’s folder, or its SKILL.md', true);
+    if (!file) return null;
+    const { raw, files, dir } = readPicked(file, true);
+    brought = dir;
+    return { raw, files };
+  });
+  app.rpc.handle('skills.save', async (raw, to, session) => {
+    const name = await saveSkill(folderOf(session), app.appRoot, String(raw ?? ''), to, brought);
+    if ('scope' in to && to.brought) brought = undefined;
+    app.parts.changed();
+    return name;
+  });
+
   app.parts.register({
     id: 'instructions',
     name: 'Instructions',

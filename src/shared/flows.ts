@@ -249,6 +249,8 @@ export interface FlowsRpc {
   'flows.list': (sessionId: string) => FlowInfo[];
   /** Runs a session started, and runs it works in as the session of a step, newest first; without an id, every run */
   'flows.runs': (sessionId?: string) => FlowRunSummary[];
+  /** Runs other sessions of the same project started that stand still until the user does something, newest first */
+  'flows.waiting': (sessionId: string) => FlowRunSummary[];
   'flows.run': (runId: string) => FlowRun | null;
   /**
    * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project or a plugin, so the

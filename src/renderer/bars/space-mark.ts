@@ -1,9 +1,17 @@
 // The space this window is in: its name and a dot in its colour at the start of the title bar, on every page. A window
 // outside every space shows nothing. And File → New space…, which opens the dialog from here.
 
+import type { SpaceShown } from '../../shared/spaces';
 import { h } from '../dom.js';
 import { onPush, rpc } from '../rpc.js';
 import { openSpaceDialog, type SpaceDialogDeps } from '../widgets/index.js';
+
+/** A space's dot and its name, for a line of text */
+export function spaceTag(space: SpaceShown): HTMLElement {
+  const el = h('span', { class: 'space-tag' }, h('span', { class: 'space-dot', 'aria-hidden': 'true' }), h('span', { class: 'space-name' }, space.name));
+  el.style.setProperty('--dot', space.hex);
+  return el;
+}
 
 export function setupSpaceMark(d: Pick<SpaceDialogDeps, 'cleanError' | 'hideBrowser' | 'afterClose'>): void {
   void rpc('spaces.list').then(

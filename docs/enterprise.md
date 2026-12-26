@@ -48,7 +48,7 @@ Only the ones you use. `silo doctor --reach` [calls each](configure.md#check-the
 Files in a `managed-settings.d` folder beside it count too (`managed-settings.d/20-hosts.json`), in the order of their names, a later one over an earlier one. So one team can keep the base and another add to it.
 
 - **It has the keys of [settings.json](configure.md#reference)**, and a `policy` block that only this file may have. For an editor: [managed-settings.schema.json](https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json).
-- **One value wins** over the person's and the project's. **What restricts is added** to theirs: `permissions` (`deny`, `ask`), `tools.off`, `skillsOff`, `agentsOff`, `hooksOff`, `browser.sensitive`, and `hooks`. Its rules and hooks hold under `disableAllHooks` too, and nobody switches one of its hooks off by name.
+- **One value wins** over the person's and the project's. **What restricts is added** to theirs: `permissions` (`deny`, `ask`), `tools.off`, `skillsOff`, `agentsOff`, `flowsOff`, `hooksOff`, `browser.sensitive`, and `hooks`. Its rules and hooks hold under `disableAllHooks` too, and nobody switches one of its hooks off by name.
 - **`prompt` goes over everybody's**, part by part: your words in place of [a part of the system prompt](configure.md#the-system-prompt), the fixed ones too, or a text at the end. A text in a file of its own stands beside this one (`"./permissions.md"`) and is read with the same care; anywhere else it is not used.
 - **`permissionMode` is where a session starts.** Which modes there are at all is `policy.allowedModes`.
 - **Root must own it, and root alone may write it**: the file, its folder and `managed-settings.d`. A link does not count.
@@ -120,7 +120,7 @@ An `allow` list for websites also closes `localhost`, the search service and the
 `source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. It needs no entry in `policy.use.plugin`.
 
 - **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.
-- **New versions** come with `silo plugin update` or the refresh button, or at the next start when you change `ref`. A tag or a commit keeps everybody on the version you looked at.
+- **New versions** come with `silo plugin update` or **Look for a newer one** on its row, or at the next start when you change `ref`. A tag or a commit keeps everybody on the version you looked at.
 - **One that cannot be had** is said once, and work goes on with what is there; the app tries again every five minutes. With `"failClosed": true` no run starts until all of them are in use.
 - **With `network.offline`** nothing is fetched by itself: name a folder your management tool fills.
 - **One that asks for a setting** it cannot do without is not installed by itself. The person adds it in Settings → Plugins, where they fill it in.

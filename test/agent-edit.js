@@ -109,6 +109,14 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   await rpc('agents.save', { ...from, name: 'newer-copy' }, { scope: 'project', like: 'newer' });
   check('4: a copy keeps what the form does not know', /effort: high\r\nskills: tidy\r\n/.test(read(path.join(project, '.claude/agents/newer-copy.md'))));
 
+  // Import…: the file is read for the form, and only a save writes it
+  const { readAgentText } = dist('workspace');
+  const brought = '---\n# From elsewhere\ndescription: Tests.\ntools: Read\ncolor: green\n---\nYou test.\n';
+  const got = readAgentText(brought, '/elsewhere/tester.md');
+  check("4: a file from elsewhere: the form's fields, its file's name where it has none, and what the form does not know", got.name === 'tester' && got.description === 'Tests.' && got.tools === 'Read' && same(got.also, ['color']) && got.raw === brought && !(await byName('tester')), got);
+  await rpc('agents.save', { ...got, description: 'Writes tests.' }, { scope: 'user', raw: got.raw });
+  check('4: … saved with all of it', read(path.join(mine, 'agents/tester.md')) === brought.replace('Tests.', 'Writes tests.').replace('color: green\n', 'color: green\nname: tester\n'), read(path.join(mine, 'agents/tester.md')));
+
   // ---------- 3. A model that is not there ----------
   await rpc('agents.save', draft({ name: 'sonneteer', model: 'sonnet', mode: 'bypass' }), { scope: 'project' });
   const missing = await rpc('agents.missingModels');

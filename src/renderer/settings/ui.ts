@@ -441,6 +441,8 @@ export function dropdown(btn: HTMLButtonElement, wrap: HTMLElement, items: () =>
       const b = h('button', { type: 'button', class: `sp-menu-item${it.danger ? ' danger' : ''}`, role: 'menuitem', html: `${icon(it.icon, 14)}<span>${escapeHtml(it.label)}</span>` });
       b.addEventListener('click', () => {
         close();
+        // (what it opens takes the focus; what does not leaves it where it was)
+        btn.focus();
         it.run();
       });
       menu.append(b);
@@ -456,7 +458,7 @@ export function dropdown(btn: HTMLButtonElement, wrap: HTMLElement, items: () =>
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
-      }
+      } else if (e.key === 'Tab') close();
     });
     wrap.append(menu);
     btn.setAttribute('aria-expanded', 'true');

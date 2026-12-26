@@ -46,3 +46,33 @@
 
 /* Copy and Rewind on hover, at the right end of the line rather than above it */
 .msg.user.session-msg > .msg-actions { top: -3px; right: 0; }
+
+/* The card of a sub-session over the chat bar of the session it works for (child-cards.ts): the card itself, under the
+   name of the session it comes from */
+.child-cards { margin: 0 17px 8px; }
+.child-cards .prompt-card { margin: 0; }
+.child-cards .approval.done { padding: 4px 0; }
+.child-card-head { display: flex; align-items: center; min-width: 0; padding: 0 4px 6px; font-size: var(--fs-act); line-height: var(--lh-act); color: var(--text-400); white-space: pre; }
+.child-card-icon { display: inline-flex; flex: none; margin-right: 8px; }
+.child-card-link {
+  flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 1px; border-radius: 3px;
+  font: inherit; color: var(--text-100); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 55%, transparent);
+}
+.child-card-link:hover { text-decoration-color: currentColor; }
+.child-card-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.child-card-more { flex: none; }
+
+/* A card about several things (approval-list.ts): one line for each between thin lines, which opens to its whole text */
+.approval-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border-subtle); }
+.approval-list > li { border-bottom: 1px solid var(--border-subtle); }
+.approval-list summary { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 6px 4px; border-radius: var(--r-control); font-size: var(--fs-ui); line-height: var(--lh-ui); list-style: none; cursor: pointer; }
+.approval-list summary::-webkit-details-marker { display: none; }
+.approval-list summary::before { content: '›'; flex: none; width: 8px; color: var(--text-400); transition: transform 0.1s; }
+.approval-list details[open] > summary::before { transform: rotate(90deg); }
+.approval-list summary:focus-visible { outline-offset: -2px; }
+.approval-item { flex: 0 1 auto; min-width: 0; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-100); }
+.approval-item-about { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-400); }
+.approval-list details[open] .approval-item { max-width: none; }
+.approval-list details[open] .approval-item-about { display: none; }
+.approval-list pre.args { margin: 0 4px 10px 22px; padding: 0; background: none; border: none; color: var(--text-200); }

@@ -6,7 +6,7 @@ export type { McpApi, McpCallNames, McpOAuthConfig, McpScope, McpServerConfig, M
 export type { AgentInfo, ArtifactInfo, ArtifactKind, ArtifactsApi, ChangeDiff, ChangeEntry, ChangePart, ChangesApi, CommandInfo, CommandResult, FileHit, FilesApi, InstructionsApi, SkillInfo, SkillsApi, TerminalApi, TerminalTabInfo, TrackedLines, TrackedPart } from './workspace';
 export type { CompactionInfo, ContextInfo, ErrorHelp, FilesBack, ImageAttachment, MessageOrigin, PlanApi, PlanInfo, QuestionAnswer, QueuedMessage, RewindResult, SessionGoal, SendResult, SessionAgent, SessionMeta, SessionModel, SessionNote, SessionOrigin, SessionsApi, SessionStatus, TaskItem, TranscriptItem, UserQuestion } from './session';
 export type { Draft } from './drafts';
-export type { AgentEvent, CheckVerdictWord, FailKindWord, LiveState, RetryInfo, RunEndReason } from './events';
+export type { AgentEvent, ApprovalItem, CheckVerdictWord, FailKindWord, LiveState, RetryInfo, RunEndReason } from './events';
 export type { AppConfig, ModelPurpose, PromptChanges, SubagentLimits } from './config';
 export type { RefusedAction, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from './run';
 export type { SiloHarnessApi } from './window-api';

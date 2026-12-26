@@ -1,6 +1,6 @@
 # MCP servers
 
-1. Settings → MCP servers → **Add server**.
+1. Settings → MCP servers → **New** → **New server…**. **Import…** takes the servers from another app's file (`.mcp.json`, `claude_desktop_config.json`, VS Code's `mcp.json`) into the same form.
 2. Paste the server's command line, its URL, or the JSON from its README; the line under it says what was understood.
 3. Check the suggested name and the scope (this Mac, or this project's `.mcp.json`); add environment variables for a command or headers for a URL.
 4. **Add**. A remote server that wants a sign-in shows **Sign in**; `/mcp` in a conversation lists every server and what it needs.
@@ -49,12 +49,12 @@ A project's `.mcp.json` servers stay off until you trust each one (**Trust** on 
 
 ## Statuses
 
-Each row has one action before its switch; the rest (Reconnect, Sign out, Show log, Copy config, Remove) is in its `…` menu.
+Each row has at most one action before its switch. A click on its name opens the rest: its command or address, Reconnect, Sign out, Show log, Copy config and Remove, and its tools.
 
 | Status | Shown as | Action | What happens |
 | --- | --- | --- | --- |
 | `connecting` | Connecting… | | |
-| `connected` | Connected | *n* tools | |
+| `connected` | Connected · *n* tools | | |
 | `reconnecting` | Reconnecting… | | A remote server's connection dropped. The app tries 5 times, waiting 1 s, 2 s, 4 s, 8 s, 16 s (doubling, at most 30 s). A tool call made meanwhile waits up to 60 s, then fails with one line. Then `error`, where it goes on trying while the server cannot be reached. |
 | `needs-auth` | Needs sign-in | Sign in | The server answered 401. Nothing more happens until you click Sign in. |
 | `authorizing` | Signing in… | Cancel | Sign-in is open in your browser. |

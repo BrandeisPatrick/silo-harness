@@ -4,6 +4,8 @@
 
 import type { SessionMeta, SessionStatus } from '../../shared/types';
 import type { SearchHit } from '../../shared/history';
+import type { FlowRunState } from '../../shared/flows';
+import type { SideMeta } from './run-rows';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -42,7 +44,7 @@ export function dayGroup(ts: number, now: number = Date.now()): string {
 }
 
 export interface TreeNode {
-  meta: SessionMeta;
+  meta: SideMeta;
   /** The session this one is nested under (null for a root) */
   parent: TreeNode | null;
   /** Oldest first */
@@ -50,7 +52,7 @@ export interface TreeNode {
   depth: number;
   /** Newest updatedAt in this session and everything nested under it */
   activity: number;
-  /** How many sessions are nested under this one, at any depth */
+  /** How many sessions are nested under this one, at any depth (a run's own row is none) */
   descendants: number;
 }
 
@@ -68,7 +70,7 @@ const byActivity = (a: TreeNode, b: TreeNode) => b.activity - a.activity || (a.m
  * the newest session of the loop becomes a root), so this always ends. Children are oldest first (rows do not jump when a
  * child gets busy); roots (families) newest activity first.
  */
-export function buildTree(metas: SessionMeta[]): TreeNode[] {
+export function buildTree(metas: SideMeta[]): TreeNode[] {
   const nodes = new Map<string, TreeNode>();
   for (const meta of metas) {
     if (!meta || typeof meta.id !== 'string' || nodes.has(meta.id)) continue;
@@ -95,7 +97,7 @@ export function buildTree(metas: SessionMeta[]): TreeNode[] {
     for (const c of n.children) {
       settle(c, depth + 1);
       n.activity = Math.max(n.activity, c.activity);
-      n.descendants += 1 + c.descendants;
+      n.descendants += (c.meta.run ? 0 : 1) + c.descendants;
     }
   };
   for (const r of roots) settle(r, 0);
@@ -111,7 +113,7 @@ export interface Group {
 export const WAITING_GROUP = 'Waiting for you';
 
 /** Families into day groups, Today first, then the days before, newest first, then Older. Empty groups are left out. A family with a session that `waits` is in a group of its own before them. */
-export function groupFamilies(roots: TreeNode[], now: number = Date.now(), waits: (m: SessionMeta) => boolean = () => false): Group[] {
+export function groupFamilies(roots: TreeNode[], now: number = Date.now(), waits: (m: SideMeta) => boolean = () => false): Group[] {
   const groups = new Map<string, Group>();
   const waiting = (n: TreeNode): boolean => waits(n.meta) || n.children.some(waiting);
   // Roots arrive newest activity first, so groups come out in order too; Older always goes last.
@@ -128,7 +130,7 @@ export function groupFamilies(roots: TreeNode[], now: number = Date.now(), waits
 /** What the row's right end shows when the row is not hovered (at most one). */
 export type Indicator =
   | { kind: 'running' }
-  /** `inside`: a session under this collapsed one waits */
+  /** `inside`: a session under this collapsed one waits, or a flow it started does */
   | { kind: 'attention'; reason: NonNullable<SessionStatus['attention']>; inside?: true }
   | { kind: 'unread' }
   /** … and its run ended in an error: what it said */
@@ -141,13 +143,15 @@ export type Indicator =
   | { kind: 'spawn'; agent?: string }
   /** A dream's session whose proposals (or plan) wait for the user: the attention dot */
   | { kind: 'dream'; waiting: boolean }
+  /** A run of a flow: its state in a word (null: not known), and the spinner or the dot that goes with it */
+  | { kind: 'run'; state: FlowRunState | null; mark?: 'running' | 'attention' | 'unread' }
   | null;
 
-/** What a row shows in front of its title: a scheduled run's lightning, a dream's moon (null: nothing). */
-export type Lead = 'schedule' | 'dream' | null;
+/** What a row shows in front of its title: a scheduled run's lightning, a dream's moon, a flow's steps (null: nothing). */
+export type Lead = 'schedule' | 'dream' | 'flow' | null;
 
-export function leadFor(meta: SessionMeta): Lead {
-  return meta.origin === 'schedule' ? 'schedule' : meta.origin === 'dream' ? 'dream' : null;
+export function leadFor(meta: SideMeta): Lead {
+  return meta.run ? 'flow' : meta.origin === 'schedule' ? 'schedule' : meta.origin === 'dream' ? 'dream' : null;
 }
 
 /**
@@ -156,11 +160,18 @@ export function leadFor(meta: SessionMeta): Lead {
  * what they are in front of the title (leadFor), so the right end stays for their state.
  */
 export function indicatorFor(
-  meta: SessionMeta,
+  meta: SideMeta,
   status: SessionStatus | undefined,
   opts: { current?: boolean; children?: number; collapsed?: boolean; inside?: Inside; nested?: boolean } = {},
 ): Indicator {
   const st = status ?? meta.status;
+  if (meta.run) {
+    // (a step's card waits for the user as the run's own signature does)
+    const { state } = meta.run;
+    if (st?.attention) return { kind: 'run', state, mark: 'attention' };
+    if (opts.inside?.waits) return { kind: 'run', state: 'waiting', mark: 'attention' };
+    return { kind: 'run', state, ...(st?.running ? { mark: 'running' as const } : st?.unread ? { mark: 'unread' as const } : {}) };
+  }
   if (meta.origin === 'dream' && (st?.attention || (meta.dream?.waiting && !st?.running))) return { kind: 'dream', waiting: true };
   if (st?.attention) return { kind: 'attention', reason: st.attention };
   if (opts.inside?.waits) return { kind: 'attention', reason: opts.inside.waits, inside: true };
@@ -178,7 +189,7 @@ export type Row =
   | { kind: 'group'; label: string; collapsed: boolean; sessions: number }
   | {
       kind: 'session';
-      meta: SessionMeta;
+      meta: SideMeta;
       group: string;
       depth: number;
       /** Indent level, capped at MAX_INDENT */
@@ -191,6 +202,8 @@ export type Row =
       rails: number[];
       children: number;
       descendants: number;
+      /** The sub-sessions right under it */
+      subs: string[];
       collapsed: boolean;
       indicator: Indicator;
       merged: boolean;
@@ -223,8 +236,9 @@ function insideOf(n: TreeNode, status: (id: string) => SessionStatus | undefined
   return out;
 }
 
-/** Whether a session waits for the user out of sight: the card of the one on screen is in front of them */
-export function waitsUnseen(m: SessionMeta, currentId: string, status?: SessionStatus): boolean {
+/** Whether a session (or a run) waits for the user out of sight: the card of the one on screen is in front of them */
+export function waitsUnseen(m: SideMeta, currentId: string, status?: SessionStatus): boolean {
+  if (m.run && (m.run.starter === currentId || m.run.steps.includes(currentId))) return false;
   return m.id !== currentId && Boolean((status ?? m.status)?.attention);
 }
 
@@ -239,7 +253,7 @@ export function listed(m: SessionMeta, currentId: string, status?: SessionStatus
 }
 
 /** The rows on screen, top to bottom: group labels and the sessions of expanded groups and parents. */
-export function visibleRows(metas: SessionMeta[], o: VisibleOptions): Row[] {
+export function visibleRows(metas: SideMeta[], o: VisibleOptions): Row[] {
   const now = o.now ?? Date.now();
   const status = o.status ?? (() => undefined);
   const currentId = o.currentId ?? '';
@@ -247,7 +261,7 @@ export function visibleRows(metas: SessionMeta[], o: VisibleOptions): Row[] {
   const shown = metas.filter((m) => !m || listed(m, currentId, status(m.id)));
   for (const g of groupFamilies(buildTree(shown), now, (m) => waitsUnseen(m, currentId, status(m.id)))) {
     const collapsed = o.groupCollapsed(g.label);
-    rows.push({ kind: 'group', label: g.label, collapsed, sessions: g.families.reduce((n, f) => n + 1 + f.descendants, 0) });
+    rows.push({ kind: 'group', label: g.label, collapsed, sessions: g.families.reduce((n, f) => n + (f.meta.run ? 0 : 1) + f.descendants, 0) });
     if (collapsed) continue;
     const visit = (n: TreeNode, last: boolean, rails: number[]) => {
       const isCollapsed = n.children.length > 0 && o.parentCollapsed(n.meta.id);
@@ -262,12 +276,14 @@ export function visibleRows(metas: SessionMeta[], o: VisibleOptions): Row[] {
         rails,
         children: n.children.length,
         descendants: n.descendants,
+        subs: n.children.filter((c) => c.meta.origin === 'spawn').map((c) => c.meta.id),
         collapsed: isCollapsed,
         indicator: indicatorFor(n.meta, status(n.meta.id), {
           current: n.meta.id === currentId,
-          children: n.descendants,
+          children: n.descendants || n.children.length,
           collapsed: isCollapsed,
-          inside: isCollapsed ? insideOf(n, status, currentId) : undefined,
+          // A flow has nobody else to say that it waits: the session that started it does, unfolded too
+          inside: isCollapsed || n.meta.run ? insideOf(n, status, currentId) : { waits: n.children.find((c) => c.meta.run && waitsUnseen(c.meta, currentId))?.meta.status?.attention },
           nested: n.depth > 0,
         }),
         merged: Boolean(n.meta.mergedInto),
@@ -284,7 +300,7 @@ export function visibleRows(metas: SessionMeta[], o: VisibleOptions): Row[] {
 }
 
 /** Every ancestor of a session, nearest first (for expanding the path to it). */
-export function ancestorsOf(metas: SessionMeta[], id: string): string[] {
+export function ancestorsOf(metas: SideMeta[], id: string): string[] {
   const out: string[] = [];
   const find = (nodes: TreeNode[]): TreeNode | null => {
     for (const n of nodes) {
@@ -300,7 +316,7 @@ export function ancestorsOf(metas: SessionMeta[], id: string): string[] {
 }
 
 /** The group a session's row sits in (its family's newest activity decides, or one of it that `waits`). */
-export function groupOf(metas: SessionMeta[], id: string, now: number = Date.now(), waits?: (m: SessionMeta) => boolean): string | null {
+export function groupOf(metas: SideMeta[], id: string, now: number = Date.now(), waits?: (m: SideMeta) => boolean): string | null {
   for (const g of groupFamilies(buildTree(metas), now, waits)) {
     const has = (n: TreeNode): boolean => n.meta.id === id || n.children.some(has);
     if (g.families.some(has)) return g.label;

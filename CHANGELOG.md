@@ -6,10 +6,13 @@
 
 - **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
 - **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).
+- **One pattern for what you add.** Agents, skills, flows, mods, servers and plugins are lists of the same kind: by whose they are, a line and a switch each, a click opens the editor, and New has Import and Open folder ([details](docs/customize.md#agents-skills-flows-mods-servers-plugins)).
+- **Skills and flows in Settings.** Write, change, copy and import them there; a flow can be turned off ([details](docs/flows.md#in-settings)).
+- **A plugin says what it waits for.** Its row names the settings that need your yes and the token that is empty ([details](docs/plugins.md#installing-one)).
 - **Write an agent in Settings.** New agent, Edit and Copy are one form, saved as the same Markdown file; Try it opens a session that runs as the agent. Explore, Plan and General come with the app ([details](docs/agents.md#settings--agents)).
 - **Flows.** Several agents work together after a file you can read and change: checks that send work back, limits, and a person who signs ([details](docs/flows.md)).
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
-- **The record of a flow.** `silo flow record` writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
+- **The record of a flow.** Export in the Flow tab, or `silo flow record`, writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
 - **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake. They run in a copy, where tools and commands that would change the project or reach somebody are switched off, and the result says which ([details](docs/cases.md)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
@@ -38,6 +41,8 @@
 - **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
 - **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
 - **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
+- **Agents at work in the sidebar.** A flow is one row with its state, and a sub-session's row says what it does, its time and cost, and then what came of it ([details](docs/reference.md#sessions)).
+- **Sub-sessions ask in one place.** Several starts in one reply are one card, and a card a sub-session waits for shows in the session above too ([details](docs/reference.md#sessions)).
 - **See agents work together.** The new Flow tab draws a session's sub-sessions and running flows live, step by step, and is where you sign ([details](docs/reference.md#flow-tab)).
 - **A spending limit.** Say what one request may cost, in dollars or tokens, its sub-sessions included, and the agent stops there and asks; `silo run` takes `--max-usd` and `--max-tokens` ([details](docs/reference.md#a-spending-limit)).
 - **Behind a company's proxy.** Silo takes your proxy, certificate authority and client certificate from macOS or a `network` block, and `offline` keeps it off the public internet ([details](docs/configure.md#the-network)).
@@ -58,7 +63,7 @@
 - **A hook can take things out of a tool's result.** `updatedToolOutput` of a `PostToolUse` hook stands for what the call returned: in the chat, for the model and in the saved conversation. With `failClosed` the result is withheld when the hook breaks. ([details](docs/hooks.md#changing-what-a-tool-returned))
 - **What each customer cost.** `silo space cost` prints the runs, tokens and dollars of every space for a month ([details](docs/spaces.md#what-a-customer-cost)).
 - **An audit log.** What the agent did and what allowed it, a rule, a person or the mode, in small local files that deleting a session leaves alone; `silo audit` prints them ([details](docs/records.md#the-audit-log)).
-- **What it all costs.** Settings → Usage adds up the last 7 and 30 days by project and model; `silo usage` exports them as CSV, with a label per project for invoices ([details](docs/records.md#usage)).
+- **What it all costs.** Settings → Usage adds up the last 7 and 30 days by project and model, for one customer in a space, and exports them as CSV, as `silo usage` does, with a label per project for invoices ([details](docs/records.md#usage)).
 - **Numbers for your own dashboard.** `telemetry` in your settings.json, or your organisation's file, sends runs, model calls and tool calls with their tokens, dollars and times to an OpenTelemetry server of yours: names and numbers, never a text; off unless set ([details](docs/telemetry.md)).
 - **Keep things as long as you want.** `retention` in your settings.json moves old sessions to the trash and removes old runs and days of the audit log; what runs or waits for you stays ([details](docs/records.md#how-long-things-are-kept)).
 - **Sub-sessions and custom agents in `silo run` and in your editor.** A script's run and an editor's thread start them as the app does, and wait for what they report; `silo run --agent <name>` runs as one of your agents ([details](docs/reference.md#silo-run)).

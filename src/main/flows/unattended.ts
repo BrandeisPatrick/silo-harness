@@ -96,7 +96,10 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
   } catch (err) {
     throw new FlowError(`${name} could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)}).`);
   }
-  return flowAt(app, cwd, file, raw);
+  const f = flowAt(app, cwd, file, raw);
+  // (one that is off is off by its name, however it is called)
+  if (flows.off(cwd, f.info.name)) throw new FlowError(flows.unknown(cwd, f.info.name));
+  return f;
 }
 
 /** Who runs this command, for the run's record: a command an agent typed says so */

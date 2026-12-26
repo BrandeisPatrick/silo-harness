@@ -1,12 +1,14 @@
 // Settings → Usage: what the model calls of the last 7 or 30 days came to, over all sessions, by project and by model
-// (main/records/usage.ts). To read, with nothing to set but the days.
+// (main/records/usage.ts), and the same days as a file for a spreadsheet. To read, with nothing to set but the days.
+// In a space the heading says whose they are: these calls are the space's alone.
 
 import type { UsageGroup, UsageSum, UsageTotals } from '../../shared/records';
+import { spaceTag } from '../bars/index.js';
 import { h } from '../dom.js';
 import { tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 import { usageCost, usageTokens } from './model.js';
-import { card, type CardEl, note, row, sectionTitle, segmented } from './ui.js';
+import { busy, button, card, type CardEl, note, row, sectionTitle, segmented } from './ui.js';
 
 /** A list shows this many; the rest are one row together */
 const MOST = 8;
@@ -20,7 +22,9 @@ function figures(id: string, title: string, sum: UsageSum, more = '', keywords =
 }
 
 export function usageSection(ctx: Ctx): Section {
-  const el = h('section', {}, sectionTitle('Usage'));
+  const title = sectionTitle('Usage');
+  const el = h('section', {}, title);
+  void ctx.call('spaces.list').then(({ here }) => here && title.append(' ', spaceTag(here)), () => undefined);
   let days = 7;
   const choices = [
     { value: 7, label: '7 days' },
@@ -55,9 +59,25 @@ export function usageSection(ctx: Ctx): Section {
     const [first, ...more] = t.unread ?? [];
     total.problem(first ? `${more.length ? `${more.length + 1} files` : first} cannot be read, so ${more.length ? 'their' : 'its'} calls are not in these numbers. To find ${more.length ? 'them' : 'it'}: ${command}` : null);
     total.setDesc(all.calls ? `${usageCost(all)} · ${calls(all.calls)} · ${usageTokens(all)}` : 'None yet.');
+    save.disabled = !all.calls;
     list(projects, 'project', t.byProject, (g) => tilde(g.project ?? ''));
     list(models, 'model', t.byModel, (g) => g.model ?? '');
     ctx.refreshSearch();
+  }
+
+  // ---------- The days on screen as a file ----------
+
+  const save = button('Export CSV', (b) => void busy(b, () => exportDays()));
+  const sheet = row({ id: 'usage-export', title: 'Export', desc: 'These days for a spreadsheet, a line for each day, project, model and purpose.', keywords: 'usage csv excel numbers invoice bill download' }, save);
+  total.el.after(sheet.el);
+
+  async function exportDays(): Promise<void> {
+    try {
+      if (await ctx.call('usage.export', days)) sheet.saved();
+      sheet.problem(null);
+    } catch (err) {
+      sheet.problem(`Couldn't export it: ${ctx.cleanError(err)}`);
+    }
   }
 
   async function read(): Promise<'ok' | 'absent'> {

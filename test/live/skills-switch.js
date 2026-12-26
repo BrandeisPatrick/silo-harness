@@ -50,7 +50,7 @@ const { check, done } = checker();
 
     await app.openSettings('skills');
     await app.waitFor(row, 5000, 'the skill row');
-    check('Settings: every skill has a switch, on', await app.evaluate(`(() => { const rows = [...document.querySelectorAll('.sp-skill')]; return rows.length >= 7 && rows.every((r) => r.querySelector('input.switch')?.checked); })()`));
+    check('Settings: every skill has a switch, on', await app.evaluate(`(() => { const rows = [...document.querySelectorAll('#sp-sec-skills .sp-part')]; return rows.length >= 7 && rows.every((r) => r.querySelector('input.switch')?.checked); })()`));
     check('… named after its skill', (await app.evaluate(`document.getElementById(${input}.getAttribute('aria-labelledby'))?.textContent`)) === 'release-notes');
     await app.realClick(input);
     await app.waitFor(`oc.getConfig().then((c) => (c.skillsOff ?? []).length === 1)`, 5000, 'the save');
