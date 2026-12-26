@@ -9,7 +9,8 @@ const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About ${name}.\n${top}---\n${body}`;
 
 (async () => {
-  const t = (await flowApp('flows-app')).open();
+  const shown = []; // What the Finder was asked to show
+  const t = (await flowApp('flows-app')).open({ reveal: (file) => shown.push(file) });
   const { script, state, project, home } = t;
   const inProject = path.join(project, '.silo-harness', 'flows');
   const front = t.app.runtime.foregroundId();
@@ -120,17 +121,18 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   check('and stops the one named', /Stopped "sign" at "Sign"/.test((await slash(`stop ${(await last('sign')).id}`)).notice) && /Stopped/.test((await slash('stop')).notice) && /No flow is running/.test((await slash('stop')).notice));
 
   // ---------- The window ----------
-  t.reveal = [];
   const other = t.app.runtime.create({ cwd: project }).id;
   const r = await t.rpc('flows.start', other, 'mine', {});
   await t.until(r.runId, 'done');
   check('runs by session', same((await t.rpc('flows.runs', other)).map((x) => x.id), [r.runId]) && (await t.rpc('flows.runs')).length > 3);
   check('and a session of one of its steps names the run it works in', same((await t.rpc('flows.runs', t.run(r.runId).steps[0].sessions[0].id)).map((x) => x.id), [r.runId]) && (await t.rpc('flows.runs', 'nobody')).length === 0);
   check('nonsense from outside is an answer, not an error', (await t.rpc('flows.run', 'nope')) === null && !(await t.rpc('flows.stop', undefined)).ok && !(await t.rpc('flows.sign', r.runId)).ok && !(await t.rpc('flows.resume', r.runId, 'x')).ok && !(await t.rpc('flows.start', front, undefined)).ok);
-  check('flows.open makes a first flow that reads, and leaves one that is there', (await t.rpc('flows.open', front)).ok && (await list()).find((f) => f.name === 'first-flow').problems.length === 0);
+  const made = await t.rpc('flows.open', front);
+  check('New flow makes a first one that reads, and says which and where', same(made, { ok: true, made: { name: 'first-flow', file: '.silo-harness/flows/first-flow.md' } }) && (await list()).find((f) => f.name === 'first-flow').problems.length === 0, made);
   fs.appendFileSync(path.join(inProject, 'first-flow.md'), '\nMore.');
-  await t.rpc('flows.open', front);
-  check('it is not written over', fs.readFileSync(path.join(inProject, 'first-flow.md'), 'utf8').endsWith('More.') && !(await t.rpc('flows.open', front, 'nope')).ok);
+  const second = await t.rpc('flows.open', front);
+  check('the next has a name of its own, and nothing is written over', second.made?.name === 'first-flow-2' && (await list()).find((f) => f.name === 'first-flow-2')?.problems.length === 0 && fs.readFileSync(path.join(inProject, 'first-flow.md'), 'utf8').endsWith('More.'), second);
+  check('… the Finder shows a file only when one is asked for by name', shown.length === 0 && (await t.rpc('flows.open', front, 'first-flow')).ok && same(shown, [path.join(inProject, 'first-flow.md')]) && !(await t.rpc('flows.open', front, 'nope')).ok, shown);
 
   // ---------- At most so many events ----------
   {

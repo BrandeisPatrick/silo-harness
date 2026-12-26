@@ -231,8 +231,8 @@ export interface FlowsRpc {
    * and act outside this computer. JSON holds the same as Markdown (the default). No `file`: they closed the dialog.
    */
   'flows.record': (runId: string, format?: 'markdown' | 'json') => { ok: boolean; file?: string; error?: string };
-  /** Reveals the flow's file, or makes a first one in the project */
-  'flows.open': (sessionId: string, name?: string) => { ok: boolean; error?: string };
+  /** Reveals the flow's file; without a name it makes a new flow in the project, and says which and where (from the project's folder) */
+  'flows.open': (sessionId: string, name?: string) => { ok: boolean; error?: string; made?: { name: string; file: string } };
 }
 
 export interface FlowsEvents {

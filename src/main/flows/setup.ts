@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
+import { policy } from '../config';
 import { tally } from '../parts';
 import { onMachine } from '../platform';
 import { flowCommand } from './commands';
@@ -88,20 +89,26 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   app.rpc.handle('flows.sign', (runId, a) => runs.sign(id(runId), { step: id(a?.step), hash: id(a?.hash), approve: a?.approve === true, note: typeof a?.note === 'string' ? a.note : '', ...(Array.isArray(a?.entries) ? { entries: a.entries.filter((n) => Number.isInteger(n) && n >= 0) } : {}) }));
   app.rpc.handle('flows.open', (sessionId, name) => {
     const cwd = flows.cwdOf(id(sessionId));
-    let file = name === undefined ? undefined : flows.find(cwd, id(name))?.info.file;
-    if (name !== undefined && !file) return { ok: false, error: flows.unknown(cwd, id(name)) };
-    if (!file) {
-      if (onMachine(cwd)) return { ok: false, error: elsewhere() };
-      try {
-        file = placeFor(cwd, 'first-flow', []).file;
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        if (!fs.existsSync(file)) fs.writeFileSync(file, FIRST, { flag: 'wx' });
-      } catch (err) {
-        return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
-      }
+    if (name !== undefined) {
+      const file = flows.find(cwd, id(name))?.info.file;
+      if (!file) return { ok: false, error: flows.unknown(cwd, id(name)) };
+      opts.reveal?.(file);
+      return { ok: true };
     }
-    opts.reveal?.(file);
-    return { ok: true };
+    const off = policy.why('feature', 'flows');
+    if (off) return { ok: false, error: off };
+    if (onMachine(cwd)) return { ok: false, error: elsewhere() };
+    try {
+      let made = 'first-flow';
+      for (let n = 2; flows.find(cwd, made) || fs.existsSync(placeFor(cwd, made, []).file); n++) made = `first-flow-${n}`;
+      const { file } = placeFor(cwd, made, []);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, FIRST.replace('first-flow', made), { flag: 'wx' });
+      app.parts.changed();
+      return { ok: true, made: { name: made, file: path.relative(cwd, file) } };
+    } catch (err) {
+      return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
+    }
   });
 
   app.rpc.handle('flows.record', async (runId, as) => {
@@ -168,6 +175,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     group: 'What you can add',
     order: 2,
     opens: { tab: 'flow' },
+    held: { feature: 'flows' },
     now: (cwd) => tally(flows.list(cwd), 'flow'),
     project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), 'flow', '').text }),
   });

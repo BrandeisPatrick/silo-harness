@@ -90,7 +90,12 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       if (find(id)?.signoff?.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
       return change(id, { state: 'running', signoff: undefined, steps: find(id)!.steps.map((s) => (s.step === answer.step ? { ...s, state: answer.approve ? 'done' : 'refused', note: answer.approve ? 'signed by you' : answer.note, waits: undefined } : s)) });
     },
-    open: async (_session, name) => (calls.push(['open', name]), { ok: true }),
+    open: async (_session, name) => {
+      calls.push(['open', name]);
+      if (name) return { ok: true };
+      flows = [...flows, { name: 'first-flow', description: 'Writes, checks, and asks you.', file: '/tmp/.silo-harness/flows/first-flow.md', source: 'project', background: '', steps: [], limits: {}, copy: false, asks: [], problems: [] }];
+      return { ok: true, made: { name: 'first-flow', file: '.silo-harness/flows/first-flow.md' } };
+    },
     follow: (run, changed) => {
       onRun = run;
       onChanged = changed;
