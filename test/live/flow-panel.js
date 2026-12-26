@@ -466,7 +466,10 @@ const js = (v) => JSON.stringify(v);
     await shoot('15b-waits-in-another-session');
     await ev(`document.querySelector('#flow-pane .flow-part-beside .flow-row').click()`);
     await sleep(80);
-    check('… opened from here, it can be signed', (await state()).run === 'waiting' && (await shown('.flow-sign')) && (await press('Approve')) === 'ok', await text('.flow-sign'));
+    check('… opened from here, it can be signed', (await state()).run === 'waiting' && (await shown('.flow-sign')), await text('.flow-sign'));
+    // (a click that was meant for the run before is none)
+    await sleep(750);
+    await press('Approve');
     await sleep(150);
     check('… which goes on in front of the user, and the dot is gone', (await state()).run === 'running' && (await tabSays()) === 'false,Flow', [await state(), await tabSays()]);
 

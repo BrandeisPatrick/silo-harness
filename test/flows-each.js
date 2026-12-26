@@ -147,6 +147,9 @@ const claims = (n, from = 1042) => Array.from({ length: n }, (_, i) => ({ claim:
   const letter = (name, ...more) => command('--flow', 'letter', '--answer', `to=${name}`, '--mode', 'bypass', ...more);
   {
     const changed = t.pushes.filter((p) => p.channel === 'flows:changed').length;
+    const service = t.app.service('flows');
+    const heard = [];
+    service.onCommandRuns(() => heard.push(service.waiting().map((x) => x.id)));
     const r = await letter('Ann');
     const { run: id } = r;
     check('a command stops at the signature', r.code === 4 && !!id, r.err);
@@ -154,6 +157,7 @@ const claims = (n, from = 1042) => Array.from({ length: n }, (_, i) => ({ claim:
     await eventually(() => t.pushes.filter((p) => p.channel === 'flows:changed').length > changed);
     const one = await listed(id);
     check('the app lists it by itself, as a run of the command line', one?.command === true && one.state === 'waiting' && t.pushes.filter((p) => p.channel === 'flows:changed').length > changed, one);
+    check('the phone hears of it too, and what waits has it by then', heard.length >= 1 && heard.at(-1).includes(id), heard);
     const beside = await t.rpc('flows.waiting', front);
     check('it is among those of this project that wait', beside.some((x) => x.id === id));
     const run = await t.rpc('flows.run', id);

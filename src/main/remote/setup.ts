@@ -203,7 +203,9 @@ export function createRemote(app: App, opts: RemoteOptions = {}): RemoteControll
   // Every session's events feed the open streams.
   app.events.on((sessionId, ev) => server.stream.publish(sessionId, ev));
   // (flows are set up before the remote)
-  app.service<FlowsService>('flows')?.onState(() => server.stream.flowsChanged());
+  const flows = app.service<FlowsService>('flows');
+  flows?.onState(() => server.stream.flowsChanged());
+  flows?.onCommandRuns(() => server.stream.flowsChanged());
 
   return {
     status,

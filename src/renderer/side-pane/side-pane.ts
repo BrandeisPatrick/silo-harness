@@ -775,10 +775,10 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     visible: () => paneVisible,
     tab: () => paneTab,
     showPaneTab,
-    /** A run of a flow, in the Flow tab */
-    showRun: (id: string) => {
+    /** A run of a flow in the Flow tab, or several that were started at once */
+    showRun: (id: string, several?: boolean) => {
       showPaneTab('flow');
-      flowPane.showRun(id);
+      flowPane.showRun(id, several);
     },
     togglePane,
     hidePane,

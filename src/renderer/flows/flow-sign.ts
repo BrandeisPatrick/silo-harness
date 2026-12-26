@@ -35,6 +35,8 @@ export interface SignDeps {
 
 export function createSignForm({ answer, leaveOut, showDiff, end: endRun, changed: allChanged }: SignDeps) {
   let shown: FlowSignoff | null = null;
+  /** The run it is of: two runs may ask with the same hash, where nothing but their question tells them apart */
+  let run = '';
   let changedAt = 0;
   let busy = false;
   /** The state that was answered: until the run goes on, the form stays as it is, without its buttons' use */
@@ -98,7 +100,10 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
     error.hidden = true;
     sync();
     const { step, hash } = shown;
+    const of = run;
     const taken = await answer({ step, hash, approve: ok, ...(ok ? {} : { note: note.value.trim() }) });
+    // (they went on to another run meanwhile)
+    if (of !== run) return;
     if (taken) answered = hash;
     else busy = false;
     sync();
@@ -113,7 +118,9 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
     error.hidden = true;
     sync();
     const { step, hash } = shown;
+    const of = run;
     await leaveOut({ step, hash, files: names });
+    if (of !== run) return;
     // (what there is to sign now may be on the page already, or come in a moment)
     busy = false;
     sync();
@@ -240,18 +247,21 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
 
   return {
     el,
-    /** The state to sign; the same one again changes nothing (false) */
-    show(next: FlowSignoff): boolean {
+    /** The state to sign of the run `of`; the same one again changes nothing (false) */
+    show(next: FlowSignoff, of: string): boolean {
       drawOthers(next.others);
-      if (shown?.hash === next.hash && shown.step === next.step) return false;
+      const other = run !== of;
+      if (!other && shown?.hash === next.hash && shown.step === next.step) return false;
       // A new state of what is being read; not one that comes after an answer
-      const again = shown?.step === next.step && answered !== shown.hash;
+      const again = !other && shown?.step === next.step && answered !== shown.hash;
       // …and nothing but what they left out themselves is new in it
       const own = again && !next.since && outOf(shown).join('\0') !== outOf(next).join('\0');
       answered = '';
       busy = false;
       shown = next;
-      changedAt = again ? performance.now() : 0;
+      // (nor does a click that was meant for the run before sign this one)
+      changedAt = again || (other && run) ? performance.now() : 0;
+      run = of;
       const mayLeave = next.mayLeave ?? [];
       changed.hidden = (!again || own) && !mayLeave.length;
       changed.textContent = changed.hidden ? '' : `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.`;

@@ -113,6 +113,8 @@ export interface FlowsService {
   leaveOut(id: string, answer: { step: string; hash: string; files: string[]; via?: 'phone' }): Promise<{ ok: boolean; error?: string }>;
   /** A run stands otherwise than before: at work, waiting, paused, over … */
   onState(cb: (run: FlowRun) => void): () => void;
+  /** Runs of `silo run --flow` began to wait, or wait no longer: waiting() is another now */
+  onCommandRuns(cb: () => void): () => void;
   /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */
   onRest(cb: (run: FlowRun) => void): () => void;
   /** The runs that are not over, those that wait for a person among them, and the session each was started from */

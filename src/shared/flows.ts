@@ -327,7 +327,7 @@ export interface FlowsRpc {
    */
   'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
   /** The same for several at once: a run for each of these answers (1 to 200). `missed`: not all of them could be written down, and why */
-  'flows.startEach': (sessionId: string, name: string, each: Record<string, string>[], agreed?: string) => { ok: true; runs: string[]; missed?: string } | { ok: false; error: string; consent?: FlowConsent };
+  'flows.startEach': (sessionId: string, name: string, each: Record<string, string>[], agreed?: string) => { ok: true; runs: string[]; batch?: string; missed?: string } | { ok: false; error: string; consent?: FlowConsent };
   /** What is at work stops, and goes on where it was with flows.resume */
   'flows.pause': (runId: string) => { ok: boolean; error?: string };
   /** What the run was started with, to start the flow once more; null: it is not there any more */

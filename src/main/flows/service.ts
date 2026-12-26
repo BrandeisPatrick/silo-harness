@@ -201,6 +201,18 @@ export class Flows implements FlowsService {
     });
   }
 
+  private readonly commandNews = new Set<() => void>();
+
+  onCommandRuns(cb: () => void): () => void {
+    this.commandNews.add(cb);
+    return () => this.commandNews.delete(cb);
+  }
+
+  /** (setup.ts looks for them) */
+  commandRunsChanged(): void {
+    for (const cb of this.commandNews) cb();
+  }
+
   onRest(cb: (run: FlowRun) => void): () => void {
     return this.runs.onRest((r) => cb(r.run()));
   }

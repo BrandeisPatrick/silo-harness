@@ -19,7 +19,7 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   }
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   const M = await import(pathToFileURL(path.join(dir, 'flows/flow-model.js')).href);
-  const { runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
+  const { lineOfRun, manyOf, nextOf, runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
   fs.rmSync(dir, { recursive: true, force: true });
 
   // ---------- What a run is called ----------
@@ -32,6 +32,18 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
     check('two of one name say when they began, and no other does', /^claim · 0?2:05/.test(first) && /^claim · 0?4:05|16:05/.test(second) && other === 'report', [first, second, other]);
     const [old] = names(one('a', '1042', at(14, 24)), one('b', '1042'));
     check('… with the day, when that was not today', /^claim · 1042 · .*24.*:05/.test(old), old);
+  }
+
+  // ---------- Runs that were started at once ----------
+  {
+    const of = (...states) => states.map((state, i) => ({ id: `r${i + 1}`, name: 'claim', state }));
+    check('they are one line: how many, and how they stand', JSON.stringify(manyOf(of('waiting', 'stuck', 'paused', 'running', 'failed', 'done', 'done', 'stopped'))) === '{"name":"claim, 8 runs","state":"waiting","line":"3 wait for you, 1 at work, 1 failed, 2 done, 1 stopped"}', manyOf(of('waiting', 'stuck', 'paused', 'running', 'failed', 'done', 'done', 'stopped')));
+    check('… with the state that matters most', [['done', 'failed', 'running'], ['done', 'failed'], ['stopped', 'done'], ['stopped', 'stopped']].map((x) => manyOf(of(...x)).state).join() === 'running,failed,done,stopped' && manyOf(of('waiting', 'done')).line === '1 waits for you, 1 done');
+    const runs = of('waiting', 'done', 'waiting', 'stuck', 'done');
+    const next = (id) => JSON.stringify(nextOf(runs, id));
+    check('the next that waits is the one after this in the list, then from its top', next('r2') === '{"more":3,"next":"r3"}' && next('r4') === '{"more":2,"next":"r1"}' && next('r5') === '{"more":3,"next":"r1"}' && next() === '{"more":3,"next":"r1"}' && nextOf(of('waiting', 'done'), 'r1') === null, [next('r2'), next('r4'), next('r5'), next()]);
+    const line = lineOfRun({ ...auditRun('signing', { now: 1000, session: 's' }), batch: { id: 'b', nr: 2, of: 3 }, command: true });
+    check('a run as the lists have it keeps with whom it was started, and where', line.batch.nr === 2 && line.command === true && line.state === 'waiting' && !!line.at, line);
   }
 
   const NOW = 1_000_000_000;

@@ -53,7 +53,7 @@ export interface StartInput {
 /** `unheld`: its limit in dollars cannot hold, and why */
 export type Started = { ok: true; runId: string; notes: string[]; unheld?: string } | NotStarted;
 /** Several at once; `missed`: how many could not be written down, and why */
-export type StartedEach = { ok: true; runs: string[]; notes: string[]; unheld?: string; missed?: string } | NotStarted;
+export type StartedEach = { ok: true; runs: string[]; batch?: string; notes: string[]; unheld?: string; missed?: string } | NotStarted;
 type NotStarted = { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
 
 /** One of several that were started at once. `rest`: it does not go on by itself */
@@ -423,10 +423,10 @@ export class Runs {
         runs.push(id);
       } catch (err) {
         if (!i) return no(`The run could not be written down, so it did not start: ${message(err)}`);
-        return { ok: true, runs, notes: looked.notes, missed: `Only ${i} of ${each.length} runs could be written down, so the others did not start: ${message(err)}` };
+        return { ok: true, runs, batch, notes: looked.notes, missed: `Only ${i} of ${each.length} runs could be written down, so the others did not start: ${message(err)}` };
       }
     }
-    return { ok: true, runs, notes: looked.notes };
+    return { ok: true, runs, ...(runs.length > 1 ? { batch } : {}), notes: looked.notes };
   }
 
   private begin(id: string, { flow, raw, cwd, sessionId, limits, from, tell }: StartInput, mode: PermissionMode, answers: Record<string, string>, marked: Awaited<ReturnType<typeof markProject>> | undefined, batch?: FlowBatch): void {

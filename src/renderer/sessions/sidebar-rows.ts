@@ -124,7 +124,7 @@ export function sessionEl(r: Extract<Row, { kind: 'session' }>, { active, runnin
   for (const level of r.rails) lines += `<span class="tree-line rail" style="--level:${level}" aria-hidden="true"></span>`;
   if (r.depth > 0) lines += `<span class="tree-line elbow${r.last ? '' : ' more'}" style="--level:${r.indent}" aria-hidden="true"></span>`;
   const toggle = r.children
-    ? `<button type="button" class="tree-toggle" tabindex="-1" aria-label="${r.collapsed ? 'Expand' : 'Collapse'}" data-tip="${r.collapsed ? 'Show' : 'Hide'} ${r.descendants} session${r.descendants === 1 ? '' : 's'}">${icon('chevron-down', 12)}</button>`
+    ? `<button type="button" class="tree-toggle" tabindex="-1" aria-label="${r.collapsed ? 'Expand' : 'Collapse'}" data-tip="${r.collapsed ? 'Show' : 'Hide'} ${m.run?.many ? 'its runs' : `${r.descendants} session${r.descendants === 1 ? '' : 's'}`}">${icon('chevron-down', 12)}</button>`
     : '';
   el.innerHTML =
     lines +

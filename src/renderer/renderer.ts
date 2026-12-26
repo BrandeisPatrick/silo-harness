@@ -1533,6 +1533,7 @@ sidebarView = createSidebar({
   remove: deleteSession,
   removeAll: sessionsView.deleteSessions,
   showRun: pane.showRun,
+  shownRun: pane.flowPane.onScreen,
   rename: renameSession,
   refresh: refreshSessions,
   openSettings,

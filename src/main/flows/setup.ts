@@ -121,7 +121,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     const f = flows.find(cwd, id(name));
     if (!f) return { ok: false, error: flows.unknown(cwd, id(name)) };
     const r = await flows.startEach(f, { sessionId: session, cwd, ...(agreed ? { agreed: id(agreed) } : {}) }, Array.isArray(each) ? each : []);
-    return r.ok ? { ok: true, runs: r.runs, ...(r.missed ? { missed: r.missed } : {}) } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
+    return r.ok ? { ok: true, runs: r.runs, ...(r.batch ? { batch: r.batch } : {}), ...(r.missed ? { missed: r.missed } : {}) } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
   app.rpc.handle('flows.pause', (runId) => runs.pause(id(runId)));
   app.rpc.handle('flows.answers', (runId) => runs.begunWith(id(runId))?.answers ?? null);
@@ -239,8 +239,11 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   const look = setInterval(() => {
     // (a run of the command line began to wait, or somebody answered it there)
     const waiting = runs.commandStamp();
-    if (waiting !== commands) app.push('flows:changed', null);
-    commands = waiting;
+    if (waiting !== commands) {
+      commands = waiting;
+      app.push('flows:changed', null);
+      flows.commandRunsChanged();
+    }
     const now = stampOfFlows(here());
     if (now === stamp) return;
     stamp = now;

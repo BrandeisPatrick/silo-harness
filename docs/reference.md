@@ -380,7 +380,7 @@ Logs, check names and branch names can be written by anyone who can open a pull 
 
 ## Flow tab
 
-The Flow tab of the side pane (`⌘⇧F`) draws agents that work together, live: a card for each, a box around those that work side by side, and lines from one to the next. It joins the strip by itself, in the back, when a flow starts or a session starts its first sub-session. A dot on it means that something waits for you, here or in a flow another session of the project started; that one is on top of the list.
+The Flow tab of the side pane (`⌘⇧F`) draws agents that work together, live: a card for each, a box around those that work side by side, and lines from one to the next. It joins the strip by itself, in the back, when a flow starts or a session starts its first sub-session. A dot on it means that something waits for you, here or in a flow another session of the project started; that one is on top of the list. Runs that wait in [the command line](flows.md#without-the-window) stand there too, and can be answered.
 
 - **Sub-sessions.** Without a flow the tab shows this session on top and its sub-sessions below it, each with its state and how many tokens it holds. Click one to open it.
 - **A flow** is one Markdown file that says which agents work together, in which order, and where you sign. The tab lists the flows this session can start. Click one to see its steps before anything runs, what it asks you for, where it stops and asks, and what may act outside the folder. **New flow** makes one to change, opens it and says where its file is. A mistake in the file is named with its line, and **Start** waits until it is fixed. A flow that came with a project or a plugin first shows line by line what it runs, and starts when you agree.
