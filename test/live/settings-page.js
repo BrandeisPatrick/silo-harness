@@ -14,7 +14,7 @@ const { pathToFileURL } = require('node:url');
 const { launch, checker } = require('./rig.js');
 
 // Scheduled and Dreaming are pages of their own (test/live/pages.js); a search finds them under Pages
-const SECTIONS = ['general', 'model', 'instructions', 'tools', 'permissions', 'appearance', 'browser', 'remote', 'plugins', 'mods', 'mcp', 'skills', 'agents', 'hooks', 'usage', 'history', 'developer'];
+const SECTIONS = ['general', 'model', 'instructions', 'tools', 'permissions', 'appearance', 'browser', 'remote', 'plugins', 'mods', 'mcp', 'skills', 'agents', 'flows', 'hooks', 'usage', 'history', 'developer'];
 const now = Date.now();
 const MOCK = {
   info: {
@@ -77,7 +77,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.evaluate(`window.__oc_debug.settings.mock(${js(MOCK)})`);
     await app.evaluate(`window.__oc_debug.rules.mock({ cwd: ${js(project)}, programs: ['git', 'npm'], reasons: ['uses sudo'], edits: true, mcp: [] })`);
     // The first mod's details open, as a fresh launch's first look at Mods left them
-    const expandMod = () => app.evaluate(`(() => { const b = document.querySelector('#sp-sec-mods .sp-mod .sp-mod-expand'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); })()`);
+    const expandMod = () => app.evaluate(`(() => { const b = document.querySelector('#sp-sec-mods .sp-part .sp-open'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); })()`);
     for (const size of [{ width: 1440, height: 900 }, { width: 1000, height: 640 }]) {
       await app.cdp('Emulation.setDeviceMetricsOverride', { width: size.width, height: size.height, deviceScaleFactor: 2, mobile: false });
       for (const theme of ['light', 'dark']) {
@@ -104,7 +104,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
         await app.openSettings('mods');
         await expandMod();
         await app.settle();
-        const modRights = await app.evaluate(`[...document.querySelectorAll('.sp-section.current .sp-row .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right))`);
+        const modRights = await app.evaluate(`[...document.querySelectorAll('.sp-section.current .sp-card .sp-row .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right))`);
         check(`${size.width}/${theme}: mod switches align with the other controls`, new Set(modRights).size === 1, modRights);
         // The words of a setting are never cut. A line of a list may be: hovered, it shows the whole text (not a path)
         if (theme === 'light') {
@@ -147,7 +147,7 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await app.click('#settings-btn');
     check('the sidebar button opens it', await isOpen(app));
     const nav = await app.evaluate(`[...document.querySelectorAll('.sp-nav-item[data-section]')].filter((b) => !b.hidden).map((b) => b.dataset.section).join()`);
-    check('seventeen pages in order: General, Models, Instructions, Tools, Permissions, Appearance | Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents, Hooks | Usage, History, Developer', nav === SECTIONS.join(), nav);
+    check('eighteen pages in order: General, Models, Instructions, Tools, Permissions, Appearance | Browser, Remote control, Plugins, Mods, MCP servers, Skills, Agents, Flows, Hooks | Usage, History, Developer', nav === SECTIONS.join(), nav);
     await app.key('Escape');
     check('Esc closes it', !(await isOpen(app)));
     await app.key(',', { meta: true });
@@ -276,6 +276,8 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
       await until(app, stateIs(`s.query === ${js(q)}`));
       return app.evaluate(`({ rows: [...document.querySelectorAll('.sp-section.has-hit .sp-row.hit')].filter((r) => r.offsetParent).map((r) => r.dataset.row), empty: !document.querySelector('#settings-empty').hidden, dim: [...document.querySelectorAll('.sp-nav-item.dim')].length })`);
     };
+    const iconAt = await app.evaluate(`['.sp-search .icon', '.sp-nav-item .icon'].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().left))`);
+    check('the icon of the search field stands in line with those of the pages', iconAt[0] === iconAt[1], iconAt);
     let s = await searchFor('theme');
     check('search "theme" finds the colour scheme', s.rows.includes('theme'), s.rows);
     await app.screenshot(path.join(shots, 'search-theme.png'));
@@ -333,6 +335,8 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     // Connection opened for it). Real backend, the gateway in use.
     const landed = [];
     const old = { ...Object.fromEntries(Object.entries(LEGACY_SECTIONS).map(([k, v]) => [k, v.row ?? null])), ...ROW_MOVES };
+    // ("Add provider" opens its form, which stands where its row was)
+    const placeOf = (id) => (id === 'provider-add' ? '#provider-add-form' : `#sp-row-${id}`);
     for (const [target, rowId] of Object.entries(old)) {
       // Where the row is on the page (its section), before asking for it
       const want = rowId ? await app.evaluate(`document.querySelector('#sp-row-${rowId}')?.closest('.sp-section')?.dataset.section ?? null`) : LEGACY_SECTIONS[target].section;
@@ -340,18 +344,18 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
       // Advanced closed on every page, so the target has to open it
       await app.evaluate(`document.querySelectorAll('.sp-page-advanced.open > .sp-disclosure-row > .sp-disclosure, .sp-connection.open > .sp-disclosure-row > .sp-disclosure').forEach((d) => d.click())`);
       await app.evaluate(`window.__oc_debug.settings.open(${js(target)})`);
-      await until(app, stateIs(`s.open && ${rowId ? `s.revealed === ${js(rowId)} && Boolean(document.querySelector('#sp-row-${rowId}')?.offsetParent)` : `s.section === ${js(want)}`}`), 2000);
+      await until(app, stateIs(`s.open && ${rowId ? `s.revealed === ${js(rowId)} && Boolean(document.querySelector('${placeOf(rowId)}')?.offsetParent)` : `s.section === ${js(want)}`}`), 2000);
       const got = await st();
       // A target that is still an element of the page (the reload button's id) is used as it is
       const still = await app.evaluate(`(() => { const e = document.getElementById(${js(target)}); return e && e.closest('.sp-section') ? { section: e.closest('.sp-section').dataset.section, shown: Boolean(e.offsetParent) } : null; })()`);
-      const ok = still ? got.open && got.section === still.section && still.shown : got.open && got.section === want && (!rowId || (got.revealed === rowId && (await visible(rowId))));
+      const ok = still ? got.open && got.section === still.section && still.shown : got.open && got.section === want && (!rowId || (got.revealed === rowId && (await shown(placeOf(rowId)))));
       if (!ok) landed.push({ target, rowId, want, got: { section: got.section, revealed: got.revealed } });
       // An old id with the sp-row- prefix too
       if (rowId && ROW_MOVES[target]) {
         await app.evaluate(`window.__oc_debug.settings.open(${js(`sp-row-${target}`)})`);
-        await until(app, stateIs(`s.revealed === ${js(rowId)} && Boolean(document.querySelector('#sp-row-${rowId}')?.offsetParent)`), 2000);
+        await until(app, stateIs(`s.revealed === ${js(rowId)} && Boolean(document.querySelector('${placeOf(rowId)}')?.offsetParent)`), 2000);
         const g2 = await st();
-        if (g2.revealed !== rowId || !(await visible(rowId))) landed.push({ target: `sp-row-${target}`, rowId, got: g2.revealed });
+        if (g2.revealed !== rowId || !(await shown(placeOf(rowId)))) landed.push({ target: `sp-row-${target}`, rowId, got: g2.revealed });
       }
     }
     check(`every old page and row id (${Object.keys(old).length}) lands on its row, on screen`, landed.length === 0, landed);
@@ -370,14 +374,15 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     // MCP panel (debug mock): add, then remove a server
     await app.evaluate(`window.__oc_debug.mcp.mock([])`);
     await app.openSettings('mcp');
-    await app.click('#mcp-add-open');
+    await app.click('#mcp-new');
+    await app.evaluate(`[...document.querySelectorAll('#sp-sec-mcp .sp-menu-item')].find((b) => /^New server/.test(b.textContent)).click()`);
     await app.fill('#mcp-name', 'files');
     await app.fill('#mcp-spec', 'npx -y @modelcontextprotocol/server-filesystem /tmp');
     await app.click('#mcp-add-btn');
     await app.waitFor(`document.querySelectorAll('#mcp-list .mcp-row').length === 1`, 5000).catch(() => false);
     check('the MCP panel adds a server', (await app.count('#mcp-list .mcp-row')) === 1);
-    await app.click('#mcp-list .mcp-more');
-    await app.evaluate(`[...document.querySelectorAll('.popover.mcp-menu button')].find((b) => /Remove/.test(b.textContent)).click()`);
+    await app.click('#mcp-list .mcp-open');
+    await app.evaluate(`[...document.querySelectorAll('#mcp-list .mcp-actions button')].find((b) => /Remove/.test(b.textContent)).click()`);
     await app.waitFor(`document.querySelector('#confirm-dialog').open`, 3000).catch(() => false);
     if (await app.evaluate(`document.querySelector('#confirm-dialog').open`)) await app.click('#confirm-ok');
     await app.waitFor(`document.querySelectorAll('#mcp-list .mcp-row').length === 0`, 5000).catch(() => false);
@@ -397,10 +402,11 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
 
     // Mods (real backend). The built-in mods that restyle the app start off, so this follows one mod that is on.
     await app.openSettings('mods');
-    check('the bundled mods are listed, one line each', (await app.count('#sp-sec-mods .sp-mod')) >= 7);
+    check('the bundled mods are listed, one line each', (await app.count('#sp-sec-mods .sp-part')) >= 7);
     check('… but not a mod that is only looks (Hyperspace: its looks are on Appearance)', !(await app.exists('#sp-row-mod-hyperspace')));
-    const modKey = await app.evaluate(`document.querySelector('#sp-sec-mods .sp-mod input.switch:checked').dataset.focusKey.split('|')[0]`);
-    const modSwitch = `#sp-sec-mods .sp-mod input.switch[data-focus-key=${JSON.stringify(modKey + '|switch')}]`;
+    const modId = (await app.evaluate(`document.querySelector('#sp-sec-mods .sp-part input.switch:checked').closest('.sp-row').id`)).replace('sp-row-mod-', '');
+    const modKey = await app.evaluate(`window.oc.rpc('mods.list').then((l) => l.find((m) => m.scope === 'bundled' && m.id === ${js(modId)}).key)`);
+    const modSwitch = `#sp-row-mod-${modId} input.switch`;
     await app.evaluate(`document.querySelector(${js(modSwitch)}).click()`);
     await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.key === ${js(modKey)})?.state === 'off')`);
     let mods = await app.evaluate(`window.oc.rpc('mods.list')`);
@@ -430,8 +436,8 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.id === 'word-count')?.state === 'on')`);
     mods = await app.evaluate(`window.oc.rpc('mods.list')`);
     check('… and confirming turns it on', mods.find((m) => m.id === 'word-count')?.state === 'on');
-    await app.click('#sp-row-mod-word-count .sp-mod-expand');
-    await until(app, `document.querySelector('#sp-row-mod-word-count .sp-mod-expand').getAttribute('aria-expanded') === 'true'`);
+    await app.click('#sp-row-mod-word-count .sp-open');
+    await until(app, `document.querySelector('#sp-row-mod-word-count .sp-open').getAttribute('aria-expanded') === 'true'`);
     check('the row expands to where it lives, what it adds, permissions and settings', await app.evaluate(`(() => { const t = document.querySelector('#sp-row-mod-word-count').innerText; return /Where it lives/.test(t) && /Words: a panel in the right-hand rail/.test(t) && /Permissions/.test(t) && /Count/.test(t) && /Remove/.test(t); })()`));
     await app.evaluate(`(() => { const s = document.querySelector('#sp-row-mod-word-count .sp-mod-settings select'); s.value = 'characters'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await until(app, `window.oc.rpc('mods.list').then((l) => l.find((m) => m.id === 'word-count')?.settings.unit === 'characters')`);
@@ -439,33 +445,31 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     check("its own setting applies (mods.setSetting)", mods.find((m) => m.id === 'word-count')?.settings.unit === 'characters');
     await app.screenshot(path.join(shots, 'mod-expanded.png'));
 
-    // The Mods page's toolbar: New ⌄ (From a template…, Install…) and Reload; one form open at a time
-    const toolbar = await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-toolbar > button, #sp-sec-mods .sp-toolbar > .sp-menu-wrap > button')].map((b) => b.textContent.trim())`);
-    check('the Mods toolbar is New and Reload (no Install… button)', JSON.stringify(toolbar) === js(['New', 'Reload']), toolbar);
+    // New ⌄ on the Mods page: one form open at a time
     check('the Mods page has no tab strip (the looks are on Appearance)', !(await app.exists('#sp-sec-mods [role=tablist]')));
     const menuInside = [];
     const pickNew = async (label) => {
-      await app.click('#sp-sec-mods .sp-mods-new');
-      await until(app, `Boolean(document.querySelector('#sp-sec-mods .sp-toolbar .sp-menu .sp-menu-item'))`);
+      await app.click('#mods-new');
+      await until(app, `Boolean(document.querySelector('#sp-sec-mods .sp-menu .sp-menu-item'))`);
       await app.settle();
-      const items = await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-toolbar .sp-menu .sp-menu-item')].map((b) => b.textContent)`);
-      menuInside.push(await app.evaluate(`(() => { const m = document.querySelector('#sp-sec-mods .sp-toolbar .sp-menu').getBoundingClientRect(); const p = document.querySelector('#sp-sec-mods .sp-mods').getBoundingClientRect(); return m.left >= p.left - 1 && m.right <= p.right + 1; })()`));
-      await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-toolbar .sp-menu .sp-menu-item')].find((b) => b.textContent === ${js(label)}).click()`);
+      const items = await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-menu .sp-menu-item')].map((b) => b.textContent)`);
+      menuInside.push(await app.evaluate(`(() => { const m = document.querySelector('#sp-sec-mods .sp-menu').getBoundingClientRect(); const p = document.querySelector('#sp-sec-mods').getBoundingClientRect(); return m.left >= p.left - 1 && m.right <= p.right + 1; })()`));
+      await app.evaluate(`[...document.querySelectorAll('#sp-sec-mods .sp-menu .sp-menu-item')].find((b) => b.textContent === ${js(label)}).click()`);
       await app.settle();
       return items;
     };
-    const forms = () => app.evaluate(`({ create: !document.querySelector('#sp-sec-mods .sp-mods > .sp-form[aria-label="Create a mod"]')?.hidden, install: !document.querySelector('#sp-sec-mods .sp-mods > .sp-form[aria-label="Install a mod"]')?.hidden, focus: document.activeElement?.closest('.sp-form')?.getAttribute('aria-label') ?? null })`);
+    const forms = () => app.evaluate(`({ create: !document.querySelector('#sp-sec-mods .sp-form[aria-label="Create a mod"]')?.hidden, install: !document.querySelector('#sp-sec-mods .sp-form[aria-label="Import a mod"]')?.hidden, focus: document.activeElement?.closest('.sp-form')?.getAttribute('aria-label') ?? document.activeElement?.id ?? null })`);
     const newItems = await pickNew('From a template…');
-    check('New ⌄ offers From a template… and Install…', JSON.stringify(newItems) === js(['From a template…', 'Install…']), newItems);
+    check('New ⌄ offers From a template…, Import…, Open folder and Reload', JSON.stringify(newItems) === js(['From a template…', 'Import…', 'Open folder', 'Reload']), newItems);
     let fm = await forms();
     check('From a template… opens the New mod form, its first field focused', fm.create && !fm.install && fm.focus === 'Create a mod', fm);
-    await pickNew('Install…');
+    await pickNew('Import…');
     fm = await forms();
-    check('Install… opens the install form instead (one at a time), its field focused', !fm.create && fm.install && fm.focus === 'Install a mod', fm);
-    await pickNew('Install…');
+    check('Import… opens its form instead (one at a time), its field focused', !fm.create && fm.install && fm.focus === 'Import a mod', fm);
+    await app.key('Escape');
     fm = await forms();
-    check('picking Install… again closes it', !fm.create && !fm.install, fm);
-    check('the menu opens inside the Mods page, not over the side bar', menuInside.length === 3 && menuInside.every(Boolean), menuInside);
+    check('Escape closes it, back to New, with Settings open', !fm.create && !fm.install && fm.focus === 'mods-new' && (await isOpen(app)), fm);
+    check('the menu opens inside the page, not over the side bar', menuInside.length === 2 && menuInside.every(Boolean), menuInside);
 
     // ---------- Appearance: the colour scheme and the look tabs (Background, Chat bar, Conversation) ----------
     const layoutNow = async () => (await cfg(app)).mods.layout;
@@ -564,8 +568,8 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     let at = await st();
     check('choosing the hit clears the search and opens Appearance → Background', at.section === 'appearance' && at.tab === 'backgrounds' && at.query === '' && (await shown('#sp-row-background-dim')), at);
     await app.screenshot(path.join(shots, 'search-opened-backgrounds.png'));
-    s = await searchFor('install');
-    check('search "install" finds the look tabs, whose New ⌄ has Install…', ['background', 'look-composer', 'look-conversation'].every((r) => s.rows.includes(r)), s.rows);
+    s = await searchFor('import');
+    check('search "import" finds the look tabs, whose New ⌄ has Import…', ['background', 'look-composer', 'look-conversation'].every((r) => s.rows.includes(r)), s.rows);
     s = await searchFor('chat bar look');
     check('search "chat bar look" finds the Chat bar tab\'s look in use', s.rows.includes('look-composer'), s.rows);
     await app.evaluate(`document.querySelector('#settings-search').focus()`);

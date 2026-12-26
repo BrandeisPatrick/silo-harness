@@ -360,8 +360,8 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     check('project: a site that always asks is added to yours, never instead of them', r.cfg.browser.sensitive.join() === 'bank.example,shop.example' && r.cfg.browser.openChatLinksInPane === true, r.cfg.browser);
 
     // What a project adds to
-    r = both({ skillsOff: ['deploy'], agentsOff: ['ops'], systemPromptExtra: 'Never touch production.' }, { skillsOff: ['release'], agentsOff: [], systemPromptExtra: 'Use tabs.' });
-    check('project: skills and agents you turned off stay off; its own are added', r.cfg.skillsOff.join() === 'deploy,release' && r.cfg.agentsOff.join() === 'ops', r.cfg.skillsOff);
+    r = both({ skillsOff: ['deploy'], agentsOff: ['ops'], flowsOff: ['nightly'], systemPromptExtra: 'Never touch production.' }, { skillsOff: ['release'], agentsOff: [], flowsOff: ['ship'], systemPromptExtra: 'Use tabs.' });
+    check('project: skills, agents and flows you turned off stay off; its own are added', r.cfg.skillsOff.join() === 'deploy,release' && r.cfg.agentsOff.join() === 'ops' && r.cfg.flowsOff.join() === 'nightly,ship', [r.cfg.skillsOff, r.cfg.flowsOff]);
     check('project: its instructions come after yours', r.cfg.systemPromptExtra === 'Never touch production.\n\nUse tabs.', r.cfg.systemPromptExtra);
     check('… and an empty text takes nothing away', both({ systemPromptExtra: 'Mine.' }, { systemPromptExtra: '' }).cfg.systemPromptExtra === 'Mine.');
     check('… and yours is stored without them', r.layer.withoutSettings(r.cfg).systemPromptExtra === '');
@@ -433,10 +433,18 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     const layer = new SettingsLayer({ userFile });
     let cfg = layer.load({ ...base(a), settingsTrusted: trustedFor(a) });
     check('env: the project file overrides the user file', process.env.OA_E_PRE === 'from-project' && process.env.OA_E_NEW === 'new' && process.env.OA_E_PROJ === 'p');
-    const named = () => (process.env.SILO_SETTINGS_ENV ?? '').split(',').filter((n) => n.startsWith('OA_')).sort().join();
+    const named = () => (process.env.SILO_SETTINGS_ENV ?? '').split(',').map((n) => n.split(':')[0]).filter((n) => n.startsWith('OA_')).sort().join();
     check('env: what is started is told which variables a file set, by name', named() === 'OA_E_NEW,OA_E_PRE,OA_E_PROJ', process.env.SILO_SETTINGS_ENV);
     const session = layer.configIn(cfg, b);
     check('env: … a session of another project too', /OA_E_PRE/.test(envOf(session).SILO_SETTINGS_ENV) && envOf(session).OA_E_PROJ === undefined, envOf(session).SILO_SETTINGS_ENV);
+    const { outsideSpaces } = require(path.join(projectDir, 'dist/main/platform/index.js'));
+    check('env: … whose own value of the user file is a file\'s as well, and is not taken along', envOf(session).OA_E_PRE === 'from-user' && outsideSpaces(envOf(session)).OA_E_PRE === undefined, [envOf(session).OA_E_PRE, outsideSpaces(envOf(session)).OA_E_PRE]);
+    const alone = new SettingsLayer({ userFile: write(tmp(), 'settings.json', { env: { OA_E_NEW: 'new' } }) });
+    layer.restoreEnv();
+    const inB = envOf(alone.configIn(alone.load({ ...base(a), settingsTrusted: trustedFor(a) }), b));
+    check('env: … and one that only the project set is yours again there', inB.OA_E_PRE === 'original' && outsideSpaces(inB).OA_E_PRE === 'original' && outsideSpaces(inB).OA_E_NEW === undefined, [inB.OA_E_PRE, outsideSpaces(inB).OA_E_PRE]);
+    alone.restoreEnv();
+    cfg = layer.load({ ...base(a), settingsTrusted: trustedFor(a) });
     check('expansion sees env after both blocks applied', cfg.systemPromptExtra === 'from-project/new', cfg.systemPromptExtra);
     cfg = layer.recompute({ ...cfg, workingDirectory: b });
     check('env: restored on folder change (user value back, project variable gone)', process.env.OA_E_PRE === 'from-user' && process.env.OA_E_NEW === 'new' && process.env.OA_E_PROJ === undefined);

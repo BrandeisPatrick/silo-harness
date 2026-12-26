@@ -13,6 +13,7 @@ import type { AgentEvent, AppConfig, ApprovalScope, ErrorHelp, ImageAttachment, 
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
 import { follow, type Live, liveState, newLive } from './live';
 import { savedBetween, withRule } from './saved-answer';
+import { raiseIt } from './spending';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -662,10 +663,10 @@ export class SessionRuntime {
   }
 
   /** How the run ended, in words */
-  private endWords(l: Live, reason: RunEndReason): string | undefined {
+  private endWords(id: string, l: Live, reason: RunEndReason): string | undefined {
     if (reason === 'error') return l.error;
     if (reason === 'aborted') return this.closing ? 'Stopped: Silo Harness was closed.' : 'Interrupted.';
-    return reason === 'max_turns' ? 'Stopped at the tool turn limit. Raise it in Settings.' : undefined;
+    return reason === 'max_turns' ? `Stopped at the tool turn limit. ${raiseIt('maxTurns', this.configFor(id).maxTurns, 'raise it in Settings').replace(/^./, (c) => c.toUpperCase())}.` : undefined;
   }
 
   /** Notes what the event changes in the session's LiveState and status, then hands it on. */
@@ -673,7 +674,7 @@ export class SessionRuntime {
     // Said before the run's end, and before those that were queued behind it
     if (event.type === 'run_end' || event.type === 'queue_dropped') this.started(id, false);
     const l = this.liveOf(id);
-    const message = event.type === 'run_end' && !event.continued ? this.endWords(l, event.reason) : undefined;
+    const message = event.type === 'run_end' && !event.continued ? this.endWords(id, l, event.reason) : undefined;
     const ev = message ? ({ ...event, message } as AgentEvent) : event;
     const { waited, card } = follow(l, ev);
     const clock = waited ? this.agents.get(id)?.turnClock : undefined;
@@ -702,6 +703,13 @@ export class SessionRuntime {
           this.opts.store.save(s, false);
           status = true;
         }
+        // The report of a sub-session is in its parent now: that one is the news, not the sub-session too
+        const child = ev.origin === 'session' && ev.from ? this.opts.store.get(ev.from) : undefined;
+        if (child?.unread && child.origin === 'spawn' && child.parentId === id) {
+          child.unread = false;
+          this.opts.store.save(child, false);
+          this.statusChanged(child.id);
+        }
         break;
       }
       case 'assistant_message': {
@@ -721,7 +729,9 @@ export class SessionRuntime {
         if (ev.continued) break;
         const s = this.opts.store.get(id);
         if (s) {
-          const unseen = id !== this.fg && !s.unread;
+          // A step of a flow that did what the flow told it is no news: the run is, once, when it rests
+          const step = s.origin === 'flow' && !!s.flow && l.origin !== 'user' && l.origin !== 'queue';
+          const unseen = id !== this.fg && !s.unread && !step;
           // (the usual end, after another usual one, is not worth writing the session again)
           const news = ev.reason !== 'done' || (s.lastRun?.reason ?? 'done') !== 'done';
           s.lastRun = { reason: ev.reason, ...(message ? { message } : {}), at: Date.now() };

@@ -25,19 +25,16 @@
   .bar > span { flex: none; height: 100%; min-width: 2px; background: var(--seg); transition: width 0.3s ease; }
   /* The legend: a dense table at the secondary size on 24 px rows */
   .list { margin: 0; padding: 0; list-style: none; font-size: var(--fs-small); line-height: var(--lh-small); }
-  .list + .list { margin-top: 8px; }
-  .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 48px; align-items: center; column-gap: 12px; min-height: 24px; color: var(--text-200); }
+  .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto 48px; align-items: center; column-gap: 12px; width: 100%; min-height: 24px; text-align: left; color: var(--text-200); }
   .sq { width: 10px; height: 10px; border-radius: 2px; background: var(--seg); }
   .row .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .row .name.more { text-decoration: underline dotted; text-decoration-color: var(--text-400); text-underline-offset: 3px; }
   .row .tok { color: var(--text-400); }
   .row .per { color: var(--text-100); font-weight: 500; }
-  /* What is behind a number: a chevron row per slice, its entries under it when open */
-  .fold { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-items: center; column-gap: 12px; width: 100%; min-height: 24px; text-align: left; color: var(--text-200); border-radius: var(--r-control); }
+  /* A slice with entries behind its number opens them under its own row: the chevron after its name says so */
+  .fold { border-radius: var(--r-control); }
   .fold:hover { color: var(--text-100); }
-  .fold .h-chev { width: 12px; height: 12px; margin-left: -1px; color: var(--text-400); transition: transform 0.15s ease; }
+  .fold .h-chev { display: inline-block; width: 12px; height: 12px; margin-left: 4px; vertical-align: -2px; color: var(--text-400); transition: transform 0.15s ease; }
   .fold[aria-expanded="true"] .h-chev { transform: rotate(90deg); }
-  .fold .cnt { color: var(--text-400); }
   .items { margin: 0 0 4px; padding: 0; list-style: none; }
   .items li { display: grid; grid-template-columns: minmax(0, 1fr) auto 48px; column-gap: 12px; min-height: 24px; align-items: center; padding-left: 22px; color: var(--text-400); }
   .items li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -54,7 +51,6 @@
   <div class="top" id="top"><span class="pct" id="pct"></span><span class="sum" id="sum"></span></div>
   <div class="bar" id="bar" role="img"></div>
   <ul class="list" id="slices"></ul>
-  <ul class="list" id="folds"></ul>
   <p class="h-muted foot" id="foot"></p>
   <div class="actions">
     <span class="h-muted" id="auto"></span>
@@ -152,36 +148,27 @@
     }
 
     const list = $('slices');
+    const focused = document.activeElement?.closest?.('.fold')?.dataset.key;
     list.textContent = '';
-    const folds = [];
     for (const s of slices) {
       const items = Array.isArray(s.items) && s.items.length ? s.items : null;
-      if (items) folds.push({ ...s, items });
-      const li = el('li', 'row');
-      li.dataset.key = s.key;
+      const li = el('li');
+      const row = el(items ? 'button' : 'div', 'row' + (items ? ' fold' : ''));
+      row.dataset.key = s.key;
       const sq = el('span', 'sq');
       sq.style.setProperty('--seg', s.colour);
-      const name = el('span', 'name' + (items ? ' more' : ''), s.label || s.key);
+      const name = el('span', 'name', s.label || s.key);
       name.title = items ? items.map((it) => `${it.label}  ${fmtTokens(it.tokens)}`).join('\n') : s.label || s.key;
-      li.append(sq, name, el('span', 'num tok', fmtTokens(s.tokens)), el('span', 'num per', fmtPct(s.tokens / limit)));
-      list.appendChild(li);
-    }
-
-    const fl = $('folds');
-    fl.textContent = '';
-    fl.hidden = !folds.length;
-    for (const s of folds) {
-      const li = el('li');
-      const btn = el('button', 'fold');
-      btn.dataset.key = s.key;
-      btn.setAttribute('aria-expanded', String(open.has(s.key)));
-      btn.insertAdjacentHTML('beforeend', CHEV);
-      btn.append(el('span', 'name', s.label || s.key), el('span', 'num cnt', String(s.items.length)));
-      btn.onclick = () => { open.has(s.key) ? open.delete(s.key) : open.add(s.key); render(); };
-      li.appendChild(btn);
-      if (open.has(s.key)) {
+      row.append(sq, name, el('span', 'num tok', fmtTokens(s.tokens)), el('span', 'num per', fmtPct(s.tokens / limit)));
+      li.appendChild(row);
+      if (items) {
+        name.insertAdjacentHTML('beforeend', CHEV);
+        row.setAttribute('aria-expanded', String(open.has(s.key)));
+        row.onclick = () => { open.has(s.key) ? open.delete(s.key) : open.add(s.key); render(); };
+      }
+      if (items && open.has(s.key)) {
         const ul = el('ul', 'items');
-        for (const it of s.items) {
+        for (const it of items) {
           const sub = el('li');
           const a = el('span', '', it.label); a.title = it.label;
           sub.append(a, el('span', 'num', fmtTokens(it.tokens)), el('span', 'num', fmtPct(it.tokens / limit)));
@@ -189,7 +176,9 @@
         }
         li.appendChild(ul);
       }
-      fl.appendChild(li);
+      list.appendChild(li);
+      // (the list is drawn anew: the row that was used keeps the focus)
+      if (items && s.key === focused) row.focus({ preventScroll: true });
     }
 
     const btn = $('compact');

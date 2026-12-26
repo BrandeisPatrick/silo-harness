@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, CheckVerdictWord } from '../../shared/types';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { policy } from '../config';
-import { onMachine, sitesOf } from '../platform';
+import { notRun, onMachine, sitesOf } from '../platform';
 import { errorMessage, isConnectionError } from '../providers';
 import type { Session, SessionStore } from '../sessions';
 import type { ApprovalResult, BrowserApproval } from '../tools';
@@ -10,7 +10,6 @@ import { actionDetails, actionKey, actionLine, allowedNote, blockedResult, PAUSE
 import type { Checker, CheckFacts } from './checker';
 import { CLASSIFIER_TIMEOUT_MS, parentsOf, type ClassifiedAction, type Verdict } from './classifier';
 import { answerText, forCheck, type LearnedStore } from './learned';
-import { INTERRUPTED } from './approval-keys';
 import type { PermissionProbe } from './perf';
 import type { AgentOptions, AutoState } from './agent';
 
@@ -107,7 +106,7 @@ export async function autoCheck(host: AutoModeHost, checker: Checker, cfg: AppCo
     const timedOut = !signal?.aborted && ((err as { name?: string })?.name === 'TimeoutError' || Date.now() - checkAt >= CLASSIFIER_TIMEOUT_MS - 250);
     probe?.checkEnded('error', timedOut);
     checked(signal?.aborted ? 'stopped' : 'error', timedOut);
-    if (signal?.aborted) return { ok: false, message: INTERRUPTED };
+    if (signal?.aborted) return { ok: false, message: notRun(signal) };
     if (!isConnectionError(err)) st.reached = true;
     else if (!st.reached) {
       st.unavailable = true;
@@ -116,7 +115,7 @@ export async function autoCheck(host: AutoModeHost, checker: Checker, cfg: AppCo
     }
     console.warn('[auto] the safety check failed:', errorMessage(err));
   }
-  if (signal?.aborted) return { ok: false, message: INTERRUPTED };
+  if (signal?.aborted) return { ok: false, message: notRun(signal) };
   if (verdict?.decision === 'allow') {
     st.inARow = 0;
     if (browser?.card === 'site' && browser.site.origin) host.sessionSet(host.allowedSites).add(browser.site.origin);

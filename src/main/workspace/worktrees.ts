@@ -148,7 +148,7 @@ export const INCLUDE_FILE = '.worktreeinclude';
  * Copies the files INCLUDE_FILE names from the project into a new worktree: only those git ignores, so nothing shows
  * up as a change there. Returns their paths. One that cannot be copied is left out.
  */
-async function copyIncluded(home: string, root: string): Promise<string[]> {
+export async function copyIncluded(home: string, root: string): Promise<string[]> {
   if (!fs.existsSync(path.join(home, INCLUDE_FILE))) return [];
   const named = names(await git(['ls-files', '-z', '--others', '--ignored', `--exclude-from=${INCLUDE_FILE}`], home, { timeout: ADD_TIMEOUT })).filter((f) => !f.startsWith(`${WORKTREES_DIR}/`));
   if (!named.length) return [];

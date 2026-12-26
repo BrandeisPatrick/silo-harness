@@ -2,17 +2,18 @@
 // sub-sessions, all drawn the same way. This file knows what is on screen and why; what a picture looks like is
 // flow-model.ts and flow-graph.ts, the first pages are flow-start.ts, the signature is flow-sign.ts.
 
-import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
 import type { AgentEvent, SessionMeta, SessionStatus } from '../../shared/types';
 import { bus } from '../bus.js';
 import { copyWithFeedback, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
 import { rpc } from '../rpc.js';
+import { openMenu } from '../widgets/index.js';
 import { createGraph, markHtml } from './flow-graph.js';
 import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, signCard, stepFacts, treeOf } from './flow-model.js';
 import { createSignForm } from './flow-sign.js';
-import { appFlows, type FlowMock, type FlowSource, mockFlows } from './flow-source.js';
+import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
 import { createFlowList, createStartPage, mistakesOf } from './flow-start.js';
 
 export interface FlowPaneDeps {
@@ -82,9 +83,11 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const openFile = button('btn sm', '', () => void act(() => source.open(session, view.at === 'flow' ? view.name : undefined), "Couldn't open the file"), `${icon('external-link', 14)}<span>Open file</span>`);
   const newFlow = button('btn sm', '', () => void makeFlow(), `${icon('plus', 14)}<span>New flow</span>`);
   const stop = button('btn sm', 'Stop', () => stopRun());
+  const exportBtn = button('btn sm', '', () => chooseExport(), `${icon('file-export', 14)}<span>Export</span>`);
+  exportBtn.setAttribute('aria-haspopup', 'menu');
   const again = button('btn sm', 'Start again', () => run && go({ at: 'flow', name: run.flow.name }));
   const startBtn = button('btn sm flow-approve', 'Start', () => void startFlow());
-  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, stop, again, startBtn);
+  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, stop, exportBtn, again, startBtn);
   const meterBox = h('div', { class: 'flow-meters' });
   const noticeText = h('p', { role: 'status' });
   const resume = button('btn sm flow-approve', '', () => run && void act(() => source.resume(run!.id, goOn(run!).limits), "Couldn't go on"));
@@ -112,17 +115,20 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   const sign = createSignForm({
     showDiff,
-    answer: async (a) => {
-      const id = run!.id;
-      const r = await settle(() => source.sign(id, a));
-      if (r.ok) return true;
-      // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
-      const now = await source.run(id).catch(() => null);
-      if (now && view.at === 'run' && view.id === id) setRun(now);
-      if (!now?.signoff || now.signoff.hash === a.hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
-      return false;
-    },
+    changed: () => source.changed(run!.id).catch(() => null),
+    answer: (a) => give(a.hash, (id) => source.sign(id, a)),
+    leaveOut: (a) => give(a.hash, (id) => source.leaveOut(id, a)),
   });
+  async function give(hash: string, send: (id: string) => Promise<{ ok: boolean; error?: string }>): Promise<boolean> {
+    const id = run!.id;
+    const r = await settle(() => send(id));
+    if (r.ok) return true;
+    // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
+    const now = await source.run(id).catch(() => null);
+    if (now && view.at === 'run' && view.id === id) setRun(now);
+    if (!now?.signoff || now.signoff.hash === hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
+    return false;
+  }
 
   // ---------- What to show ----------
 
@@ -131,6 +137,18 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const waitsAt = (r: FlowRun): string | undefined => r.steps.find((s) => s.state === 'waiting')?.step ?? r.steps.find((s) => s.state === 'running')?.step;
 
   const lineOf = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: waitsAt(r) });
+
+  /** Runs of the project's other sessions that wait: nothing else in this session says so */
+  let beside: FlowRunSummary[] = [];
+  /** The state each run of another session was last seen in: the list is asked for again only when one changes */
+  const besideSeen = new Map<string, FlowRun['state']>();
+  async function loadBeside(): Promise<void> {
+    const id = session;
+    const found = id ? await source.waiting(id).catch(() => []) : [];
+    if (id !== session || JSON.stringify(found) === JSON.stringify(beside)) return;
+    beside = found;
+    draw();
+  }
 
   function setRun(next: FlowRun): void {
     run = next;
@@ -181,6 +199,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   async function loadRuns(): Promise<void> {
     const mine = ++token;
+    void loadBeside();
     // Without the engine (or without a session) there are none
     const found = session ? await source.runs(session).catch(() => []) : [];
     if (mine !== token) return;
@@ -213,13 +232,20 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     if (!stays) {
       chosen = false;
       runs = [];
+      beside = [];
       show({ at: 'list' });
     } else draw();
     void loadRuns();
   }
 
   function onRun(next: FlowRun): void {
-    if (!belongs(next, session)) return;
+    if (!belongs(next, session)) {
+      if (besideSeen.get(next.id) !== next.state) void loadBeside();
+      besideSeen.set(next.id, next.state);
+      // (opened from the list of those that wait)
+      if (view.at === 'run' && view.id === next.id) setRun(next);
+      return;
+    }
     const before = runs.find((r) => r.id === next.id);
     const line = lineOf(next);
     runs = before ? runs.map((r) => (r.id === next.id ? line : r)) : [line, ...runs];
@@ -282,6 +308,33 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     go({ at: 'flow', name: made.name });
     said = `Made ${made.file}.`;
     draw();
+  }
+
+  function chooseExport(): void {
+    // (where the focus goes back to when the menu closes)
+    exportBtn.focus();
+    openMenu([{ items: [{ label: 'Markdown', description: 'To read, or to send', onSelect: () => void exportRun('markdown') }, { label: 'JSON', description: 'The same, for a program', onSelect: () => void exportRun('json') }] }], { anchor: exportBtn, placement: 'bottom-end', minWidth: 210 });
+  }
+
+  /** The run whose record was just saved: that is said in place of its state for a moment */
+  let exported = '';
+  async function exportRun(as: RecordFormat): Promise<void> {
+    exportBtn.focus();
+    const id = run?.id;
+    if (!id) return;
+    let file: string | undefined;
+    await act(async () => {
+      const r = await source.record(id, as);
+      file = r.file;
+      return r;
+    }, "Couldn't export it");
+    if (!file) return;
+    exported = id;
+    draw();
+    setTimeout(() => {
+      exported = '';
+      draw();
+    }, 2500);
   }
 
   /** `agreed`: the hash of what the user was shown */
@@ -406,8 +459,9 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   function draw(): void {
     const waits = runs.some((r) => needsYou(r.state)) || (!runs.length && treeOf(rootOf(session, metas), metas).some((m) => m.id !== session && statusOf(m.id).attention));
-    if (dot.hidden === waits) dot.hidden = !waits;
-    const label = waits ? 'Flow, waiting for you' : 'Flow';
+    const waitsHere = waits || beside.length > 0;
+    if (dot.hidden === waitsHere) dot.hidden = !waitsHere;
+    const label = waits ? 'Flow, waiting for you' : beside.length ? 'Flow, one of another session waits for you' : 'Flow';
     if (tab.getAttribute('aria-label') !== label) tab.setAttribute('aria-label', label);
     if (!visible) return clocks();
 
@@ -420,7 +474,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     const shown = at === 'run' ? run : null;
     const over = !!shown && isOver(shown.state);
     const treeSize = at === 'list' ? treeOf(rootOf(session, metas), metas).length - 1 : 0;
-    const nothing = at === 'list' && !!flows && !flows.length && !runs.length && treeSize < 1;
+    const nothing = at === 'list' && !!flows && !flows.length && !runs.length && !beside.length && treeSize < 1;
 
     if (shown) picture = pictureOf(shown.flow, shown, now, session);
     else if (flow) picture = pictureOf(flow, null, now);
@@ -430,7 +484,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     back.hidden = at === 'list';
     text(title, shown ? shown.flow.name : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
-    text(words, shown ? RUN_WORDS[shown.state] : working ? `${working} running` : '');
+    text(words, shown ? (exported === shown.id ? 'Exported' : RUN_WORDS[shown.state]) : working ? `${working} running` : '');
     openFile.hidden = !flow;
     newFlow.hidden = at !== 'list' || !flows || nothing || !!off;
     emptyNew.hidden = !!off;
@@ -438,7 +492,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     // It stands still and has nothing to sign: what it goes on with is under its name
     const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
     stop.hidden = !shown || over || still;
-    again.hidden = !over;
+    again.hidden = exportBtn.hidden = !over;
     startBtn.hidden = !flow || !!consent;
     startBtn.disabled = busy || !!off || !flow || mistakesOf(flow) > 0;
     stop.disabled = pausedStop.disabled = busy;
@@ -458,7 +512,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     empty.hidden = !nothing;
     scroller.hidden = nothing;
     list.el.hidden = at !== 'list';
-    if (at === 'list') list.draw(flows ?? [], runs, treeSize, now);
+    if (at === 'list') list.draw(flows ?? [], { own: runs, beside }, treeSize, now);
     page.el.hidden = !flow;
     if (flow) page.draw(flow, consent, busy);
     graph.el.hidden = !picture;
@@ -576,6 +630,12 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       visible = on;
       draw();
     },
+    /** The user asked for this run (its row in the sidebar) */
+    showRun(id: string): void {
+      if (!session) showSession(sessionId());
+      chosen = true;
+      show({ at: 'run', id });
+    },
     debug: {
       /** Flows and runs from memory; null: the app's again */
       mock(files: FlowInfo[] | null, started: FlowRun[] = []): void {
@@ -592,6 +652,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       files: (next: FlowInfo[]) => mock?.files(next),
       refuse: (why: string) => mock?.refuse(why),
       consent: (c: FlowConsent) => mock?.consent(c),
+      changed: (all: FlowFileChange[] | null) => mock?.changed(all),
       calls: () => mock?.calls(),
       state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),
     },

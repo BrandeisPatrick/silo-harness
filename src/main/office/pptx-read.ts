@@ -1,6 +1,6 @@
 // A PowerPoint presentation as text: slide by slide, the title first, then what is on it, its notes and comments.
 
-import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, relsOf, tableText, tree, type Rel } from './parts';
+import { asMarked, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, relsOf, struck, tableText, tree, type Rel } from './parts';
 import { attr, below, els, first, isEl, textIn, type El } from './xml';
 import type { Zip } from './zip';
 
@@ -17,12 +17,24 @@ const holderOf = (shape: El): string | undefined => {
   return ph && (attr(ph, 'type') ?? 'body');
 };
 
+const isStruck = (run: El): boolean => /^(sng|dbl)Strike$/.test(attr(first(run, 'a:rPr'), 'strike') ?? '');
 /** A paragraph's text; a line break in it is a line */
-const words = (p: El): string => p.kids.map((k) => (!isEl(k) ? '' : k.tag === 'a:r' || k.tag === 'a:fld' ? textIn(first(k, 'a:t')) : k.tag === 'a:br' ? '\n' : below(k, 'm:t').map(textIn).join(''))).join('');
+const words = (p: El, signs: boolean): string =>
+  asMarked(
+    p.kids
+      .map((k) => {
+        if (!isEl(k)) return '';
+        if (k.tag === 'a:br') return '\n';
+        if (k.tag !== 'a:r' && k.tag !== 'a:fld') return below(k, 'm:t').map(textIn).join('');
+        return isStruck(k) ? struck(textIn(first(k, 'a:t'))) : textIn(first(k, 'a:t'));
+      })
+      .join(''),
+    signs,
+  );
 
-function bodyText(body: El | undefined, listed: boolean): string[] {
+function bodyText(body: El | undefined, listed: boolean, signs: boolean): string[] {
   return els(body, 'a:p').flatMap((p) => {
-    const text = words(p).trim();
+    const text = words(p, signs).trim();
     if (!text) return [];
     const pPr = first(p, 'a:pPr');
     const level = Math.min(8, Number(attr(pPr, 'lvl') ?? 0));
@@ -31,7 +43,8 @@ function bodyText(body: El | undefined, listed: boolean): string[] {
   });
 }
 
-export function readPptx(zip: Zip, main: string): SlidesText {
+/** `signs`: with those that no text can hold (parts.ts) where a model reads ~~ and the lines of a table */
+export function readPptx(zip: Zip, main: string, signs = false): SlidesText {
   const show = tree(zip, main);
   const rels = relsOf(zip, main);
   const pictures = new Pictures();
@@ -47,7 +60,7 @@ export function readPptx(zip: Zip, main: string): SlidesText {
           const holder = holderOf(s);
           if (/^(title|ctrTitle|sldNum|dt|ftr|hdr)$/.test(holder ?? '')) return [];
           const mark = pictures.mark(s, own);
-          return [...bodyText(first(s, 'p:txBody'), holder !== undefined && holder !== 'subTitle'), ...(mark ? [mark] : [])];
+          return [...bodyText(first(s, 'p:txBody'), holder !== undefined && holder !== 'subTitle', signs), ...(mark ? [mark] : [])];
         }
         case 'p:grpSp':
           return shapes(s, own);
@@ -58,9 +71,9 @@ export function readPptx(zip: Zip, main: string): SlidesText {
           return mark ? [mark] : [];
         }
         case 'p:graphicFrame': {
-          const tables = below(s, 'a:tbl').map((t) => els(t, 'a:tr').map((tr) => els(tr, 'a:tc').map((c) => bodyText(first(c, 'a:txBody'), false).join('\n'))));
+          const tables = below(s, 'a:tbl').map((t) => els(t, 'a:tr').map((tr) => els(tr, 'a:tc').map((c) => bodyText(first(c, 'a:txBody'), false, signs).join('\n'))));
           const mark = pictures.mark(s, own);
-          return [...tables.flatMap((t) => (t.length ? ['', ...tableText(t), ''] : [])), ...drawnText(zip, s, own), ...(mark ? [mark] : [])];
+          return [...tables.flatMap((t) => (t.length ? ['', ...tableText(t, signs), ''] : [])), ...drawnText(zip, s, own), ...(mark ? [mark] : [])];
         }
         default:
           return [];
@@ -75,13 +88,13 @@ export function readPptx(zip: Zip, main: string): SlidesText {
     if (!slide || !part) return '';
     const own = relsOf(zip, part);
     const spTree = first(slide, 'p:cSld', 'p:spTree');
-    const title = below(spTree, 'p:sp').filter((s) => /^(title|ctrTitle)$/.test(holderOf(s) ?? '')).flatMap((s) => els(first(s, 'p:txBody'), 'a:p').map(words));
+    const title = below(spTree, 'p:sp').filter((s) => /^(title|ctrTitle)$/.test(holderOf(s) ?? '')).flatMap((s) => els(first(s, 'p:txBody'), 'a:p').map((p) => words(p, signs)));
     const out: string[] = [];
     if (attr(slide, 'show') === '0') out.push('(hidden: not shown when the slides are)');
     if (oneLine(title.join(' '))) out.push(`# ${oneLine(title.join(' '))}`);
     out.push(...shapes(spTree, own));
     const notesPart = own.find((r) => r.type === 'notesSlide')?.target;
-    const notes = below(tree(zip, notesPart), 'p:sp').filter((s) => holderOf(s) === 'body').flatMap((s) => bodyText(first(s, 'p:txBody'), false));
+    const notes = below(tree(zip, notesPart), 'p:sp').filter((s) => holderOf(s) === 'body').flatMap((s) => bodyText(first(s, 'p:txBody'), false, signs));
     if (notes.length) out.push(`Notes: ${notes.join('\n')}`);
     for (const r of own.filter((x) => x.type === 'comments' && !x.external)) {
       const root = tree(zip, r.target);

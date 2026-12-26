@@ -6,9 +6,10 @@ import type { App, SettingsFilesService } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
 import { hookRefused, settingsLayer, SettingsHooks } from '../config';
 import { tally } from '../parts';
-import { folderNamed } from '../platform';
+import { envOf, folderNamed } from '../platform';
 import { changedHook, newName, withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
+import { hookStart } from './run';
 
 export type { HookEngine } from './engine';
 
@@ -54,6 +55,9 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
     // (the list may be your settings.json's)
     if (app.config().hooksOff?.includes(was)) files().edit('user', (data) => Array.isArray(data.hooksOff) && (data.hooksOff = renamed(data.hooksOff)));
   }
+  type Scope = 'user' | 'project';
+  /** Why an organisation refuses it: asked about what it starts, in the project it is written for */
+  const refuses = (scope: Scope, folder = cwd()) => (h: Parameters<typeof hookStart>[0]) => hookRefused(hookStart(h, { cwd: folder, projectDir: folder, env: envOf(app.configIn(folder)) }), scope);
   const disposers = [
     app.provide('hooks', engine),
     app.rpc.handle('hooks.info', () => info()),
@@ -62,13 +66,15 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
       return info();
     }),
     app.rpc.handle('hooks.add', (hook) => {
-      const change = withHook(hook, (h) => hookRefused(h, hook.scope === 'project' ? 'project' : 'user'));
-      const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change, folderNamed(hook.folder));
+      const scope: Scope = hook.scope === 'project' ? 'project' : 'user';
+      const folder = folderNamed(hook.folder);
+      const { applied } = files().edit(scope, withHook(hook, refuses(scope, folder)), folder);
       return { info: info(), applied };
     }),
     app.rpc.handle('hooks.change', (was, hook) => {
-      const scope = hook.scope === 'project' ? 'project' : 'user';
-      const { applied } = files().edit(scope, changedHook({ name: String(was?.name), ...(was?.if ? { if: String(was.if) } : {}) }, hook, (h) => hookRefused(h, scope)), folderNamed(hook.folder));
+      const scope: Scope = hook.scope === 'project' ? 'project' : 'user';
+      const folder = folderNamed(hook.folder);
+      const { applied } = files().edit(scope, changedHook({ name: String(was?.name), ...(was?.if ? { if: String(was.if) } : {}) }, hook, refuses(scope, folder)), folder);
       stillOff(String(was.name), newName(hook));
       return { info: info(), applied };
     }),

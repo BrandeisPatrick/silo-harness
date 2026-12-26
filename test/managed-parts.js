@@ -60,8 +60,7 @@ const org = managed.place(root);
 const set = (p) => {
   if (p) org.write({ policy: p });
   else org.clear();
-  policy.look();
-  policy.tell();
+  policy.refresh();
 };
 
 async function mcp() {

@@ -93,6 +93,20 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 
 `/flow` lists your flows and runs, `/flow stop` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you.
 
+## In Settings
+
+Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text. A mistake in it stands on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar. What you typed is [kept](customize.md) until you save or cancel.
+
+A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
+
+## In the sidebar
+
+A run is one row with the name of its flow: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu stops the run, or deletes the sessions of its steps.
+
+A run that waits, is stuck or paused has the amber dot, and so has the session that started it: both are on top of the list, under **Waiting for you**, unless one of them is on screen. The Flow tab of every other session of the project has the dot too, and lists the run first, so you can open and sign it from there.
+
+A step that did its work marks nothing unread. The run does, once, when it is over, unless it was in front of you.
+
 ## Limits
 
 A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.
@@ -111,9 +125,15 @@ Your [limit for each request](reference.md#a-spending-limit) holds as well: each
 
 At a step with `person:` the run waits, for days if need be, and over a restart. You see the results it `gets` and the files the run changed. **Approve** and it goes on. **Send back** with a note and the step named in `if not approved` does it again; the checks in between start counting anew.
 
-You sign what you were shown. If one of those files changes before you sign, you are told which, and shown it again. A program that keeps writing there, such as a development server with a log, keeps you from signing: stop it first. A signature is not a permission: the step after it asks for what it always asks for.
+You sign what you were shown. If one of those files changes before you sign, you are told which, and shown it again. A signature is not a permission: the step after it asks for what it always asks for.
 
-**Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, the signature says what it does not cover: a folder with more than 10,000 files to look at, your home folder, or, on another machine, files that git ignores there. The record says it too.
+**How they are listed.** What git follows or would add comes first: changed files, then new ones, then deleted ones. What git ignores comes after, and a folder with more than five such files is one line with their number, such as `.next/: 1,500 files git ignores, changed`. **Show all** lists every file by its name; `silo run` says which file has that list. The signature is for all of them, also those that are only counted.
+
+**A log that keeps changing.** A program that writes into the project while you read, such as a development server with a log, changes what you would sign each time. The page names the file then, and when git ignores it you can **leave it out**; in a terminal `--approve --leave-out dev.log` does it. It stands above the buttons as left out, the signature does not cover what is in it, and the record says who left it out and when. A file git follows or would add is never left out, and without git none is: stop the program first.
+
+**Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, a line above the buttons says what the signature does not cover: folders by their name and why, your home folder, or, on another machine, files that git ignores there. There is room for 10,000 files: those at the top come first, then the small folders, then the large ones, and one that no longer fits is left out whole. The record says it too.
+
+**What git keeps to itself.** Git does not tell of everything, so Silo looks itself. A file marked with `git update-index --skip-worktree` or `--assume-unchanged` is listed when it changed. So are `.git/config` and the hooks in `.git/hooks`, by their path. Without git, and for files git ignores, a changed file mode counts as a change. Branches and tags that are new, moved or gone are named in the line above the buttons; what is on them is not looked at. In a project on another machine Silo cannot look at the settings and hooks, and says so.
 
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
 
@@ -135,6 +155,7 @@ A [scheduled task](reference.md#scheduled-tasks) can start a flow instead of sen
 silo run --flow weekly-report --answer week="week 51"
 silo run --resume <run> --approve
 silo run --resume <run> --send-back "The second table is last month's."
+silo run --resume <run> --approve --leave-out dev.log
 ```
 
 At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
@@ -146,7 +167,9 @@ silo flow record last record.md
 silo run --flow weekly-report --record record.json
 ```
 
-One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+
+In the app a run that is done or stopped has **Export** at the top of the Flow tab, as Markdown or JSON.
 
 `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
 

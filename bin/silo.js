@@ -57,6 +57,7 @@ Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
   acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
   flow record <run> [<file>]         what was done in the run of a flow, step by step, and who signed what
+  cases [<name> ...]                 try the agent on your own examples, and say which came out right (silo cases --help)
 
 Providers
   provider list                      every provider, the one in use marked with *
@@ -162,12 +163,15 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   silo run --flow weekly-report --answer week="week 51"
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
+  silo run --resume <run> --approve --leave-out dev.log
 
   --flow <name|file>  start this flow; the options above but --agent, --goal, --check, --schema, --add-dir, --max-usd
                       and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
   --yes               agree to what a flow runs that is not in your own flows folder; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
+  --leave-out <file>  with --approve: sign without a file git ignores, because a program keeps writing it (repeatable;
+                      the record says so)
   --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
   --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
                       later: silo flow record <run>
@@ -175,6 +179,30 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
 Exit code: 0 done, 1 it failed, its goal was not met or no answer fits the schema, 2 wrong usage, 3 stopped early (a turn or time limit, a loop, a hook),
 4 a flow waits for a person or a run stopped at --max-usd or --max-tokens, 5 your organisation does not allow it
 (docs/enterprise.md), 130 interrupted (Ctrl-C; 143 for a kill).`,
+  cases: `Usage: silo cases [<name> ...] [options]
+       silo cases list
+
+A case is a Markdown file in .silo-harness/cases (or your own, in ~/.silo-harness/cases): what is asked, and between the
+--- lines what a good answer has. Each try works in a fresh copy of the folder, where nothing that acts outside is done.
+
+Options
+  --tries <n>            how often each case is tried, instead of what its file says
+  --parallel <n>         how many tries at once (2)
+  --model <id>           the model; give it twice or more for a column each (<provider>:<id> for one of another provider)
+  --against <last|file>  what is otherwise than in the last result, or in one that --json wrote
+  --report <file.html>   write it as one page to read or send
+  --json                 print the result as JSON
+  --mode <mode>          MODES (acceptEdits)
+  --allow <rule>, --deny <rule>, --provider <name>, --cwd <dir>, --no-mcp, --no-secrets, --sandbox, --quiet
+                         as for silo run
+  --yes                  agree to the scripts and flows that came with the project
+
+list shows every case with its last result, and the mistakes in the files.
+
+Exit codes: 0 every case passed every try, 1 a case failed, 2 asked for in a way that does not do, 3 something could not
+run (a file with a mistake, no model, stopped), 5 your organisation does not allow it.
+
+The guide: docs/cases.md`,
   flow: `Usage: silo flow record <run> [<file>]
 
 The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
@@ -240,11 +268,13 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check> ...
+  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check|sign> ...
 
-  plugin list                                     what is installed: version, commit, and what of yours stands above it
-  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes]
+  plugin list                                     what is installed: version, commit, what of yours stands above it, and
+                                                  what waits for your yes; for a table of many machines, --json
+  plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes] [--force]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
+                                                  without a name also gets those your organisation requires
   plugin rollback <name>                          the version before the last update again
   plugin agree <name> [<key> ...] [--undo]        what it would change of your settings, and your yes to it
   plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
@@ -253,6 +283,7 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
   plugin remove <name>
   plugin new <folder> [--needs <git>]             write a plugin to start from, on top of another one
   plugin check <folder>                           what is wrong with it, with file and line; exits 1 when it would not install or work as written
+  plugin sign <folder> --key-file <file> [--new-key]  sign its files with your private key, so that a user sees whose they are
 
 <link> is a Git link (https://github.com/owner/repo, or one of its folders), owner/repo, or a folder. Plugins made for
 Claude Code and those of agent-plugins.org both work. install and update first show what the plugin holds, with the exact
@@ -265,47 +296,15 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
                   without it such a setting is left out, also with --yes
   --take <file>   in an update, the new version's in the place of a file you changed (repeat it); without it yours stays
   --yes           install without asking
+  --force         put it in the place of a folder that is there without a record (that goes to the Trash)
 
 The app sees a change at once when it is open.`,
-  space: `Usage: silo space <new|list|show|remove> ...
-
-A space is a closed place for one customer: its own window, sessions, memory, keys, sign-ins, approvals and settings, in a
-folder of its own. Nothing of yours is read in it unless you say so.
-
-  silo space new <name> [--colour <colour>] [--git "<name> <address>"] [--mine <what>]
-  silo space list
-  silo space show [<name>]
-  silo space remove <name> [--receipt <file>] [--yes]
-
-  --colour <colour>   the dot beside its name: COLOURS
-  --git "Ada <ada@acme.example>"
-                      whose name commits made in the space carry (default: what git is set to)
-  --mine <what>       which of your own it also reads, with commas: SHARES
-  --receipt <file>    write down what was removed, and when, as JSON
-  --yes               remove without asking
-
-  silo --space <name>             opens its window
-  silo --space <name> run "..."   any command, in the space (SILO_SPACE=<name> does the same)
-
-remove shows what goes, asks, deletes the space's keys and sign-ins, and puts its folder in the Trash. A space whose
-window is open is not removed.
-See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/spaces.md`,
-  audit: `Usage: silo audit [options]
-
-The audit log: each run, each tool call with what allowed or refused it, and each change of a setting, rule, key or
-plugin. Oldest first, times where you are. It holds no prompts and no file contents.
-
-  silo audit --from 2026-12-01 --to 2026-12-07
-  silo audit --from 7d --csv > week.csv
-
-  --from <when>     a day (2026-12-01), a time (2026-12-01T09:00) or how long ago (7d, 12h); without it, from the start
-  --to <when>       up to then; a day counts to its end
-  --session <id>    one session and those it started: its id, or the first characters of it
-  --csv             rows for a spreadsheet
-  --json            the lines as they are
-
-Each line carries the hash of the one before it. A line that does not fit is said on standard error, and the exit code
-is 1. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/records.md`,
+  get space() {
+    return require('./silo-space.js').HELP;
+  },
+  get audit() {
+    return require('./silo-audit.js').HELP;
+  },
   usage: `Usage: silo usage [options]
 
 What the model calls of all sessions came to, deleted ones too: the app's, silo run's and those of your editor's panel.
@@ -348,28 +347,30 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit', 'agent'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
-const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'leave-out', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
+/** What `silo cases` takes */
+const CASES_FLAGS = new Set(['tries', 'parallel', 'model', 'against', 'report', 'mode', 'allow', 'deny', 'provider', 'cwd', 'no-mcp', 'no-secrets', 'sandbox', 'quiet', 'yes']);
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
-/** What `silo audit` takes */
-const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
-/** … and `silo usage` */
+/** What `silo usage` takes */
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take', 'leave-out']);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'month', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [], agree: [], take: [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [], agree: [], take: [], 'leave-out': [] };
+  /** Each --model there is: silo cases takes more than one */
+  const models = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -402,9 +403,10 @@ function parseArgs(argv) {
       }
       if (LIST_FLAGS.has(name)) flags[name].push(value);
       else flags[name] = value;
+      if (name === 'model') models.push(value);
     } else fail(`unknown option --${name} (see --help)`, 2);
   }
-  return { pos, flags };
+  return { pos, flags, models };
 }
 
 const int = (flag, v) => {
@@ -535,10 +537,10 @@ function keyText(v) {
 }
 
 function providerRows(cfg, info) {
-  const { listProviders, providerView } = load('providers/index.js');
+  const { inTerminal, listProviders, providerView } = load('providers/index.js');
   return listProviders(cfg).map((r) => {
     const v = providerView(r, info.owned[`providers.${r.name}`]);
-    return { name: v.name, type: v.type, label: v.label, active: v.name === cfg.provider, baseURL: v.baseURL, model: v.model, models: v.models, contextWindow: v.contextWindow, key: v.key, keySource: v.keySource, headers: v.headers, definedIn: ownerOf(info, v.name), ...(v.error ? { error: v.error } : {}), ...(r.problems.length ? { problems: r.problems } : {}) };
+    return { name: v.name, type: v.type, label: v.label, active: v.name === cfg.provider, baseURL: v.baseURL, model: v.model, models: v.models, contextWindow: v.contextWindow, key: v.key, keySource: v.keySource, headers: v.headers, definedIn: ownerOf(info, v.name), ...(v.error ? { error: load('platform/index.js').scrub(inTerminal(r)) } : {}), ...(r.problems.length ? { problems: r.problems } : {}) };
   });
 }
 
@@ -744,6 +746,7 @@ const getPath = (o, p) => p.split('.').reduce((v, k) => (isRecord(v) ? v[k] : un
 function displayValue(key, v) {
   const { SECRET_FIELDS } = load('config/index.js');
   if (SECRET_FIELDS.includes(key) || (/^env\./.test(key) && /(KEY|TOKEN|SECRET|PASSWORD)$/i.test(key))) return v ? 'set' : 'not set';
+  if (key === 'telemetry.headers') return isRecord(v) ? Object.fromEntries(Object.keys(v).map((k) => [k, 'set'])) : v;
   if (key === 'network.proxy') return load('platform/index.js').shownProxy(v) || v;
   if (/^providers\.[^.]+$/.test(key)) return redactEntry(v);
   if (key === 'providers' && isRecord(v)) return Object.fromEntries(Object.entries(v).map(([n, e]) => [n, redactEntry(e)]));
@@ -913,6 +916,7 @@ function managedLines(m) {
 async function doctorPolicy() {
   const { cfg, info, layer } = effective();
   const { policy } = load('config/index.js');
+  load('plugins/index.js'); // says which required plugins are there
   const r = await load('app/index.js').checkPolicy(cfg);
   if (!r) {
     const at = policy.place();
@@ -938,7 +942,7 @@ async function doctorPolicy() {
     ...(m.stop ? ['', m.stop] : []),
     '',
     'Settings',
-    ...Object.entries(settings).map(([k, v]) => (v === null ? `  ${k}: not set, and nobody else sets it` : `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`)),
+    ...Object.entries(settings).map(([k, v]) => (v === null || v === '' ? `  ${k}: not set, and nobody else sets it` : `  ${k} = ${typeof v === 'string' ? v : JSON.stringify(v)}`)),
     ...Object.entries(added).map(([k, v]) => `  ${k}: adds ${v.join(', ')}`),
     ...env.map((name) => `  env.${name}`),
     ...(promptText ? [`  prompt: ${promptText}`] : []),
@@ -1132,9 +1136,10 @@ function flowOptions(words, flags, given) {
   const not = NOT_A_FLOW.find(given);
   if (not) fail(`--${not} does not go with a flow: its file says ${not.startsWith('max-') ? 'where it stops (limits:)' : 'what is done'}`, 2);
   if (words.length) fail(`a flow takes no prompt ("${words.join(' ')}"): what it asks for goes in --answer name="…"`, 2);
-  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
+  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --leave-out, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
   const sign = given('approve') || given('send-back');
   if (given('approve') && given('send-back')) fail('--approve and --send-back do not go together', 2);
+  if (given('leave-out') && !given('approve')) fail('--leave-out goes with --approve: sign without that file', 2);
   if (given('flow') && (sign || given('limits'))) fail(`--${given('limits') ? 'limits' : given('approve') ? 'approve' : 'send-back'} is for a run that waits: silo run --resume <run>`, 2);
   if (given('resume') && (given('answer') || given('yes'))) fail(`--${given('yes') ? 'yes' : 'answer'} is for the start of a flow: silo run --flow <name>`, 2);
   const answers = {};
@@ -1143,7 +1148,7 @@ function flowOptions(words, flags, given) {
     if (at < 1) fail(`--answer: expected name=value, got "${a}"`, 2);
     answers[a.slice(0, at).trim()] = a.slice(at + 1);
   }
-  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}) } } : {}) };
+  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}), ...(given('leave-out') ? { leaveOut: flags['leave-out'] } : {}) } } : {}) };
 }
 
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
@@ -1156,13 +1161,30 @@ function flowProgress(say, note) {
   };
 }
 
+const NAMED_FILES = 30;
+/** The changed files of what waits for a signature, those that matter most first; all of them are in a file */
+function changedLines(waits) {
+  const { files = [], how = {}, folders = [], more = 0, left = 0, all } = waits ?? {};
+  const total = files.length + folders.reduce((n, x) => n + x.files, 0) + more;
+  if (!total) return left ? [`Every folder that was not looked at: ${all}`] : [];
+  const rest = Math.max(0, files.length - NAMED_FILES) + more;
+  return [
+    `Changed so far, ${some(total, 'file')}:`,
+    ...files.slice(0, NAMED_FILES).map((f) => `  ${f}${how[f] ? ` (${how[f]})` : ''}`),
+    ...folders.map((x) => `  ${x.folder} (${some(x.files, 'file')} git ignores)`),
+    ...(rest ? [`  and ${rest.toLocaleString('en-US')} more`] : []),
+    ...(all && (rest || folders.length || left) ? [`Every one of them by name: ${all}`] : []),
+  ];
+}
+
 function flowSummary(r) {
   const money = r.spent.usd === undefined ? [] : [`$${r.spent.usd.toFixed(r.spent.usd < 0.01 ? 4 : 2)}`];
   return [
     `${r.ok ? 'Done' : 'Ended'} in ${seconds(Math.round(r.spent.minutes * 60))} of work: ${[some(r.spent.tokens, 'token'), ...money].join(', ')}. Each step's result: ${r.results}`,
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
-    ...(r.waits?.files ? [`Changed so far: ${r.waits.files.join(', ')}`] : []),
+    ...changedLines(r.waits),
+    ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');
@@ -1266,6 +1288,7 @@ async function runCmd(words, flags) {
   }
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
+  await requiredPlugins(PLUGIN_WAIT_MS.run);
   if (flags['show-prompt'] && !flow) return showPrompt(runPrompt, { ...runHow(flags, mode), agent: flags.agent, schema });
   const quiet = flags.quiet || flags.json || flags.stream;
   const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
@@ -1277,16 +1300,7 @@ async function runCmd(words, flags) {
 
   load('platform/index.js').noteRunning('silo run');
 
-  // Ctrl-C and kill let the agent end what it started; a second one leaves at once
-  const ctl = new AbortController();
-  let code = 0;
-  for (const [name, n] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
-    process.on(name, () => {
-      if (code) process.exit(n);
-      code = n;
-      ctl.abort();
-    });
-  }
+  const stop = stoppable();
   // The reader went away (silo run ... | head -1): nobody is left to answer
   process.stdout.on('error', () => process.exit(1));
   const follow = quiet ? (ev) => ev.warn && say(ev.text) : (flow ? flowProgress : runProgress)(say, note);
@@ -1296,8 +1310,8 @@ async function runCmd(words, flags) {
   const tell = flags.stream ? line : follow;
   try {
     r = flow
-      ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, ctl.signal)
-      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, ctl.signal);
+      ? await runFlow({ ...how, ...flowRun, mode: flags.mode }, tell, stop.signal)
+      : await runSilo({ ...how, folders, prompt: typed || piped, piped: typed && piped.trim() ? piped : undefined, goal: flags.goal, check: flags.check, agent: flags.agent, schema, maxUsd, maxTokens }, tell, stop.signal);
   } catch (err) {
     fail(err.message, err.policy ? 5 : err.usage ? 2 : 1);
   }
@@ -1306,9 +1320,78 @@ async function runCmd(words, flags) {
   if (!quiet) note(flow ? flowSummary(r) : runSummary(r));
   if (r.error && !flags.stream && !flags.json) process.stderr.write(`silo: ${scrubbed(r.error)}\n`);
   // Whatever still holds the process open (a server's pipe) must not keep the script waiting
-  const status = code || (r.ok ? 0 : (flow ? FLOW_EXIT[r.state] : RUN_EXIT[r.reason]) ?? 1);
+  const status = stop.code() || (r.ok ? 0 : (flow ? FLOW_EXIT[r.state] : RUN_EXIT[r.reason]) ?? 1);
   await new Promise((resolve) => process.stdout.write('', resolve));
   process.exit(status);
+}
+
+// ---------- Cases ----------
+
+/** Ctrl-C and kill let what runs end what it started; a second one leaves at once. `code()`: the exit code after one */
+function stoppable() {
+  const ctl = new AbortController();
+  let code = 0;
+  for (const [name, n] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+    process.on(name, () => {
+      if (code) process.exit(n);
+      code = n;
+      ctl.abort();
+    });
+  }
+  return { signal: ctl.signal, code: () => code };
+}
+
+async function casesCmd(words, flags, models) {
+  const extra = Object.keys(flags).filter((f) => !CASES_FLAGS.has(f) && f !== 'json' && !(Array.isArray(flags[f]) && !flags[f].length));
+  if (extra.length) fail(`cases does not take --${extra[0]} (see: silo cases --help)`, 2);
+  const { RUN_MODES } = load('run.js');
+  const mode = flags.mode ?? 'acceptEdits';
+  if (!RUN_MODES.includes(mode)) fail(`--mode: expected ${RUN_MODES.join(', ')}, got "${mode}"`, 2);
+  const { listCases, siloCases } = load('cases-run.js');
+  const { listText, MOST_PARALLEL, reportPage, resultText } = load('cases/index.js');
+  // Standard output is the result's alone: what the app's code logs goes to standard error
+  console.log = console.info = console.error;
+  const { folders, model, ...how } = runHow(flags, mode);
+  if (words[0] === 'list') {
+    if (words.length > 1) fail('cases list takes no names', 2);
+    const cases = await listCases(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 3));
+    emit(cases.length ? listText(cases) : `There are no cases for ${how.cwd}. A case is a Markdown file in .silo-harness/cases (docs/cases.md).`, { cases });
+    if (cases.some((c) => c.problems.length)) process.exitCode = 3;
+    return;
+  }
+  const tries = int('tries', flags.tries);
+  const parallel = int('parallel', flags.parallel);
+  if (tries > 50) fail('--tries: 50 at most', 2);
+  if (parallel > MOST_PARALLEL) fail(`--parallel: ${MOST_PARALLEL} at most`, 2);
+  const report = flags.report === undefined ? undefined : path.resolve(flags.report);
+  if (report !== undefined && (!fs.existsSync(path.dirname(report)) || (fs.existsSync(report) && fs.statSync(report).isDirectory()))) fail(`--report: ${flags.report} is not a file that can be written`, 2);
+  const stop = stoppable();
+  load('platform/index.js').noteRunning('silo cases');
+  const quiet = flags.quiet || flags.json;
+  const say = (text) => void (quiet || process.stderr.write(`${text}\n`));
+  const told = (ev) => {
+    if (ev.type === 'text') return say(ev.text);
+    if (ev.type !== 'off') return;
+    const { came } = ev;
+    say(`${came.state === 'passed' ? 'passed ' : came.state === 'failed' ? 'failed ' : 'not run'}  ${ev.case}${models.length > 1 ? `, ${ev.column}` : ''}${ev.of > 1 ? `, try ${ev.try} of ${ev.of}` : ''}${came.why ? `: ${scrubbed(came.why)}` : ''}`);
+  };
+  let done;
+  try {
+    done = await siloCases({ ...how, names: words, models, tries, parallel, against: flags.against, agree: flags.yes === true }, told, stop.signal);
+  } catch (err) {
+    fail(err.message, err.policy ? 5 : err.usage ? 2 : 3);
+  }
+  if (report) {
+    try {
+      fs.writeFileSync(report, reportPage(done.result));
+    } catch (err) {
+      process.stderr.write(`silo: the report could not be written to ${report} (${err.code || err.message})\n`);
+    }
+  }
+  say('');
+  process.stdout.write(flags.json ? `${JSON.stringify(done.result, null, 2)}\n` : `${resultText(done.result, done.dir)}\n`);
+  await new Promise((resolve) => process.stdout.write('', resolve));
+  process.exit(stop.code() || done.code);
 }
 
 // ---------- In an editor ----------
@@ -1347,6 +1430,7 @@ async function acpCmd(words, flags) {
   console.log = console.info = console.error;
   const { serveEditor } = load('acp.js');
   load('platform/index.js').noteRunning("an editor's panel");
+  await requiredPlugins(PLUGIN_WAIT_MS.acp);
   // An editor that is closed ends its agents: what they started ends with them
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => process.stdin.destroy());
   await serveEditor({
@@ -1403,7 +1487,7 @@ function askYesNo(question, usual = false) {
  * yours give way to the new version's (--take <file>).
  */
 function answersFrom(flags, reviewed) {
-  const answers = { agree: {}, take: {} };
+  const answers = { agree: {}, take: {}, over: flags.force ? reviewed.filter((r) => r.inWay).map((r) => r.name) : [] };
   const give = (what, wanted, has, none) => {
     for (const x of wanted) {
       const of = reviewed.filter((r) => has(r, x));
@@ -1448,6 +1532,13 @@ async function agreeAndInstall(svc, r, verb, flags) {
     }
     return null;
   }
+  for (const x of reviewed.filter((r) => r.inWay && !answers.over.includes(r.name))) {
+    if (!flags.yes && (await askYesNo(`\n${x.inWay}\nPut ${x.name} in its place? The folder goes to the Trash.`))) answers.over.push(x.name);
+    else {
+      svc.cancel(r.token);
+      fail(`${x.inWay} Add --force to put ${x.name} in its place, and the folder in the Trash.`, 1);
+    }
+  }
   if (!flags.yes) await askEach(reviewed, answers);
   const plugin = await svc.install(r.token, values, answers);
   if (!JSON_OUT) for (const x of reviewed) {
@@ -1456,6 +1547,8 @@ async function agreeAndInstall(svc, r, verb, flags) {
     if (now?.kept && (x.edited || answers.take[x.name])) process.stdout.write(`Your own files that ${x.name} no longer uses are in ${now.kept}.\n`);
     if (x.mine?.some((m) => !answers.take[x.name]?.includes(m.file))) process.stdout.write(`The files you had changed in ${x.name} are kept, in ${now.local.dir}.\n`);
     if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${x.name}).\n`);
+    const lost = x.settings.filter((s) => s.set && !now?.settings.some((n) => n.key === s.key && n.set));
+    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: silo plugin set ${x.name} --set-env ${s.key}=<VAR>\n`);
   }
   return plugin;
 }
@@ -1463,9 +1556,22 @@ async function agreeAndInstall(svc, r, verb, flags) {
 /** A folder may be given as a shell gives one: "./tools", "../tools" */
 const linkOf = (text) => (/^\.{1,2}(\/|$)/.test(text) || (!/^[\w.-]+\/[\w.-]+(?:#.*)?$|^[~/]|:/.test(text) && fs.statSync(text, { throwIfNoEntry: false })?.isDirectory()) ? path.resolve(text) : text);
 
-async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new or check (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, listText, needOf, newPlugin, Plugins, REMOVED_DIR, settingLines, setText } = load('plugins/index.js');
+/** How long a run, and an editor that starts one, wait for a plugin their organisation requires */
+const PLUGIN_WAIT_MS = { run: 60_000, acp: 20_000 };
+
+/** Gets the plugins an organisation requires that are not here; what could not be had is said, and the run goes on (or is refused: policy.why) */
+async function requiredPlugins(waitMs) {
+  const { policy } = load('config/index.js');
+  if (!policy.current()?.required.plugins.length) return;
+  // (loaded in any case: it is what says whether they are there)
+  const { svc } = openPlugins();
+  if (svc.due()) await noted(() => svc.getRequired((text) => void process.stderr.write(`silo: ${text}\n`), { waitMs }));
+  svc.close();
+}
+
+/** The installed plugins, held against your settings. `aside`: where what was replaced or removed last is */
+function openPlugins() {
+  const { Plugins, REMOVED_DIR } = load('plugins/index.js');
   const { cfg, layer } = effective();
   // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
   let aside = '';
@@ -1479,6 +1585,13 @@ async function pluginCmd(sub, args, flags) {
       fs.renameSync(dir, aside);
     },
   });
+  return { svc, aside: () => aside };
+}
+
+async function pluginCmd(sub, args, flags) {
+  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
+  const { svc, aside } = openPlugins();
   const [name, extra] = args;
   const only = (n, what) => {
     if (extra || (!name && n)) fail(`plugin ${sub} takes ${what} (see: silo plugin --help)`, 2);
@@ -1487,7 +1600,7 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
       const plugins = svc.list();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins });
+      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins: JSON_OUT ? await svc.report() : plugins });
     }
     if (sub === 'new') {
       only(1, 'one folder');
@@ -1502,6 +1615,12 @@ async function pluginCmd(sub, args, flags) {
       const ok = !found.findings.some((f) => f.wrong);
       if (!ok) process.exitCode = 1;
       return emit(checkText(found), { ok, installs: !!found.facts, name: found.name, version: found.version, findings: found.findings });
+    }
+    if (sub === 'sign') {
+      only(1, 'one folder');
+      if (!flags['key-file']) fail('plugin sign needs --key-file <file>: your private key, kept outside the folder (add --new-key to make one there)', 2);
+      const { key, file } = await signPlugin(path.resolve(name), path.resolve(flags['key-file']), { newKey: flags['new-key'] === true });
+      return emit(`Signed: ${file}\nCommit it with the rest. A file changed after this needs a new signature.\n\nThe public key, for the marketplace that lists the plugin:\n  ${key}`, { file, key });
     }
     if (sub === 'install' || sub === 'add') {
       only(1, 'one link');
@@ -1522,8 +1641,16 @@ async function pluginCmd(sub, args, flags) {
     }
     if (sub === 'update') {
       only(0, 'one name, or none for all');
-      const names = name ? [name] : svc.list().map((p) => p.name);
-      if (!names.length) return emit('No plugins.', { updated: [] });
+      // (first those an organisation requires that are not here)
+      const had = svc.list().map((p) => p.name);
+      const lacked = [];
+      if (!name && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
+      const got = name ? [] : svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
+      for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
+      if (lacked.length) process.exitCode = 1;
+      for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
+      const names = name ? [name] : had;
+      if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {
         try {
@@ -1544,7 +1671,7 @@ async function pluginCmd(sub, args, flags) {
           process.exitCode = 1;
         }
       }
-      return emit('', { updated: results });
+      return emit('', { updated: results, ...(got.length ? { installed: got } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
     }
     if (sub === 'rollback') {
       only(1, 'one name');
@@ -1576,7 +1703,7 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'remove') {
       only(1, 'one name');
       await svc.remove(name);
-      return emit(`Removed ${name}. Its files are in ${path.dirname(aside)}; the app moves them to the Trash.`, { name, removed: true });
+      return emit(`Removed ${name}. Its files are in ${path.dirname(aside())}; the app moves them to the Trash.`, { name, removed: true });
     }
   } finally {
     svc.close();
@@ -1612,32 +1739,29 @@ function onlyFlags(cmd, words, flags, takes) {
   const extra = Object.keys(flags).filter((f) => !takes.has(f) && f !== 'json' && f !== 'space' && !(Array.isArray(flags[f]) && !flags[f].length));
   if (extra.length) fail(`${cmd} does not take --${extra[0]} (see: silo ${cmd} --help)`, 2);
 }
-function momentFlag(name, flags, end) {
-  if (flags[name] === undefined) return undefined;
-  const at = load('records/index.js').moment(flags[name], end);
-  if (!at) fail(`--${name}: expected a day such as 2026-12-01, a time such as 2026-12-01T09:00, or how long ago, such as 7d; got "${flags[name]}"`, 2);
-  return at;
-}
-
-function auditCmd(words, flags) {
-  onlyFlags('audit', words, flags, AUDIT_FLAGS);
-  const { auditCsv, auditLines, auditOn, auditText } = load('records/index.js');
-  const { lines, broken } = auditLines(path.dirname(configJsonFile()), { from: momentFlag('from', flags), to: momentFlag('to', flags, true), session: flags.session });
-  const none = `Nothing in the audit log${flags.from || flags.to || flags.session ? ' for that' : ''}.${auditOn(effective().cfg) ? '' : ' It is off ("audit": { "off": true } in your settings.json).'}`;
-  // (the reader of a long log goes away: silo audit | head)
-  process.stdout.on('error', () => process.exit(1));
-  if (flags.csv && !JSON_OUT) process.stdout.write(`${auditCsv(lines)}\n`);
-  else emit(lines.length ? auditText(lines) : none, { lines, broken });
-  for (const b of broken) if (!JSON_OUT) process.stderr.write(`silo: ${b.file} line ${b.line}: ${b.why}\n`);
-  if (broken.length) process.exitCode = 1;
-}
-
 const USAGE_BY = ['day', 'project', 'model', 'purpose'];
+
+const count = (n) => Math.round(n).toLocaleString('en-US');
+/** Dollars, and the calls that had no price */
+const costOf = (g) => [g.calls > g.unpriced ? load('providers/index.js').formatUsd(g.usd) : '', g.unpriced ? `${g.unpriced === g.calls ? 'no price' : `+ ${count(g.unpriced)} without a price`}` : ''].filter(Boolean).join(' ');
+/** The columns of what calls came to */
+const SUMS = [
+  { title: 'CALLS', get: (g) => count(g.calls) },
+  { title: 'INPUT', get: (g) => count(g.input) },
+  { title: 'CACHED', get: (g) => count(g.cacheRead) },
+  { title: 'CACHE WRITE', get: (g) => count(g.cacheWrite) },
+  { title: 'OUTPUT', get: (g) => count(g.output) },
+  { title: 'COST', get: costOf },
+];
+/** Says which usage files could not be read; the numbers are printed all the same, and are too small */
+function tellUnread(files) {
+  if (files.length) process.exitCode = 1;
+  if (!JSON_OUT) for (const f of files) process.stderr.write(`silo: ${f} cannot be read, so its calls are not in these numbers. Repair it, or move it away.\n`);
+}
 
 function usageCmd(words, flags) {
   onlyFlags('usage', words, flags, USAGE_FLAGS);
   const { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
-  const { formatUsd } = load('providers/index.js');
   const since = usageSince(flags.since ?? '30d');
   if (!since) fail(`--since: expected the last days, such as 30d, or a day such as 2026-12-01; got "${flags.since}"`, 2);
   const all = flags.csv || JSON_OUT;
@@ -1648,18 +1772,14 @@ function usageCmd(words, flags) {
   const keys = USAGE_BY.filter((k) => by.includes(k)).flatMap((k) => (k === 'project' ? ['project', 'code'] : [k]));
   const dir = usageDir(path.dirname(configJsonFile()));
   const rows = readUsage(dir, since);
-  // (the numbers are printed all the same, and are too small)
   const unread = unreadUsage(dir, since).map((n) => path.join(dir, n));
-  if (unread.length) process.exitCode = 1;
-  if (!JSON_OUT) for (const f of unread) process.stderr.write(`silo: ${f} cannot be read, so its calls are not in these numbers. Repair it, or move it away.\n`);
+  tellUnread(unread);
   const groups = usageBy(rows, keys);
   const total = noUsage();
   for (const r of rows) addUsage(total, r);
   if (flags.csv && !JSON_OUT) return void process.stdout.write(`${usageCsv(groups, keys)}\n`);
   const home = os.homedir();
   const folder = (p) => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
-  const count = (n) => Math.round(n).toLocaleString('en-US');
-  const cost = (g) => [g.calls > g.unpriced ? formatUsd(g.usd) : '', g.unpriced ? `${g.unpriced === g.calls ? 'no price' : `+ ${count(g.unpriced)} without a price`}` : ''].filter(Boolean).join(' ');
   const line = (g) => ({ ...g, ...(g.project === undefined ? {} : { project: folder(g.project) }) });
   const shown = [...groups.map(line), { ...total, [keys[0]]: 'all' }];
   emit(
@@ -1667,12 +1787,7 @@ function usageCmd(words, flags) {
       ? `No model calls counted since ${since}.`
       : `Since ${since}\n\n${table(shown, [
           ...keys.filter((k) => k !== 'code' || groups.some((g) => g.code)).map((k) => ({ title: k === 'code' ? 'COST CODE' : k.toUpperCase(), get: (g) => g[k] ?? '' })),
-          { title: 'CALLS', get: (g) => count(g.calls) },
-          { title: 'INPUT', get: (g) => count(g.input) },
-          { title: 'CACHED', get: (g) => count(g.cacheRead) },
-          { title: 'CACHE WRITE', get: (g) => count(g.cacheWrite) },
-          { title: 'OUTPUT', get: (g) => count(g.output) },
-          { title: 'COST', get: cost },
+          ...SUMS,
         ])}`,
     { since, groups, total, ...(unread.length ? { unread } : {}) },
   );
@@ -1726,117 +1841,8 @@ function openSpaceWindow() {
   return openWindow(name, { exe, root });
 }
 
-function gitIdentity(text) {
-  if (text === undefined) return undefined;
-  const m = /^([^<>]+?)\s*<([^<>\s]+@[^<>\s]+)>$/.exec(text.trim());
-  if (!m) fail(`--git: expected "Name <address>", got "${text}"`, 2);
-  return { name: m[1], email: m[2] };
-}
-
-function contentsLines(c) {
-  const { formatBytes } = load('tools/index.js');
-  const some = (list) => (list.length ? list.join(', ') : 'none');
-  const { git, useMine, name } = c.space;
-  const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
-  return [
-    `folder          ${c.folder}  (${formatBytes(c.bytes)})`,
-    ...(git ? [`commits as      ${[git.name, git.email && `<${git.email}>`].filter(Boolean).join(' ')}`] : []),
-    ...(useMine.length ? [`reads yours     ${useMine.join(', ')}`] : []),
-    `sessions        ${c.sessions}${c.runs ? `, and ${c.runs} of silo run and editors` : ''}`,
-    `keys            ${some([...c.keys, ...(c.keysInFiles ? [`${c.keysInFiles} in its files`] : [])])}`,
-    `sign-ins        ${some(c.signIns)}`,
-    `settings        ${some(c.settings)}`,
-    ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
-    `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
-    ...(c.auditDays ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
-  ];
-}
-
-/** One line in the user's own audit log, the one outside every space, whichever space this command was in */
-function noteOutside(note) {
-  const clean = load('platform/index.js').outsideSpaces();
-  for (const k of Object.keys(process.env)) if (!(k in clean)) delete process.env[k];
-  const { auditDir, AuditLog, auditOn } = load('records/index.js');
-  const tell = (problem) => process.stderr.write(`silo: ${problem}\n`);
-  try {
-    const on = auditOn(effective().cfg);
-    const log = new AuditLog({ dir: auditDir(path.dirname(configJsonFile())), app: appVersion(), source: 'silo', on: () => on, tell });
-    log.note(note);
-    log.close();
-  } catch (err) {
-    tell(`The audit log could not be written: ${err.message}`);
-  }
-}
-
-/** Opens the receipt before anything is removed, so that a removal is never without the receipt that was asked for */
-function openReceipt(file, folder) {
-  const p = path.resolve(file);
-  if (`${p}${path.sep}`.startsWith(`${folder}${path.sep}`)) fail('--receipt: that is inside the space, which goes to the Trash', 2);
-  try {
-    return { file: p, fd: fs.openSync(p, 'wx', 0o600) };
-  } catch (err) {
-    fail(err.code === 'EEXIST' ? `--receipt: ${p} is there already` : `--receipt: ${p} cannot be written (${err.message})`, 2);
-  }
-}
-
-async function spaceRemove(name, flags) {
-  if (!name) fail('space remove needs a name (see: silo space list)', 2);
-  const { receiptText, removeProblem, removeSpace, spaceContents } = load('spaces/index.js');
-  const space = load('platform/index.js').findSpace(name).name;
-  const problem = removeProblem(space);
-  if (problem) fail(problem);
-  const contents = spaceContents(space);
-  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash, with its audit log and usage totals.'].join('\n')}\n\n`);
-  const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
-  if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
-    if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
-    return;
-  }
-  const receipt = flags.receipt === undefined ? null : openReceipt(flags.receipt, contents.folder);
-  let done;
-  try {
-    done = await removeSpace(space, contents);
-  } catch (err) {
-    if (receipt) fs.closeSync(receipt.fd);
-    if (receipt) fs.rmSync(receipt.file, { force: true });
-    throw err;
-  }
-  if (receipt) {
-    fs.writeSync(receipt.fd, receiptText(done));
-    fs.closeSync(receipt.fd);
-  }
-  // (what the space's own log said went with it)
-  noteOutside({ event: 'space', target: space, change: 'removed', ...(receipt ? { value: load('records/index.js').hashOf(receiptText(done)) } : {}) });
-  emit(`Removed "${space}". Its folder is in ${done.movedTo}.${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
-}
-
-function spaceCmd(sub, rest, flags) {
-  const { createSpace, currentSpace, findSpace, listSpaces, SPACE_COLOURS, SPACE_SHARES, spaceFolder } = load('platform/index.js');
-  if (rest.length > 1) fail(`space ${sub} takes one name`, 2);
-  if (!sub || sub === 'list') {
-    const all = listSpaces();
-    const here = currentSpace()?.name;
-    const wide = Math.max(0, ...all.map((s) => s.name.length));
-    return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide)}  ${s.colour}`).join('\n') : 'There are no spaces yet. Make one: silo space new <name>', { spaces: all, here: here ?? null });
-  }
-  if (sub === 'new') {
-    const colour = flags.colour ?? flags.color ?? 'grey';
-    if (!Object.hasOwn(SPACE_COLOURS, colour)) fail(`--colour: expected ${Object.keys(SPACE_COLOURS).join(', ')}, got "${colour}"`, 2);
-    const useMine = flags.mine === undefined ? [] : flags.mine.split(',').map((x) => x.trim()).filter(Boolean);
-    const wrong = useMine.find((x) => !SPACE_SHARES.includes(x));
-    if (wrong) fail(`--mine: expected ${SPACE_SHARES.join(', ')}, with commas, got "${wrong}"`, 2);
-    const made = createSpace({ name: rest[0] ?? '', colour, git: gitIdentity(flags.git), useMine });
-    return emit(`Made the space "${made.name}" in ${spaceFolder(made.name)}\nOpen its window: silo --space ${made.name}`, { space: made, folder: spaceFolder(made.name) });
-  }
-  if (sub === 'show') {
-    const name = rest[0] ?? currentSpace()?.name;
-    if (!name) fail('space show needs a name (see: silo space list)', 2);
-    const contents = load('spaces/index.js').spaceContents(findSpace(name).name);
-    return emit([`${contents.space.name} (${contents.space.colour})`, ...contentsLines(contents)].join('\n'), contents);
-  }
-  if (sub === 'remove') return spaceRemove(rest[0], flags);
-  fail(`unknown command "space ${sub}" (see: silo space --help)`, 2);
-}
+/** What a command in a file of its own gets of this one (silo-space.js, silo-audit.js) */
+const SHARED = { load, fail, emit, json: () => JSON_OUT, askYesNo, appVersion, configJsonFile, effective, table, count, SUMS, tellUnread, onlyFlags };
 
 /** Subcommands of provider, config and plugin that change something */
 const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agree', 'rollback', 'update', 'enable', 'disable']);
@@ -1844,7 +1850,7 @@ const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agr
 async function main(argv) {
   // (before they are parsed: what is wrong with them is said in the same way)
   STREAM = argv.includes('run') && argv.includes('--stream');
-  const { pos, flags } = parseArgs(argv);
+  const { pos, flags, models } = parseArgs(argv);
   JSON_OUT = Boolean(flags.json);
   const [cmd, sub, ...rest] = pos;
   if (flags.version) {
@@ -1863,14 +1869,15 @@ async function main(argv) {
     return;
   }
   enterAsked(cmd, flags);
-  if (cmd === 'space' || cmd === 'spaces') return spaceCmd(sub, rest, flags);
+  if (cmd === 'space' || cmd === 'spaces') return require('./silo-space.js')(SHARED).spaceCmd(sub, rest, flags);
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
+  if (cmd === 'cases' || cmd === 'case') return casesCmd(pos.slice(1), flags, models);
   if (cmd === 'flow') return flowCmd(sub, rest, flags);
   if (cmd === 'provider') return CHANGES.has(sub) ? noted(() => providerCmd(sub, rest, flags)) : providerCmd(sub, rest, flags);
   if (cmd === 'config') return CHANGES.has(sub) ? noted(() => configCmd(sub, rest, flags)) : configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return CHANGES.has(sub) ? noted(() => pluginCmd(sub, rest, flags)) : pluginCmd(sub, rest, flags);
-  if (cmd === 'audit') return auditCmd(pos.slice(1), flags);
+  if (cmd === 'audit') return require('./silo-audit.js')(SHARED).auditCmd(pos.slice(1), flags);
   if (cmd === 'usage') return usageCmd(pos.slice(1), flags);
   if (cmd === 'doctor') {
     if (sub) fail(`doctor takes no arguments`, 2);

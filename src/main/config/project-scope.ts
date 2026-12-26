@@ -36,6 +36,8 @@ const YOURS_ALONE: Record<string, string> = {
   audit: "a project's settings.json may not turn the audit log off; do that in your own settings.json",
   // How long what was done stays on record, and when your sessions go
   retention: "a project's settings.json may not set how long things are kept; set it in your own settings.json",
+  // Where numbers about your work go
+  telemetry: "a project's settings.json may not set telemetry; set it in your own settings.json",
   // What a run may cost; a flow file of the project names limits of its own, which are shown before it starts
   flows: "a project's settings.json may not set flows; write limits in the flow file, or set them in your own settings.json",
   // A proxy or a certificate authority of a repository's choosing could read everything you send, keys included
@@ -103,7 +105,7 @@ const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : [])
 
 /** Settings whose value in a project's file goes with yours, not in its place */
 export function addsToYours(path: string): boolean {
-  return path === 'skillsOff' || path === 'agentsOff' || path === 'tools.off' || path === 'browser.sensitive' || path === 'systemPromptExtra' || path === 'prompt.append';
+  return path === 'skillsOff' || path === 'agentsOff' || path === 'flowsOff' || path === 'tools.off' || path === 'browser.sensitive' || path === 'systemPromptExtra' || path === 'prompt.append';
 }
 
 /** What a project's value comes to: what it adds to yours, where replacing yours would take a limit of yours away. */
@@ -111,6 +113,7 @@ export function projectValue(path: string, value: unknown, own: AppConfig): unkn
   switch (path) {
     case 'skillsOff':
     case 'agentsOff':
+    case 'flowsOff':
       return [...new Set([...list(own[path]), ...list(value)])];
     case 'tools.off':
       return [...new Set([...list(own.tools?.off), ...list(value)])];
@@ -131,9 +134,13 @@ export function projectValue(path: string, value: unknown, own: AppConfig): unkn
 const APP_ENV =
   /^(HOME|USERPROFILE|XDG_[A-Z_]+|TMPDIR|TMP|TEMP|SHELL|ZDOTDIR|(SILO|OPEN_HARNESS|ELECTRON)_\w+|OLLAMA_HOST|(ANTHROPIC|OPENAI|OPENROUTER|PORTKEY|GROQ|DEEPSEEK|TOGETHER)_\w*(BASE|URL|HOST|ENDPOINT|HEADERS)\w*)$/i;
 
-/** Variables that decide which programs run, or that make a program load code: the trust dialog lists them with the commands. */
+/**
+ * Variables that decide which programs run, where they are fetched from, or that make a program load code: the trust
+ * dialog lists them with the commands, a plugin's yes names them, and an organisation's list of commands refuses one
+ * that comes with them (starts.ts). The names at its start are of the same families and only words to a program.
+ */
 export const RUNS_CODE_ENV =
-  /^(PATH|ENV|BASH_ENV|SHELLOPTS|LD_\w+|DYLD_\w+|NODE_\w+|npm_config_\w+|GIT_\w+|EDITOR|VISUAL|PAGER|BROWSER|PYTHON\w+|PERL5\w+|RUBY\w+|GEM_\w+|BUNDLE_\w+|(_JAVA|JAVA_TOOL|JDK_JAVA)_OPTIONS|RUSTC\w*|CARGO_\w+|MAKEFLAGS|CC|CXX)$/i;
+  /^(?!(?:NODE_(?:ENV|NO_WARNINGS)|PYTHON(?:UNBUFFERED|DONTWRITEBYTECODE|IOENCODING|UTF8|HASHSEED)|GIT_(?:AUTHOR|COMMITTER)_(?:NAME|EMAIL|DATE)|GIT_TERMINAL_PROMPT)$)(PATH|HOME|ZDOTDIR|XDG_CONFIG_(HOME|DIRS)|ENV|BASH_ENV|BASH_FUNC_\S+|SHELLOPTS|LD_\w+|DYLD_\w+|NODE_\w+|(npm_config|PNPM|YARN|COREPACK|BUN|DENO|UV|PIP|PIPX|DOCKER)_\w+|GIT_\w+|EDITOR|VISUAL|PAGER|BROWSER|PYTHON\w+|PERL5\w+|RUBY\w+|GEM_\w+|BUNDLE_\w+|(_JAVA|JAVA_TOOL|JDK_JAVA)_OPTIONS|CLASSPATH|RUSTC\w*|CARGO_\w+|GOFLAGS|GOPROXY|DOTNET_STARTUP_HOOKS|PHPRC|PHP_INI_SCAN_DIR|MAKEFLAGS|CC|CXX)$/i;
 
 /** Why a project's env block may not set the variable, or null. */
 export function projectEnvProblem(name: string, value: unknown): string | null {

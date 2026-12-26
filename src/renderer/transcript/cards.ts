@@ -5,7 +5,7 @@
 import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, SiloHarnessApi } from '../../shared/types';
 import { cardSeen, cleanError, isTextField } from '../dom.js';
 import { createArtifactCard, type ArtifactAction, type ArtifactCard } from '../tool-calls/index.js';
-import { isMenuOpen } from '../widgets/index.js';
+import { cardShown, isMenuOpen, yesByKey } from '../widgets/index.js';
 import { createPlanCard, type PlanCard, type PlanDecision } from './plan.js';
 
 export interface CardsDeps {
@@ -37,7 +37,7 @@ export interface CardsDeps {
 }
 
 /** The chat bar while a plan waits, and after "Keep planning" */
-const PLAN_PLACEHOLDER = 'Say what to change, or press Enter to build';
+const PLAN_PLACEHOLDER = 'Say what to change, or press ⌘↵ to build';
 const KEEP_PLACEHOLDER = 'What should change in the plan?';
 
 export function createCards(deps: CardsDeps) {
@@ -69,6 +69,7 @@ export function createCards(deps: CardsDeps) {
     planCards.set(plan.id, card);
     if (interactive) state.activePlan = card;
     addNode(card.el);
+    if (interactive) cardShown(card.el);
     if (card.pending() && plan.kind !== 'dream') setBasePlaceholder(PLAN_PLACEHOLDER);
     return card;
   }
@@ -83,9 +84,10 @@ export function createCards(deps: CardsDeps) {
       }
     }
     if (card === state.activePlan && (statusState() === 'plan-ready' || statusState() === 'plan-wait')) setStatus('off');
+    // The buttons go, and one of them or the plan's own field may have the focus
+    if (!dialogOpen()) inputEl.focus();
     if (decision === 'keep') {
       setBasePlaceholder(KEEP_PLACEHOLDER);
-      if (!dialogOpen()) inputEl.focus();
       return true;
     }
     leavePlanPlaceholder();
@@ -167,17 +169,22 @@ export function createCards(deps: CardsDeps) {
     (e) => {
       if (e.key !== 'Enter' && e.key !== 'Escape') return;
       if (!state.activePlan?.pending() || running() || approvals.pending()) return;
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
+      // ⌘↵ builds, as it says yes on every card; a plain Enter never does. Esc keeps planning
+      if ((e.metaKey || e.ctrlKey) !== (e.key === 'Enter') || e.altKey || e.shiftKey || e.isComposing) return;
       if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing()) return;
       const t = e.target as HTMLElement;
-      if (isTextField(t) && !(t === inputEl && composerEmpty())) return;
+      const card = state.activePlan.el;
+      // (in the field of a plan the user changes ⌘↵ builds that version)
+      if (isTextField(t) && !(t === inputEl && composerEmpty()) && !(e.key === 'Enter' && card.contains(t))) return;
       if (composerHasContent()) return;
-      if (e.key === 'Enter' && (t instanceof HTMLButtonElement || t.closest('[role="tab"]'))) return;
-      if (!isLastCard(state.activePlan.el) || !cardSeen(state.activePlan.el)) return;
+      if (!isLastCard(card) || !cardSeen(card)) return;
       // Esc never throws away what was changed on the card
       if (e.key === 'Escape' && state.activePlan.edited()) return;
+      const what = e.key === 'Escape' ? 'yes' : yesByKey(e, card);
+      if (what === 'pass') return;
       e.preventDefault();
       e.stopPropagation();
+      if (what === 'nothing') return;
       void state.activePlan.decide(e.key === 'Enter' ? 'build-ask' : 'keep');
     },
     true,

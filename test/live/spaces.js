@@ -103,6 +103,17 @@ const E = `process.mainModule.require('electron')`;
     check('… which names the session and the space', await until(async () => (await app.main(`${E}.BrowserWindow.getAllWindows()[0].getTitle()`)) === 'Hello — Silo Harness (acme)', 5000), await app.main(`${E}.BrowserWindow.getAllWindows()[0].getTitle()`));
     check('a session is kept in the space, and nowhere else', fs.readdirSync(path.join(acme, 'data', 'sessions')).some((f) => f.endsWith('.json')) && (await app.evaluate('oc.getConfig().then((c) => c.workingDirectory)')) === path.join(acme, 'Silo'), await app.evaluate('oc.getConfig().then((c) => c.workingDirectory)'));
     await app.screenshotThemes(path.join(shots, 'chat'));
+    // What the calls came to is this space's alone, and says so; the days on screen go into a file
+    const csv = path.join(profile, 'usage.csv');
+    await app.main(`(${E}.dialog.showSaveDialog = async (...a) => (globalThis.__asked = a.at(-1).defaultPath, { canceled: false, filePath: ${JSON.stringify(csv)} }), 1)`);
+    await app.openSettings('usage');
+    await app.waitFor(`document.querySelector('#sp-row-usage-model-0')`, 5000, 'the usage');
+    const heading = await app.evaluate(`(() => { const t = document.querySelector('#sp-sec-usage .sp-title'); return { text: t.textContent, dot: getComputedStyle(t.querySelector('.space-dot')).backgroundColor }; })()`);
+    check('Settings → Usage says whose it is', heading.text === 'Usage acme' && heading.dot === at.dot, heading);
+    await app.evaluate(`document.querySelector('#sp-row-usage-export button').click()`);
+    check('… and Export CSV writes the days shown, under the name of the space', (await until(() => fs.existsSync(csv), 5000)) && /^day,project,costCode,model/.test(fs.readFileSync(csv, 'utf8')) && fs.readFileSync(csv, 'utf8').includes('mock-model') && /Silo usage acme [\d-]+ to [\d-]+\.csv$/.test(await app.main('globalThis.__asked')), await app.main('globalThis.__asked'));
+    await app.screenshotThemes(path.join(shots, 'usage'));
+    await app.evaluate(`document.querySelector('#settings').close()`);
     for (const [name, open] of [['scheduled', '#scheduled-row'], ['customize', '#customize-row'], ['dreaming', '#dreaming-row']]) {
       await app.click(open);
       await sleep(400);

@@ -45,6 +45,7 @@ const filesOf = (dir) =>
   write(path.join(pack, '.claude-plugin/plugin.json'), { name: 'pack', version: '1.0.0', description: 'A pack.', userConfig: { region: { type: 'string', title: 'Region', description: '' } } });
   write(path.join(pack, 'skills/tidy/SKILL.md'), '---\nname: tidy\ndescription: Tidies.\n---\nTidy up.');
   write(path.join(project, '.silo-harness/flows/notes.md'), '---\nname: notes\ndescription: Notes.\n---\n## Write\nWrite.');
+  write(path.join(project, '.silo-harness/cases/hello.md'), '---\nnot contains: goodbye\n---\nSay hello.');
 
   /** Each command, in an order in which it has something to work on */
   const EVERY = [
@@ -68,6 +69,8 @@ const filesOf = (dir) =>
     ['run', 'Say hello'],
     ['run', '--flow', 'notes', '--yes'],
     ['flow', 'record', 'last'],
+    ['cases'],
+    ['cases', 'list'],
     ['acp', '--setup'],
     ['acp'],
     ['audit'],
@@ -88,8 +91,8 @@ const filesOf = (dir) =>
   });
   const has = (c) => EVERY.some((e) => e.slice(0, c.split(' ').length).join(' ') === c);
   // (after a command without subcommands the help goes on in words)
-  const called = listed.filter((c) => /^(run|acp|flow|provider|plugin|config|audit|usage|doctor|space)\b/.test(c));
-  const inMain = [...fs.readFileSync(cli, 'utf8').matchAll(/\bcmd === '([a-z]+)'/g)].map((m) => m[1]).filter((c) => !['help', 'plugins', 'spaces'].includes(c));
+  const called = listed.filter((c) => /^(run|acp|flow|cases|provider|plugin|config|audit|usage|doctor|space)\b/.test(c));
+  const inMain = [...fs.readFileSync(cli, 'utf8').matchAll(/\bcmd === '([a-z]+)'/g)].map((m) => m[1]).filter((c) => !['help', 'plugins', 'spaces', 'case'].includes(c));
   check('every command silo --help lists is called here, and every one there is is listed', called.length >= 26 && called.every(has) && inMain.every(has), [called.filter((c) => !has(c)), inMain.filter((c) => !has(c))]);
 
   for (const name of ['first', 'after', 'byenv']) await silo(['space', 'new', name]);

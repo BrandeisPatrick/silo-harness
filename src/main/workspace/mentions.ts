@@ -6,8 +6,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { officeWords } from '../office';
-import { isSecretPath, leadsToSecret } from '../permissions';
-import { formatBytes, isNotebookPath, notebookView } from '../tools';
+import { isSecretPath, leadsToSecret, type ReadRules, realPath, type RuleVerdict } from '../permissions';
+import { formatBytes, isNotebookPath, leftOutNote, notebookView } from '../tools';
 
 /** Every <file …>…</file> block appended to a user message (for display stripping) */
 export const FILE_BLOCK_RE = /\n*<file path="[^"]*"(?: note="[^"]*")?>\n?[\s\S]*?<\/file>/g;
@@ -66,8 +66,15 @@ function insideAny(abs: string, folders: readonly string[]): boolean {
   return folders.map((f) => path.resolve(f)).some((root) => abs === root || abs.startsWith(root + path.sep));
 }
 
-/** Expands the mentions of a message: paths from the working directory, in it or in another of the session's `folders`. Unknown or outside paths are left alone. */
-export function expandMentions(text: string, cwd: string, folders: readonly string[] = []): MentionResult {
+/** Why a file or folder that a rule for Read names does not go with the message */
+const closedNote = (v: RuleVerdict): string => (v.list === 'deny' ? `not inlined: closed by the rule ${v.rule}` : `not inlined: the rule ${v.rule} asks first; read_file asks the user`);
+
+/**
+ * Expands the mentions of a message: paths from the working directory, in it or in another of the session's `folders`.
+ * Unknown or outside paths are left alone. `rules`: what the rules for Read close stays out of the message (it may be the
+ * agent's own: what it tells a sub-session), and is not named in a folder's listing.
+ */
+export function expandMentions(text: string, cwd: string, folders: readonly string[] = [], rules: ReadRules | null = null): MentionResult {
   const tokens = findMentions(text);
   if (!tokens.length) return { content: text, mentions: [], whole: [] };
   const blocks: string[] = [];
@@ -90,18 +97,32 @@ export function expandMentions(text: string, cwd: string, folders: readonly stri
       blocks.push(`<file path="${label}" note="not inlined: the message already carries ${Math.round(MAX_TOTAL_CHARS / 1000)}k characters of files; use read_file">\n</file>`);
       continue;
     }
+    const closed = rules?.of(abs, realPath(abs));
+    if (closed) {
+      blocks.push(`<file path="${label}" note="${attr(closedNote(closed))}">\n</file>`);
+      continue;
+    }
     if (st.isDirectory()) {
       let listing = '';
+      const left = { files: 0, folders: 0, asks: [] as string[] };
+      const open = (d: fs.Dirent): boolean => {
+        const p = path.join(abs, d.name);
+        const v = rules?.of(p, d.isSymbolicLink() ? realPath(p) : p);
+        if (v?.list === 'ask') left.asks.push(`${path.relative(cwd, p)}${d.isDirectory() ? '/' : ''}`);
+        else if (v) left[d.isDirectory() ? 'folders' : 'files']++;
+        return !v;
+      };
       try {
         const names = fs
           .readdirSync(abs, { withFileTypes: true })
-          .filter((d) => d.name !== '.DS_Store')
+          .filter((d) => d.name !== '.DS_Store' && open(d))
           .sort((a, b) => Number(b.isDirectory()) - Number(a.isDirectory()) || a.name.localeCompare(b.name))
           .map((d) => (d.isDirectory() ? `${d.name}/` : d.name));
         listing = names.slice(0, MAX_DIR_ENTRIES).join('\n') + (names.length > MAX_DIR_ENTRIES ? `\n… ${names.length - MAX_DIR_ENTRIES} more entries` : '');
       } catch {
         listing = '(could not list)';
       }
+      listing = [listing, leftOutNote(left)].filter(Boolean).join('\n');
       total += listing.length;
       blocks.push(`<file path="${label}" note="folder listing">\n${listing}\n</file>`);
       continue;

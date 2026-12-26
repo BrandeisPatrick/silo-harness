@@ -2,7 +2,7 @@
 // styles, header, footer and page are kept. Headings, lists and tables take the look the template has for them; what it
 // has no look for gets the one of a new document.
 
-import { fillText, paragraphOf, paragraphs } from './docx-edit';
+import { fieldsOf, fillText, paragraphOf, paragraphs } from './docx-edit';
 import { type Block, plain, type Span } from './markdown';
 import { type Given, Package, pictureSize, RELATIONS } from './package';
 import { pictureType } from './parts';
@@ -269,13 +269,13 @@ export function fromTemplate(bytes: Buffer, main: string, blocks: Block[] | null
   const known = new Map(Object.entries(values).map(([k, v]) => [k.trim().toLowerCase(), v]));
   const open = new Set<string>();
   const fill = (root: El) => fillText(root, (name) => (blocks && name.toLowerCase() === 'content' ? `{{${name}}}` : known.get(name.toLowerCase()))).forEach((n) => open.add(n));
-  for (const r of file.rels(main).filter((x) => !x.external && /^(header|footer|footnotes|endnotes)$/.test(x.type))) {
-    const root = file.tree(r.target);
-    fill(root);
-    file.put(r.target, root);
-  }
-  const root = file.tree(main);
-  fill(root);
+  const parts = [main, ...file.rels(main).filter((x) => !x.external && /^(header|footer|footnotes|endnotes)$/.test(x.type)).map((r) => r.target)];
+  const roots = parts.map((p) => file.tree(p));
+  const [root] = roots;
+  const fields = fieldsOf(file, main, roots);
+  roots.forEach(fill);
+  fields.settle();
+  parts.slice(1).forEach((p, i) => file.put(p, roots[i + 1]));
   if (blocks) {
     const body = first(root, 'w:body')!;
     const section = [...below(body, 'w:sectPr')].pop();

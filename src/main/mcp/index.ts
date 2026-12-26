@@ -3,7 +3,7 @@
 // the server and tool names a call carries for the window (mcp-names.ts).
 export { configVars, PROJECT_FILE, targetOf } from './config';
 export { McpManager } from './manager';
-export { FileTokenStore } from './mcp-auth';
+export { FileTokenStore, type TokenStore } from './mcp-auth';
 export { myServers } from './mine';
 export { withMcpNames } from './mcp-names';
 export { approvalDetail } from './results';

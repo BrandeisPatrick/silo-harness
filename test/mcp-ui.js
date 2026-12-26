@@ -23,10 +23,10 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('one colour per meaning', M.statusTone('connected') === 'ok' && M.statusTone('needs-auth') === 'attention' && M.statusTone('blocked') === 'attention' && M.statusTone('error') === 'failed' && M.statusTone('disabled') === 'off');
   check('connecting and reconnecting are quiet (not amber, not red)', M.statusTone('connecting') === 'quiet' && M.statusTone('reconnecting') === 'quiet' && M.statusTone('authorizing') === 'quiet');
 
-  // ---------- One primary action, the rest in the menu ----------
+  // ---------- One primary action, the rest when the row is open ----------
   const prim = (o) => (M.primaryAction(srv(o)) || { label: null }).label;
-  check('primary by status', prim({ status: 'needs-auth' }) === 'Sign in' && prim({ status: 'authorizing' }) === 'Cancel' && prim({ status: 'error' }) === 'Retry' && prim({ status: 'blocked' }) === 'Trust' && prim({ tools: tools(5) }) === '5 tools');
-  check('no primary while off, connecting or reconnecting', prim({ status: 'disabled' }) === null && prim({ status: 'connecting' }) === null && prim({ status: 'reconnecting' }) === null);
+  check('primary by status', prim({ status: 'needs-auth' }) === 'Sign in' && prim({ status: 'authorizing' }) === 'Cancel' && prim({ status: 'error' }) === 'Retry' && prim({ status: 'blocked' }) === 'Trust');
+  check('no primary while connected, off, connecting or reconnecting', prim({ tools: tools(5) }) === null && prim({ status: 'disabled' }) === null && prim({ status: 'connecting' }) === null && prim({ status: 'reconnecting' }) === null);
   check('menu: a connected local server', M.menuActions(srv({})).join(',') === 'reconnect,log,copy,remove');
   check('menu: signed-in remote server', M.menuActions(srv({ transport: 'http', signedIn: true })).join(',') === 'reconnect,sign-out,copy,remove');
   check('menu: no Reconnect while off or needing sign-in', !M.menuActions(srv({ status: 'disabled' })).includes('reconnect') && !M.menuActions(srv({ status: 'needs-auth', transport: 'http' })).includes('reconnect'));
@@ -71,7 +71,19 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('tools: off tools are listed, marked off', groups[1].tools.some((x) => x.name === 'delete_tree' && x.off) && groups[1].tools.find((x) => x.name === 'write_file').destructive);
   check('tools: a group with no tools is left out', M.toolGroups({ tools: [t('a', { ro: true })] }).length === 1);
   check('tools: a title is one line, capped at 64', M.toolGroups({ tools: [t('a', { ro: true, title: 'x\n'.repeat(80) })] })[0].tools[0].title.length === 64);
-  check('primary: all tools off still opens the list', M.primaryAction(srv({ tools: [], offTools: [t('a')] })).label === '0 tools');
+  // ---------- Import…: another app's file ----------
+  const servers = { github: { command: 'npx', args: ['-y', 'x'] } };
+  const inForm = JSON.stringify({ mcpServers: servers }, null, 2);
+  const bring = (v) => {
+    try {
+      return M.importedServers(typeof v === 'string' ? v : JSON.stringify(v));
+    } catch (e) {
+      return e.message;
+    }
+  };
+  check('import: .mcp.json, a desktop app\'s whole config, VS Code\'s own', [{ mcpServers: servers }, { theme: 'dark', mcpServers: servers }, { servers, inputs: [] }, { mcp: { servers } }].every((v) => bring(v) === inForm));
+  check('import: no JSON, and none in it, are said', /doesn't parse/.test(bring('{')) && /names no MCP servers/.test(bring({ mcpServers: {} })) && /names no MCP servers/.test(bring([1])));
+
   const { toolTitle } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
   check('toolTitle: title, else annotations.title, one line', toolTitle({ title: 'A\n b' }) === 'A b' && toolTitle({ annotations: { title: 'C' } }) === 'C' && toolTitle({}) === '' && toolTitle({ title: 'x'.repeat(100) }).length === 64);
 
@@ -101,6 +113,7 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   check('problem: any other failure is none (and a crafted name is not taken)', C.mcpProblem('Error: nope') === null && C.mcpProblem('MCP server "a b<x>" needs sign-in.') === null);
   check('fold: one server', JSON.stringify(C.mcpFoldWords([{ server: 'files', outcome: 'ok' }, { server: 'files', outcome: 'ok' }])) === JSON.stringify({ text: 'Used files' }));
   check('fold: two servers, a sign-in failure named', JSON.stringify(C.mcpFoldWords([{ server: 'files', outcome: 'ok' }, { server: 'docs', outcome: 'ok' }, { server: 'docs', outcome: 'failed', problem: { server: 'docs', kind: 'sign-in' } }])) === JSON.stringify({ text: 'Used docs and files', failed: 'docs needs sign-in' }));
+  check('fold: a server whose calls were denied or never ran was not used', JSON.stringify([C.mcpFoldWords([{ server: 'files', outcome: 'denied' }, { server: 'files', outcome: 'not-run' }]), C.mcpFoldWords([{ server: 'files', outcome: 'ok' }, { server: 'docs', outcome: 'denied' }])]) === JSON.stringify([{}, { text: 'Used files' }]));
   check('fold: three servers keep the activity words; a built-in call in the run leaves the line alone', C.mcpFoldWords([{ server: 'a', outcome: 'ok' }, { server: 'b', outcome: 'ok' }, { server: 'c', outcome: 'ok' }]).text === undefined && JSON.stringify(C.mcpFoldWords([{ server: 'a', outcome: 'ok' }, { outcome: 'ok' }])) === '{}');
   check('fold: the present form for a live run\'s opened list', C.mcpFoldWords([{ server: 'files', outcome: 'running' }, { server: 'docs', outcome: 'ok' }], { tense: 'present' }).text === 'Using docs and files');
   check('fold: two failures say "2 failed" as before', C.mcpFoldWords([{ server: 'a', outcome: 'failed', problem: { server: 'a', kind: 'sign-in' } }, { server: 'a', outcome: 'failed' }]).failed === undefined);

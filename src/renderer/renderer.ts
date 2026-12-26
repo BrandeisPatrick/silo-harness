@@ -23,7 +23,7 @@ import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-ca
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
-import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
+import { attachmentLabel, createAttachmentTray, dataUrlToBlob, setupDropFiles } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
 import { createGoalStrip, createQueueList, createVoiceInput } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
@@ -42,7 +42,7 @@ import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type E
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './pages/index.js';
 import { createModsHost } from './mods/index.js';
 import { createSettingsPage, landingFor, setupProjectNotice } from './settings/index.js';
-import { createCustomizePage, createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
+import { createCasesPage, createCustomizePage, createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
 import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
@@ -55,12 +55,12 @@ import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
-import { createTurnChanges, createTurnFold } from './transcript/index.js';
-import { createApprovals } from './tool-calls/index.js';
+import { createTurnChanges, createTurnFold, showFoundText } from './transcript/index.js';
+import { type CardDeps, createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
-import { createSessionsView } from './sessions/index.js';
+import { createChildCards, createSessionsView } from './sessions/index.js';
 import { createStatusLine } from './bars/index.js';
 import { createHeader } from './bars/index.js';
 import { createEffortPill } from './bars/index.js';
@@ -314,7 +314,7 @@ const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, tu
 const turnFold = createTurnFold({
   messages: messagesEl,
   config: () => config,
-  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message) }),
+  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message), focusComposer: () => inputEl.focus() }),
 });
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
@@ -338,13 +338,24 @@ const chatCards = createChatCards({
 });
 
 // Approval and question cards (approvals.ts)
-const approvals = createApprovals({
+const cardDeps: CardDeps = {
   input: inputEl,
   api: oc,
   setConfig: (next) => {
     config = next;
   },
   currentMode: () => currentMode(),
+  applyConfigToUi: () => applyConfigToUi(),
+  announceMode: (before) => announceMode(before),
+  // Set up under the Permissions heading below, long before a card is answered
+  refreshRules: () => rulesPanel.refresh(),
+  dialogOpen,
+  composerEmpty,
+  systemMessage: addSystemMessage,
+  cleanError,
+};
+const approvals = createApprovals({
+  ...cardDeps,
   lastCard: toolGroups.lastCard,
   cardFor: toolGroups.cardFor,
   addNode,
@@ -357,14 +368,6 @@ const approvals = createApprovals({
     turnFold.setWaiting(card !== null);
     updateSendButton();
   },
-  applyConfigToUi: () => applyConfigToUi(),
-  announceMode: (before) => announceMode(before),
-  // Set up under the Permissions heading below, long before a card is answered
-  refreshRules: () => rulesPanel.refresh(),
-  dialogOpen,
-  composerEmpty,
-  systemMessage: addSystemMessage,
-  cleanError,
 });
 const { addApprovalCard, addQuestionCard } = approvals;
 
@@ -1047,6 +1050,7 @@ const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   folder: { can: onSession, run: () => cwdBtn.click() },
   settings: { run: () => openSettings() },
   customize: { run: () => openPage({ page: 'customize' }) },
+  cases: { run: () => openPage({ page: 'cases' }) },
   scheduled: { can: () => !$('scheduled-row').hidden, run: () => openPage({ page: 'scheduled' }) },
   'new-task': { can: () => !$('scheduled-row').hidden, run: () => openTaskForm() },
   dreaming: { can: () => !$('dreaming-row').hidden, run: () => openPage({ page: 'dreaming' }) },
@@ -1178,6 +1182,14 @@ const sessionsView = createSessionsView({
   noticeCard: addNoticeCard,
   showError: showInlineError,
   cleanError,
+});
+const childCards = createChildCards({
+  host: $('child-cards'),
+  cards: cardDeps,
+  currentId: () => currentSessionId(),
+  status: (id) => sessionsView.statusOf(id),
+  ownCard: approvals.waiting,
+  show: (id) => sessionsView.switchSession(id),
 });
 const { statusOf, startTitleEdit, renameSession, refreshSessions, onSessionChanged, showSession, switchSession, newSession, deleteSession, forkSession } = sessionsView;
 /** The session on screen, the session list and whether the title is being edited: read through these */
@@ -1400,6 +1412,15 @@ const customizePage = createCustomizePage({
     showPaneTab(opens.tab);
   },
 });
+const casesPage = createCasesPage({
+  openPage,
+  openSession: openFromPage,
+  confirm: confirmAction,
+  showError: showInlineError,
+  cleanError,
+  hideBrowser: () => setBrowserVisible(false),
+  afterClose: syncBrowserView,
+});
 pagesView = createPages({
   shell,
   main: document.querySelector<HTMLElement>('.chat-col')!,
@@ -1414,7 +1435,7 @@ pagesView = createPages({
     }
     renderSessionList();
   },
-  render: (route, root, host) => (route.page === 'customize' ? customizePage.render(route, root) : route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
+  render: (route, root, host) => (route.page === 'customize' ? customizePage.render(route, root) : route.page === 'cases' ? casesPage.render(route, root) : route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
 });
 
 /** Opens a page in the main column (Customize, Scheduled tasks, a task, Dreaming, a project) */
@@ -1508,14 +1529,20 @@ sidebarView = createSidebar({
   // While a page is open no session is on screen: none shows selected
   currentId: () => (pagesView?.isOpen() ? '' : currentSessionId()),
   status: statusOf,
-  open: async (id) => openFromPage(id),
+  open: async (id, found) => {
+    await openFromPage(id);
+    if (found && id === currentSessionId()) showFoundText(messagesEl, found);
+  },
   openPage: (page) => openPage({ page }),
   page: () => {
     const r = pagesView?.current();
     return r ? navOf(r) : null;
   },
   fork: forkSession,
+  saveCase: (id) => casesPage.save(id),
   remove: deleteSession,
+  removeAll: sessionsView.deleteSessions,
+  showRun: pane.showRun,
   rename: renameSession,
   refresh: refreshSessions,
   openSettings,
@@ -1528,7 +1555,7 @@ sidebarView = createSidebar({
     if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
   },
 });
-Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug });
+Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug, childCards: childCards.debug });
 
 // [feature:tasks]
 
@@ -1623,7 +1650,6 @@ void mcpPanel.refresh();
 
 // ---------- Drop files: images are attached, other files insert their paths ----------
 
-const composerEl = $('composer');
 function insertAtCursor(text: string): void {
   mentionPicker.close();
   const start = inputEl.selectionStart ?? inputEl.value.length;
@@ -1637,42 +1663,15 @@ function insertAtCursor(text: string): void {
   autosize();
   updateSendButton();
 }
-document.addEventListener('dragover', (e) => {
-  if (!e.dataTransfer?.types.includes('Files')) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'copy';
-  composerEl.classList.add('dragging');
-});
-document.addEventListener('dragleave', (e) => {
-  if (e.relatedTarget === null) composerEl.classList.remove('dragging');
-});
-document.addEventListener('drop', (e) => {
-  composerEl.classList.remove('dragging');
-  // The chat bar is not on screen under a page
-  if (pageOpen()) {
-    if (e.dataTransfer?.files?.length) e.preventDefault();
-    return;
-  }
-  const files = e.dataTransfer?.files;
-  if (!files?.length) return;
-  e.preventDefault();
-  const images = [...files].filter((f) => imageType(f) !== '');
-  if (images.length) {
-    void attachImages(images.map((f) => ({ blob: f, name: f.name || 'Image' })));
+setupDropFiles({
+  bar: $('composer'),
+  pathOf: (f) => oc.pathForFile(f),
+  covered: pageOpen,
+  attachImages,
+  insert: insertAtCursor,
+  focus: () => {
     if (!dialogOpen()) inputEl.focus();
-  }
-  const paths = [...files]
-    .filter((f) => imageType(f) === '')
-    .map((f) => {
-      try {
-        return oc.pathForFile(f);
-      } catch {
-        return '';
-      }
-    })
-    .filter(Boolean)
-    .map((p) => (/\s/.test(p) ? `"${p}"` : p));
-  if (paths.length) insertAtCursor(paths.join(' ') + ' ');
+  },
 });
 
 // ---------- Filling the composer ----------

@@ -1,4 +1,4 @@
-import type { AppConfig, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
@@ -9,6 +9,13 @@ import type { App } from '../app';
 import type { GroupId } from './groups';
 import type OpenAI from 'openai';
 import { GROUP_OF } from './groups';
+
+/** One card for several calls (ApproveOptions.together): what it says, and the detail each other call asks with, by its id */
+export interface OneCard {
+  detail: string;
+  list: ApprovalItem[];
+  calls: Record<string, string>;
+}
 
 /** Options for ToolContext.approve. */
 export interface ApproveOptions {
@@ -34,6 +41,11 @@ export interface ApproveOptions {
    */
   unattendedRuns?: boolean;
   /**
+   * With custom: the card asks for other calls of the reply too, which would ask the same way (ToolContext.others). A
+   * person's answer on it holds for each of them that then asks with exactly the detail given here.
+   */
+  together?: OneCard;
+  /**
    * With custom: what the card's "for this session" answer allows (e.g. `session_send:<target id>`). The card then
    * offers `sessionLabel` next to Allow once, and a later call with the same key runs without asking for the rest of
    * the session. Never saved as a project rule.
@@ -57,6 +69,8 @@ export interface ApproveOptions {
   sandboxBlock?: { kind: BlockKind; line: string };
   /** bash and terminal_run: the programs the command would start because the repository names them (permissions/repo-programs.ts) */
   starts?: RepoProgram[];
+  /** What the user should know before they answer, as an amber line on the card: the file is open in Word, 40 places change */
+  note?: string;
 }
 
 /**
@@ -128,6 +142,8 @@ export interface ToolContext {
   signInPagesAllowed?(): ReadonlySet<string>;
   /** Call before changing a file, with what it is about to hold, so the change can be shown, reverted and rewound */
   beforeChange(absPath: string, next: Buffer): void | Promise<void>;
+  /** What a card says when what a file of this size holds cannot be kept for Undo; '' when it is */
+  lostNote?(absPath: string, size: number): string;
   /** After each tool call. `ran`: hooks ran after it, and what they made of the file it changed (a formatter) counts as its change too */
   afterHooks?(ran: boolean): Promise<void>;
   /** Plan mode: hand the proposed plan to the user */
@@ -140,6 +156,8 @@ export interface ToolContext {
   setTasks(tasks: TaskItem[]): void;
   /** ask_user: show the questions and wait for the answers, one per question (null: the user skipped them) */
   askUser?(questions: UserQuestion[]): Promise<QuestionAnswer[] | null>;
+  /** The calls of the same tool that come after this one in the reply, with their arguments as the model wrote them */
+  others?(): { id: string; args: unknown }[];
 }
 
 export interface ToolResult {

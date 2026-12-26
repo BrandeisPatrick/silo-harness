@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { leadsToSecret } from '../permissions';
+import { leadsToSecret, type ReadRules } from '../permissions';
 import { diskOf, MachineError } from '../machines';
 import { configDir, currentSpace, decodeText, onMachine, outerConfigDir, spaceFolder, textLike, textOf, tilde } from '../platform';
 import { byNeeds, fillPluginText, type PluginParts, pluginsDir, pluginsOn, pluginText } from './plugins';
@@ -104,6 +104,8 @@ export interface InstructionOptions {
   configDir?: string;
   /** The character budget for everything; INSTRUCTIONS_BUDGET by default */
   budget?: number;
+  /** The rules for Read: a file they close is not imported (the instruction files themselves are not asked about) */
+  closed?: ReadRules | null;
 }
 
 const SECRET_RE = /^(\.env.*|id_rsa.*|.*\.pem|.*\.key)$/i;
@@ -133,6 +135,7 @@ interface ImportCtx {
   roots: string[];
   /** Real paths already in the prompt: importing one again is left as text */
   seen: Set<string>;
+  closed?: ReadRules | null;
 }
 
 /** Replaces `@path` imports (outside code) with the file they name, recursively. Anything refused stays as written. */
@@ -176,6 +179,7 @@ function importFile(ref: string, from: string, ctx: ImportCtx, stack: string[]):
   if (!ctx.roots.some((r) => inside(abs, r))) return null;
   const real = realpath(abs);
   if (!ctx.roots.some((r) => inside(real, realpath(r)))) return null;
+  if (ctx.closed?.of(abs, real)) return null;
   if (stack.includes(real) || ctx.seen.has(real)) return null;
   if (stack.length >= MAX_IMPORT_DEPTH + 1) return null;
   const text = readText(abs);
@@ -222,7 +226,7 @@ export function loadInstructions(cwd: string, opts: InstructionOptions = {}): In
   const { root, dirs } = projectFolders(cwd, home);
   const places = userPlaces(opts, home);
   const others = (opts.folders ?? []).map((folder) => ({ folder, ...projectFolders(folder, home) }));
-  const ctx: ImportCtx = { home, roots: [root, ...others.map((o) => o.root), ...places.roots], seen: new Set() };
+  const ctx: ImportCtx = { home, roots: [root, ...others.map((o) => o.root), ...places.roots], seen: new Set(), closed: opts.closed };
   const seenText = new Set<string>();
 
   const take = (file: string, label: string): InstructionFile | null => {

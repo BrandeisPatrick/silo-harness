@@ -1,17 +1,19 @@
 // The sidebar's pure logic (src/renderer/sessions/sidebar-model.ts): day groups around midnight and across a month, "Older",
 // families placed by their newest member, nesting by forkedFrom and parentId, depth, orphans, a cycle in bad data,
-// ordering stability, the indicator priority, and search-result shaping. Run: node test/sidebar.js
+// ordering stability, the indicator priority, a flow's run as one row, a sub-session's line of work, and search-result shaping. Run: node test/sidebar.js
 //
 // The renderer compiles to ES modules in dist/renderer. sidebar-model.js imports types only, so its source is loaded
 // as a data: module (an import() of the .js path works too, but Node then warns about the package having no "type").
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
+const { pathToFileURL } = require('node:url');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 (async () => {
-  const src = fs.readFileSync(path.join(projectDir, 'dist/renderer/sessions/sidebar-model.js'), 'utf8');
-  const M = await import('data:text/javascript,' + encodeURIComponent(src));
+  const load = (name) => import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, `dist/renderer/sessions/${name}.js`), 'utf8')));
+  const M = await load('sidebar-model');
   const { dayGroup, shortDate, buildTree, groupFamilies, visibleRows, indicatorFor, leadFor, shapeResults, cleanSnippet, matchRange, ancestorsOf, groupOf, titleMatches } = M;
 
   const at = (y, mo, d, h = 12, mi = 0) => new Date(y, mo, d, h, mi).getTime();
@@ -132,6 +134,62 @@ const { check, done } = require('./support/check.js');
   check('a plain session shows nothing', indicatorFor(meta('u', { origin: 'user' }), { running: false }) === null);
   check('the status on the meta is used when none is passed', indicatorFor(meta('v', { status: { running: true } }), undefined)?.kind === 'running');
 
+  // ---------- A run of a flow is one row (run-rows.ts) ----------
+  {
+    const { withRuns, followRuns, sessionOfRun, showsRun, runWord, runLine } = await load('run-rows');
+    const step = (id, title, o = {}) => meta(id, { title: `report: ${title}`, origin: 'flow', flow: { run: 'r1', step: title }, parentId: 'q', createdAt: today(10), updatedAt: today(10), ...o });
+    const flowList = [...list, step('w1', 'Write', { createdAt: today(10) }), step('c1', 'Check', { createdAt: today(11) }), step('w2', 'Write (round 2)', { createdAt: today(12) })];
+    const runOf = (o = {}) => ({ id: 'r1', name: 'report', state: 'running', sessionId: 'q', cwd: '/w', startedAt: today(9), ...o });
+    // Runs start folded: the view passes that in
+    const folded = (o = {}) => opts({ parentCollapsed: (id) => id.startsWith('run:'), ...o });
+    const flowRows = (runs, o, un) => visibleRows(withRuns(flowList, runs, un), o ?? folded());
+    const r1 = row('run:r1', flowRows([runOf()]));
+    check('the steps of a run are one row, with the name of the flow', r1?.meta.title === 'report' && !row('w1', flowRows([runOf()])) && flowRows([runOf()]).filter((r) => r.kind === 'session' && r.meta.run).length === 1, r1);
+    check('… under the session that started it', r1.parentId === 'q' && r1.depth === 1 && r1.collapsed && r1.descendants === 3);
+    check('… with its state', r1.indicator.kind === 'run' && r1.indicator.state === 'running' && r1.indicator.mark === 'running' && runWord('running') === 'Working' && runWord('waiting') === 'Waits for you' && runWord('done') === 'Done', r1.indicator);
+    check('… in a second line while it goes, with the step it is at, and in one word when it is over', runLine({ state: 'running', at: 'Check' }) === 'Working: Check' && runLine({ state: 'waiting', at: 'Send' }) === 'Waits for you: Send' && runLine({ state: 'running' }) === 'Working' && ['done', 'failed', 'stopped', null].every((state) => runLine({ state, at: 'Check' }) === null));
+    const openRun = flowRows([runOf()], opts());
+    check('opened, its steps are under it, oldest first, without the name of the flow', JSON.stringify(openRun.filter((r) => r.parentId === 'run:r1').map((r) => r.meta.title)) === '["Write","Check","Write (round 2)"]', openRun.filter((r) => r.parentId === 'run:r1').map((r) => r.meta.title));
+    check('… a title the user gave is left alone', withRuns([step('w9', 'x', { title: 'Mine' })], [runOf()])[0].title === 'Mine');
+    const lone = withRuns(flowList, [runOf({ sessionId: 'empty' })]).find((m) => m.run);
+    check('started from a session that is not in the list, the run stands by itself', lone.parentId === undefined && row('run:r1', flowRows([runOf({ sessionId: 'empty' })])).depth === 0);
+    check('the runs of a list without any change nothing', withRuns(list, []) === list);
+    check('a run without a session of a step has a row while it goes or wants something', withRuns(list, [runOf()]).some((m) => m.run) && withRuns(list, [runOf({ state: 'stuck' })]).some((m) => m.run));
+    check('… and once it is over only until it was seen', !withRuns(list, [runOf({ state: 'done' })]).some((m) => m.run) && withRuns(list, [runOf({ state: 'done' })], { unseen: () => true }).some((m) => m.run));
+    const noRecord = row('run:r1', flowRows([]));
+    check('a run whose record is gone is named after its steps and claims no state', noRecord?.meta.title === 'report' && noRecord.indicator.state === null && noRecord.parentId === 'q', noRecord);
+    check('a fork of a step is the user’s own', withRuns([...flowList, meta('fw', { origin: 'fork', forkedFrom: 'w1', flow: { run: 'r1', step: 'Write' } })], [runOf()]).find((m) => m.id === 'fw').forkedFrom === 'w1');
+    const waitRows = flowRows([runOf({ state: 'waiting' })]);
+    check('a run that waits has the dot, and its family is on top', row('run:r1', waitRows).indicator.mark === 'attention' && waitRows[0].label === 'Waiting for you');
+    check('… not while the session it was started from is on screen', flowRows([runOf({ state: 'waiting' })], folded({ currentId: 'q' }))[0].label === 'Today' && flowRows([runOf({ state: 'waiting' })], folded({ currentId: 'w1' }))[0].label === 'Today');
+    check('one that is stuck, or stands still at a limit, wants the user as well: the dot, and what it is', ['stuck', 'paused'].every((state) => {
+      const rs = flowRows([runOf({ state })], folded(), { unseen: () => true });
+      const i = row('run:r1', rs).indicator;
+      return i.mark === 'attention' && i.state === state && rs[0].label === 'Waiting for you' && !row('run:r1', rs).meta.status.unread;
+    }) && runLine({ state: 'stuck', at: 'Check' }) === 'Stuck: Check' && runLine({ state: 'paused' }) === 'Paused');
+    check('… and the session that started it has the dot, unfolded too', JSON.stringify(row('q', waitRows).indicator) === '{"kind":"attention","reason":"approval","inside":true}' && row('q', waitRows).collapsed === false && JSON.stringify(row('q', flowRows([runOf({ state: 'waiting' })], opts({ parentCollapsed: () => true }))).indicator) === '{"kind":"attention","reason":"approval","inside":true}', row('q', waitRows).indicator);
+    check('… one that works, failed or is over leaves it as it was', ['running', 'failed', 'done'].every((state) => row('q', flowRows([runOf({ state })])).indicator.kind === 'family'));
+    const card = flowRows([runOf()], folded({ status: (id) => (id === 'c1' ? { running: true, attention: 'approval' } : undefined) }));
+    check('a step that asks: its run waits for the user', row('run:r1', card).indicator.mark === 'attention' && row('run:r1', card).indicator.state === 'waiting');
+    const over = (un, status) => row('run:r1', flowRows([runOf({ state: 'done', endedAt: today(13) })], folded({ status }), { unseen: () => un, status })).indicator;
+    check('a run that is over and unseen has the dot, once', over(true).mark === 'unread' && over(true).state === 'done' && over(false).mark === undefined);
+    check('… and not beside that of the session that started it', over(true, (id) => (id === 'q' ? { running: false, unread: true } : undefined)).mark === undefined);
+    check('a family moves up with its run', groupOf(withRuns(flowList, [runOf()]), 'w1', N) === 'Today');
+    check('the way to a step goes through its run', JSON.stringify(ancestorsOf(withRuns(flowList, [runOf()]), 'w1')) === '["run:r1","q"]');
+    const none = { going: [], unseen: [] };
+    const off = () => false;
+    check('a run that was over before is no news', JSON.stringify(followRuns(none, [runOf({ state: 'done' })], off)) === JSON.stringify(none));
+    const went = followRuns(none, [runOf()], off);
+    check('a run that comes to rest out of sight is unseen', JSON.stringify(followRuns(went, [runOf({ state: 'done' })], off)) === '{"going":[],"unseen":["r1"]}' && JSON.stringify(followRuns(went, [runOf({ state: 'stuck' })], off).unseen) === '["r1"]');
+    check('… and in sight it is not', JSON.stringify(followRuns(went, [runOf({ state: 'done' })], () => true)) === JSON.stringify(none));
+    const unseenRun = followRuns(went, [runOf({ state: 'done' })], off);
+    check('… nor again after it was looked at', JSON.stringify(followRuns(followRuns(unseenRun, [runOf({ state: 'done' })], () => true), [runOf({ state: 'done' })], off)) === JSON.stringify(none));
+    check('it goes on: unseen no more; its record is gone: forgotten', followRuns(unseenRun, [runOf()], off).unseen.length === 0 && JSON.stringify(followRuns(unseenRun, [], off)) === JSON.stringify(none));
+    const clickOf = (runs, busy = '') => sessionOfRun(withRuns(flowList, runs).find((m) => m.run), (id) => id === busy);
+    check('a click brings up the session that started it, or the step at work, or the last one', clickOf([runOf()]) === 'q' && clickOf([runOf({ sessionId: 'x' })], 'c1') === 'c1' && clickOf([runOf({ sessionId: 'x' })]) === 'w2');
+    check('the run is in sight with its session or one of its steps', showsRun(lone.run, 'w1') && showsRun(lone.run, 'empty') && !showsRun(lone.run, 'solo') && !showsRun({ steps: [] }, ''));
+  }
+
   // ---------- Search ----------
   const sm = [
     meta('a', { title: 'Fix the login bug', updatedAt: 30 }),
@@ -160,6 +218,66 @@ const { check, done } = require('./support/check.js');
   check('the highlight is the whole query when it occurs, else its first word', matchRange('Login page', 'login page')?.join() === '0,10' && matchRange('page Login', 'login x')?.join() === '5,10');
   check('an empty query has no results', shapeResults('   ', sm, hits).length === 0);
   check('no match at all: an empty list', shapeResults('zebra', sm, []).length === 0);
+
+  // ---------- What a sub-session's row says of its work (work-rows.ts) ----------
+  {
+    // (it imports from the renderer's own files: a copy with a package.json that says they are modules)
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-work-rows-'));
+    for (const f of ['sessions/work-rows.js', 'dom.js', 'icons.js']) {
+      fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
+      fs.copyFileSync(path.join(projectDir, 'dist/renderer', f), path.join(dir, f));
+    }
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+    const { workFrom, takeEvent, workLine, workTime, familyLine } = await import(pathToFileURL(path.join(dir, 'sessions/work-rows.js')).href);
+    fs.rmSync(dir, { recursive: true, force: true });
+    const words = (name, args) => (name === 'bash' ? `Runs ${args.command ?? 'a command'}` : `Read ${args.path}`);
+    let t = 1_000_000;
+    let w = workFrom({ ms: 0, tokens: 0 }, t, words);
+    const line = () => workLine(w, t);
+    const on = (ev, later = 0) => (w = takeEvent(w, ev, (t += later), words));
+    const says = (text, facts, state) => line()?.text === text && line().facts === facts && (!state || line().state === state);
+    check('one that never ran says nothing', line() === null);
+    on({ type: 'run_start' });
+    check('at work: what it does, for how long', says('Working', '0s', 'running'), line());
+    on({ type: 'text_delta', text: 'x' }, 2000);
+    const same = w;
+    check('… more of the same text changes nothing', on({ type: 'text_delta', text: 'y' }) === same && says('Writing', '2s'), line());
+    on({ type: 'usage', promptTokens: 1200, completionTokens: 300 });
+    on({ type: 'tool_start', id: 'a', name: 'read_file', args: { path: 'src/app.ts' } }, 1000);
+    check('… the call at work, and its tokens while no price is known', says('Read src/app.ts', '3s · 1.5k tok'), line());
+    on({ type: 'cost', label: '$0.12' });
+    on({ type: 'tool_start', id: 'b', name: 'bash', args: { command: 'npm publish' } }, 57_000);
+    check('… its price once that is known', says('Runs npm publish', '1m 00s · $0.12'), line());
+    on({ type: 'approval_request', id: 'c', name: 'bash', detail: 'npm publish' });
+    t += 600_000;
+    check('a card of it: what it asks, and the clock stands still', says('Asks: npm publish', '1m 00s · $0.12', 'waiting'), line());
+    on({ type: 'approval_resolved', id: 'c', ok: true, scope: 'once' });
+    t += 5000;
+    check('… and goes on from there', says('Runs npm publish', '1m 05s · $0.12', 'running'), line());
+    on({ type: 'question_request', id: 'q', questions: [{ question: 'Which\n registry?' }] });
+    check('a question is said in one line', says('Asks: Which registry?', '1m 05s · $0.12', 'waiting'), line());
+    on({ type: 'question_resolved', id: 'q' });
+    check('a run that goes on by itself is not over', on({ type: 'run_end', reason: 'done', continued: true }) === w && line().state === 'running');
+    on({ type: 'run_end', reason: 'done' }, 1000);
+    check('done', says('Done', '1m 06s · $0.12', 'done'), line());
+    w = workFrom({ ms: 66_000, tokens: 1500, cost: '$0.12', endedAt: t, result: 'Published 1.2.0' }, t, words);
+    check('… then the first line of what came of it', says('Published 1.2.0', '1m 06s · $0.12', 'done'), line());
+    w = workFrom({ ms: 1000, tokens: 0, endedAt: t, failed: 'No key', result: 'So far' }, t, words);
+    check('one that stopped on an error says which', says('No key', '1s', 'failed'), line());
+    w = workFrom({ ms: 1000, since: t - 4000, tokens: 10, asks: '', tool: { name: 'bash', args: { command: 'rm -r out' } } }, t, words);
+    check('opened in the middle of it: the same words', says('Asks: rm -r out', '5s · 10 tok', 'waiting'), line());
+    check('times', [0, 59_999, 60_000, 3_599_000, 3_900_000].map(workTime).join() === '0s,59s,1m 00s,59m 59s,1h 05m', [0, 59_999, 60_000, 3_599_000, 3_900_000].map(workTime));
+    check('several of them in a line', familyLine(['running', 'waiting', 'running']) === '3 sub-sessions, 1 waits for you, 2 working' && familyLine(['waiting', 'waiting']) === '2 sub-sessions, 2 wait for you' && familyLine(['done', 'done', 'failed']) === '3 sub-sessions, 1 stopped on an error' && familyLine(['done', 'done']) === '2 sub-sessions, all done');
+  }
+
+  // ---------- Where a result opens (src/renderer/transcript/found-text.ts) ----------
+  const F = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/found-text.js'), 'utf8')));
+  const quote = (query, text) => ({ query, text, start: text.toLowerCase().indexOf(query.split(' ')[0]), end: text.toLowerCase().indexOf(query.split(' ')[0]) + query.split(' ')[0].length });
+  const texts = ['What about a negative count?', 'It is refused.', 'The negative count is the total as it is.', 'Nothing here'];
+  check('found text: the message the result quotes, its Markdown aside', F.quotedIn(texts, quote('negative count', 'The **negative** `count` is the total as it is.')) === 2 && F.quotedIn(texts, quote('negative count', 'What about a negative count?')) === 0);
+  check('found text: a quote that is not on the page leads to the first message with every word', F.quotedIn(texts, quote('negative count', '…no such negative line…')) === 0);
+  check('found text: nothing with every word, or no word', F.quotedIn(texts, quote('zebra', 'zebra')) === -1 && F.quotedIn(texts, { query: ' ', text: '', start: 0, end: 0 }) === -1);
+  check('found text: marks the words as typed when they stand together, else each', JSON.stringify([F.markedIn(texts[0], 'Negative count'), F.markedIn(texts[0], 'count about')]) === '[[[13,27]],[[5,10],[22,27]]]', [F.markedIn(texts[0], 'Negative count'), F.markedIn(texts[0], 'count about')]);
 
   done();
 })().catch((err) => {

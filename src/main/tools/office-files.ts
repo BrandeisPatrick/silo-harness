@@ -2,7 +2,7 @@
 // (office/child.ts); here is what a call asks of it, and the words around what comes back.
 
 import path from 'node:path';
-import { csvText, extensionOf, MAX_OFFICE_BYTES, type OfficeAnswer, type OfficeAsk, officeRun } from '../office';
+import { csvText, extensionOf, MAX_OFFICE_BYTES, type OfficeAnswer, type OfficeAsk, officeRun, type Shown } from '../office';
 import { formatBytes, type ToolContext, type ToolResult } from './types';
 
 /** Text of one call: under what the model is sent of a result (MODEL_RESULT_CHARS), so that the note at its end arrives */
@@ -32,9 +32,10 @@ export async function askOffice(file: string, ask: OfficeAsk, files: Buffer[], s
 
 const given = (v: unknown): string | undefined => (v === undefined || v === null || String(v).trim() === '' ? undefined : String(v).trim());
 
-export async function officeText(file: string, bytes: Buffer, args: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+export async function officeText(file: string, bytes: Buffer, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; shown: Shown[] }> {
   const ask: OfficeAsk = { do: 'read', ext: extensionOf(file).slice(1), room: ROOM, sheet: given(args.sheet), range: given(args.range), pages: given(args.pages), offset: Number(args.offset) || undefined };
-  return (await askOffice(file, ask, [bytes], signal)).text ?? '';
+  const { text = '', shown = [] } = await askOffice(file, ask, [bytes], signal);
+  return { text, shown };
 }
 
 export async function officeImage(file: string, bytes: Buffer, image: number, ctx: ToolContext): Promise<ToolResult> {

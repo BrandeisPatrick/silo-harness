@@ -7,7 +7,7 @@ import type { IconName } from '../icons.js';
 export type ActionId =
   | 'palette' | 'new-session' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'rewind' | 'voice'
   | 'sidebar' | 'browser' | 'diff' | 'terminal' | 'new-terminal' | 'flow' | 'mods-rail'
-  | 'model' | 'mode' | 'folder' | 'settings' | 'customize' | 'scheduled' | 'new-task' | 'dreaming' | 'new-space' | 'shortcuts';
+  | 'model' | 'mode' | 'folder' | 'settings' | 'customize' | 'cases' | 'scheduled' | 'new-task' | 'dreaming' | 'new-space' | 'shortcuts';
 
 export interface Action {
   /** Absent: a key that only means something where the focus is (the browser's, a card's): the sheet has it, the palette not */
@@ -54,6 +54,7 @@ export const ACTIONS: Action[] = [
   { id: 'folder', label: 'Work in another folder', icon: 'folder', also: 'project directory machine change open' },
   { id: 'settings', label: 'Settings', keys: ['⌘', ','], icon: 'settings', also: 'preferences options' },
   { id: 'customize', label: 'Customize', icon: 'sliders', also: 'change parts page' },
+  { id: 'cases', label: 'Cases', icon: 'circle-check', also: 'examples test expect try page' },
   { id: 'scheduled', label: 'Scheduled tasks', icon: 'clock', also: 'schedule cron page' },
   { id: 'new-task', label: 'New scheduled task', icon: 'clock', also: 'schedule cron every day' },
   { id: 'dreaming', label: 'Dreaming', icon: 'moon', also: 'dream suggestions page' },

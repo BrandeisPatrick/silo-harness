@@ -9,14 +9,14 @@
 // mode, ask shows a card in every mode. Allow rules only widen what permissions.ts decideApproval already lets run:
 // they never cover a protected path, sudo, a home-folder scan, a browser card or Plan mode.
 
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { homes, tilde } from '../platform';
+import { homes, realPlace, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand, readsUnknown } from './read-only';
-import { allSimpleCommands, commandShape, lineCommands, substitutions, words } from './shell-words';
+import { allSimpleCommands, lineCommands, readsWhole } from './shell-line';
+import { commandShape, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
@@ -37,6 +37,8 @@ interface PathPattern {
   re: RegExp;
   /** Has *, ? or [ */
   wild: boolean;
+  /** It matches at any depth below its anchor */
+  floating: boolean;
   /** Anchored at //, ~/ or / with a first segment that has no wildcard */
   anchoredLiteral: boolean;
 }
@@ -50,6 +52,8 @@ export type Rule = { text: string; list: RuleListName; file?: string; plugin?: s
   | { kind: 'mcp'; server: string; tool: string | null }
   | { kind: 'tool'; name: string }
 );
+
+export type PathRule = Rule & { kind: 'path' };
 
 export const BASH_TOOLS: ReadonlySet<string> = new Set(['bash', 'terminal_run']);
 export const READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'grep', 'glob', 'list_directory']);
@@ -155,7 +159,7 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   const re = rest ? new RegExp(`^${floating ? '(?:.*/)?' : ''}${src}$`, 's') : /^.*$/s;
   const first = rest.split('/')[0] ?? '';
   const anchoredLiteral = (anchor !== 'cwd' || s.startsWith('/')) && !!first && !/[*?[]/.test(first);
-  return { anchor, rest, re, wild, anchoredLiteral };
+  return { anchor, rest, re, wild, floating, anchoredLiteral };
 }
 
 function parseDomain(spec: string): { domain: string } | { error: string } {
@@ -300,6 +304,9 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
   };
+  const theirs = global?.managed?.files ?? [];
+  // (first: where a rule of yours says the same, theirs is the one that is named)
+  for (const m of theirs) for (const list of ['deny', 'ask'] as const) add(list, m[list], 'managed', { file: m.file });
   const only = global?.managed?.only === true;
   const mine = only ? RULE_LISTS.filter((l) => l !== 'allow') : RULE_LISTS;
   for (const list of mine) add(list, lists[list], 'project');
@@ -311,7 +318,7 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   const own = global?.project;
   if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', { file: own.file });
   for (const p of global?.plugins ?? []) for (const list of mine) add(list, p[list], 'global', { file: `the plugin ${p.name}`, plugin: p.name });
-  for (const m of global?.managed?.files ?? []) for (const list of RULE_LISTS) add(list, m[list], 'managed', { file: m.file });
+  for (const m of theirs) add('allow', m.allow, 'managed', { file: m.file });
   let inner = cache.get(a);
   if (!inner) cache.set(a, (inner = new WeakMap()));
   inner.set(b, out);
@@ -358,9 +365,8 @@ export function opaqueCommand(command: string): boolean {
   if (substitutions(raw).found) return true;
   if (/(^|[^<])<<(?!<)/.test(raw)) return true;
   if (/(&&|\|\||\|)\s*$/.test(raw)) return true;
-  const all = allSimpleCommands(raw);
-  if (all.length >= 200) return true;
-  return all.some((s) => path.basename(commandShape(s).argv[0] ?? '') === 'eval');
+  if (!readsWhole(raw)) return true;
+  return allSimpleCommands(raw).some((s) => path.basename(commandShape(s).argv[0] ?? '') === 'eval');
 }
 
 export interface BashAllow {
@@ -434,22 +440,8 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
 
 // ---------- Paths ----------
 
-/** The real path of `p`, or of its nearest existing folder with the rest appended (a file not written yet). */
-export function realPath(p: string): string {
-  let cur = p;
-  const rest: string[] = [];
-  for (let i = 0; i < 64; i++) {
-    try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
-    } catch {
-      const up = path.dirname(cur);
-      if (up === cur) return p;
-      rest.push(path.basename(cur));
-      cur = up;
-    }
-  }
-  return p;
-}
+/** Where a path really is, or would be made (platform/real-place.ts) */
+export const realPath = realPlace;
 
 export const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
 
@@ -469,11 +461,12 @@ function underBase(pattern: PathPattern, base: string, file: string): boolean {
   return false;
 }
 
-/** One path against a pattern: at the anchor as written and at its real location (/tmp is /private/tmp). */
-function pathMatches(pattern: PathPattern, cwd: string, file: string, list: RuleListName): boolean {
-  const bases = new Set(anchorBases(pattern, cwd, list).flatMap((base) => [base, realPath(base)]));
-  return [...bases].some((b) => underBase(pattern, b, file));
-}
+/** Those, each as written and at its real location (/tmp is /private/tmp) */
+const basesOf = (p: PathPattern, cwd: string, list: RuleListName): string[] => [...new Set(anchorBases(p, cwd, list).flatMap((base) => [base, realPath(base)]))];
+export const ruleBases = (r: PathRule, cwd: string): string[] => (r.pattern ? basesOf(r.pattern, cwd, r.list) : ['/']);
+
+/** One path against a pattern, from each place it starts at */
+const pathMatches = (pattern: PathPattern, cwd: string, file: string, list: RuleListName): boolean => basesOf(pattern, cwd, list).some((b) => underBase(pattern, b, file));
 
 /**
  * A path rule against the path a tool will use and its real path (a symlink): allow needs both to match, ask and
@@ -541,6 +534,8 @@ export interface RuleVerdict {
   file?: string;
 }
 
+export const verdictOf = (r: Rule): RuleVerdict => ({ list: r.list as RuleVerdict['list'], rule: r.text, ...(r.file ? { file: r.file } : {}) });
+
 const argString = (args: unknown, key: string): string | undefined => {
   const v = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined;
   return typeof v === 'string' ? v : undefined;
@@ -600,7 +595,7 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
  */
 export function ruleVerdict(rules: CompiledRules, name: string, args: unknown, cwd: string, server?: string): RuleVerdict | null {
   for (const list of ['deny', 'ask'] as const) {
-    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return { list, rule: r.text, ...(r.file ? { file: r.file } : {}) };
+    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return verdictOf(r);
   }
   return null;
 }

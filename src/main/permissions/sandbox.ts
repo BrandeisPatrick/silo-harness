@@ -9,7 +9,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { sandboxGuardPaths } from './paths';
 import { isReadOnlyCommand } from './read-only';
-import { allSimpleCommands, commandArgv } from './shell-words';
+import { allSimpleCommands } from './shell-line';
+import { commandArgv } from './shell-words';
 import { SECRET_ENV_NAME, siteFor, type AllowedSite } from '../platform';
 import type { BlockKind, SandboxMark, SandboxWord } from '../../shared/types';
 import { buildProfile, embeddable, SERVICE_PORTS, type Profile } from './sandbox-profile';
@@ -51,6 +52,8 @@ export function sandboxWord(m: SandboxMark): SandboxWord {
 /** What the probe found: the temp folders a sandboxed command may write. */
 export interface SandboxHost {
   temp: string[];
+  /** The folder $TMPDIR names, when that is another: one the person chose */
+  named?: string;
 }
 
 let probed: Promise<SandboxHost | null> | null = null;
@@ -89,17 +92,18 @@ const run = (file: string, args: string[], timeout = 5000): Promise<{ code: numb
 
 /**
  * The temp folders: all of /private/tmp, the user's own /private/var/folders/<x>/<y> (where $TMPDIR and the cache
- * folder are; getconf names it whatever TMPDIR says), and $TMPDIR itself when it is elsewhere.
+ * folder are; getconf names it whatever TMPDIR says), and $TMPDIR itself when it is elsewhere, but no folder that holds
+ * the home folder.
  */
-async function tempFolders(): Promise<string[]> {
+async function tempFolders(): Promise<SandboxHost> {
   const out = ['/private/tmp'];
   const conf = await run('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR']);
   const t = conf.code === 0 ? conf.stdout.trim() : '';
   // …/<x>/<y>/T/ → …/<x>/<y>, only when it has that shape
   if (t && /^\/(private\/)?var\/folders\/[^/]+\/[^/]+\/T\/?$/.test(t)) out.push(path.dirname(realish(t.replace(/\/+$/, ''))));
   const own = realish(os.tmpdir());
-  if (!out.some((d) => own === d || own.startsWith(`${d}/`))) out.push(own);
-  return out;
+  const elsewhere = !out.some((d) => own === d || own.startsWith(`${d}/`)) && sandboxableFolder(own);
+  return { temp: out, ...(elsewhere ? { named: own } : {}) };
 }
 
 /**
@@ -116,7 +120,7 @@ export function probeSandbox(): Promise<SandboxHost | null> {
         console.warn(`[sandbox] ${SANDBOX_EXEC} does not work here (exit ${r.code}${r.stderr.trim() ? `: ${r.stderr.trim().split('\n')[0]}` : ''}): commands are checked as without it`);
         return null;
       }
-      return { temp: await tempFolders() };
+      return await tempFolders();
     })()
       .catch(() => null)
       .then((host) => (probedNow = host));
@@ -184,14 +188,14 @@ export function deniedPorts(cfg: unknown, own: (number | null | undefined)[] = [
  * The profile for a session working in `cwd`, or null when that folder cannot be sandboxed (the home folder or above,
  * a system folder, a path the profile cannot hold): its commands then go to the check, as without the sandbox.
  */
-export function profileFor(o: { cwd: string; /** The session's other folders: writable like the project */ folders?: readonly string[]; settings: SandboxSettings; host: SandboxHost; readOnly: boolean; deniedPorts: number[]; /** The website filter's port, when websites are listed */ sitesPort?: number }): Profile | null {
+export function profileFor(o: { cwd: string; /** The session's other folders: writable like the project */ folders?: readonly string[]; settings: SandboxSettings; /** The temp folders it may write */ temp: string[]; readOnly: boolean; deniedPorts: number[]; /** The website filter's port, when websites are listed */ sitesPort?: number }): Profile | null {
   const home = realish(os.homedir());
   const project = realish(o.cwd);
   if (!sandboxableFolder(project, home)) return null;
   const g = sandboxGuardPaths(o.cwd);
   return buildProfile({
     project,
-    temp: o.host.temp,
+    temp: o.temp,
     extra: extraFolders([...(o.folders ?? []), ...o.settings.allowWrite]),
     loopback: o.settings.loopback,
     deniedPorts: o.deniedPorts,

@@ -5,13 +5,15 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { machinePath, onMachine, tempDir } from '../platform';
+import { machinePath, onMachine, realPlace, tempDir } from '../platform';
 import { machine, MachineError, quoted } from './ssh';
 import type { Attrs } from './sftp';
 
 export interface Entry {
   name: string;
   dir: boolean;
+  /** A symlink (`dir` is false for one, whatever it leads to) */
+  link?: boolean;
 }
 
 export interface Disk {
@@ -49,17 +51,7 @@ function readNow(p: string): Buffer | null {
 const here: Disk = {
   host: null,
   home: async () => os.homedir(),
-  async real(p) {
-    const rest: string[] = [];
-    for (let head = path.resolve(p); ; head = path.dirname(head)) {
-      try {
-        return path.join(fs.realpathSync.native(head), ...rest);
-      } catch {
-        if (path.dirname(head) === head) return path.resolve(p);
-        rest.unshift(path.basename(head));
-      }
-    }
-  },
+  real: async (p) => realPlace(p),
   stat: (p) => fs.promises.stat(p).then((s) => ({ mtimeMs: s.mtimeMs, size: s.size, kind: s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other' }), () => null),
   async read(p, max) {
     if (max === undefined) return fs.promises.readFile(p);
@@ -87,7 +79,7 @@ const here: Disk = {
     return true;
   },
   remove: async (p) => fs.rmSync(p, { force: true }),
-  list: async (dir) => (await fs.promises.readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory() })),
+  list: async (dir) => (await fs.promises.readdir(dir, { withFileTypes: true })).map((e) => ({ name: e.name, dir: e.isDirectory(), ...(e.isSymbolicLink() ? { link: true } : {}) })),
   full: (p) => p,
 };
 
@@ -136,7 +128,7 @@ function there(host: string): Disk {
     async list(dir) {
       const f = await m.sftp();
       // (a link says nothing of what it leads to; this Mac's list shows one as a file too)
-      return (await f.list(dir)).map((e) => ({ name: e.name, dir: !e.link && e.attrs.kind === 'dir' }));
+      return (await f.list(dir)).map((e) => ({ name: e.name, dir: !e.link && e.attrs.kind === 'dir', ...(e.link ? { link: true } : {}) }));
     },
     full: (p) => machinePath(host, p),
   };

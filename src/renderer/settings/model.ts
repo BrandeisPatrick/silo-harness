@@ -9,12 +9,13 @@ import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
 import type { NetworkStatus, ReachResult } from '../../shared/network';
 import type { PartSource } from '../../shared/parts';
+import type { PluginFacts } from '../../shared/plugins';
 import type { IconName } from '../icons.js';
 import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 
-export type SectionId = 'general' | 'model' | 'instructions' | 'tools' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'hooks' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
+export type SectionId = 'general' | 'model' | 'instructions' | 'tools' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'flows' | 'hooks' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
 
 export interface SectionInfo {
   id: SectionId;
@@ -40,6 +41,7 @@ export const SECTIONS: SectionInfo[] = [
   { id: 'mcp', title: 'MCP servers', icon: 'plug', group: 1 },
   { id: 'skills', title: 'Skills', icon: 'sparkles', group: 1 },
   { id: 'agents', title: 'Agents', icon: 'sub-session', group: 1 },
+  { id: 'flows', title: 'Flows', icon: 'list-checks', group: 1 },
   { id: 'hooks', title: 'Hooks', icon: 'zap', group: 1 },
   { id: 'usage', title: 'Usage', icon: 'gauge', group: 2 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
@@ -47,6 +49,12 @@ export const SECTIONS: SectionInfo[] = [
   // Customize, Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
   { id: 'pages', title: 'Pages', icon: 'list', group: 3, searchOnly: true },
 ];
+
+/** A description up to the end of its first sentence, for a row's one line ('' for none) */
+export function firstSentence(text: string): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
+}
 
 /** Names openSettings takes that are pages: it opens the page */
 export const PAGE_SECTIONS = ['customize', 'scheduled', 'dreaming'] as const;
@@ -507,3 +515,18 @@ export function relativeDays(ms: number, now = Date.now()): string {
   return diff >= 0 ? `in ${words}` : `${words} ago`;
 }
 
+// ---------- Settings → Plugins ----------
+
+/** What an installed plugin still needs of the user, for its row: "5 settings wait for your yes", "Your token is empty" */
+export function waitsFor(p: Pick<PluginFacts, 'sets' | 'settings'>): string[] {
+  const asks = p.sets.filter((s) => s.asks && !s.agreed);
+  const yes = new Set(asks.map((s) => s.key)).size;
+  const empty = p.settings.filter((s) => !s.set && (s.value ?? s.default ?? '') === '');
+  // (one it can do without counts when something waits for it, as a key does that a provider of its asks for)
+  const must = empty.filter((s) => s.required || (s.secret && p.sets.some((x) => x.after.includes(`your setting "${s.title}"`))));
+  const its = must.length ? must : asks.some((s) => s.waits) ? empty : [];
+  return [
+    ...(yes ? [yes === 1 ? '1 setting waits for your yes' : `${yes} settings wait for your yes`] : []),
+    ...(its.length === 1 ? [`${its[0].title} is empty`] : its.length ? [`${its.length} of its own settings are empty`] : []),
+  ];
+}

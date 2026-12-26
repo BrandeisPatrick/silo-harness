@@ -1,18 +1,22 @@
 // The variables a command line sets for itself (S=~/notes; cat $S/a.md, for f in a b, export D=x) and its commands with
 // the values put in, so that the guard reads the paths the shell will. Only what the line itself shows: a value from the
-// environment, from `read` or from a substitution stays a $NAME, which the guard cannot place.
+// environment, from `read` or from a substitution stays a $NAME, which the guard cannot place. All of a line is worked
+// out once (spelledLine), with one budget: the app does nothing else meanwhile.
 
 import os from 'node:os';
-import { ASSIGNMENT, LEADERS, lex, lineCommands, splitParts, WRAPPERS } from './shell-words';
+import { kept, type Line, printedText, readLine, readNew, type Simple } from './shell-line';
+import { ASSIGNMENT, LEADERS, lex, WRAPPERS } from './shell-words';
 
 /** What a line may put into one variable */
-export interface LineValue {
+interface LineValue {
   /** Each value as it is written, quotes and all: every one of them, since the guard does not follow which holds when */
-  src: string[];
+  src: Set<string>;
+  /** … as the shell puts them in, see formsOf */
+  forms?: { src: string; value: string }[];
   /** The line sets it for certain before it is used; else what it held before may still count */
   sure: boolean;
 }
-export type LineValues = Map<string, LineValue>;
+type LineValues = Map<string, LineValue>;
 
 const EXPORTERS = new Set(['export', 'declare', 'typeset', 'local', 'readonly', 'integer', 'float']);
 /** Programs that put what they read or make into the variables they are given */
@@ -21,13 +25,16 @@ const LOOPS = new Set(['for', 'select', 'foreach']);
 const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** What stands for a value the line does not show: a variable nothing sets, so that it stays one */
 const NOT_SHOWN = '${_}';
+/** True for a word that has one in it: any of the values there was no room for (Spelled.loose) may stand there */
+export const isLoose = (word: string): boolean => word.includes(NOT_SHOWN);
 
 /** The values an assignment's right side may have: its text, or the elements of a list */
 const listed = (src: string): string[] => (/^\(.*\)$/s.test(src) ? lex(src.slice(1, -1)).raw : [src]);
 
 /** The variables a simple command sets, and whether setting them is all it does (`S=x`, `export S=x`) */
-function setBy(simple: string): { sets: { name: string; src: string[]; adds: boolean }[]; only: boolean } {
-  const { words, raw } = lex(simple);
+function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boolean }[]; only: boolean } {
+  const words = simple.lexed.words.slice();
+  const raw = simple.lexed.raw.slice();
   const sets: { name: string; src: string[]; adds: boolean }[] = [];
   const set = (written: string) => {
     const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?(\+?)=/.exec(written);
@@ -61,35 +68,44 @@ function setBy(simple: string): { sets: { name: string; src: string[]; adds: boo
     for (let j = i + 1; j < words.length; j++) set(raw[j]);
   } else if (FILLERS.has(words[i])) {
     const names = words[i] === 'printf' ? (words[i + 1] === '-v' ? [words[i + 2]] : []) : words.slice(i + 1);
-    for (const name of names) if (NAME.test(name ?? '')) sets.push({ name, src: [NOT_SHOWN], adds: false });
+    // read P <<< "a b": the whole text, or a word of it
+    const texts = words[i] === 'printf' ? [printedText(['printf', ...words.slice(i + 3)])] : simple.lexed.strings.flatMap((t) => [t, ...t.split(/\s+/)]);
+    const src = texts.length && !words.some((w) => w.startsWith('IFS=')) ? [...new Set(texts)].map((t) => `"${t.replace(/["\\`]/g, '\\$&')}"`) : [...texts, NOT_SHOWN];
+    for (const name of names) if (NAME.test(name ?? '')) sets.push({ name, src, adds: false });
   }
   // ${S:=x} sets it too
-  for (const m of simple.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?=([^{}]*)\}/g)) sets.push({ name: m[1], src: [m[2]], adds: false });
+  for (const m of simple.text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?=([^{}]*)\}/g)) sets.push({ name: m[1], src: [m[2]], adds: false });
   return { sets, only: only && !led && !grouped };
 }
 
+/** The most values one variable is followed with; one that is put together of more (S+=x) is known by its parts */
+const MAX_VALUES = 1000;
+
 /** Every variable the line sets, in the commands it runs inside others too (sh -c, substitutions) */
-export function lineValues(line: string): LineValues {
+function lineValues(line: string): LineValues {
   const out: LineValues = new Map([
-    ['PWD', { src: ['.'], sure: true }],
-    ['TMPDIR', { src: [os.tmpdir()], sure: true }],
+    ['PWD', { src: new Set(['.']), sure: true }],
+    ['TMPDIR', { src: new Set([os.tmpdir()]), sure: true }],
   ]);
-  for (const simple of lineCommands(line)) {
-    for (const { name, src, adds } of setBy(simple).sets) {
+  const { all, parts } = readLine(line);
+  const setIn = new Map(all.map((c) => [c, setBy(c)]));
+  for (const { sets } of setIn.values()) {
+    for (const { name, src, adds } of sets) {
       const was = out.get(name);
-      const now = adds && was ? was.src.flatMap((a) => src.map((b) => a + b)) : src;
-      out.set(name, { src: [...new Set([...(was?.src ?? []), ...now])].slice(0, MAX_VALUES), sure: was?.sure ?? false });
+      const to = was ?? { src: new Set<string>(), sure: false };
+      out.set(name, to);
+      const now = !adds || !was ? src : was.src.size * src.length <= MAX_VALUES ? [...was.src].flatMap((a) => src.map((b) => a + b)) : [...src, NOT_SHOWN];
+      for (const value of now) to.src.add(value);
     }
   }
   // For certain: a command of the line itself that does nothing else, before the first use, in no pipe, and after `&&`
   // only others like it
   let plain = true;
   const used = new Set<string>();
-  const parts = splitParts(line);
   parts.forEach((p, k) => {
-    for (const m of p.cmd.matchAll(/\$\{?[^A-Za-z_\s]?([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]);
+    for (const m of p.text.matchAll(/\$\{?[^A-Za-z_\s]?([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]);
     if (p.op !== '&&') plain = ['', ';', '\n'].includes(p.op);
-    const { sets, only } = setBy(p.cmd);
+    const { sets, only } = setIn.get(p) ?? setBy(p);
     const next = parts[k + 1]?.op;
     plain &&= only && next !== '|' && next !== '&' && next !== '||';
     if (plain) for (const { name } of sets) if (!used.has(name)) out.get(name)!.sure = true;
@@ -97,10 +113,13 @@ export function lineValues(line: string): LineValues {
   return out;
 }
 
-const MAX_VALUES = 64;
-const MAX_SPELLED = 64;
+/** The most ways one command is written in, the one way that each has left out, and all commands of a line together */
+const WAYS_OF_ONE = 64;
+const WAYS_OF_ALL = 200;
 /** Variables put in one after another, for one that is made of others */
 const ROUNDS = 8;
+/** The longest command that values are put into */
+const LONGEST = 20_000;
 
 /** The $NAME, ${NAME}, ${NAME[1]} or ${NAME:-word} at `i`, or null; `word`: what stands in for it when it is empty */
 function variableAt(s: string, i: number): { name: string; end: number; word?: string } | null {
@@ -140,61 +159,114 @@ function eachVariable(text: string, at: (v: { name: string; start: number; end: 
   }
 }
 
-/** `text` with one more of its variables put in, once for each value; null when it has none the line sets */
-function putIn(text: string, line: LineValues): string[] | null {
+/** What stands where the shell puts a value in: outside quotes bash makes several words of one with spaces in it, zsh one: both */
+function formsOf(v: LineValue): { src: string; value: string }[] {
+  return (v.forms ??= [...v.src].flatMap((src) => {
+    const { words } = lex(src);
+    const split = words.some((w) => /\s/.test(w)) ? [words.join(' ').replace(/[;|&<>()'"`\\$]/g, '\\$&')] : [];
+    return [src, ...split].map((value) => ({ src, value }));
+  }));
+}
+
+/** The ways to write a line's commands that are left for it, and the variables that did not get theirs */
+interface Budget {
+  left: number;
+  without: Set<string>;
+}
+
+/** `text` with one more of its variables put in, once for each value; null when it has none the line sets. `room`: how many ways it may make */
+function putIn(text: string, line: LineValues, room: number, budget: Budget): string[] | null {
   let name = '';
-  let values: string[] = [];
+  let word: string | undefined;
+  const at: { start: number; end: number; quoted: boolean }[] = [];
   eachVariable(text, (v) => {
-    if (name) return;
-    const set = line.get(v.name);
-    if (!set && v.word === undefined) return;
-    name = v.name;
-    values = [...(set?.src ?? []), ...(v.word === undefined ? [] : [v.word]), ...(set?.sure ? [] : [NOT_SHOWN])];
+    if (!name && (line.has(v.name) || v.word !== undefined)) {
+      name = v.name;
+      word = v.word;
+    }
+    if (v.name === name) at.push(v);
   });
   if (!name) return null;
-  return values.flatMap((src) => {
-    const { words } = lex(src);
-    // Outside quotes bash makes several words of a value with spaces in it, zsh one: both
-    const split = words.some((w) => /\s/.test(w)) ? [words.join(' ').replace(/[;|&<>()'"`\\$]/g, '\\$&')] : [];
-    return [src, ...split].map((value) => {
-      let out = '';
-      let from = 0;
-      eachVariable(text, (v) => {
-        if (v.name !== name) return;
-        // (inside double quotes: they end before it and start again after it)
-        out += text.slice(from, v.start) + (v.quoted ? `"${src}"` : value);
-        from = v.end;
-      });
-      return out + text.slice(from);
-    });
+  const set = line.get(name);
+  const unknown = { src: NOT_SHOWN, value: NOT_SHOWN };
+  let values = [...(set ? formsOf(set) : []), ...(word === undefined ? [] : formsOf({ src: new Set([word]), sure: true })), ...(set?.sure ? [] : [unknown])];
+  if (values.length > room) {
+    budget.without.add(name);
+    values = [unknown];
+  }
+  return values.map(({ src, value }) => {
+    let out = '';
+    let from = 0;
+    for (const v of at) {
+      // (inside double quotes: they end before it and start again after it)
+      out += text.slice(from, v.start) + (v.quoted ? `"${src}"` : value);
+      from = v.end;
+    }
+    return out + text.slice(from);
   });
 }
 
 /**
  * A simple command with the line's own values put in, in every way there is; nothing when it uses none of them. One that
- * may hold something else too (set in a branch, or after its use) is also there as a variable nobody knows.
+ * may hold something else too (set in a branch, or after its use) is also there as a variable nobody knows, and so is
+ * one with more values than there is room for.
  */
-export function spelled(simple: string, line: LineValues): string[] {
+function spelled(simple: string, line: LineValues, budget: Budget): string[] {
+  if (!simple.includes('$') || simple.length > LONGEST) return [];
   const out = new Set<string>();
   let at = [simple];
   for (let round = 0; round < ROUNDS && at.length; round++) {
     const next: string[] = [];
-    for (const text of at) {
-      const made = text.length < 20_000 ? putIn(text, line) : null;
+    for (const [i, text] of at.entries()) {
+      const others = out.size + next.length + at.length - i - 1;
+      const made = text.length < LONGEST ? putIn(text, line, Math.max(1, Math.min(WAYS_OF_ONE, 1 + budget.left) - others), budget) : null;
       if (made) next.push(...made);
       else if (text !== simple) out.add(text);
     }
-    at = next.slice(0, MAX_SPELLED);
+    at = next;
   }
   for (const text of at) out.add(text);
-  return [...out].slice(0, MAX_SPELLED);
+  budget.left -= Math.max(0, out.size - 1);
+  return [...out];
 }
 
-/** Every command a line runs (shell-words.ts lineCommands), as it runs: with the line's own variables put in where it uses them */
-export function spelledCommands(line: string): string[] {
-  const values = lineValues(line);
-  return lineCommands(line).flatMap((simple) => {
-    const ways = spelled(simple, values);
-    return ways.length ? ways.flatMap(lineCommands) : [simple];
-  }).slice(0, 1000);
+/** A line as it runs */
+export interface Spelled {
+  /** Every command it runs (shell-line.ts), those inside others and after sudo too, with the line's own variables put in */
+  commands: Simple[];
+  /** … each once */
+  distinct: Set<Simple>;
+  /** One of its commands, by its text, in every way it may run; empty when it uses no variable of the line */
+  ways: Map<string, Line[]>;
+  /** The values that there was no room to put in, as words: a place that is named with one of them is one nobody can tell */
+  loose: string[];
 }
+
+export const spelledLine = kept((line: string): Spelled => {
+  const values = lineValues(line);
+  const budget: Budget = { left: WAYS_OF_ALL, without: new Set() };
+  const out: Spelled = { commands: [], distinct: new Set(), ways: new Map(), loose: [] };
+  const { all } = readLine(line);
+  // What becomes of what a command prints is the whole line's to say, not that of one command alone
+  const shown = new Map<string, boolean>();
+  for (const { text, kept } of all) shown.set(text, kept && shown.get(text) !== false);
+  const own = new Set<string>();
+  for (const simple of all) {
+    if (out.ways.has(simple.text)) continue;
+    const ways = spelled(simple.text, values, budget).map((w) => readNew(w));
+    out.ways.set(simple.text, ways);
+    for (const c of ways.flatMap((w) => w.parts)) {
+      c.kept = shown.get(simple.text)!;
+      own.add(c.text);
+    }
+  }
+  for (const simple of all) {
+    const ways = out.ways.get(simple.text)!;
+    if (!ways.length) out.commands.push(simple);
+    // (one inside another has its own ways, and is not there again with each of the other's)
+    for (const w of ways) for (const c of w.all) if (w.parts.includes(c as Line['parts'][0]) || !own.has(c.text)) out.commands.push(w.parts.includes(c as Line['parts'][0]) ? c : { ...c, kept: false });
+  }
+  out.distinct = new Set(out.commands);
+  out.loose = [...budget.without].flatMap((name) => [...(values.get(name)?.src ?? [])].flatMap((src) => lex(src).words));
+  return out;
+});

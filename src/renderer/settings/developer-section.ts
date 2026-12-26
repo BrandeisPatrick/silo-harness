@@ -146,7 +146,7 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
     const held = m.locks.length;
     r.el.querySelector('.sp-row-title')!.append(chip(m.stop ? 'No run can start' : 'Applied', m.stop ? 'danger' : 'ok'));
     if (held) r.descEl.after(h('ul', { class: 'sp-managed-locks' }, ...m.locks.map((l) => h('li', { title: l.key }, l.text))));
-    const wrong = [...(m.stop ? [m.stop] : []), ...m.problems.map((p) => `${p.key}: ${p.message}`)];
+    const wrong = [...(m.stop ? [m.stop] : []), ...(m.lacks ?? []).filter((l) => !m.stop?.includes(l)), ...m.problems.map((p) => `${p.key}: ${p.message}`)];
     if (wrong.length) r.problem(wrong.join('\n'));
     return r.el;
   }

@@ -37,6 +37,8 @@ export interface HookEntryInfo {
   type: 'command' | 'http' | 'mod';
   /** The command line (with its args), the URL, or the mod's name */
   command: string;
+  /** What that comes to with the plugin's settings filled in, when it is something else; a secret is cut */
+  runs?: string;
   /** The `if` rule, when the handler has one */
   if?: string;
   async?: boolean;

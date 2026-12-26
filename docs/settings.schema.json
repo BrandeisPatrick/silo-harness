@@ -163,6 +163,14 @@
       },
       "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start. A project file adds to yours."
     },
+    "flowsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Flows turned off, by name, e.g. [\"release\"]: they are not offered and do not start. A project file adds to yours."
+    },
     "hooksOff": {
       "type": "array",
       "items": {
@@ -598,12 +606,32 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 36500,
-          "description": "How many days the runs of silo run, the conversations of silo acp and the runs of flows that are over are kept. Unless set, the newest 50, 200 and all of the app's. Your own settings.json only."
+          "description": "How many days the runs of silo run, the conversations of silo acp, the results of cases and the runs of flows that are over are kept. Unless set, the newest 50, 200, 300 and all of the app's. Your own settings.json only."
         },
         "trashDays": {
           "type": "number",
           "minimum": 0,
           "description": "Days a deleted session stays in the trash; 0 deletes it for good at once. The same as historyTrashDays, over which it goes. Your own settings.json only."
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "description": "Where Silo sends numbers about runs, model calls and tool calls, as OpenTelemetry (OTLP over HTTP with JSON), e.g. \"https://otel.example.com\": names, times, tokens and dollars, never a text. Empty: nowhere (the default). Your own settings.json only."
+        },
+        "headers": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers for that address, e.g. { \"authorization\": \"Bearer ${OTEL_TOKEN}\" }; ${VAR} is expanded in the values. Your own settings.json only."
         }
       }
     },

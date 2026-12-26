@@ -12,7 +12,7 @@ type Tell = (n: AuditNote) => void;
 /** Where the window stands, what the app keeps for itself, and copies of something told elsewhere */
 const NOT_TOLD = new Set(['workingDirectory', 'recentDirs', 'folders', 'sessionMode', 'providerView', 'settingsApproved', 'mcpTrustedEntries', 'mods.layout', 'mods.settings']);
 /** Those with lines of their own, below */
-const OWN = new Set(['allowRules', 'permissions', 'skillTools', 'mcpServers', 'mcpPluginsOff', 'mcpProjectValues', 'settingsTrusted', 'mcpTrusted', 'flowsTrusted']);
+const OWN = new Set(['allowRules', 'permissions', 'skillTools', 'mcpServers', 'mcpPluginsOff', 'mcpProjectValues', 'settingsTrusted', 'mcpTrusted', 'flowsTrusted', 'casesTrusted']);
 /** Texts for a model: that they changed is told, not what they say */
 const WORDS = new Set(['systemPromptExtra', 'autoMode.environment']);
 /** Sections that hold one entry per name, each told by itself */
@@ -75,6 +75,7 @@ export function settingsChanges(was: AppConfig, now: AppConfig, tell: Tell): voi
   each(was.settingsTrusted, now.settingsTrusted, (folder, x, y) => tell({ event: 'trust', folder, target: 'settings.json', change: became(x, y) }));
   each(was.mcpTrusted, now.mcpTrusted, (folder, x, y) => listed(x, y, (name, change) => tell({ event: 'trust', folder, target: `MCP server ${name}`, change })));
   each(was.flowsTrusted, now.flowsTrusted, (folder, p, q) => each(p, q, (name, x, y) => tell({ event: 'trust', folder, target: `flow ${short(name)}`, change: became(x, y) })));
+  each(was.casesTrusted, now.casesTrusted, (folder, p, q) => each(p, q, (name, x, y) => tell({ event: 'trust', folder, target: `script of the case ${short(name)}`, change: became(x, y) })));
 }
 
 /** The entries of two records that differ */

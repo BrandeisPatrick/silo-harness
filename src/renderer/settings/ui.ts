@@ -6,7 +6,7 @@ import type { SettingOwner } from '../../shared/settings-info';
 import { escapeHtml, h } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { tilde } from '../home.js';
-import { cutMiddle } from './model.js';
+import { cutMiddle, firstSentence } from './model.js';
 
 export interface RowOptions {
   /** Unique on the page; the row is #sp-row-<id> */
@@ -244,7 +244,7 @@ export function lockButton(words: string, path: string, onClick: () => void): HT
 /** The description of something in a list: its first sentence shows, and a screen reader and the tooltip have the rest */
 export function listDesc(r: Row, whole: string): void {
   const text = String(whole ?? '').replace(/\s+/g, ' ').trim();
-  const first = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
+  const first = firstSentence(text);
   r.setDesc(first);
   if (first !== text) r.descEl.append(h('span', { class: 'sp-unseen' }, text.slice(first.length)));
 }
@@ -456,6 +456,8 @@ export function dropdown(btn: HTMLButtonElement, wrap: HTMLElement, items: () =>
       const b = h('button', { type: 'button', class: `sp-menu-item${it.danger ? ' danger' : ''}`, role: 'menuitem', html: `${icon(it.icon, 14)}<span>${escapeHtml(it.label)}</span>` });
       b.addEventListener('click', () => {
         close();
+        // (what it opens takes the focus; what does not leaves it where it was)
+        btn.focus();
         it.run();
       });
       menu.append(b);
@@ -471,7 +473,7 @@ export function dropdown(btn: HTMLButtonElement, wrap: HTMLElement, items: () =>
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
-      }
+      } else if (e.key === 'Tab') close();
     });
     wrap.append(menu);
     btn.setAttribute('aria-expanded', 'true');
@@ -500,6 +502,9 @@ export function actions(...items: (HTMLElement | null | false | undefined)[]): H
 export function chip(label: string, tone: 'neutral' | 'warn' | 'danger' | 'ok' = 'neutral'): HTMLElement {
   return h('span', { class: `sp-chip ${tone}` }, label);
 }
+
+/** Beside what an update brings: "New", or "Changed" where it was there with another value; null for the rest */
+export const newChip = (x: { isNew?: boolean; changed?: boolean }): HTMLElement | null => (x.isNew ? chip(x.changed ? 'Changed' : 'New', 'warn') : null);
 
 /** Runs an action with the button busy; a failure shows under the row (or is returned). */
 export async function busy<T>(btn: HTMLButtonElement | null, fn: () => Promise<T>): Promise<T> {

@@ -96,7 +96,10 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
   } catch (err) {
     throw new FlowError(`${name} could not be read (${(err as NodeJS.ErrnoException).code ?? String(err)}).`);
   }
-  return flowAt(app, cwd, file, raw);
+  const f = flowAt(app, cwd, file, raw);
+  // (one that is off is off by its name, however it is called)
+  if (flows.off(cwd, f.info.name)) throw new FlowError(flows.unknown(cwd, f.info.name));
+  return f;
 }
 
 /** Who runs this command, for the run's record: a command an agent typed says so */
@@ -118,7 +121,7 @@ export interface Drive {
   id: string;
   cwd: string;
   start?: { file: FlowFile; answers: Record<string, string> };
-  resume?: { sign?: { approve: boolean; note?: string }; limits?: string };
+  resume?: { sign?: { approve: boolean; note?: string; leaveOut?: string[] }; limits?: string };
   /** The permission mode of the run; one that is resumed goes on in it */
   mode: PermissionMode;
   /** It starts, after everything that could keep it from it was looked at */
@@ -193,11 +196,15 @@ async function goOn({ flows: { runs }, id, resume = {}, mode, notice }: Drive): 
   runs.open(id);
   const raise = Object.keys(limits).length ? limits : undefined;
   if (resume.sign) {
-    const { step, hash } = before.ask!;
+    const { step, hash, out = [] } = before.ask!;
+    const { leaveOut, ...answer } = resume.sign;
     if (raise) check(runs.resume(id, raise));
-    const r = await runs.sign(id, { step, hash, ...resume.sign });
+    let r = leaveOut?.length ? await runs.leaveOut(id, { step, hash, files: [...out.map((x) => x.name), ...leaveOut] }) : { ok: true };
+    const now = (): string | undefined => runs.run(id)?.signoff?.hash;
+    // (what else they were shown is as it was, or that call would have said so)
+    if (r.ok) r = await runs.sign(id, { step, hash: now() ?? hash, ...answer });
     // (a file changed since it was shown: it is shown again, for another answer)
-    if (!r.ok && runs.run(id)?.signoff?.hash === hash) check(r);
+    if (!r.ok && now() === hash) check(r);
     if (!r.ok) notice(r.error ?? 'Look at it again.');
     return !r.ok;
   }
@@ -212,10 +219,13 @@ function check(r: { ok: boolean; error?: string }): void {
   if (!r.ok) throw new FlowError(r.error ?? 'It cannot go on.', false);
 }
 
+/** As one word of a command line */
+const word = (text: string): string => (/^[\w./@%+,:-]+$/.test(text) ? text : `'${text.replace(/'/g, `'\\''`)}'`);
+
 /** What to do next, for a run that is not done */
 export function nextStep(run: FlowRun): string {
   const again = `silo run --resume ${run.id}`;
-  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve\nTo send it back: ${again} --send-back "what is wrong"`;
+  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${run.signoff.mayLeave ? `\nTo sign without what a program keeps writing: ${again} --approve ${run.signoff.mayLeave.map((f) => `--leave-out ${word(f)}`).join(' ')}` : ''}\nTo send it back: ${again} --send-back "what is wrong"`;
   if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.reached ? ` --limits "${run.reached === 'usd' ? `$${(run.limits.usd ?? 1) * 2}` : run.reached === 'minutes' ? `${(run.limits.minutes ?? 30) * 2} min` : `${(run.limits.tokens ?? 1000) * 2} tokens`}"` : ''}`;
   if (run.state === 'stopped') return standingText(run);
   return `${standingText(run)}\nTo try again: ${again}`;

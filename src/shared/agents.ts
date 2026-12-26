@@ -27,8 +27,8 @@ export interface AgentOpened extends AgentDraft {
   raw: string;
 }
 
-/** Where a save goes: the file of the agent `edit`, or a new one, which starts as a copy of `like` when that is named */
-export type AgentTarget = { edit: string; was: string } | { scope: 'user' | 'project'; like?: string };
+/** Where a save goes: the file of the agent `edit`, or a new one, which starts as a copy of `like`, or from the text `raw` that Import… read */
+export type AgentTarget = { edit: string; was: string } | { scope: 'user' | 'project'; like?: string; raw?: string };
 
 export interface AgentsRpc {
   /** The custom agents of the folder on screen, those that are off included */

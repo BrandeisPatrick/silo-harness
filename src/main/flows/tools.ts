@@ -44,7 +44,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       if (!mayStart(info)) return says(`Not written: the file has mistakes.\n${problemLines(info).map((l) => `- ${l}`).join('\n')}\nPut them right and call flow_write again with the whole file.`);
       let place: ReturnType<typeof placeFor>;
       try {
-        place = placeFor(cwd, info.name, flows.files(cwd));
+        place = placeFor(cwd, info.name, flows.all(cwd));
       } catch (err) {
         return says(`Not written: ${why(err)}`);
       }
@@ -54,6 +54,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       const card = `${changes ? 'Change' : 'Write'} the flow "${info.name}": ${info.description || 'no description'}${takesPlace}\n\n${flows.runsOf(cwd, info).join('\n')}\n\nThe file: ${path.relative(cwd, file)}. This does not start it.`;
       const ok = await ctx.approve('flow_write', card, undefined, { custom: true });
       if (!ok.ok) return says(`Not written: ${ok.message}`);
+      const made = !fs.existsSync(file);
       try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         await ctx.beforeChange(file, Buffer.from(text));
@@ -65,7 +66,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       // They have just read what it runs. (In Bypass there was no card: then it is shown before the first start.)
       if (now && now.raw === text && ctx.mode !== 'bypass') agree(app, cwd, now);
       const notes = problemLines(info);
-      return says(`Written: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${info.name} or in the Flows panel, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
+      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${info.name} or in the Flows panel, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
     },
   };
 

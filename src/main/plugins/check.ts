@@ -9,7 +9,9 @@ import { settableFields } from '../config';
 import { didYouMean, parseFlow } from '../flows';
 import { compileRules, ruleVerdict } from '../permissions';
 import { isRecord } from '../platform';
-import { INSTRUCTIONS_BUDGET, installedPlugins, type InstalledPlugin, PluginError, PROMPT_PARTS } from '../workspace';
+import { INSTRUCTIONS_BUDGET, installedPlugins, type InstalledPlugin, PluginError, PROMPT_PARTS, readPackage } from '../workspace';
+import { checkNames } from './check-names';
+import { SIGNATURE } from './fetch';
 import { type JsonLines, jsonLines } from './json-lines';
 import { needText } from './needs';
 import { plain } from './plain';
@@ -37,7 +39,7 @@ const FIELDS = ['$schema', 'name', 'displayName', 'version', 'description', 'aut
 const OPTION_FIELDS = ['type', 'title', 'description', 'required', 'default', 'options', 'multiple', 'sensitive', 'min', 'max'];
 const NEED_FIELDS = ['name', 'version', 'marketplace', 'source'];
 /** What this app reads at the top of a plugin, and what is there for people */
-const NAMES = ['.claude-plugin', '.codex-plugin', '.cursor-plugin', 'plugin.json', 'skills', 'commands', 'agents', 'flows', 'hooks', '.mcp.json', 'mcp.json', 'hooks.json', 'mods', 'SKILL.md', 'INSTRUCTIONS.md', 'settings.json', 'prompts'];
+const NAMES = ['.claude-plugin', '.codex-plugin', '.cursor-plugin', 'plugin.json', 'skills', 'commands', 'agents', 'flows', 'cases', 'hooks', '.mcp.json', 'mcp.json', 'hooks.json', 'mods', 'SKILL.md', 'INSTRUCTIONS.md', 'settings.json', 'prompts', SIGNATURE];
 const OTHER_NAMES = ['.lsp.json', 'output-styles', 'monitors', 'themes', 'workflows', 'bin', 'docs', 'tests', 'test', 'examples', 'assets', 'package.json', 'package-lock.json', 'node_modules'];
 const FOR_PEOPLE = /^(?:readme|license|licence|notice|changelog|contributing|security|code_of_conduct|authors)(?:\.\w+)?$/i;
 
@@ -64,7 +66,7 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
   const manifest = MANIFESTS.find((f) => fs.existsSync(path.join(dir, f))) ?? '';
 
   // Files that are no JSON: where, before anybody says that they cannot be read
-  for (const file of [manifest, 'settings.json', 'hooks/hooks.json', '.mcp.json', 'mcp.json']) {
+  for (const file of [manifest, 'settings.json', 'hooks/hooks.json', '.mcp.json', 'mcp.json', SIGNATURE]) {
     if (!file || !fs.existsSync(path.join(dir, file))) continue;
     const { error, twice } = linesOf(file);
     if (error) add(true, file, error.line, `not valid JSON: ${error.text}`);
@@ -105,7 +107,7 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
   }
   unknownFiles(dir, (file, text) => add(false, file, undefined, text));
   if (/agent-plugins\.org/.test(textOf(dir, 'plugin.json')) && manifest === 'plugin.json') {
-    for (const f of ['settings.json', 'INSTRUCTIONS.md', 'flows', 'prompts']) if (fs.existsSync(path.join(dir, f))) add(false, f, undefined, 'Not read: a plugin.json in the open format has no place for it. Use .claude-plugin/plugin.json.');
+    for (const f of ['settings.json', 'INSTRUCTIONS.md', 'flows', 'cases', 'prompts']) if (fs.existsSync(path.join(dir, f))) add(false, f, undefined, 'Not read: a plugin.json in the open format has no place for it. Use .claude-plugin/plugin.json.');
   }
 
   // What each user is asked about, and what goes against the plugins it builds on
@@ -121,6 +123,7 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
     if (s.asks) add(false, file, file === 'settings.json' ? line : undefined, `${s.key}: ${s.asks}, so everyone who installs it is asked for a yes to it first${base && s.key !== 'permissions.allow' ? `. The plugin ${base.name} it builds on sets this too, and this loosens it` : ''}.`);
   }
   const has = (name: string) => ['ollama', 'portkey'].includes(name) || facts.sets.some((s) => s.key === `providers.${name}`) || bases.some((b) => setsKey(b, `providers.${name}`));
+  checkNames({ dir, pkg: readPackage(dir, { fallback: facts.name }), bases, all: bases.length === facts.needs.length, brings: has, say: add });
   for (const s of facts.sets) {
     const provider = s.key === 'provider' ? s.after : /^(?:models|agentModels)\./.test(s.key) || s.key === 'autoMode.model' ? /^([^:/]+):/.exec(s.after)?.[1] : undefined;
     if (provider && !has(provider)) add(false, 'settings.json', settings.lineOf(s.key), `${s.key}: neither this plugin nor one it builds on brings the provider "${provider}", so it works only for those who have one of that name.`);
@@ -136,9 +139,10 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
 
 /** Where a problem of the review is: its file, its line, and the rest of what it says */
 function placeOf(text: string, manifest: string, linesOf: (file: string) => JsonLines, dir: string): [file: string, line: number | undefined, text: string] {
-  const flow = /^(flows\/.*?), line (\d+): (.*)$/s.exec(text);
-  if (flow) return [flow[1], Number(flow[2]), flow[3]];
+  const own = /^((?:flows|cases)\/.*?), line (\d+): (.*)$/s.exec(text);
+  if (own) return [own[1], Number(own[2]), own[3]];
   if (text.startsWith('INSTRUCTIONS.md is ')) return ['INSTRUCTIONS.md', textOf(dir, 'INSTRUCTIONS.md').slice(0, INSTRUCTIONS_BUDGET).split('\n').length, text];
+  if (text.startsWith(`${SIGNATURE}: `)) return [SIGNATURE, undefined, text.slice(SIGNATURE.length + 2)];
   const setting = /^settings\.json: (\S+): /.exec(text);
   if (setting) return ['settings.json', linesOf('settings.json').lineOf(setting[1]), text.slice('settings.json: '.length)];
   const words = /^(prompts\/\w+\.md): (.*)$/s.exec(text);

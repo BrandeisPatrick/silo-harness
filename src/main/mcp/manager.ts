@@ -352,10 +352,15 @@ export class McpManager extends EventEmitter {
     return e.plugin?.portable ? value : expandEnvRefs(value, this.envFor(e));
   }
 
-  private asRun = (e: Named) => asRun(e.config, (v) => this.fill(e, v), !e.plugin?.portable);
-  private refusal = (e: Named): string | null => this.opts.refuses?.(this.asRun(e)) ?? null;
-  private mustAllow(e: Named): void {
-    const no = this.refusal(e);
+  /** `PATH`: where its program is looked for, once the login shell has said so */
+  private asRun(e: Named, PATH?: string): AsRun {
+    const env = this.baseEnv(e);
+    const run = asRun(e.config, (v) => this.fill(e, v), !e.plugin?.portable, e.folder || this.opts.cwd(), PATH === undefined ? env : { ...env, PATH });
+    return run.url === undefined && e.plugin ? { ...run, sets: { ...run.sets, ...this.pluginEnv(e.plugin) } } : run;
+  }
+  private refusal = (e: Named, run = this.asRun(e)): string | null => this.opts.refuses?.(run) ?? null;
+  private mustAllow(e: Named, run = this.asRun(e)): void {
+    const no = this.refusal(e, run);
     if (no) throw asRefusal(new Error(no), no);
   }
 
@@ -586,20 +591,17 @@ export class McpManager extends EventEmitter {
   }
 
   private async makeStdio(e: Entry): Promise<Transport> {
-    const s = e.config as Extract<McpServerConfig, { command: string }>;
-    const envExtra: Record<string, string> = {};
-    for (const [k, v] of Object.entries(s.env ?? {})) envExtra[k] = this.fill(e, v);
-    if (e.plugin) Object.assign(envExtra, this.pluginEnv(e.plugin));
+    const run = this.asRun(e, await loginPath()) as Extract<AsRun, { command: string }>;
+    if (!fs.existsSync(run.cwd)) run.cwd = os.homedir();
+    this.mustAllow(e, run);
     if (e.plugin) fs.mkdirSync(e.plugin.data, { recursive: true });
     const base: Record<string, string> = {};
-    for (const [k, v] of Object.entries(this.baseEnv(e))) if (typeof v === 'string') base[k] = v;
-    Object.assign(base, forNode(base), { PATH: await loginPath() });
-    const home = e.folder || this.opts.cwd();
-    const cwd = s.cwd ? path.resolve(home, expandHome(this.fill(e, s.cwd))) : home;
+    for (const [k, v] of Object.entries(run.env)) if (typeof v === 'string') base[k] = v;
     const t = new StdioClientTransport({
-      ...(this.asRun(e) as { command: string; args: string[] }),
-      env: { ...base, ...envExtra, ...agentEnv(`mcp:${e.name}`) },
-      cwd: fs.existsSync(cwd) ? cwd : os.homedir(),
+      command: run.command,
+      args: run.args,
+      env: { ...base, ...forNode(base), ...run.sets, ...agentEnv(`mcp:${e.name}`) },
+      cwd: run.cwd,
       stderr: 'pipe',
     });
     // stderr exists once the process is spawned (inside connect → start); attach on the next tick.

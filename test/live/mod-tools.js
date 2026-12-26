@@ -118,7 +118,7 @@ const tool = (name, description, properties = {}, more = {}) => ({ name, descrip
 
     // ---------- 4. Settings ----------
     await app.openSettings('mods');
-    await ev(`document.querySelector('#sp-row-mod-notes .sp-mod-expand')?.click()`);
+    await ev(`document.querySelector('#sp-row-mod-notes .sp-open')?.click()`);
     await ev(`document.querySelector('#sp-row-mod-notes').scrollIntoView({ block: 'start' })`);
     await app.settle();
     await app.settle();

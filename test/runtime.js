@@ -333,8 +333,11 @@ const { testConfig } = require('./support/config.js');
   const quits = [];
   app.onQuit(() => quits.push(1));
   app.onQuit(async () => { await sleep(10); quits.push(2); });
+  const timers = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+  const timersBefore = timers();
   await app.runQuit();
   check('10: quit handlers run last registered first', quits.join() === '2,1');
+  check('10: … and leave no timer, which would hold the silo command open', timers() <= timersBefore, [timersBefore, timers()]);
 
   // ---- 11: the cap on running sessions ----
   const ids = [];

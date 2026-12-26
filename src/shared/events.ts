@@ -7,6 +7,13 @@ import type { CompactionInfo, ContextInfo, ErrorHelp, MessageOrigin, PlanInfo, Q
 import type { CallRecord, RunInfo, RunResult } from './history';
 import type { ToolDecision } from './records';
 
+/** One of the things a card asks about at once: its name, what is said of it line by line, and its text (a sub-session's brief) */
+export interface ApprovalItem {
+  title: string;
+  about: string[];
+  text: string;
+}
+
 export type AgentEvent =
   /**
    * A run began. `timing`: the run's id in the timing log (agent/perf.ts), which the history log's run.start keeps,
@@ -41,13 +48,14 @@ export type AgentEvent =
    * The agent wants to do something that needs the user's OK. `mode` is the permission mode at the time;
    * `reason` is set when the auto-mode guard paused an action (e.g. "uses sudo"); `alwaysLabel` is the text
    * for the "allow … for this session" button (e.g. "Allow git for this session", "Allow edits for this session").
-   * A browser tool's card names its kind and the site in `browser`, and may carry `note`, the amber line ("This looks
-   * like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
+   * `note` is an amber line on it ("Open in Word: saving it there would undo this change.").
+   * A browser tool's card names its kind and the site in `browser` (its note: "This looks like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
    * model's reason when it gave one, then for browser_eval a blank line and the code. `skill`: a skill in use whose
    * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill'). `once`: why the card has no
-   * lasting answer, where an organisation lets only its own rules count.
+   * lasting answer, where an organisation lets only its own rules count. `list`: the card is about this many things at
+   * once, which `detail` has as text.
    */
-  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string }
+  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string; list?: ApprovalItem[] }
   /** The model submitted a plan (plan mode). The run ends right after this with reason 'plan'. */
   | { type: 'plan_proposed'; plan: PlanInfo }
   /** Files changed in this session (snapshot or git) may have changed; `count` is the current number of changed files. */

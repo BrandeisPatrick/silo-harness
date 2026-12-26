@@ -40,6 +40,9 @@ export function whoseField(scope: 'user' | 'project', folder: string, onPick: (s
   return formField('For', pick);
 }
 
+/** … of one the project has already: its name alone */
+export const projectField = (folder: string): FormField => formField('For', h('div', { class: 'sp-ff-text', title: tilde(folder) }, projectName(folder)));
+
 export interface FormField {
   el: HTMLElement;
   setHint(text: string): void;

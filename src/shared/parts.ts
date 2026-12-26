@@ -12,7 +12,7 @@ export type PartGroup = 'The agent' | 'What you can add' | 'The app';
 export type ProjectFormId = 'model' | 'tools' | 'permissions' | 'limits' | 'window';
 
 /** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, a file, or a form under the row */
-export type PartOpens = { form: ProjectFormId } | { settings: string } | { page: 'scheduled' | 'dreaming' } | { tab: 'flow' } | { file: string };
+export type PartOpens = { form: ProjectFormId } | { settings: string } | { page: 'scheduled' | 'dreaming' | 'cases' } | { tab: 'flow' } | { file: string };
 
 /** What holds now */
 export interface PartNow {

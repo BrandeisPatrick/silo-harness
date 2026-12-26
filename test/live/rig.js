@@ -21,6 +21,8 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Before a key answers a card: it takes none in its first half second on screen (src/renderer/widgets/card-keys.ts) */
+const cardSeen = () => sleep(700);
 
 /** The mock models this process has started, by address: a relaunch finds its profile pointing at a closed one. */
 const mockUrls = new Set();
@@ -704,4 +706,4 @@ function packagedApp() {
   return bin ? path.resolve(bin, '..', '..', '..') : '';
 }
 
-module.exports = { launch, checker, packagedApp, sleep, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };
+module.exports = { launch, checker, packagedApp, sleep, cardSeen, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };

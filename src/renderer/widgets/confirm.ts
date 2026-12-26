@@ -42,8 +42,18 @@ export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterC
     desc.textContent = opts.description ?? '';
     desc.hidden = !opts.description;
     const list = byId('confirm-list');
-    list.replaceChildren(...(opts.items ?? []).map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+    const rows = (items: string[]): HTMLElement[] => items.map((t) => Object.assign(document.createElement('li'), { textContent: t }));
+    list.replaceChildren(...rows(opts.items ?? []));
     list.hidden = !opts.items?.length;
+    const more = byId('confirm-more');
+    more.replaceChildren(
+      ...(opts.more ?? []).flatMap(({ text, items }) => {
+        const ul = Object.assign(document.createElement('ul'), { className: 'confirm-list' });
+        ul.append(...rows(items));
+        return [Object.assign(document.createElement('p'), { textContent: text }), ul];
+      }),
+    );
+    more.hidden = !opts.more?.length;
     const check = byId('confirm-check');
     const box = byId<HTMLInputElement>('confirm-check-input');
     byId('confirm-check-label').textContent = opts.checkbox?.label ?? '';

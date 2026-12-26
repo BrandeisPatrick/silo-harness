@@ -1,19 +1,20 @@
 import fs from 'node:fs';
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
 import { errorMessage, type ToolCall } from '../providers';
-import { localPart, projectFolder, refusalIn } from '../platform';
+import { localPart, notRun, projectFolder, refusalIn, wasNotRun } from '../platform';
 import { policy } from '../config';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { OUTPUT_BUDGET, truncate, truncateMiddle, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, NOT_READ_WHOLE, readsWhole, ruleVerdict } from '../permissions';
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
 import { byHook, type Decisions } from './decided';
+import type { Together } from './together';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
-import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
+import { plainReason, TIMED_OUT } from './approval-keys';
 import type { Allowed } from './approvals';
 import { type DecisionHost, hookCall, permissionHooks } from './decision-hooks';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
@@ -39,6 +40,7 @@ export interface ToolRunHost extends DecisionHost {
   session: Session;
   sandboxBy: Map<string, 'check' | 'user'>;
   readonly decisions: Decisions;
+  readonly together: Together;
   shownArgs: Map<string, Record<string, unknown>>;
   lane: Promise<void>;
   readonly getConfig: () => AppConfig;
@@ -117,6 +119,8 @@ function askedByManaged(host: ToolRunHost, name: string, args: unknown, cwd: str
  * not in the conversation (goal-command.ts), so the window gets no row for it.
  */
 export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer, opts: { row?: boolean } = {}): Promise<{ result: ToolResult } | PreparedTool> {
+  // (a rule that came a moment ago holds for the next call already)
+  policy.refresh();
   let args: unknown = readArgs(call.function.arguments);
   const row = (ev: Extract<AgentEvent, { type: 'tool_start' | 'tool_end' }>) => {
     if (opts.row !== false) host.emit(ev);
@@ -213,6 +217,13 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
   const scfg = host.sessionConfig();
+  const line = judgedCommand(name, args, localPart(ctx.cwd));
+  if (line && !readsWhole(line)) {
+    // (no rule and no guard has seen all of it: a hook's allow and Bypass count for nothing here either)
+    unrun(NOT_READ_WHOLE, { ok: false, by: 'rule', rule: 'too many commands to check' }, 'refused');
+    await denied({ ok: false, message: NOT_READ_WHOLE, by: 'rule' });
+    return end({ content: NOT_READ_WHOLE }, 'blocked');
+  }
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
@@ -242,7 +253,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     // An organisation that asks, by a rule or a hook, wants the user's own answer: no hook's yes stands for it
     const theirs = (pre?.permission === 'ask' && pre.permissionBy === 'managed') || askedByManaged(host, name, args, localPart(ctx.cwd));
     const answer = await host.inLane(async (): Promise<ApprovalResult> => {
-      if (ctx.signal?.aborted) return { ok: false, message: INTERRUPTED };
+      if (ctx.signal?.aborted) return { ok: false, message: notRun(ctx.signal) };
       const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
       allowed = said ? true : byRule ? 'rule' : 'card';
       return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id);
@@ -264,6 +275,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     let said: 'yes' | 'no' | undefined;
     const timedCtx: ToolContext = {
       ...ctx,
+      others: () => host.together.after(call.id),
       approve: async (toolName, detail, target, approveOpts) => {
         const askedAt = Date.now();
         try {
@@ -323,7 +335,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
 
     // PostToolUse / PostToolUseFailure: what they say reaches the model with the result.
     const extra: string[] = hookContext.length ? [`${HOOK_NOTE_PREFIX}context: PreToolUse]\n${hookContext.join('\n\n')}`] : [];
-    const interrupted = result.content.startsWith('Tool call was interrupted') || !!ctx.signal?.aborted;
+    const interrupted = wasNotRun(result.content) || !!ctx.signal?.aborted;
     const outcome: Outcome = host.outcomeOf(ok, interrupted, result.content, timing);
     const postAt = performance.now();
     const after = seen();
@@ -368,9 +380,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {
     host.decisions.take(call.id);
-    unrun(INTERRUPTED, { ok: false, by: 'stop' }, 'skipped');
+    const content = notRun(ctx.signal);
+    unrun(content, { ok: false, by: 'stop' }, 'skipped');
     timing?.done('stopped');
-    return { content: INTERRUPTED };
+    return { content };
   };
   return { args, finish, skip };
 }

@@ -79,6 +79,7 @@ export function toolPullRequests(name: string, rawArgs: unknown, result: string,
 export interface DocumentRef {
   /** Absolute path */
   path: string;
+  /** Its name with the ending: an offer is often there as offer.docx and offer.pdf */
   title: string;
   /** "MD", "HTML", "PDF", "TXT", "DOCX", "XLSX", "CSV" */
   label: string;
@@ -122,17 +123,6 @@ export function absoluteFrom(p: string, cwd: string, home = ''): string {
   return '/' + parts.join('/');
 }
 
-/** "trend-log.md" → "Trend log"; a name with capitals or spaces keeps them ("README", "Q3 Plan"). */
-export function documentTitle(file: string): string {
-  const name = baseName(file);
-  const dot = name.lastIndexOf('.');
-  const stem = (dot > 0 ? name.slice(0, dot) : name).trim();
-  if (!stem) return name;
-  if (stem !== stem.toLowerCase()) return stem;
-  const words = stem.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /**
  * The document a finished tool call wrote: write_file to a Markdown, HTML or plain-text file (not a project file like
  * README.md, nor one inside a dependency or dot folder), or write_document. An edit of a text file leaves no card; one of a
@@ -146,7 +136,7 @@ export function toolDocument(name: string, rawArgs: unknown, result: string, ok:
   if (!label) return null;
   const path = absoluteFrom(raw, cwd, home);
   if (/\/(node_modules|\.git|\.[^/]+)\//.test(path.slice(0, path.length - baseName(path).length))) return null;
-  return { path, title: documentTitle(path), label };
+  return { path, title: baseName(path), label };
 }
 
 // ---------- The pull request card's words ----------

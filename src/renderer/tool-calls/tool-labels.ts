@@ -241,7 +241,7 @@ export function agentToolMeta(name: string, a: Args, result: string): AgentMeta 
     case 'schedule_delete':
       return { text: /^Deleted schedule/.test(r) ? 'deleted' : 'not deleted' };
     case 'flow_write':
-      return { text: /^Written:/.test(r) ? 'written' : 'not written' };
+      return { text: /^(?:Written|Created):/.test(r) ? 'written' : 'not written' };
     case 'flow_start':
       return { text: /^Started the flow/.test(r) ? 'started' : 'not started' };
     case 'finish_step':
@@ -355,6 +355,8 @@ export function agentApproval(name: string, detail: string): AgentApproval | nul
   const named = (re: RegExp) => re.exec(first)?.[1] ?? '';
   switch (name) {
     case 'session_spawn': {
+      const n = named(/^Start (\d+) sub-sessions$/);
+      if (n) return { title: `Start ${n} sub-sessions?`, subject: `start ${n} sub-sessions`, icon: 'sub-session' };
       const t = named(/^Start sub-session "(.*)"$/);
       return { title: t ? `Start the sub-session ${quote(t)}?` : 'Start a sub-session?', subject: t ? `start sub-session ${quote(short(t, 60))}` : 'start a sub-session', icon: 'sub-session' };
     }

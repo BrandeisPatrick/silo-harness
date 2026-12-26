@@ -12,9 +12,13 @@ export interface McpWhat {
   url?: string;
   command?: string;
   args?: readonly string[];
+  /** The file a program's name leads to, there where it starts: an entry may name it by either */
+  fileOf?(name: string): string | undefined;
+  /** The variables that decide which code runs, as far as somebody but the organisation gives them to it (starts.ts) */
+  env?: Readonly<Record<string, string>>;
 }
 
-/** A hook as its file has it */
+/** A hook as it would be started: its settings filled in */
 export interface HookWhat extends McpWhat {
   /** `command` is a line for the shell, not a program */
   line?: true;
@@ -91,6 +95,26 @@ function words(text: string): string[] {
   return [...text.matchAll(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g)].map((m) => m[0].replace(/"([^"]*)"|'([^']*)'/g, (_s, a?: string, b?: string) => a ?? b ?? ''));
 }
 
+const ASSIGNS = /^([A-Za-z_]\w*)=(.*)$/s;
+
+/** An entry's words, and the variables it names before them, as a shell writes them: `NODE_OPTIONS=* /opt/acme/server *` */
+function entryWords(entry: string): { env: Record<string, string>; want: string[] } {
+  const want = words(entry);
+  const env: Record<string, string> = {};
+  for (let m = ASSIGNS.exec(want[0] ?? ''); m; m = ASSIGNS.exec(want[0] ?? '')) {
+    env[m[1]] = m[2];
+    want.shift();
+  }
+  return { env, want };
+}
+
+/** What may run may not be made to run something else: a variable that does is refused unless the entry names it. What may not run, with a variable the entry names, needs it to be there. */
+function envFits(named: Record<string, string>, what: McpWhat, deny: boolean): boolean {
+  const has = what.env ?? {};
+  const fits = (n: string) => Object.hasOwn(named, n) && Object.hasOwn(has, n) && glob(named[n], has[n]);
+  return Object.keys(deny ? named : has).every(fits);
+}
+
 const isAddress = (entry: string): boolean => /^https?:\/\//i.test(entry);
 
 function addressEntry(entry: string): { secure: boolean; host: HostEntry; path: string } | null {
@@ -112,19 +136,25 @@ function mcpFits(entry: string, what: McpWhat, deny: boolean): boolean {
   }
   if (isAddress(entry) || !what.command) return false;
   // Word by word, so that a * in one never takes in another; a * at the end alone takes any that follow
-  const want = words(entry);
+  const { env, want } = entryWords(entry);
+  if (!envFits(env, what, deny)) return false;
   const has = [what.command, ...(what.args ?? [])];
   const open = want.length > 1 && want.at(-1) === '*';
   if (open) want.pop();
   // (what may not run may not run by its whole path either)
-  const same = (w: string, i: number) => pathGlob(w, has[i], deny) || (deny && i === 0 && !w.includes('/') && glob(w, has[0].split('/').pop()!));
+  const same = (w: string, i: number) => pathGlob(w, has[i], deny) || (i === 0 && isFile(w, what.fileOf?.(has[0]), deny)) || (deny && i === 0 && !w.includes('/') && glob(w, has[0].split('/').pop()!));
   return (open ? has.length >= want.length : has.length === want.length) && want.every(same);
 }
+
+/** An entry with a whole path is about that file, whatever way a command names it */
+const isFile = (entry: string, file: string | undefined, deny: boolean): boolean => !!file && entry.startsWith('/') && pathGlob(entry, file, deny);
 
 const MCP = 'expected an address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)';
 
 // ---------- Hooks ----------
 
+/** The variables a line sets for what it starts */
+const LEADING_ENV = /^(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*\s+)+/;
 /** What makes a shell line more than one program and its words */
 const SHELL = /[;&|<>$`(){}\\\n\r]/;
 
@@ -132,13 +162,14 @@ const SHELL = /[;&|<>$`(){}\\\n\r]/;
 function hookFits(entry: string, what: HookWhat, deny: boolean): boolean {
   if (!what.line) return mcpFits(entry, what, deny);
   const text = (what.command ?? '').trim();
-  if (entry.trim() === '*' || entry.trim() === text) return true;
+  if (entry.trim() === '*') return true;
+  if (entry.trim() === text || entry.trim().replace(LEADING_ENV, '') === text) return envFits(entry.trim() === text ? {} : entryWords(entry).env, what, deny);
   const one = (line: string): boolean => {
     const [command, ...args] = words(line);
-    return !!command && mcpFits(entry, { command, args }, deny);
+    return !!command && mcpFits(entry, { ...what, command, args }, deny);
   };
   // (what may not run may not run as a part of the line either)
-  return deny ? text.split(/[;&|(){}`\n\r]+/).some((part) => one(part.trim().replace(/^(\w+=\S*\s+)+/, ''))) : !SHELL.test(text) && one(text);
+  return deny ? text.split(/[;&|(){}`\n\r]+/).some((part) => one(part.trim().replace(LEADING_ENV, ''))) : !SHELL.test(text) && !ASSIGNS.test(text) && one(text);
 }
 
 const HOOK = 'expected an address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *)';
@@ -209,7 +240,7 @@ export function entryProblem(kind: UseKind, entry: unknown): string | null {
       return /\s/.test(entry.trim()) ? 'expected a model id, with * for any part of it: claude-*' : null;
     case 'mcp':
     case 'hook':
-      return !isAddress(entry) || addressEntry(entry) ? null : kind === 'mcp' ? MCP : HOOK;
+      return (isAddress(entry) ? addressEntry(entry) : entryWords(entry).want.length) ? null : kind === 'mcp' ? MCP : HOOK;
     case 'plugin':
       return isFolder(entry) || repositoryEntry(entry) ? null : PLUGIN;
   }
@@ -224,8 +255,9 @@ export function sampleOf(kind: UseKind, entry: string): string | HookWhat {
   if (kind === 'mcp' || kind === 'hook') {
     if (text === '*') return UNLISTED[kind];
     if (isAddress(text)) return { url: fill(text) };
-    if (kind === 'hook') return { command: SHELL.test(text) ? text : fill(text), line: true };
-    const [command = '', ...args] = words(text).map(fill);
+    const line = text.replace(LEADING_ENV, '');
+    if (kind === 'hook') return { command: SHELL.test(line) ? line : fill(line), line: true };
+    const [command = '', ...args] = entryWords(text).want.map(fill);
     return { command, args };
   }
   const e = hostEntry(text);

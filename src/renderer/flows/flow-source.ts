@@ -1,20 +1,27 @@
 // Where the Flow tab gets its runs from: the main process (flows.*), or a stand-in in memory for the live checks and
 // for working on the tab (__oc_debug.flow.mock), as the Diff and Terminal tabs have one.
 
-import type { FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { onPush, rpc } from '../rpc.js';
 
+export type RecordFormat = Parameters<FlowsRpc['flows.record']>[1];
 type Answer<K extends keyof FlowsRpc> = Promise<ReturnType<FlowsRpc[K]>>;
 
 export interface FlowSource {
   list(sessionId: string): Answer<'flows.list'>;
   runs(sessionId: string): Answer<'flows.runs'>;
+  /** Runs of the project's other sessions that wait for the user */
+  waiting(sessionId: string): Answer<'flows.waiting'>;
   run(runId: string): Answer<'flows.run'>;
   start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
   stop(runId: string): Answer<'flows.stop'>;
   resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
   sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
+  leaveOut(runId: string, answer: Parameters<FlowsRpc['flows.leaveOut']>[1]): Answer<'flows.leaveOut'>;
+  changed(runId: string): Answer<'flows.changed'>;
   open(sessionId: string, name?: string): Answer<'flows.open'>;
+  /** The record of a run as a file, where the save dialog says; no file in the answer: it was closed */
+  record(runId: string, as: RecordFormat): Answer<'flows.record'>;
   /** Follows the runs and the files; returns the function that stops it */
   follow(onRun: (run: FlowRun) => void, onChanged: () => void): () => void;
 }
@@ -22,19 +29,23 @@ export interface FlowSource {
 export const appFlows: FlowSource = {
   list: (id) => rpc('flows.list', id),
   runs: (id) => rpc('flows.runs', id),
+  waiting: (id) => rpc('flows.waiting', id),
   run: (id) => rpc('flows.run', id),
   start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
   stop: (id) => rpc('flows.stop', id),
   resume: (id, limits) => rpc('flows.resume', id, limits),
   sign: (id, answer) => rpc('flows.sign', id, answer),
+  leaveOut: (id, answer) => rpc('flows.leaveOut', id, answer),
+  changed: (id) => rpc('flows.changed', id),
   open: (id, name) => rpc('flows.open', id, name),
+  record: (id, as) => rpc('flows.record', id, as),
   follow: (onRun, onChanged) => {
     const off = [onPush('flows:run', onRun), onPush('flows:changed', onChanged)];
     return () => off.forEach((f) => f());
   },
 };
 
-const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt });
+const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: r.steps.find((s) => s.state === 'waiting' || s.state === 'running')?.step });
 
 /** The stand-in: flows and runs in memory. It runs nothing; the check pushes each state of a run itself. */
 export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
@@ -45,6 +56,8 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
   const calls: [string, ...unknown[]][] = [];
   /** The next answer that is not a yes (refuse) */
   let refusal: string | null = null;
+  /** Every changed file of what waits for a signature */
+  let whole: FlowFileChange[] | null = null;
   /** What has to be agreed to before the next start */
   let wanted: FlowConsent | null = null;
   const no = (): { ok: false; error: string } | null => {
@@ -66,9 +79,11 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     push({ ...run, ...patch });
     return { ok: true };
   }
+  const isOf = (r: FlowRun, session: string): boolean => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session));
   const source: FlowSource = {
     list: async () => copy(flows),
-    runs: async (session) => runs.filter((r) => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session))).map(summary),
+    runs: async (session) => runs.filter((r) => isOf(r, session)).map(summary),
+    waiting: async (session) => runs.filter((r) => !isOf(r, session) && ['waiting', 'stuck', 'paused'].includes(r.state)).map(summary),
     run: async (id) => copy(find(id) ?? null),
     start: async (sessionId, name, answers, agreed) => {
       calls.push(['start', name, answers, ...(agreed ? [agreed] : [])]);
@@ -90,12 +105,22 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       if (find(id)?.signoff?.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
       return change(id, { state: 'running', signoff: undefined, steps: find(id)!.steps.map((s) => (s.step === answer.step ? { ...s, state: answer.approve ? 'done' : 'refused', note: answer.approve ? 'signed by you' : answer.note, waits: undefined } : s)) });
     },
+    leaveOut: async (id, answer) => {
+      calls.push(['leaveOut', id, answer]);
+      const old = find(id)?.signoff;
+      if (!old || old.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
+      const { since: _since, mayLeave: _may, out: _out, ...rest } = old;
+      const out = answer.files.map((name) => ({ name, at: Date.now() }));
+      return change(id, { signoff: { ...rest, files: [...(old.files ?? []), ...(old.out ?? []).map((x) => x.name)].filter((f) => !answer.files.includes(f)), ...(out.length ? { out } : {}), hash: `${old.hash}+${answer.files.join()}` } });
+    },
+    changed: async () => copy(whole),
     open: async (_session, name) => {
       calls.push(['open', name]);
       if (name) return { ok: true };
       flows = [...flows, { name: 'first-flow', description: 'Writes, checks, and asks you.', file: '/tmp/.silo-harness/flows/first-flow.md', source: 'project', background: '', steps: [], limits: {}, copy: false, asks: [], problems: [] }];
       return { ok: true, made: { name: 'first-flow', file: '.silo-harness/flows/first-flow.md' } };
     },
+    record: async (id, as) => (calls.push(['record', id, as]), no() ?? { ok: true, file: `/tmp/${find(id)?.flow.name} ${id}.${as === 'json' ? 'json' : 'md'}` }),
     follow: (run, changed) => {
       onRun = run;
       onChanged = changed;
@@ -117,6 +142,9 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     files: (next: FlowInfo[]) => {
       flows = next;
       onChanged();
+    },
+    changed: (all: FlowFileChange[] | null) => {
+      whole = all;
     },
     calls: () => copy(calls),
   };

@@ -223,6 +223,8 @@ export const write = (root: El): string => {
   return out.join('');
 };
 
+export const copy = (el: El): El => ({ ...el, attrs: el.attrs.map(([k, v]) => [k, v]), kids: el.kids.map((k) => (isEl(k) ? copy(k) : k)) });
+
 /** An element's own children, all or those of one name */
 export const els = (el: El | undefined, tag?: string): El[] => (el ? (el.kids.filter((k) => isEl(k) && (!tag || k.tag === tag)) as El[]) : []);
 export const first = (el: El | undefined, ...path: string[]): El | undefined => path.reduce<El | undefined>((e, tag) => e?.kids.find((k): k is El => isEl(k) && k.tag === tag), el);

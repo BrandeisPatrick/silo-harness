@@ -68,6 +68,39 @@ const q = JSON.stringify;
     check('2: the queued message and the draft are in the chat bar', /The follow-up/.test(input) && /a half-typed draft/.test(input), input);
     check('2: the error before is still there', /refused the key/.test(said));
     await app.screenshot(path.join(shots, 'closed.png'));
+    // ---- 3: the mode changes, then the app quits, while a card is open ----
+    await app.click('#new-session-btn');
+    await app.settle();
+    const lines = () => ev(`[...document.querySelectorAll('#messages > :is(.tool, .tool-group, .turn-head), #messages > .turn-head .turn-head-label')].filter((n) => n.checkVisibility()).map((n) => (n.querySelector('summary') ?? n).innerText.replace(/\\s+/g, ' ').trim())`);
+    const mode = async (m) => ev(`window.oc.rpc('sessions.setMode', ${q(await active())}, ${q(m)})`);
+    await mode('ask');
+    const state3 = app.mock.state;
+    state3.replies.push({ content: '', toolCalls: [{ id: 'k1', name: 'bash', args: { command: 'touch never.txt' } }], when: asks('Touch it') });
+    await app.send('Touch it');
+    await app.waitFor(`Boolean(document.querySelector('.approval:not(.done)'))`, 15_000, 'the card');
+    await ev(`document.querySelector('#input').focus()`);
+    await app.key('Tab', { shift: true });
+    await app.waitFor(`/Permission mode/.test(document.querySelector('#messages').innerText)`, 5000, 'the note about the mode');
+    await app.settle();
+    const waits = await lines();
+    check('3: the mode changed while the card waits: the row does not say that it ran', waits.length > 0 && !waits.some((t) => /\bran\b/i.test(t)) && waits.some((t) => /touch never/.test(t)), waits);
+    await app.screenshot(path.join(shots, 'mode-while-waiting.png'));
+    const C3 = await active();
+    const quit3 = app.child;
+    quit3.kill('SIGTERM');
+    await until(() => quit3.exitCode !== null || quit3.signalCode !== null, 4000);
+    app = await app.relaunch();
+    await open(C3);
+    const back = await lines();
+    check('3: after a quit it is told as not run, neither done nor failed', back.some((t) => /1 command not run/i.test(t)) && !back.some((t) => /\bran\b|failed/i.test(t)), back);
+    await ev(`document.querySelectorAll('#messages details:not([open]) > summary').forEach((s) => s.click()); document.querySelector('#messages .turn-head')?.click?.()`);
+    await app.settle();
+    check('3: … with the reason in the row', /Not run\. The app closed before you answered\./.test(await ev(`document.querySelector('#messages .tool[data-tool="bash"]')?.textContent ?? ''`)), await text());
+    for (const theme of ['light', 'dark']) {
+      await app.setTheme(theme);
+      await app.settle();
+      await app.screenshot(path.join(shots, `not-run-${theme}.png`));
+    }
     check('no page errors', app.errors().length === 0, app.errors());
   } catch (err) {
     check(`crashed: ${err.stack ?? err}`, false);

@@ -12,7 +12,7 @@ import type { App, Disposer } from '../app';
 import type { AuditService, HistoryService } from '../app';
 import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
-import { pruneTurnTimes, readNotes } from '../sessions';
+import { dropCopies, pruneTurnTimes, readNotes } from '../sessions';
 import { inUse, overdue } from './expire';
 import { HistoryLog, safeId } from './log';
 import { activeModel } from '../providers';
@@ -266,6 +266,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       if (trashDays() <= 0) {
         fs.rmSync(log.file(id), { force: true });
         fs.rmSync(artifactsDir(id), { recursive: true, force: true });
+        // (once the store has let go of the session)
+        queueMicrotask(sweepCopies);
         return;
       }
       trash.put(s, { log: log.file(id), artifacts: artifactsDir(id) }, now());
@@ -336,7 +338,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
       }
       case 'approval_request':
-        write(id, 'approval.request', ev.reason ? { id: ev.id, name: ev.name, detail: ev.detail, reason: ev.reason } : { id: ev.id, name: ev.name, detail: ev.detail });
+        // (`call`: after a crash the call whose card was still open is known not to have run)
+        write(id, 'approval.request', { id: ev.id, ...(ev.callId ? { call: ev.callId } : {}), name: ev.name, detail: ev.detail, ...(ev.reason ? { reason: ev.reason } : {}) });
         return;
       case 'approval_resolved':
         write(id, 'approval.resolved', { id: ev.id, ok: ev.ok, scope: ev.scope });
@@ -486,7 +489,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     }
     if (seed !== undefined) s.seedLength = seed;
     // New messages, so they are logged like any other (the log then still replays to exactly the session).
-    const missing = missingToolResults(s.messages);
+    const missing = missingToolResults(s.messages, records);
     for (const m of missing) store.append(s, m);
     const open = hasOpenRun(records);
     if (open) write(id, 'run.end', { reason: 'interrupted' });
@@ -550,9 +553,13 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     return s;
   }
 
+  /** The copies of large files that no session has a use for go with it, and those no crash left a use for */
+  const sweepCopies = () => dropCopies(store, () => trash.texts());
+
   function sweep(): string[] {
     const gone = trash.sweep(trashDays(), now());
     for (const id of gone) index.drop(`trash:${id}`);
+    sweepCopies();
     return gone;
   }
 
@@ -688,6 +695,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     purge: (id) => {
       for (const e of trash.list(trashDays())) if (id === undefined || e.id === id) audit({ event: 'session.delete', session: e.id, change: 'removed for good' });
       trash.purge(id);
+      sweepCopies();
       if (id === undefined) index.clear();
       else index.drop(`trash:${id}`);
       return trash.list(trashDays());

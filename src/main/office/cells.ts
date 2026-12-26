@@ -98,7 +98,7 @@ export const BUILT_IN: Record<number, string> = {
 };
 
 /** A format without what is not a sign of its own: texts, colours, the width of a letter */
-const bare = (code: string): string => code.replace(/"[^"]*"|\\.|_.|\*.|\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, '');
+export const bare = (code: string): string => code.replace(/"[^"]*"|\\.|_.|\*.|\[(?!h+\]|m+\]|s+\])[^\]]*\]/gi, '');
 
 export type Shown = { text: string; /** It shows less than the number has */ rounded: boolean };
 const general = (n: number): string => String(Number(n.toPrecision(15)));

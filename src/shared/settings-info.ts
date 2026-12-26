@@ -118,6 +118,8 @@ export interface ManagedInfo {
   hash?: string;
   /** Why no run starts, as a sentence */
   stop?: string;
+  /** The plugins it requires that are not in use here, a sentence each */
+  lacks?: string[];
   locks: ManagedLock[];
   problems: ManagedProblem[];
   /** The modes and features that are not allowed, each with the sentence that says so */
@@ -184,7 +186,7 @@ export interface SettingsRpc {
   /** Takes back the user's agreement to what a skill's `allowed-tools` list (SkillInfo.path); the skills as they are then */
   'skills.forgetTools': (path: string) => SkillInfo[];
   /** Shows a folder in Finder */
-  'app.reveal': (which: 'userData' | 'configDir' | 'project' | 'skills' | 'agents') => void;
+  'app.reveal': (which: 'userData' | 'configDir' | 'project' | 'skills' | 'agents' | 'flows' | 'mods' | 'plugins') => void;
 }
 
 export interface SettingsEvents {

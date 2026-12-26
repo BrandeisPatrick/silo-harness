@@ -1,7 +1,7 @@
 // What goes on in a session's run right now, kept up from its events: what a window shows that opens the session in the
 // middle of it (LiveState). The run's clocks leave out the time a card waits for the user.
 
-import type { AgentEvent, LiveState, McpCallNames, SessionModel } from '../../shared/types';
+import type { AgentEvent, LiveState, McpCallNames, MessageOrigin, SessionModel } from '../../shared/types';
 
 /** What the runtime keeps per session about the run in progress (see follow). */
 export interface Live {
@@ -21,6 +21,8 @@ export interface Live {
   compacting?: LiveState['compacting'];
   /** The error the run in progress has told */
   error?: string;
+  /** Who wrote the last message */
+  origin?: MessageOrigin;
   /** What the run in progress began on, in a session with no model of its own: its first reply makes it the session's */
   model?: SessionModel;
 }
@@ -45,6 +47,7 @@ export function follow(l: Live, ev: AgentEvent): { card: boolean; waited: number
       l.compacting = undefined;
       break;
     case 'user_message':
+      l.origin = ev.origin;
       // The run's first message is its first turn; each one after it starts a turn of its own
       if (l.running) {
         if (l.turnSeen) l.turnStartedAt = Date.now();

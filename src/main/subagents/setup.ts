@@ -9,6 +9,7 @@ import { setupAgentFiles } from './agent-files';
 import { agentsIn, maySpawn, prepareAgent } from './agents';
 import { Subagents, type SubagentsOptions } from './service';
 import { subagentTools } from './tools';
+import { workOf } from './work';
 import { subagentCommands } from './commands';
 
 export { Subagents, SubagentError } from './service';
@@ -58,6 +59,7 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
   app.rpc.handle('sessions.spawn', (parentId, input) => service.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
   app.rpc.handle('sessions.related', (id) => svc.directory.related(String(id)));
+  app.rpc.handle('sessions.work', (ids) => workOf(app, Array.isArray(ids) ? ids.map(String) : []));
   setupAgentFiles(app);
 
   for (const tool of subagentTools(app, svc)) app.tools.register(Object.assign(tool, { optional: true, group: 'sessions' as const, asksItself: true }));

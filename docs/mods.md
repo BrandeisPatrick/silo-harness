@@ -68,11 +68,11 @@ Turning a mod on grants the permissions its manifest lists at that moment. Later
 
 What the manifest contributes decides where a mod shows: what adds something is on Settings → Mods, and looks are on Settings → Appearance, with a tab for each kind under the colour scheme (**Background**, **Chat bar**, **Conversation**).
 
-- **Settings → Mods** lists what adds something to the window: views in the rail, the side pane, above the composer or in the `worker` seat, and slash commands. Each is one line under Built-in, Yours or This project, with its switch; open it for what it does, what it asks for and its own settings. Above the list are Safe mode, **New ⌄** (From a template…, Install…) and Reload.
+- **Settings → Mods** lists what adds something to the window: views in the rail, the side pane, above the composer or in the `worker` seat, and slash commands. Each is one line under This project, Yours, Plugins or Built in, with its switch; a click on its name opens what it adds, what it asks for and its own settings. **New ⌄** has From a template…, Import…, Open folder and Reload. Safe mode is under the list.
 - The tabs of **Settings → Appearance** are the **looks**: a view in the `background` seat, a look for `composer` and a look for `conversation`. A look has no switch. It is available as soon as it is installed, and its tab decides which one is in use: one per kind, with Default (none) first.
   - At the top of a look tab is a preview of the look in use: the background behind a miniature window (with Dim under it), a sample chat bar or a sample exchange, always in the app's own look. Under it are the look's name and source, and its mod's settings.
   - Under those is every version of the kind as a card: Default, then the built-in ones, yours and the project's. A click on a card shows that version in the preview, and the window stays as it is. **Use** applies it to the window; **Back to current** shows the one in use again. Using a look puts away the one of its kind that was in use.
-  - **New ⌄** asks the agent for one (Settings closes and the composer starts the request), writes a starter from a template (it shows in the preview, not applied), or installs one (Install…).
+  - **New ⌄** asks the agent for one (Settings closes and the composer starts the request), writes a starter from a template (it shows in the preview, not applied), or installs one (Import…).
   - The first Use of a look of yours or of a project's asks for your approval, once per mod: what its pages may do, and that its stylesheet restyles the app. That approval is the only gate a look has. A bundled look needs none.
 - A mod with both kinds keeps its row and switch on Settings → Mods for its views and commands; its looks are on Appearance's tabs, and do not depend on the switch. A mod that is only looks has no row on Mods.
 
@@ -473,7 +473,7 @@ By hand: Settings → Mods → New → From a template… writes a starter folde
 
 ## Installing and sharing
 
-A mod is its folder. Copy it into `~/.silo-harness/mods/`, or use Settings → Mods → New → Install… and give it a folder or a Git URL (the repository is cloned into the mods folder). To share one, publish the folder; adding the `silo-harness-mod` topic on GitHub makes it findable.
+A mod is its folder. Copy it into `~/.silo-harness/mods/`, or use Settings → Mods → New → Import… and give it a folder or a Git URL (the repository is cloned into the mods folder). To share one, publish the folder; adding the `silo-harness-mod` topic on GitHub makes it findable.
 
 ## What keeps this safe
 

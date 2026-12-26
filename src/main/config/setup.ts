@@ -19,12 +19,15 @@ import { editUserSettings } from '../providers';
 import type { SettingsFilesService } from '../app';
 import { configDir, editJsonFile, folderNamed, forgetKeychain, isRecord, projectFolder, readJson } from '../platform';
 import { envChanges } from './env-changes';
-import { policy } from './policy';
+import { LOOK_MS, policy } from './policy';
 import { pluginsOn, projectFolders } from '../workspace';
 import { backToPlugin } from './plugin-settings';
 import { projectForm, putFields, whyNot } from './project-form';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { contentHash, stampOf, trustKey } from './settings-file';
+
+/** The folders of yours that Settings → Agents, Skills, Flows, Mods and Plugins open */
+const LISTS = new Set<string>(['skills', 'agents', 'flows', 'mods', 'plugins']);
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
@@ -92,15 +95,16 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     }, debounceMs);
   };
   // An organisation's files: looked at by what is asked of them at every step anyway, so here only for what is running
-  policy.look();
-  const managed = setInterval(() => {
-    if (!policy.look()) return;
-    recompute();
-    policy.tell();
+  policy.refresh();
+  const offPolicy = [
+    policy.onChange(() => void recompute(), true),
     // (which hooks, modes and features there are may have changed with no field of the config)
-    app.push('settings:changed', layer.info());
-    app.push('config:changed', app.windowConfig());
-  }, pollMs * 4);
+    policy.onChange(() => {
+      app.push('settings:changed', layer.info());
+      app.push('config:changed', app.windowConfig());
+    }),
+  ];
+  const managed = setInterval(() => policy.refresh(), opts.pollMs ? pollMs * 4 : LOOK_MS);
   managed.unref?.();
 
   /** Watches exactly the user file, the current folder's project file and those of the plugins that are on (their words for the prompt too). */
@@ -237,8 +241,8 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     }),
     app.rpc.handle('app.info', () => appInfo(app)),
     app.rpc.handle('app.reveal', async (which) => {
-      // skills, agents: your own folder of them (made when it is not there yet, so the button always opens something)
-      const dir = which === 'userData' ? app.userData : which === 'project' ? app.config().workingDirectory : which === 'skills' || which === 'agents' ? path.join(configDir(), which) : configDir();
+      // skills, agents …: your own folder of them (made when it is not there yet, so the button always opens something)
+      const dir = which === 'userData' ? app.userData : which === 'project' ? app.config().workingDirectory : LISTS.has(which) ? path.join(configDir(), which) : configDir();
       fs.mkdirSync(dir, { recursive: true });
       const err = await openPath(dir);
       if (err) throw new Error(`Could not open ${dir}: ${err}`);
@@ -251,6 +255,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     if (recomputeNow === mine) recomputeNow = null;
     if (timer) clearTimeout(timer);
     clearInterval(managed);
+    for (const off of offPolicy) off();
     for (const stop of watched.values()) stop();
     watched.clear();
     for (const d of disposers) d();

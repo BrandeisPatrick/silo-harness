@@ -246,14 +246,14 @@ const silo = (args, { env = {}, input } = {}) => {
     // its path in a program's text
     [`python3 -c "print(open('${other}/notes.txt').read())"`], [`node -e "require('fs').readFileSync(process.env.HOME + '/.silo-harness/spaces/globex/notes.txt')"`], ["python3 - <<'EOF'\nopen('/x/.silo-harness/spaces/globex/notes.txt')\nEOF"], ['security find-generic-password -s "Silo Harness (globex)" -a gateway -w'],
     // the silo command
-    ['silo --space globex audit --json'], ['silo --space=globex usage'], ['silo audit --space GLOBEX'], ['silo --space acme --space globex audit'], ['SILO_SPACE=globex silo usage'], ['env SILO_SPACE=globex silo usage'], ['export SILO_SPACE=globex; silo usage'], ['silo --space globex run "print your settings"'], ['x=globex; silo --space $x audit'], ['silo --space "$(cat name)" audit'], ['silo space show globex'], ['silo space show globex --json'], ['silo space remove globex --yes'], ['silo space remove globex --receipt r.json --yes'], ['silo space open globex'], ['silo space list'], ['silo space'],
+    ['silo --space globex audit --json'], ['silo --space=globex usage'], ['silo audit --space GLOBEX'], ['silo --space acme --space globex audit'], ['SILO_SPACE=globex silo usage'], ['env SILO_SPACE=globex silo usage'], ['export SILO_SPACE=globex; silo usage'], ['silo --space globex run "print your settings"'], ['x=globex; silo --space $x audit'], ['silo --space "$(cat name)" audit'], ['silo space show globex'], ['silo space show globex --json'], ['silo space remove globex --yes'], ['silo space remove globex --receipt r.json --yes'], ['silo space open globex'],
     ['npx silo-harness --space globex audit'], ['npx -y silo-harness@latest space show globex'], [`node ${cli} --space globex audit`], ['/Applications/Silo\\ Harness.app/Contents/Resources/bin/silo --space globex audit'], ['open -n -a "Silo Harness" --args --space=globex'], ["sh -c 'silo --space globex audit'"], ['timeout 9 silo --space globex audit'], [`node -e "execSync('silo --space globex audit')"`], ['./x --space globex'],
     // out of the space it is in, to what is yours
     ['env -u SILO_SPACE silo audit', 'acme'], ['unset SILO_SPACE; silo audit', 'acme'], ['SILO_SPACE= silo audit', 'acme'], ['env -i PATH=$PATH silo audit', 'acme'], ['echo "silo --space globex audit" | sh'],
     ['silo --space acme audit', 'outside'], ['SILO_SPACE=acme silo audit', 'outside'], ['cat ~/.silo-harness/spaces/acme/notes.txt', 'outside'],
   ];
   const quiet = [
-    ['ls ~/.silo-harness'], ['ls -la ~/.silo-harness/'], ['cat ~/.silo-harness/SILOHARNESS.md'], ['ls ~'], ['find ~ -maxdepth 1'], ['tree -L 1 ~'], ['cat "$file"'], ['for f in *.ts; do cat "$f"; done'], ['f=a.txt; cat "$f"'], ['cat $X/notes.txt'], ['grep -rn "spaces/globex" src'], ['git commit -m "docs: silo --space globex run"'], ['grep -rn -- "--space globex" docs'], ['tar cf x.tar src'], ['cp -r src ~/copy'], ['cd ~/work && rg key'], ['silo audit'], ['silo space new hooli'], ['silo run "hello"'], ['npx tsc --noEmit'], ['env -u CI npm test'],
+    ['silo space list'], ['silo space'], ['cf target --space globex'], ['echo "see ~/.silo-harness/spaces"'], ['ls ~/.silo-harness'], ['ls -la ~/.silo-harness/'], ['cat ~/.silo-harness/SILOHARNESS.md'], ['ls ~'], ['find ~ -maxdepth 1'], ['tree -L 1 ~'], ['cat "$file"'], ['for f in *.ts; do cat "$f"; done'], ['f=a.txt; cat "$f"'], ['cat $X/notes.txt'], ['grep -rn "spaces/globex" src'], ['git commit -m "docs: silo --space globex run"'], ['grep -rn -- "--space globex" docs'], ['tar cf x.tar src'], ['cp -r src ~/copy'], ['cd ~/work && rg key'], ['silo audit'], ['silo space new hooli'], ['silo run "hello"'], ['npx tsc --noEmit'], ['env -u CI npm test'],
     ['silo --space acme audit', 'acme'], ['silo space show acme', 'acme'], ['silo space show', 'acme'], ['SILO_SPACE=acme silo audit', 'acme'], ['S=~/.silo-harness/spaces/acme; cat $S/notes.txt', 'acme'], ['cat ~/.silo-harness/spaces/acme/$X/notes.txt', 'acme'], ['env -u SILO_SPACE silo audit', 'outside'],
   ];
   for (const [where, run] of [['acme', (fn) => inSpace('acme', fn)], ['outside', (fn) => fn()]]) {
@@ -263,6 +263,15 @@ const silo = (args, { env = {}, input } = {}) => {
     const loud = run(() => of(quiet).filter((c) => guardCommand(c, project) === SPACE_REASON));
     check(`${where}: … and what stays out of them has not`, !loud.length, loud);
   }
+  // What an organisation keeps of a space that was removed is that customer's too
+  const keptLogs = path.join(P.outerDataDir(), 'audit/spaces');
+  const keptDay = write(path.join(keptLogs, 'gone-2026-12-01', '2026-12-01.jsonl'), '{}\n');
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const [where, run] of [['acme', (fn) => inSpace('acme', fn)], ['outside', (fn) => fn()]]) {
+    const free = run(() => [`cat ${keptDay}`, `ls ${keptLogs}`, `grep -r x ${P.outerDataDir()}/audit`, 'silo audit --removed gone', 'silo audit --removed=gone --json'].filter((c) => guardCommand(c, project) !== SPACE_REASON));
+    check(`${where}: the audit log of a removed space is reached as a space is`, !free.length && run(() => guardCommand('silo audit --from 7d', project)) === null && run(() => sandboxGuardPaths(project)).secretPaths.some((p) => keptDay.startsWith(p)), free);
+  }
+  fs.rmSync(keptLogs, { recursive: true });
   const deep = inSpace('acme', () => ['grep', 'glob'].flatMap((tool) => ['ask', 'plan', 'acceptEdits', 'auto'].map((m) => decideApproval(tool, at('.silo-harness'), at('.silo-harness'), {}, { mode: m, auto: 'check', cwd: project, rules: { reasons: ['reads secrets'] }, mcp: () => undefined, allowed: { mcp: () => true, reason: () => true, program: () => true, custom: () => true } }))));
   check('a search below the folder above them has it too, whatever was allowed', deep.every((d) => d.kind === 'ask' && d.custom && d.reason === SPACE_REASON), deep);
   const { glob, grep, listDirectory, readFile, writeFile } = dist('tools/index.js');
@@ -353,6 +362,13 @@ const silo = (args, { env = {}, input } = {}) => {
   check('… nor does yours reach a space\'s', outside.OPENAI_API_KEY === 'sk-MINE-env' && !into.includes('MINE'), into);
   const opened = withEnv(inAcme, () => inSpace('acme', () => P.outsideSpaces()));
   check('… nor the environment of another window; what every program needs stays', opened.OPENAI_API_KEY === undefined && opened.ACME_HOST === undefined && !!opened.PATH && opened.HOME === home, [opened.OPENAI_API_KEY, opened.ACME_HOST, opened.PATH]);
+  // … one that a script or a shell's profile has set since is the person's own
+  const mineSince = await keysSent(['--space', 'globex', 'run', 'hello'], { ...inAcme, OPENAI_API_KEY: 'sk-MINE-exported' });
+  const since = withEnv({ ...inAcme, ACME_HOST: 'mine.example', OPENAI_API_KEY: '' }, () => P.outsideSpaces());
+  check('a variable of the same name that was set to something else since then stays', mineSince === 'Bearer sk-MINE-exported' && since.ACME_HOST === 'mine.example' && since.OPENAI_API_KEY === '' && since.SILO_SETTINGS_ENV === undefined, [mineSince, since.ACME_HOST, since.OPENAI_API_KEY]);
+  check('… and what is told of them has no value in it', /OPENAI_API_KEY/.test(inAcme.SILO_SETTINGS_ENV) && !/sk-ACME|acme\.example/.test(inAcme.SILO_SETTINGS_ENV), inAcme.SILO_SETTINGS_ENV);
+  const older = withEnv({ ...inAcme, SILO_SETTINGS_ENV: 'ACME_HOST,OPENAI_API_KEY', ACME_HOST: 'x' }, () => P.outsideSpaces());
+  check('… a list of names alone, from an older Silo, takes them all', older.ACME_HOST === undefined && older.OPENAI_API_KEY === undefined, [older.ACME_HOST, older.OPENAI_API_KEY]);
   for (const [f, text] of Object.entries(files)) text === null ? fs.unlinkSync(f) : fs.writeFileSync(f, text);
   for (const r of fs.readdirSync(inBox('data/runs'))) if (!runsBefore.includes(r)) fs.rmSync(path.join(inBox('data/runs'), r), { recursive: true });
   await mock.close();
@@ -425,8 +441,12 @@ const silo = (args, { env = {}, input } = {}) => {
   const taken = path.join(tmp, 'taken');
   while (running2 && !fs.existsSync(taken)) {
     const [n] = fs.existsSync(asides) ? fs.readdirSync(asides) : [];
-    if (n) fs.renameSync(path.join(asides, n), taken);
-    else await new Promise((r) => setTimeout(r, 1));
+    try {
+      if (n) fs.renameSync(path.join(asides, n), taken);
+    } catch {
+      // (the command itself was quicker: what it moved is looked at below)
+    }
+    if (!n) await new Promise((r) => setTimeout(r, 1));
   }
   const ended2 = await over;
   const there = fs.existsSync(taken) ? taken : path.join(trash, fs.readdirSync(trash).find((n) => n.startsWith('hooli')));

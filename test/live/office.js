@@ -16,7 +16,12 @@ const LETTER = '# Offer for Northwind\n\nThank you for your request of **4 March
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
   const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-office-')));
   const at = (name) => path.join(project, name);
-  fs.copyFileSync(path.join(__dirname, '../fixtures/office/pandoc.docx'), at('supply-agreement.docx'));
+  // With one more paragraph: a name with brackets, a line break in a change, and marks that somebody typed
+  const { Zip } = require('../../dist/main/office/zip.js');
+  const agreement = Zip.read(fs.readFileSync(path.join(__dirname, '../fixtures/office/pandoc.docx')));
+  const hard = '<w:p><w:r><w:t xml:space="preserve">Send {++two++} copies to </w:t></w:r><w:ins w:id="90" w:author="Lee, Ann (Legal)" w:date="2026-03-04T10:00:00Z"><w:r><w:t>Main St 1</w:t><w:br/><w:t>10115 Berlin</w:t></w:r></w:ins></w:p>';
+  agreement.set('word/document.xml', agreement.text('word/document.xml').replace(/<w:p>(?:(?!<\/w:p>)[^])*The price is/, (p) => hard + p));
+  fs.writeFileSync(at('supply-agreement.docx'), agreement.bytes());
   const app = await launch({ mode: 'ask', mock: true, project, size: { width: 1440, height: 1000 }, args: (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean), config: { toolActivity: 'all' } });
   const ev = (x) => app.evaluate(x);
   const card = () => ev(`[...document.querySelectorAll('.approval:not(.decided)')].pop()?.innerText ?? ''`);
@@ -74,6 +79,8 @@ const LETTER = '# Offer for Northwind\n\nThank you for your request of **4 March
     const rows = await ev(`[...document.querySelectorAll('#messages .tool')].map((t) => t.querySelector('summary').innerText.replace(/\\s+/g, ' ').trim())`);
     check('the rows: what was read, changed and written', /Read.*supply-agreement\.docx.*lines 1/.test(rows[0]) && rows.some((r) => /Edit.*supply-agreement\.docx.*\+2 −2/.test(r)) && rows.some((r) => /Write.*offer\.docx [\d.]+ KB/.test(r)) && rows.some((r) => /Write.*sales\.xlsx [\d.]+ KB/.test(r)), rows);
     const docs = await ev(`[...document.querySelectorAll('#messages .doc-card')].map((c) => c.innerText.replace(/\\s+/g, ' ').trim())`);
+    const changed = await ev(`document.querySelector('#messages .turn-changes').innerText.replace(/\\s+/g, ' ').trim()`);
+    check('the card of the turn counts no lines for a document that was written: it has none', /supply-agreement\.docx \+2 −2 offer\.docx new sales\.xlsx new offer\.pdf new$/.test(changed), changed);
     check('a card for each document', docs.length === 4 && ['DOCX', 'XLSX', 'PDF'].every((l) => docs.some((d) => d.includes(l))), docs);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'office-cards'));
@@ -93,7 +100,13 @@ const LETTER = '# Offer for Northwind\n\nThank you for your request of **4 March
     await ev(`[...document.querySelectorAll('#change-list .change-item')].find((r) => r.innerText.includes('supply-agreement')).click()`);
     await app.waitFor(`document.querySelector('#change-detail').offsetParent && document.querySelector('#change-detail').innerText.includes('45')`, 10_000, 'the diff');
     const diff = await ev(`document.querySelector('#change-detail').innerText`);
-    check('the Diff pane shows the text that changed, and no Undo for one line of it', diff.includes('{++45++}') && diff.includes('Pack the goods') && !diff.includes('Binary file') && (await ev(`!document.querySelector('.du-undo')`)), diff);
+    const drawn = await ev(`[...document.querySelectorAll('#change-detail .line.add :is(ins, del)')].map((e) => [e.tagName, e.innerText, e.title, getComputedStyle(e).textDecorationLine].join('|'))`);
+    check('the Diff pane draws tracked changes, struck and underlined, with who made them', !/\{\+\+|\{--/.test(diff.replace('{++two++}', '')) && drawn.some((d) => /^DEL\|30\|Taken out by .+\|line-through$/.test(d)) && drawn.some((d) => /^INS\|45\|Added by .+\|underline$/.test(d)) && drawn.includes('INS|goods|Added by Ann Lee|underline'), { drawn, diff });
+    const beside = await ev(`[...document.querySelectorAll('#change-detail .line.ctx')].filter((l) => /Main St|Berlin/.test(l.innerText)).map((l) => l.querySelector('.tx').innerHTML)`);
+    check('… also with brackets in a name and a line break in the change, and marks that somebody typed are text', beside.join('|') === 'Send {++two++} copies to <ins title="Added by Lee, Ann (Legal)">Main St 1</ins>|<ins title="Added by Lee, Ann (Legal)">10115 Berlin</ins>', beside);
+    const copied = await ev(`(() => { const [a, b] = [...document.querySelectorAll('#change-detail .line.ctx .tx')].filter((l) => /Main St|Berlin/.test(l.innerText)); const s = getSelection(); s.setBaseAndExtent(a, 0, b, b.childNodes.length); const t = s.toString(); s.removeAllRanges(); return t; })()`);
+    check('… and they are copied as the text that is there', copied.replace(/\s*\n\s*/g, '|').replace(/^\|/, '') === 'Send {++two++} copies to Main St 1|10115 Berlin', copied);
+    check('the Diff pane shows the text that changed, and no Undo for one line of it', diff.includes('45 days') && diff.includes('Pack the goods') && !diff.includes('Binary file') && (await ev(`!document.querySelector('.du-undo')`)), diff);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'office-diff'));
 
@@ -105,6 +118,8 @@ const LETTER = '# Offer for Northwind\n\nThank you for your request of **4 March
     await press('offer.pdf');
     await app.waitFor(`document.querySelector('#change-detail').offsetParent`, 10_000, 'the Diff tab');
     await app.waitFor(`/PDF|Binary/.test(document.querySelector('#change-detail').innerText)`, 5000, 'what it says of the PDF').catch(() => undefined);
+    const preview = await ev(`document.querySelector('#change-detail .diff-note button')?.innerText`);
+    check('… with a button for its preview, as the lines of a PDF are not compared', preview === 'Open preview', preview);
     check('… and a PDF where it says what changed', /PDF|Binary/.test(await ev(`document.querySelector('#change-detail').innerText`)), await ev(`document.querySelector('#change-detail').innerText`));
     await app.cdp('Emulation.setDeviceMetricsOverride', { width: 960, height: 760, deviceScaleFactor: 1, mobile: false });
     await sleep(700); // the rail slides away

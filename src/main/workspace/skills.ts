@@ -9,7 +9,7 @@ import { decodeText, parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
-import { configDirOverride, outerConfigDir, userFolders } from '../platform';
+import { configDirOverride, outerConfigDir, readOnlyHere, userFolders } from '../platform';
 
 export interface Skill extends SkillInfo {
   /** The instructions after the frontmatter, trimmed */
@@ -401,5 +401,5 @@ export function folderLines(skill: Skill, files: string[], total: number): strin
 
 /** What the window and mods get of a skill; `off`: AppConfig.skillsOff; `agreed`: the user agreed to rules it lists */
 export function toInfo(s: Skill, off?: unknown, agreed = false): SkillInfo {
-  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems, ...(s.allowedTools ? { allowedTools: s.allowedTools } : {}), ...(s.paths ? { paths: s.paths } : {}), ...(agreed ? { toolsAgreed: true } : {}), ...(isSkillOff(s.name, off) ? { off: true } : {}) };
+  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems, ...(s.allowedTools ? { allowedTools: s.allowedTools } : {}), ...(s.paths ? { paths: s.paths } : {}), ...(agreed ? { toolsAgreed: true } : {}), ...(isSkillOff(s.name, off) ? { off: true } : {}), ...(s.source === 'user' && readOnlyHere(s.path) ? { shared: true } : {}) };
 }

@@ -16,7 +16,7 @@ import { displayText, type Msg, type Session } from '../sessions';
 import { LOAD_TOOLS } from '../tools';
 import { askNative, CACHE_MIN_CHARS, isNativeAnthropic, leastThinking, type LeastThinking, type NativeMessage, systemText } from '../providers';
 import { usageOf, type RawUsage } from '../providers';
-import { AUTO_NOTE_PREFIX } from '../permissions';
+import { AUTO_NOTE_PREFIX, readRules } from '../permissions';
 import { cacheShape, checkCacheFields, isFieldRefusal, refusedCacheFields } from '../providers';
 import type OpenAI from 'openai';
 import { errorMessage } from '../providers';
@@ -285,7 +285,7 @@ const stableChars = new WeakMap<Msg, number[]>();
  * agent's calls and the action. `instructions` reads the instruction files (the check test reads a made-up home's). `parents`: the sessions a sub-session
  * was started from: what the user asked for and ruled out there holds in it too, where they may never have written.
  */
-export function classifierRequest(s: Session, cfg: AppConfig, action: ClassifiedAction, learned: readonly string[] = [], instructions: (cwd: string) => InstructionFile[] = (dir) => loadInstructions(dir, { folders: s.folders }), parents: readonly Session[] = []): Msg[] {
+export function classifierRequest(s: Session, cfg: AppConfig, action: ClassifiedAction, learned: readonly string[] = [], instructions: (cwd: string) => InstructionFile[] = (dir) => loadInstructions(dir, { folders: s.folders, closed: readRules(cfg, dir) }), parents: readonly Session[] = []): Msg[] {
   const cwd = cfg.workingDirectory;
   const parts: string[] = [];
   const env = cfg.autoMode?.environment?.trim();

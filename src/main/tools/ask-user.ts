@@ -1,4 +1,5 @@
 import type { QuestionAnswer, UserQuestion } from '../../shared/types';
+import { notAnswered } from '../platform';
 import type { Tool } from './types';
 
 // ask_user, as Claude Code's AskUserQuestion: one to four multiple-choice questions on a card, the run waiting for
@@ -11,7 +12,6 @@ export const MIN_OPTIONS = 2;
 export const MAX_OPTIONS = 4;
 /** What the model reads when the user skips the card (Skip or Esc) */
 export const SKIPPED = 'The user skipped the question.';
-const INTERRUPTED = 'Tool call was interrupted before it produced a result.';
 const MAX_OTHER = 2000;
 
 const clean = (v: unknown, max: number): string => {
@@ -130,7 +130,7 @@ export const askUser: Tool = {
     const questions = parseQuestions(args);
     if (!ctx.askUser) throw new Error('Questions cannot be asked in this session; go on with your best judgement.');
     const answers = await ctx.askUser(questions);
-    if (ctx.signal?.aborted) return { content: INTERRUPTED };
+    if (ctx.signal?.aborted) return { content: notAnswered(ctx.signal) };
     return { content: answerText(questions, answers) };
   },
 };

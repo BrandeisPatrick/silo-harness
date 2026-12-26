@@ -7,7 +7,7 @@ import type { HookEntryInfo, HookEvent, HookRunInfo, HookSourceKind } from '../.
 import { defaultTimeout, handlerKey, handlerLabel, hookName, MATCHER_EVENTS, SESSION_END_BUDGET_MS, SESSION_END_MAX_MS, TOOL_EVENTS, type HookGroup, type HookHandler } from './config';
 import { ifRuleMatches, matcherMatches } from './match';
 import { portableInput, readPortable } from './portable';
-import { GOAL_WORDS, type GoalSaid, readResult, runHandler, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type RawResult, type RunOptions, type Verdict } from './run';
+import { GOAL_WORDS, type GoalSaid, readResult, hookStart, runHandler, startText, verdictFromOutput, outputProblem, type HookOutput, type HookPlugin, type HookStart, type RawResult, type RunOptions, type Verdict } from './run';
 import { isRecord, localPart, onMachine } from '../platform';
 
 const RUNS_MAX = 200;
@@ -52,11 +52,19 @@ export interface EngineOptions {
   mods?: () => ModHookSet[];
   /** Asks a mod's views to handle a hook */
   runMod?: (mod: string, event: HookEvent, input: Record<string, unknown>, timeoutMs: number) => Promise<ModHookReply>;
-  /** Why this handler may not run (an organisation's list of the addresses a hook may post to), or null. It then counts as one that cannot start. */
-  refuses?: (h: HookHandler, source: HookSourceKind) => string | null;
+  /** Why this may not run (an organisation's list of what a hook may start and where it may post), or null. It then counts as one that cannot start. */
+  refuses?: (at: HookStart, source: HookSourceKind) => string | null;
   /** The recent runs changed */
   onRuns?: () => void;
   log?: (line: string) => void;
+}
+
+/** What holds for the hooks where something is only tried out (a case, docs/cases.md) */
+export interface HooksInTry {
+  /** Why this one does not run there, or null */
+  leaves(at: HookStart, source: HookSourceKind): string | null;
+  /** One that would have run was left out */
+  left(event: HookEvent, why: string): void;
 }
 
 /** What one occurrence of an event is, for the hooks that may handle it. */
@@ -90,7 +98,7 @@ export interface FireContext {
  * Where a hook's process runs. Hooks are this Mac's: for a session on another machine theirs starts in the home folder, is
  * told the project's path there, and finds the machine's name in $SILO_MACHINE.
  */
-function whereOf(ctx: FireContext): { cwd: string; projectDir: string; env?: NodeJS.ProcessEnv } {
+function whereOf(ctx: Pick<FireContext, 'cwd' | 'projectDir' | 'env'>): { cwd: string; projectDir: string; env?: NodeJS.ProcessEnv } {
   const there = onMachine(ctx.cwd);
   if (!there) return { cwd: ctx.cwd, projectDir: ctx.projectDir ?? ctx.cwd, env: ctx.env };
   return { cwd: os.homedir(), projectDir: localPart(ctx.projectDir ?? ctx.cwd), env: { ...(ctx.env ?? process.env), SILO_MACHINE: there.host } };
@@ -175,7 +183,7 @@ export class HookEngine {
   private runs: HookRunInfo[] = [];
   private nextRun = 1;
   private readonly o: EngineOptions;
-
+  private trying: HooksInTry | null = null;
 
   constructor(o: EngineOptions) {
     this.o = o;
@@ -183,6 +191,7 @@ export class HookEngine {
 
   /** Every hook there is for a session in `cwd`, in the order they would run; those turned off say so. */
   entries(cwd: string): HookEntryInfo[] {
+    const where = whereOf({ cwd });
     return this.candidates(cwd).map((c) => {
       const h = c.handler;
       const e: HookEntryInfo = {
@@ -201,8 +210,14 @@ export class HookEngine {
         if (h.onFailure) e.onFailure = h.onFailure;
         if (h.statusMessage) e.statusMessage = h.statusMessage;
         if (h.type === 'command' && h.async) e.async = true;
-        const refused = this.o.refuses?.(h, c.source);
-        if (refused) e.refused = refused;
+        try {
+          const at = hookStart(h, { ...where, plugin: c.plugin });
+          const refused = this.o.refuses?.(at, c.source);
+          if (refused) e.refused = refused;
+          if (c.plugin && startText(at) !== e.command) e.runs = startText(at);
+        } catch {
+          /* it cannot run, and its last run says why */
+        }
       }
       return e;
     });
@@ -218,6 +233,11 @@ export class HookEngine {
         this.o.runMod = undefined;
       }
     };
+  }
+
+  /** From now on hooks run for something that is only tried out: they find $SILO_CASE in their environment and `silo_case` in their input, and some are left out */
+  inTry(how: HooksInTry): void {
+    this.trying = how;
   }
 
   disabled(cwd: string): boolean {
@@ -268,7 +288,7 @@ export class HookEngine {
 
   /** The input JSON a handler receives. */
   input(event: HookEvent, ctx: FireContext): Record<string, unknown> {
-    return { session_id: ctx.sessionId, transcript_path: ctx.transcriptPath, cwd: localPart(ctx.cwd), ...(onMachine(ctx.cwd) ? { machine: onMachine(ctx.cwd)!.host } : {}), permission_mode: claudePermissionMode(ctx.permissionMode), hook_event_name: event, ...ctx.fields };
+    return { session_id: ctx.sessionId, transcript_path: ctx.transcriptPath, cwd: localPart(ctx.cwd), ...(onMachine(ctx.cwd) ? { machine: onMachine(ctx.cwd)!.host } : {}), ...(this.trying ? { silo_case: true } : {}), permission_mode: claudePermissionMode(ctx.permissionMode), hook_event_name: event, ...ctx.fields };
   }
 
   /** Runs the hooks of one occurrence and merges what they decided. Never throws. */
@@ -293,24 +313,27 @@ export class HookEngine {
       budget = Math.min(SESSION_END_MAX_MS, Math.max(budget ?? SESSION_END_BUDGET_MS, longest));
     }
     const started = Date.now();
+    const where = whereOf(ctx);
+    if (this.trying) where.env = { ...(where.env ?? process.env), SILO_CASE: '1' };
     const statuses = list.map((c) => (c.handler.type !== 'mod' ? c.handler.statusMessage : undefined)).filter((s): s is string => !!s);
     if (statuses.length) ctx.status?.(statuses[0]);
     const verdicts = await Promise.all(
       list.map(async (c): Promise<{ c: Candidate; v: Verdict | null }> => {
-        outcome.ran++;
         const h = c.handler;
         const plugin = c.plugin;
         const text = plugin?.portable ? JSON.stringify(portableInput(event, input)) : json;
         const read = (r: RawResult, o: { onFailure?: 'continue' | 'block' }) => asHeard(c, plugin?.portable ? readPortable(event, r) : readResult(event, o, r));
-        const refused = h.type === 'mod' ? null : (this.o.refuses?.(h, c.source) ?? null);
-        const run = (cmd: HookHandler, o: RunOptions): Promise<RawResult> => (refused ? Promise.resolve({ kind: 'error', message: refused }) : runHandler(cmd, text, o));
+        const why = this.leftOut(c, event, where);
+        if (why !== null) return { c, v: { ...read({ kind: 'error', message: why }, h.type === 'mod' || (h.type === 'command' && h.async) ? {} : h), left: true } };
+        outcome.ran++;
+        const run = (cmd: HookHandler, o: RunOptions): Promise<RawResult> => runHandler(cmd, text, { ...o, refuses: (at) => this.o.refuses?.(at, c.source) ?? null });
         const own = h.type === 'mod' ? h.timeoutMs : (h.timeout ?? defaultTimeout(event)) * 1000;
         const left = budget === undefined ? own : Math.max(1, budget - (Date.now() - started));
         const timeoutMs = event === 'SessionEnd' ? left : Math.min(own, left);
         const t0 = Date.now();
         if (h.type === 'command' && h.async) {
           // In the background: no decision is waited for; its output is reported when it ends.
-          void run(h, { ...whereOf(ctx), timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
+          void run(h, { ...where, timeoutMs: (h.timeout ?? defaultTimeout(event)) * 1000, plugin }).then((r) => {
             const v = read(r, {});
             this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
           });
@@ -322,7 +345,7 @@ export class HookEngine {
           this.record(c, event, target, v, Date.now() - t0, ctx.sessionId);
           return { c, v };
         }
-        const r = await run(h, { ...whereOf(ctx), timeoutMs, signal: ctx.signal, plugin });
+        const r = await run(h, { ...where, timeoutMs, signal: ctx.signal, plugin });
         const v = read(r, h);
         this.record(c, event, target, v, Date.now() - t0, ctx.sessionId, r);
         return { c, v };
@@ -331,6 +354,20 @@ export class HookEngine {
     if (statuses.length) ctx.status?.(null);
     this.merge(event, label, verdicts, outcome, input.tool_response ?? input.error);
     return outcome;
+  }
+
+  /** Why this hook does not run in a try, which is told of it, or null. It then counts as one that cannot start, and is no mistake of anybody's */
+  private leftOut(c: Candidate, event: HookEvent, where: ReturnType<typeof whereOf>): string | null {
+    if (!this.trying || c.handler.type === 'mod') return null;
+    let why: string | null;
+    try {
+      why = this.trying.leaves(hookStart(c.handler, { ...where, plugin: c.plugin }), c.source);
+    } catch {
+      // (it cannot start at all, and says so itself)
+      return null;
+    }
+    if (why !== null) this.trying.left(event, why);
+    return why;
   }
 
   private applies(c: Candidate, event: HookEvent, ctx: Pick<FireContext, 'cwd' | 'match' | 'tool' | 'sub'>): boolean {
@@ -385,7 +422,7 @@ export class HookEngine {
       if (!v) continue;
       const cmd = c.handler.type === 'mod' ? `mod ${c.handler.name}` : handlerLabel(c.handler);
       if (v.failure) out.failed = true;
-      if (v.failure && !v.block) out.notices.push(`${label} hook error: [${cmd}]: ${v.failure}`);
+      if (v.failure && !v.block && !v.left) out.notices.push(`${label} hook error: [${cmd}]: ${v.failure}`);
       if (v.block) {
         if (!blocks.length) [out.by, out.from] = [cmd, c.source];
         const viaExit = v.exitCode === 2 || !!v.failure;

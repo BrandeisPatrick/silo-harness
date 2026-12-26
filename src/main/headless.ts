@@ -9,9 +9,9 @@ import type { AppConfig } from '../shared/types';
 import { LearnedStore } from './agent';
 import { setupGoal } from './agent/setup';
 import { type AppHost, createApp } from './app';
-import { policy, type SettingsLayer } from './config';
+import { type CopyOf, inCopy, LOOK_MS, policy, serverRefused, type SettingsLayer } from './config';
 import { setupHooks } from './hooks/setup';
-import { FileTokenStore, McpManager, myServers } from './mcp';
+import { FileTokenStore, McpManager, myServers, type TokenStore } from './mcp';
 import { setAppDataDir } from './permissions';
 import { envOf, projectFolder } from './platform';
 import { type AuditOptions, setupRecords } from './records/setup';
@@ -28,8 +28,12 @@ export interface HeadlessOptions {
   /** false: no plugin's MCP servers (the config says the others) */
   mcp?: boolean;
   settings?: SettingsLayer;
+  /** The config once an organisation's file changed: the settings read again, with what this start asked for over them */
+  again: (current: AppConfig) => AppConfig;
   unattended?: Parameters<typeof createApp>[0]['unattended'];
   editor?: Parameters<typeof createApp>[0]['editor'];
+  /** It works in a copy of a project: the project's sign-ins hold there */
+  of?: CopyOf;
   /** Which entry this is, for the audit log, which it writes as the app does */
   audit: AuditOptions;
 }
@@ -57,10 +61,22 @@ export function headlessApp(o: HeadlessOptions): AppHost {
         env: (folder) => envOf(self.configIn(folder)),
         plugins: () => (o.mcp === false ? [] : pluginServers()),
         mine: () => (o.mcp === false ? {} : myServers()),
-        refuses: (server) => policy.why('mcp', server),
+        refuses: serverRefused,
         version: o.version,
-        auth: { store: new FileTokenStore(path.join(o.dataDir, 'mcp-auth.json')), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
+        auth: { store: signIns(o), openExternal: () => Promise.reject(new Error('Sign in from the app: nobody is here to do it.')) },
       }),
+  });
+  // What an organisation changes reaches what is open here too (the window does this in config/setup.ts)
+  policy.refresh();
+  const off = policy.onChange(() => {
+    app.updateConfig(o.again);
+    void app.mcp?.reload().catch((err: unknown) => console.warn('[mcp] reload failed:', err));
+  }, true);
+  const looks = setInterval(() => policy.refresh(), LOOK_MS);
+  looks.unref();
+  app.onQuit(() => {
+    clearInterval(looks);
+    off();
   });
   setupRecords(app, o.audit);
   setupHooks(app);
@@ -69,6 +85,16 @@ export function headlessApp(o: HeadlessOptions): AppHost {
   // The app's file, read only: what is answered here is remembered as long as this process
   app.provide('auto-learned', new LearnedStore(path.join(o.dataDir, 'auto-learned.json'), false));
   return app;
+}
+
+/** The sign-ins of the user's servers. That of a project's server is kept by the project's folder, for its copy too */
+function signIns({ dataDir, of }: HeadlessOptions): TokenStore {
+  const store = new FileTokenStore(path.join(dataDir, 'mcp-auth.json'));
+  if (!of) return store;
+  const project = projectFolder(of.dir);
+  const there = inCopy(of, project) ?? of.copy;
+  const key = (k: string): string => (k.endsWith(`\n${there}`) ? `${k.slice(0, -there.length)}${project}` : k);
+  return { get: (k) => store.get(key(k)), set: (k, record) => store.set(key(k), record), delete: (k) => store.delete(key(k)) };
 }
 
 /** Why a server the user set up is not there */

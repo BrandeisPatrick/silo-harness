@@ -40,6 +40,8 @@ function draftOf(raw: string): AgentDraft {
   };
 }
 
+const alsoIn = (raw: string): string[] => Object.keys(parseFrontmatter(raw).data).filter((k) => !KNOWN.has(k));
+
 /** The text an agent was read from */
 function rawOf(a: AgentFile): string {
   const raw = a.source === 'builtin' ? BUILTIN_AGENTS.find((b) => parseAgent(b, '', 'builtin')?.name === a.name) : readOwn(a.path);
@@ -58,7 +60,13 @@ export function openAgent(cwd: string, name: string): AgentOpened {
   const a = named(cwd, name);
   const raw = rawOf(a);
   // (a plugin's: with its name before it, and its folder in its text)
-  return { ...draftOf(raw), name: a.name, instructions: a.body, also: Object.keys(parseFrontmatter(raw).data).filter((k) => !KNOWN.has(k)), raw };
+  return { ...draftOf(raw), name: a.name, instructions: a.body, also: alsoIn(raw), raw };
+}
+
+/** The text of a file from elsewhere, for the form of a new one; a file that names no agent has its own name */
+export function readAgentText(raw: string, file: string): AgentOpened {
+  const d = draftOf(raw);
+  return { ...d, name: d.name || path.basename(file, path.extname(file)), also: alsoIn(raw), raw };
 }
 
 /** What stops this name, new for this file, or null */
@@ -118,7 +126,7 @@ export async function saveAgent(cwd: string, draft: AgentDraft, to: AgentTarget)
   if (old && source === 'user' && readOnlyHere(old.path)) throw new Error(`${old.name} is yours in every space. Copy it, or change it outside this space.`);
   if (source === 'project' && onMachine(cwd)) throw new Error('Agents of a project on another machine are not read. Save it for you instead.');
   const like = 'scope' in to && to.like ? named(cwd, to.like) : old;
-  const raw = like ? rawOf(like) : '';
+  const raw = like ? rawOf(like) : 'scope' in to && to.raw ? to.raw : '';
   const was = draftOf(raw);
 
   if (!now.name) throw new Error('Give it a name.');

@@ -1,16 +1,16 @@
-// Settings → Mods and the looks of Settings → Appearance, which share the list of mods. Mods: safe mode, New ⌄ (From a
-// template…, Install…) and Reload, then the mods that add something (panels, side-pane tabs, composer strips, workers,
-// slash commands), Built-in / Yours / This project, one line each (icon, name, switch); opening one shows its
-// description, version, what it asks for, what it adds, its problems and its own settings. The looks (look-tab.ts) are
-// Appearance's tabs (Background, Chat bar, Conversation): no switches, a preview of what is in use or of the version
-// tried, Use, and every version as a card. While searching, every card and every tab's rows are searched. Follows
-// mods:changed live. Deleting every mod of yours is Settings → Developer → Reset.
+// Settings → Mods and the looks of Settings → Appearance, which share the list of mods. Mods: the ones that add something
+// (panels, side-pane tabs, composer strips, workers, slash commands) on the page that Skills and Agents have too
+// (parts-page.ts); one opens to its version, what it asks for, what it adds, its problems and its own settings; and safe
+// mode under them. The looks (look-tab.ts) are Appearance's tabs (Background, Chat bar, Conversation): no switches, a
+// preview of what is in use or of the version tried, Use, and every version as a card. While searching, every card and
+// every tab's rows are searched. Follows mods:changed live. Deleting every mod of yours is Settings → Developer → Reset.
 
 import type { LookKind, ModInfo, ModLookTarget, ModPermission, ModSettingField } from '../../shared/mods';
 import { escapeHtml, h } from '../dom.js';
-import { icon, isIconName } from '../icons.js';
+import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
-import { deriveModId, parseInteger } from './model.js';
+import { whoseOf } from '../widgets/index.js';
+import { deriveModId, firstSentence, parseInteger } from './model.js';
 import {
   grantSheet,
   isLookOnly,
@@ -19,10 +19,8 @@ import {
   LOOK_WORDS,
   lookSets,
   lookTabOf,
-  MOD_GROUPS,
   MOD_TABS,
   modChip,
-  modIconFile,
   modTabs,
   permissionWords,
   SEAT_WORDS,
@@ -31,7 +29,8 @@ import {
   type NewModKind,
 } from '../mods/index.js';
 import { lookTab, type LookTab } from './look-tab.js';
-import { actions, button, card, chip, newMenu, offNote, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
+import { folds, partsPage, type Part } from './parts-page.js';
+import { actions, button, card, chip, listDesc, offNote, row, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
 import { projectName, tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 
@@ -52,8 +51,6 @@ const NEW_TITLE: Record<NewModKind, string> = { rail: 'New mod', tab: 'New mod',
 const safeKey = (key: string) => key.replace(/[^a-z0-9-]+/gi, '_');
 
 export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
-  const el = h('section', {}, sectionTitle('Mods'));
-
   let mods: ModInfo[] = [];
   const expanded = new Set<string>();
   let pendingRender = false;
@@ -62,35 +59,30 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   /** Whether Appearance is the page on screen */
   let looksOnScreen = false;
 
-  // ---------- Toolbar: New ⌄ (From a template…, Install…), Reload ----------
+  // ---------- The page, with New ⌄ (From a template…, Import…, Open folder, Reload) ----------
 
-  const status = h('div', { class: 'sp-inline-status', role: 'status', hidden: true });
-  const showStatus = (text: string, error = false) => {
-    status.hidden = !text;
-    status.classList.toggle('error', error);
-    status.innerHTML = text ? `${icon(error ? 'circle-alert' : 'circle-check', 14)}<span>${escapeHtml(text)}</span>` : '';
-  };
-
-  const { wrap: newWrap, btn: newBtn } = newMenu(
-    () => [
-      { label: 'From a template…', icon: 'file-plus', run: () => toggleForm(createForm) },
-      { label: 'Install…', icon: 'download', run: () => toggleForm(installForm) },
+  const page = partsPage(ctx, {
+    id: 'mods',
+    title: 'Mods',
+    about: 'Panels, tabs, commands and tools that add to the app.',
+    keywords: 'mod mods panel tab strip worker template git reload extension',
+    menu: () => [
+      { label: 'From a template…', icon: 'file-plus', run: () => openForm(createForm) },
+      { label: 'Import…', icon: 'download', run: () => openForm(installForm) },
+      page.folder('mods'),
+      { label: 'Reload', icon: 'refresh', run: () => void reload() },
     ],
-    'sp-mods-new',
-  );
-  const reloadBtn = button('Reload', async (b) => {
-    b.disabled = true;
+  });
+  const showStatus = page.say;
+  async function reload(): Promise<void> {
     try {
       mods = await ctx.call('mods.reload');
       renderAll();
       showStatus('Mods reloaded.');
     } catch (err) {
       showStatus(`Couldn't reload: ${ctx.cleanError(err)}`, true);
-    } finally {
-      b.disabled = false;
     }
-  }, { icon: 'refresh' });
-  const toolbar = h('div', { class: 'sp-toolbar sp-only-browse' }, newWrap, reloadBtn);
+  }
 
   // Install: a folder or a Git URL
   const installInput = textControl({ value: '', placeholder: '~/Downloads/my-mod or https://github.com/you/mod.git', width: 420, mono: true, onCommit: () => {} });
@@ -127,12 +119,12 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   installInput.input.addEventListener('keydown', (e) => {
     if ((e as KeyboardEvent).key === 'Enter') void doInstall(installGo);
   });
-  const installGo = button('Install', (b) => void doInstall(b), { primary: true });
+  const installGo = button('Import', (b) => void doInstall(b), { primary: true });
   const installForm = h(
     'div',
-    { class: 'sp-form sp-only-browse', hidden: true, role: 'group', 'aria-label': 'Install a mod' },
-    h('div', { class: 'sp-form-title' }, 'Install a mod'),
-    h('div', { class: 'sp-form-line' }, installInput, installGo, button('Cancel', () => closeForms())),
+    { class: 'sp-form sp-only-browse', hidden: true, role: 'group', 'aria-label': 'Import a mod' },
+    h('div', { class: 'sp-form-title' }, 'Import a mod'),
+    h('div', { class: 'sp-form-line' }, installInput, installGo, button('Cancel', cancel)),
     installProblem,
   );
 
@@ -222,7 +214,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     createTitle,
     h('p', { class: 'sp-form-hint' }, 'Writes a starter mod and opens its folder.'),
     h('div', { class: 'sp-form-grid' }, field('Name', nameInput), field('Id', idInput), field('Adds', seatSel), h('div', { class: 'sp-form-field' }, h('span', { class: 'sp-form-label' }, 'Where'), scopeSeg)),
-    h('div', { class: 'sp-form-line end' }, button('Cancel', () => closeForms()), createGo),
+    h('div', { class: 'sp-form-line end' }, button('Cancel', cancel), createGo),
     createProblem,
   );
 
@@ -235,23 +227,37 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     scopeSeg.lastElementChild!.lastElementChild!.textContent = projectName(folder);
     installForm.hidden = true;
     createForm.hidden = true;
-    newBtn.classList.remove('active');
     madeHere = null;
-    // Back under the Mods tab's toolbar, where they live
-    if (toolbar.nextElementSibling !== installForm) toolbar.after(installForm, createForm);
+    // Back under the title of Mods, where they live
+    if (createForm.parentElement !== page.forms || installForm.parentElement !== page.forms) page.forms.append(installForm, createForm);
   }
-  /** Opens a form under the toolbar (one at a time); picking the open one again closes it */
-  function toggleForm(form: HTMLElement): void {
-    const show = Boolean(form.hidden) || form.parentElement !== modsPanel;
+  function cancel(): void {
+    const here = [installForm, createForm].some((f) => !f.hidden && f.parentElement === page.forms);
     closeForms();
-    if (show && form === createForm) {
+    if (here) page.newBtn.focus();
+  }
+  // Escape goes to Cancel first where something was typed, as in the other forms (form.ts), and never closes Settings
+  for (const f of [installForm, createForm]) {
+    f.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const no = [...f.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!;
+      if (document.activeElement !== no && [...f.querySelectorAll('input')].some((i) => i.type === 'text' && i.value)) no.focus();
+      else cancel();
+    });
+  }
+  /** Opens a form under the title, one at a time */
+  function openForm(form: HTMLElement): void {
+    closeForms();
+    showStatus('');
+    if (form === createForm) {
       seat = MOD_TABS.find((t) => t.id === 'mods')!.newKind;
       seatSel.set(seat);
       createTitle.textContent = NEW_TITLE[seat];
     }
-    form.hidden = !show;
-    newBtn.classList.toggle('active', show);
-    if (show) form.querySelector<HTMLElement>('input')?.focus();
+    form.hidden = false;
+    form.querySelector<HTMLElement>('input')?.focus();
   }
   /** The New form in a look tab, preset to its kind; what it writes is handed to `made` */
   function openCreateIn(kind: NewModKind, slot: HTMLElement, made: (m: ModInfo) => void): void {
@@ -288,7 +294,6 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   safe.el.classList.add('clickable');
 
   const off = offNote();
-  const listEl = h('div', { class: 'sp-mod-list' });
 
   // ---------- The tab strip ----------
 
@@ -404,11 +409,12 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   };
 
   let dialogOpen = false;
-  // Appearance's tab strip and panel; the Mods page: safe mode, the toolbar, its forms and the list
+  // Appearance's tab strip and panel; the Mods page: its forms, the list and safe mode
   const panel = h('div', { id: 'sp-modpanel', role: 'tabpanel' }, ...Object.values(heads));
   const looksEl = h('div', { class: 'sp-looks' }, tabsEl, panel);
-  const modsPanel = h('div', { class: 'sp-mods' }, off, card(null, safe), toolbar, installForm, createForm, status, listEl);
-  el.append(modsPanel);
+  page.top.el.after(off);
+  page.forms.append(installForm, createForm);
+  page.el.append(card(null, safe));
 
   function showTab(next: ModTab, opts?: { preview?: string }): void {
     if (!isModTab(next) || next === 'mods') return;
@@ -449,22 +455,15 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
 
   function render(): void {
     const active = document.activeElement;
-    if (active instanceof HTMLElement && listEl.contains(active) && (active.matches('input:not([type=checkbox]), textarea'))) {
+    if (active instanceof HTMLElement && page.list.contains(active) && active.matches('input:not([type=checkbox]), textarea')) {
       pendingRender = true;
       return;
     }
     pendingRender = false;
-    listEl.innerHTML = '';
-    for (const g of MOD_GROUPS) {
-      // A mod that is only looks has no row here: its looks are on Appearance's tabs. An empty group shows nothing.
-      const items = mods.filter((m) => m.scope === g.scope && !isLookOnly(m.manifest));
-      if (!items.length) continue;
-      listEl.append(card(g.title, ...items.map((m) => modRow(m))));
-    }
-    ctx.refreshSearch();
-    if (active instanceof HTMLElement && active.dataset.focusKey) listEl.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(active.dataset.focusKey)}"]`)?.focus();
+    // A mod that is only looks has no row here: its looks are on Appearance's tabs
+    page.draw(mods.filter((m) => !isLookOnly(m.manifest)).map(modPart), 'No mods yet.');
   }
-  listEl.addEventListener('focusout', () => {
+  page.list.addEventListener('focusout', () => {
     if (pendingRender) setTimeout(() => pendingRender && render(), 0);
   });
 
@@ -524,63 +523,29 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     }
   }
 
-  function modIcon(m: ModInfo): string {
-    const name = m.manifest?.icon ?? '';
-    if (isIconName(name)) return icon(name);
-    const file = modIconFile(name);
-    if (file) return `<img src="${escapeHtml(`${m.origin}/${file}`)}" alt="" width="16" height="16">`;
-    return icon('puzzle');
-  }
-
-  /** One line: the mod's icon, its name (and a chip when something is wrong) and its switch; opening it shows the rest. */
-  function modRow(m: ModInfo): HTMLElement {
+  /** One line: its name (and a chip when something is wrong), what it is, and its switch; opening it shows the rest. */
+  function modPart(m: ModInfo): Part {
     const name = m.manifest?.name ?? m.id;
-    const open = expanded.has(m.key);
-    const tabs = modTabs(m);
     const description = m.manifest?.description ?? (m.problems[0]?.message || '');
-    // The description is not on the line, but the search still finds the mod by it
-    const r = row({ id: `mod-${safeKey(m.key)}`, title: name, keywords: `${m.id} mod ${m.manifest?.author ?? ''} ${description} ${tabs.map((t) => MOD_TABS.find((x) => x.id === t)!.title).join(' ')}` });
-    r.el.classList.add('sp-mod');
+    const r = row({ id: `mod-${safeKey(m.key)}`, title: name, keywords: `${m.id} mod ${m.manifest?.author ?? ''} ${description} ${modTabs(m).map((t) => MOD_TABS.find((x) => x.id === t)!.title).join(' ')}` });
+    listDesc(r, description);
     r.el.dataset.tabs = 'mods';
-    r.el.classList.toggle('open', open);
     const titleEl = r.el.querySelector('.sp-row-title')!;
+    const detail = h('div');
+    const open = folds(r, m.key, expanded, detail, () => fillDetail(detail, m, r));
     if (m.overrides) titleEl.append(h('span', { class: 'sp-pill' }, 'Customised'));
     const c = modChip(m);
     // Off is what the switch says; a problem or a pause is worth a word
     if (c && c.label !== 'Off') titleEl.append(chip(c.label, c.tone));
 
-    // The icon opens the row (as a click on the name does)
-    const expand = h('button', { type: 'button', class: 'sp-mod-expand sp-mod-icon', 'aria-expanded': String(open), 'aria-label': `Details of ${name}`, 'data-focus-key': `${m.key}|expand`, html: modIcon(m) });
-    const text = r.el.querySelector<HTMLElement>('.sp-row-text')!;
-    text.before(expand);
-
     const sw = switchControl(m.state === 'on', (on) => void setEnabled(m, on, sw));
     sw.setAttribute('aria-label', `${name}: ${m.state === 'on' ? 'on' : 'off'}`);
-    sw.dataset.focusKey = `${m.key}|switch`;
     const why = m.scope !== 'bundled' ? ctx.managed()?.features.mods : undefined;
     sw.disabled = m.state === 'invalid' || Boolean(why);
     if (why) sw.title = why;
     r.control.append(sw);
-
-    const detail = h('div', { class: 'sp-mod-detail', hidden: !open });
-    if (open) fillDetail(detail, m, r);
-    const toggle = () => {
-      const now = !expanded.has(m.key);
-      if (now) expanded.add(m.key);
-      else expanded.delete(m.key);
-      r.el.classList.toggle('open', now);
-      expand.setAttribute('aria-expanded', String(now));
-      detail.hidden = !now;
-      if (now && !detail.childElementCount) fillDetail(detail, m, r);
-    };
-    expand.addEventListener('click', toggle);
-    // A click on the row's text opens it too (not on the switch).
-    text.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('button, a, input')) return;
-      toggle();
-    });
-    r.el.append(detail);
-    return r.el;
+    r.el.classList.toggle('sp-off', m.state !== 'on');
+    return { key: m.key, whose: whoseOf(m.scope), row: r, opener: open };
   }
 
   async function setEnabled(m: ModInfo, on: boolean, sw: HTMLInputElement): Promise<void> {
@@ -620,8 +585,9 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     d.innerHTML = '';
     const block = (title: string, ...children: (Node | string)[]) => h('div', { class: 'sp-detail-block' }, h('div', { class: 'sp-detail-title' }, title), ...children);
 
-    // What it is: its description and its version
-    const about = [m.manifest?.description, m.manifest?.version && `Version ${m.manifest.version}`].filter(Boolean).join(' · ');
+    // What its line cuts off, and its version
+    const whole = m.manifest?.description ?? '';
+    const about = [firstSentence(whole) === whole.trim() ? '' : whole, m.manifest?.version && `Version ${m.manifest.version}`].filter(Boolean).join(' · ');
     if (about) d.append(h('p', { class: 'sp-detail-muted sp-mod-about' }, about));
 
     // Where it lives
@@ -778,7 +744,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
 
   const section: Section = {
     id: 'mods',
-    el,
+    el: page.el,
     sync(cfg) {
       safeInput.checked = Boolean(cfg.mods?.safeMode);
       const why = ctx.managed()?.features.mods;

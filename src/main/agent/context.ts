@@ -212,11 +212,10 @@ export class ContextKeeper {
     }
     const instr = parts.instructions.map((i) => ({ label: i.label, tokens: tokensOf(i.text) }));
     const mcpItems = [...byServer].map(([server, list]) => ({ label: server, tokens: estimateSpecTokens(list.map(toSpec)) }));
-    const skillItems = parts.skills ? [{ label: 'Skills list', tokens: tokensOf(parts.skills) }] : [];
     const used: ContextSlice[] = [
       { key: 'system', label: 'System prompt', tokens: tokensOf(parts.base + parts.sections + parts.mcp + parts.userExtra) + 2 + (notes || tokensOf(this.host.contextState(cfg))) },
       { key: 'instructions', label: 'Instructions files', tokens: instr.reduce((a, b) => a + b.tokens, 0), items: instr },
-      { key: 'skills', label: 'Skills', tokens: tokensOf(parts.skills), items: skillItems },
+      { key: 'skills', label: 'Skills', tokens: tokensOf(parts.skills) },
       { key: 'tools', label: 'Tool definitions', tokens: estimateSpecTokens(tools.filter((t) => !t.mcp).map(toSpec)) },
       { key: 'mcpTools', label: 'MCP tools', tokens: mcpItems.reduce((a, b) => a + b.tokens, 0), items: mcpItems },
       { key: 'summary', label: 'Compaction brief', tokens: summary },

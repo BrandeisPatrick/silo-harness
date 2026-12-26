@@ -111,8 +111,8 @@ export class Subagents {
 
   // ---------- Spawn ----------
 
-  /** Throws a SubagentError when `parentId` may not start another sub-session now. */
-  checkSpawn(parentId: string): Session {
+  /** Throws a SubagentError when `parentId` may not start another sub-session now; else how many it may */
+  checkSpawn(parentId: string): number {
     const parent = this.directory.session(parentId);
     const { maxDepth, maxRunning, maxChildren, maxTotal } = this.limits();
     if (this.atDepth(parent.id)) throw new SubagentError(`This session is itself a sub-session, nested as deep as allowed (${maxDepth}); it cannot start sub-sessions of its own. Do the work here, or report back and let the parent start one.`);
@@ -120,8 +120,9 @@ export class Subagents {
     if (kids.length >= maxChildren) throw new SubagentError(`This session has already started ${many(maxChildren)}, the limit. Reuse one with session_send, or do the work here.`);
     const running = kids.filter((k) => this.app.runtime.isRunning(k.id)).length;
     if (running >= maxRunning) throw new SubagentError(`${many(maxRunning)} of this session ${maxRunning === 1 ? 'is' : 'are'} running, the limit. Wait for one to report, then start the next.`);
-    if (this.app.runtime.running().length >= maxTotal) throw new SubagentError(`${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} running in the app, the limit. Wait for one to finish, then start the sub-session.`);
-    return parent;
+    const all = this.app.runtime.running().length;
+    if (all >= maxTotal) throw new SubagentError(`${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} running in the app, the limit. Wait for one to finish, then start the sub-session.`);
+    return Math.min(maxChildren - kids.length, maxRunning - running, maxTotal - all);
   }
 
   /** A start's title and brief as they are used, or a refusal */
@@ -139,7 +140,8 @@ export class Subagents {
    */
   async start(parentId: string, input: SpawnInput, opts: { worktree?: boolean; signal?: AbortSignal } = {}): Promise<{ meta: SessionMeta; made: NewWorktree | null }> {
     const { title, prompt } = this.brief(input);
-    const parent = this.checkSpawn(parentId);
+    this.checkSpawn(parentId);
+    const parent = this.directory.session(parentId);
     const mode = input.mode ?? workerMode(this.app, parent.id).mode;
     const { block, context } = await subagentHooks(this.app.runtime.agentFor(parent.id), { type: input.as?.agent.name ?? SUB_SESSION, title, prompt, mode, worktree: opts.worktree === true }, opts.signal);
     if (opts.signal?.aborted) throw new SubagentError('Stopped before the sub-session started.');
@@ -152,7 +154,8 @@ export class Subagents {
   /** Starts it, in the parent's folder or in `cwd`, without asking the hooks: start() is for everyone else. */
   spawn(parentId: string, input: SpawnInput, cwd?: string): SessionMeta {
     const { title, prompt } = this.brief(input);
-    const parent = this.checkSpawn(parentId);
+    this.checkSpawn(parentId);
+    const parent = this.directory.session(parentId);
     const meta = this.app.runtime.create({
       cwd: cwd ?? this.directory.cwdOf(parent),
       folders: cwd ? undefined : parent.folders,
@@ -183,7 +186,8 @@ export class Subagents {
 
   /** Starts a sub-session in a new git worktree of the parent's repository (app/worktrees.ts). */
   async spawnInWorktree(parentId: string, input: SpawnInput): Promise<{ meta: SessionMeta; made: NewWorktree }> {
-    const parent = this.checkSpawn(parentId);
+    this.checkSpawn(parentId);
+    const parent = this.directory.session(parentId);
     const made = await makeWorktree(this.app, this.directory.cwdOf(parent), input.title).catch((err: Error) => {
       throw new SubagentError(`The worktree could not be made: ${err.message}`);
     });

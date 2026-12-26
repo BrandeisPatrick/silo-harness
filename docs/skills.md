@@ -76,6 +76,10 @@ A skill with `paths` is left out of the model's list, so it costs nothing until 
 
 Patterns are relative to the session's folder; for a project's skill, also to the folder that holds its `.claude/skills` (or the like). `*` matches within one folder, `**` any depth, `{ts,tsx}` either, and a folder's name covers what is in it: `*.md` is the top folder's Markdown files, `**/*.md` all of them. Command files have no `paths`.
 
+### In Settings
+
+Settings → Skills lists the skills and commands of the project, yours, those of your plugins and the app's. A click on one opens its `SKILL.md`, with the tools it asks for and the files it is for. **New skill…** starts one with a short example, for you or for this project; **Import…** takes a skill's folder, or one `SKILL.md`, and names the files that come along; **Copy** makes one of your own from any of them. **Try it** puts `/name` in the chat bar. A skill's name is its folder's and stays; for one with another name, copy it. What you typed is [kept](customize.md) until you save or cancel.
+
 ### Turning a skill off
 
 Each skill in Settings → Skills has a switch. A skill that is off is not in the model's list or the `/` menu, the `skill` tool does not load it, and `/name` typed in the composer is not sent. It goes by name, so a skill of the same name further down the list above does not take its place. The names are saved as `skillsOff`, which a `settings.json` can also set (`"skillsOff": ["release-notes"]`); the switches are then locked. A run that is going keeps the skills it started with.

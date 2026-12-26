@@ -1,5 +1,5 @@
 // Feature: providers. What the window asks about providers beyond the config itself (which already carries them
-// resolved, see windowConfig in providers.ts): the models one offers, choosing a model for one session
+// resolved, see windowConfig in providers.ts): the models one offers, whether Ollama is installed, choosing a model for one session
 // (session-model.ts) or for new ones, with the permission mode chosen beside it, a quick test; and the
 // command-line tool's row in Settings → Developer → This Mac, which links the bundled `silo` into ~/.local/bin.
 import fs from 'node:fs';
@@ -12,6 +12,7 @@ import type { EffortLevel } from '../../shared/types';
 import { mustAllow } from './allowed';
 import { isEffortLevel } from './effort';
 import { activeModel, effortOf, listModels, providerCatalog, providerNames, providerView, resolveProvider, testProvider, withModel } from './providers';
+import { ollamaProgram } from './ollama';
 import { modelProblems } from './purpose';
 import { modelOf } from './session-model';
 import { dropSecret, envVar, keepSecret, keyChanged, keychainName, loginPath, primeKeychain, readJson } from '../platform';
@@ -175,6 +176,7 @@ export function setupProviders(app: App, opts: ProvidersServiceOptions = {}): ()
       const m = typeof model === 'string' ? model.trim() : '';
       return testProvider(resolveProvider(m ? withModel(cfg, n, m) : cfg, n));
     }),
+    app.rpc.handle('ollama.program', () => ollamaProgram(pathOf)),
     app.rpc.handle('cli.status', () => status()),
     app.rpc.handle('cli.install', async () => {
       const s = await status();

@@ -12,11 +12,12 @@ process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'config');
 // (the home folder is looked up at every call)
 const home = path.join(tmp, 'home');
 process.env.HOME = home;
-const { check, done, same, eventually } = require('./support/check.js');
+const { check, done, same: equal, eventually } = require('./support/check.js');
+const same = (name, got, want) => check(name, equal(got, want), got);
 const { startMock } = require('./support/mock-model.js');
 const { testConfig } = require('./support/config.js');
 const { withFolder, repositoryOf } = dist('workspace/folders.js');
-const { alwaysAskReason, guardCommand, guardWrite, protectedWrite, profileFor } = dist('permissions/index.js');
+const { alwaysAskReason, guardCommand, guardWrite, protectedWrite, profileFor, leadsOut } = dist('permissions/index.js');
 const { decideApproval } = dist('agent/permissions.js');
 const { loadInstructions, instructionsPrompt } = dist('workspace/instructions.js');
 const { searchFiles } = dist('workspace/files.js');
@@ -67,14 +68,24 @@ function repo(dir, files) {
   ];
   check('commands: each writes outside without the folder', lines.every((l) => /outside|broad/.test(guardCommand(l, W) ?? '')), lines.map((l) => guardCommand(l, W)));
   check('… and is routine with it', lines.every((l) => guardCommand(l, W, [A]) === null), lines.map((l) => guardCommand(l, W, [A])));
-  same('another folder still asks, as does what is flagged anywhere', [guardCommand('rm -rf ../other/dist', web, [api]), guardCommand(`echo x > ${api}/.git/hooks/pre-commit`, web, [api]), guardCommand(`git -C ${api} push`, web, [api])], ['recursive delete of a broad path', 'modifies the .git directory', 'pushes to a remote']);
+  same('another folder still asks, as does what is flagged anywhere', [guardCommand('rm -rf ../other/dist', W, [A]), guardCommand(`echo x > ${api}/.git/hooks/pre-commit`, web, [api]), guardCommand(`git -C ${api} push`, web, [api])], ['recursive delete of a broad path', 'modifies the .git directory', 'pushes to a remote']);
   same('deleting an added folder itself always asks', [alwaysAskReason(`rm -rf ${api}`, web, [api]), alwaysAskReason('rm -rf ../api/*', web, [api]), alwaysAskReason('rm -rf ../api/dist', web, [api])], ['deletes a critical folder', 'deletes a critical folder', null]);
   const ctx = (mode, folders, more = {}) => ({ mode, cwd: web, folders, rules: undefined, mcp: () => undefined, allowed: { mcp: () => false, reason: () => false, program: () => false }, ...more });
   const edit = (file, c) => decideApproval('edit_file', file, file, {}, c);
   same('Accept edits: an edit there runs, a protected one asks, one elsewhere asks', [edit(inApi, ctx('acceptEdits', [api])).kind, edit(path.join(api, '.vscode/x.json'), ctx('acceptEdits', [api])).custom, edit(path.join(other, 'x.txt'), ctx('acceptEdits', [api])).reason], ['allow', true, 'writes outside the working directory']);
+  // A link in the project that leads out of it (a repository can bring one): an edit is judged by where it lands
+  const wayOut = path.join(home, 'elsewhere');
+  fs.mkdirSync(wayOut, { recursive: true });
+  for (const [name, to] of [['way-out', wayOut], ['to-come', path.join(wayOut, 'new.txt')], ['way-in', path.join(web, 'src')]]) fs.symlinkSync(to, path.join(web, name));
+  fs.symlinkSync(web, path.join(home, 'web-link'));
+  const by = (rel) => edit(path.join(web, rel), ctx('acceptEdits', [])).reason ?? 'runs';
+  same('Accept edits: a link out of the project asks, one into it runs', [by('way-out/a.txt'), by('to-come'), by('way-in/a.ts')], ['writes outside the working directory', 'writes outside the working directory', 'runs']);
+  same('… and says where it leads', [leadsOut(path.join(web, 'way-out/a.txt'), web), leadsOut(path.join(web, 'src/a.ts'), web)], [path.join(fs.realpathSync(wayOut), 'a.txt'), null]);
+  same('… not with that folder added, nor for a project that is opened by a link itself', [guardWrite(path.join(web, 'way-out/a.txt'), web, [wayOut]), guardWrite(path.join(home, 'web-link/src/a.ts'), path.join(home, 'web-link'))], [null, null]);
+  for (const name of ['way-out', 'to-come', 'way-in']) fs.unlinkSync(path.join(web, name));
   same('Auto mode: with no check, and without the folder to the check', [edit(inApi, ctx('auto', [api], { auto: 'check' })).kind, edit(inApi, ctx('auto', undefined, { auto: 'check' })).kind], ['allow', 'classify']);
   same('Ask first still asks; plan mode still refuses', [edit(inApi, ctx('ask', [api])).kind, edit(inApi, ctx('plan', [api])).kind], ['ask', 'refuse']);
-  const profile = profileFor({ cwd: web, folders: [api, home], settings: { enabled: true, loopback: false, allowWrite: [other] }, host: { temp: [] }, readOnly: false, deniedPorts: [] });
+  const profile = profileFor({ cwd: web, folders: [api, home], settings: { enabled: true, loopback: false, allowWrite: [other] }, temp: [], readOnly: false, deniedPorts: [] });
   check('the sandbox: writable, its .git and protected names not; the home folder is left out', profile.params.EXTRA0 === api && profile.params.EXTRA1 === other && profile.params.EXTRA2 === undefined && profile.text.includes(`^${api}/(.*/)?\\.git(/|$)`), profile.params);
 
   // ---------- 3. What the model reads ----------

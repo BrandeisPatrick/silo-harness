@@ -28,5 +28,15 @@ const { check, done } = require('./support/check.js');
   check('several: numbered, a removed line said to be one, backticks fenced, a blank line without a quote', m === 'Comments on the changes:\n\n1. src/rate.ts, line 42: `if (hits > 100) return tooMany(res);`\nRead the limit from config, please.\n\n2. src/rate.ts, removed line 7: `` use(`x`) ``\nWhy was this\nremoved?\n\n3. b.md, line 3\nNo blank line here.', m);
   check('a long line is cut in the quote', commentsMessage([c({ line: 'x'.repeat(5000) })]).length < 400);
   fs.rmSync(dir, { recursive: true, force: true });
+  // ---------- The tracked changes in a Word document's lines (src/renderer/widgets/tracked-text.ts) ----------
+  const own = (name) => fs.readFileSync(path.join(projectDir, 'dist/renderer', name), 'utf8').replace(/^import .*$/gm, '');
+  const T = await import('data:text/javascript,' + encodeURIComponent(own('dom.js') + own('widgets/tracked-text.js')));
+  const tracked = { original: { 2: [{ text: 'was ' }, { text: 'old', change: 'del', by: 'Bob' }] }, current: { 2: [{ text: 'typed {++a++} <b> ' }, { text: 'Main {--St--} 1', change: 'ins', by: 'Lee, Ann (Legal) "x"' }, { text: '(Bob)' }, { text: 'y', change: 'del' }] } };
+  const html = (kind, no) => T.trackedHtml(tracked, { kind, no, text: 'x' });
+  const now = 'typed {++a++} &lt;b&gt; <ins title="Added by Lee, Ann (Legal) &quot;x&quot;">Main {--St--} 1</ins>(Bob)<del>y</del>';
+  check('tracked: a line is drawn in its pieces, with who made each change, and marks in the text stay text', html('add', 2) === now && html('ctx', 2) === now, html('add', 2));
+  check('tracked: a removed line is the old version’s', html('del', 2) === 'was <del title="Taken out by Bob">old</del>', html('del', 2));
+  check('tracked: a line with no change in it is not', html('add', 1) === null && T.trackedHtml(undefined, { kind: 'add', no: 2, text: 'x' }) === null && T.trackedHtml(tracked, { kind: 'add', text: 'x' }) === null);
+
   done();
 })();

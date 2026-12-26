@@ -110,7 +110,8 @@ export interface Broken {
 
 /**
  * Reads the days, oldest first, and checks each line against the one before it. When the first line there is names one
- * before it, only the line that `retention.auditDays` left when it removed that one explains it.
+ * before it, only the line that `retention.auditDays` left when it removed that one explains it. That line also has the
+ * gaps that were in what it removed: they do not go for their age.
  */
 export function readLog(dir: string, each: (line: Record<string, unknown>) => void): Broken[] {
   const broken: Broken[] = [];
@@ -130,8 +131,9 @@ export function readLog(dir: string, each: (line: Record<string, unknown>) => vo
       }
       if (!line || typeof line !== 'object') broken.push({ file, line: i + 1, why: 'it is not a whole line' });
       else {
-        const { prev, event, cut } = line as { prev?: unknown; event?: unknown; cut?: unknown };
+        const { prev, event, cut, count } = line as { prev?: unknown; event?: unknown; cut?: unknown; count?: { gaps?: unknown } };
         if (event === 'retention' && cut) cuts.add(cut);
+        if (event === 'retention' && count?.gaps) broken.push({ file, line: i + 1, why: `in the days that went for their age here, lines had been changed or were missing already (${String(count.gaps)} ${count.gaps === 1 ? 'place' : 'places'})` });
         if (before === null) start = { file, prev };
         else if (prev !== hashOf(before)) broken.push({ file, line: i + 1, why: 'the line before it was changed, or lines between them are missing' });
         each(line as Record<string, unknown>);

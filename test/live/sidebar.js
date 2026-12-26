@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, until } = require('./rig.js');
 
 const SHOTS = process.argv[2] || path.join(os.tmpdir(), 'oa-sidebar-shots');
 const DAY = 86_400_000;
@@ -51,7 +51,19 @@ function seed(profile) {
     s('d4-1', 'Profile the search index', daysAgo(4, 12), daysAgo(4, 12)),
     s('d5-1', 'Nightly dependency check', daysAgo(5, 3), daysAgo(5, 3), { origin: 'schedule' }),
     s('old-1', 'Sketch the onboarding flow', daysAgo(10), daysAgo(10)),
-    s('old-2', 'Port the CLI to the new parser', daysAgo(40), daysAgo(40)),
+    // A long one, for the search: the word in an early question, in a reply (drawn bold) and in a call that is folded away
+    s('old-2', 'Port the CLI to the new parser', daysAgo(40), daysAgo(40), {
+      messages: Array.from({ length: 24 }, (_, i) => [
+        { role: 'user', content: i === 3 ? 'What happens on a negative count?' : `Question ${i} about the parser` },
+        ...(i === 6
+          ? [
+              { role: 'assistant', content: '', tool_calls: [{ id: 'call-6', type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: 'grep -rn quokka src' }) } }] },
+              { role: 'tool', tool_call_id: 'call-6', content: 'src/parse.js:4: quokka()' },
+            ]
+          : []),
+        { role: 'assistant', content: `${i === 9 ? 'It returns the **wombat** `total` as it is.' : `Answer ${i}.`} ${'The parser reads the line and gives the words back in order. '.repeat(6)}` },
+      ]).flat(),
+    }),
   ];
   for (const x of list) fs.writeFileSync(path.join(dir, `${x.id}.json`), JSON.stringify(x));
   const label = (ts) => {
@@ -234,6 +246,54 @@ function seed(profile) {
     await app.key('Escape');
     check('Esc when empty turns it back into the row', await app.evaluate(`document.querySelector('#search-field').hidden && !document.querySelector('#search-row').hidden`));
     await app.evaluate(`window.__oc_debug.sidebar.mock(null)`);
+
+    // ---- a result opens at its text, not at the end (the real search over the stored sessions) ----
+    const marked = () => app.evaluate(`(() => {
+      const m = document.querySelector('#messages').getBoundingClientRect();
+      const found = [...(CSS.highlights.get('found-text') ?? [])];
+      return { words: found.map((r) => r.toString()), seen: found.length > 0 && found.every((r) => { const b = r.getBoundingClientRect(); return b.height > 0 && b.top >= m.top && b.bottom <= m.bottom; }) };
+    })()`);
+    const find = async (q) => {
+      if (await app.evaluate(`document.querySelector('#search-field').hidden`)) await app.click('#search-row');
+      await app.fill('#session-search', q);
+      await app.waitFor(`document.querySelector('.search-result[data-id="old-2"] .result-snippet')`, 5000, `the result for ${q}`);
+      await app.click('.search-result[data-id="old-2"]');
+      await app.waitFor(`document.querySelector('.search-result[data-id="old-2"].active')`, 5000, 'the session');
+      return until(async () => (await marked()).seen, 3000).then(marked);
+    };
+    let at = await find('negative count');
+    check('a result opens the session at the text it quotes, marked', at.seen && at.words.join() === 'negative count', at);
+    await shot('search-opened');
+    at = await find('total wombat');
+    check('… also in the session already open, in a reply drawn from Markdown', at.seen && at.words.join() === 'wombat,total', at);
+    at = await find('quokka src');
+    check('… and in a call that was folded away: its line and its row open', at.seen && at.words.join() === 'quokka src', at);
+    await app.waitFor(`!CSS.highlights.has('found-text')`, 8000, 'the mark to go');
+
+    // ---- the way back down in a long conversation, with nothing new in it ----
+    const jump = () => app.evaluate(`!document.querySelector('#jump-latest').hidden`);
+    const scrolled = async (screens) => {
+      await app.evaluate(`(() => { const m = document.querySelector('#messages'); m.scrollTop = m.scrollHeight - m.clientHeight * ${1 + screens}; })()`);
+      await sleep(400);
+    };
+    check('"Jump to latest" is there where a result opened', await jump());
+    await scrolled(0);
+    check('… not at the end', await until(async () => !(await jump()), 3000));
+    await scrolled(0.5);
+    check('… nor less than a screen above it', !(await jump()));
+    await scrolled(1.5);
+    check('… and from more than a screen on', await until(jump, 3000));
+    await app.realClick(`document.querySelector('#jump-latest')`);
+    await app.settle();
+    const there = await app.evaluate(`(() => { const m = document.querySelector('#messages'); return { left: m.scrollHeight - m.scrollTop - m.clientHeight, focus: document.activeElement.id }; })()`);
+    check('… it leads to the end, goes, and leaves the focus in the chat bar', there.left < 2 && !(await jump()) && there.focus === 'input', there);
+    await app.fill('#session-search', 'flaky');
+    await app.waitFor(`document.querySelector('.search-result[data-id="y-1"]')`, 5000, 'a title match');
+    await app.click('.search-result[data-id="y-1"]');
+    await sleep(400);
+    check('a match in the title marks nothing', !(await app.evaluate(`CSS.highlights.has('found-text')`)));
+    await app.click('#search-clear');
+    await app.key('Escape');
 
     // ---- footer ----
     const foot = await app.evaluate(`(() => { const c = document.querySelector('#model-chip'); const l = document.querySelector('#model-label'); return { text: l.innerText, fits: l.getBoundingClientRect().right <= document.querySelector('#shortcuts-btn').getBoundingClientRect().left, settings: Boolean(document.querySelector('.sidebar-foot #settings-btn')), shortcuts: Boolean(document.querySelector('.sidebar-foot #shortcuts-btn')) }; })()`);

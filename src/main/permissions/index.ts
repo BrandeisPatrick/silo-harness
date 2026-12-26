@@ -1,17 +1,21 @@
 // What a command or a write may do: the shell guard (command-guard.ts, which reads a command with shell-words.ts, the
 // line's own variables with shell-values.ts, its paths with paths.ts and the links below them with links.ts; the ways into
 // another space with space-guard.ts and silo-guard.ts, plain reads with read-only.ts and aws.ts, and what a repository
-// makes of one with repo-programs.ts), the permission rules (rules.ts), what always asks in Auto mode (auto-rules.ts), the
-// shell sandbox with its profile (sandbox.ts, sandbox-profile.ts) and the permission modes in order (modes.ts).
+// makes of one with repo-programs.ts), the permission rules (rules.ts; read-rules.ts for the many paths of a search), what always asks in Auto mode (auto-rules.ts), what
+// acts outside the folder (outward.ts), the shell sandbox with its profile (sandbox.ts, sandbox-profile.ts) and the permission modes in order (modes.ts).
 export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUTO_NOTE_PREFIX, blockedReason, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './auto-rules';
 export { commandWritesRuleFile, guardCommand, guardWrite } from './command-guard';
 export { isPermissionMode, looser, modeNamed, modeWords, narrower } from './modes';
-export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SIGN_REASON, SPACE_REASON, writesRuleFile } from './paths';
+export { actsOutward } from './outward';
+export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsOut, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SIGN_REASON, SPACE_REASON, writesRuleFile } from './paths';
 export { isReadOnlyCall, isReadOnlyCommand, readsUnknown } from './read-only';
 export { signsForPerson } from './silo-guard';
+export { type ReadRules, readRules } from './read-rules';
 export { type RepoProgram, repoPrograms } from './repo-programs';
-export { askedByRule, bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRule, EDIT_TOOLS, fileRules, globSource, mcpRuleMatches, normalizeStoredRules, parseRule, pathAllow, realPath, refusesWhole, rulesOfTool, ruleVerdict, storedLists } from './rules';
+export { askedByRule, bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRule, EDIT_TOOLS, fileRules, globSource, mcpRuleMatches, normalizeStoredRules, parseRule, pathAllow, realPath, refusesWhole, rulesOfTool, type RuleVerdict, ruleVerdict, storedLists } from './rules';
 export { holdsSpaces } from './space-guard';
 export { BLOCK_KIND_WORDS, brokenProfile, deniedPorts, detectBlock, outputLines, probeSandbox, profileFor, realish, SANDBOX_EXEC, sandboxableFolder, sandboxEnv, sandboxHostNow, sandboxSettings, sandboxWord, siteBlock, skipsSandbox } from './sandbox';
 export { escapeRegex, type Profile, sandboxArgs } from './sandbox-profile';
-export { commandArgv, programsOf, splitCommands, words } from './shell-words';
+export { oneLook } from './disk';
+export { hereTexts, NOT_READ_WHOLE, programsOf, readsWhole, splitCommands } from './shell-line';
+export { commandArgv, words } from './shell-words';

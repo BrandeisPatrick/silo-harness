@@ -26,16 +26,18 @@ export function providerStatus(p: ProviderView, cat: ProviderCatalog | null | un
     const reason = p.keyEditable ? 'Paste its key under API key.' : `Set ${p.keySource || 'its key variable'} in your environment.`;
     return { tone: 'warn', word: 'No key', reason };
   }
+  // Not ready while a run would only say that no model is set
+  const ready: ProviderStatus = p.model ? { tone: 'ok', word: 'Ready', reason: '' } : { tone: 'warn', word: 'Choose a model', reason: '' };
   if (!cat) return { tone: 'neutral', word: 'Checking…', reason: '' };
   if (cat.unreachable) return { tone: 'danger', word: 'Not reachable', reason: cat.error ?? `Could not reach ${p.label} at ${p.baseURL}.` };
   if (!cat.listed) {
     const why = cat.error ?? 'It gave no list of models.';
     if (/refused the key|HTTP 40[13]\b/.test(why)) return { tone: 'danger', word: 'Key refused', reason: why };
     // A service without a list of models still answers: the model is typed
-    if (/no list of models|HTTP 404\b/.test(why)) return { tone: 'ok', word: 'Ready', reason: '' };
+    if (/no list of models|HTTP 404\b/.test(why)) return ready;
     return { tone: 'danger', word: 'Error', reason: why };
   }
-  return { tone: 'ok', word: 'Ready', reason: '' };
+  return ready;
 }
 
 /**
@@ -241,7 +243,7 @@ export interface AgentModelGroup {
 
 /** AppConfig.agentModels' word for "the model of the session that starts it" */
 export const INHERIT = 'inherit';
-const SESSION = 'Same as the session';
+export const SESSION = 'Same as the session';
 const namesModel = (model: string): boolean => !!model && model.toLowerCase() !== INHERIT;
 
 /**

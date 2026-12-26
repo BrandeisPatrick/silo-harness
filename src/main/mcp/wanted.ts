@@ -1,6 +1,7 @@
 // The servers there should be: the user's (settings), the project's (.mcp.json, each with the trust it has) and those
 // of the plugins that are on. manager.ts connects what is new and drops what is gone.
 
+import path from 'node:path';
 import type { AppConfig, McpScope, McpServerConfig } from '../../shared/types';
 import type { PluginServer } from '../workspace';
 import { expandHome, NAME_RE, normalizeServerConfig, readProjectServers } from './config';
@@ -20,16 +21,23 @@ export interface Wanted {
   trust: 'yes' | 'no' | 'changed';
 }
 
-/** A server as it is started or called: its address, or its command and arguments */
-export interface AsRun {
-  url?: string;
-  command?: string;
-  args?: string[];
-}
+/** A server as it is started or called: what may be used is asked about this, and this is what is used */
+export type AsRun =
+  | { url: string; command?: undefined }
+  /** `sets`: the variables its entry gives it, on top of `env` */
+  | { command: string; args: string[]; cwd: string; sets: Record<string, string>; env: NodeJS.ProcessEnv; url?: undefined };
 
-/** `fill` puts in what the references in the entry stand for; `home`: ~ in an argument is the home folder */
-export const asRun = (c: McpServerConfig, fill: (value: string) => string, home: boolean): AsRun =>
-  'url' in c ? { url: fill(c.url) } : { command: expandHome(fill(c.command)), args: (c.args ?? []).map((a) => (home ? expandHome(fill(a)) : fill(a))) };
+/** `fill` puts in what the references in the entry stand for; `home`: ~ in an argument is the home folder; `folder`: where it starts, unless its entry says otherwise */
+export function asRun(c: McpServerConfig, fill: (value: string) => string, home: boolean, folder: string, env: NodeJS.ProcessEnv): AsRun {
+  if ('url' in c) return { url: fill(c.url) };
+  return {
+    command: expandHome(fill(c.command)),
+    args: (c.args ?? []).map((a) => (home ? expandHome(fill(a)) : fill(a))),
+    cwd: c.cwd ? path.resolve(folder, expandHome(fill(c.cwd))) : folder,
+    sets: Object.fromEntries(Object.entries(c.env ?? {}).map(([k, v]) => [k, fill(v)])),
+    env,
+  };
+}
 
 export const keyOf = (scope: McpScope, name: string): string => `${scope}:${name}`;
 /** Two projects may each have a server of one name */

@@ -1,8 +1,9 @@
 import path from 'node:path';
 import { isAwsRead } from './aws';
 import { gitWords, leadingCd, lineFolders, searchWalk } from './paths';
-import { lineValues, spelled } from './shell-values';
-import { argvOf, lex, lineCommands, NULL_DEVICES, splitCommands, substitutions } from './shell-words';
+import { kept, readLine, type Simple, splitCommands } from './shell-line';
+import { spelledLine } from './shell-values';
+import { argvOf, lex, NULL_DEVICES, substitutions } from './shell-words';
 
 const READ_ONLY_PROGRAMS = new Set([
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'ag', 'find', 'fd', 'pwd', 'which', 'whereis', 'type', 'echo', 'printf', 'tree', 'du', 'df', 'stat', 'file',
@@ -93,7 +94,7 @@ export function sedScriptReadOnly(script: string): boolean {
 }
 
 /** True when an awk program text only reads: no system(), pipes, output redirection or getline, no other file or extension, no function called by a name it makes up. */
-function awkTextReadOnly(text: string): boolean {
+export function awkTextReadOnly(text: string): boolean {
   return !/system|\||>|getline|@\s*(load|include)\b|@\s*\w+\s*\(/.test(text);
 }
 
@@ -129,7 +130,11 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       if (flags.some((f) => shortHas(f.replace(/^(-[^-Fv]*)[Fv].*/s, '$1'), 'fiElopdD') || longIs(f, '--file', '--include', '--exec', '--load', '--pretty-print', '--profile', '--dump-variables', '--debug'))) return false;
       return args.every(awkTextReadOnly);
     case 'sort':
-      return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program'));
+      return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program', '--files0-from'));
+    // (a file that names the files it reads: nobody can tell which)
+    case 'wc':
+    case 'du':
+      return !flags.some((f) => longIs(f, '--files0-from'));
     case 'tree':
       return !flags.some((f) => shortHas(f, 'oR'));
     case 'uniq': {
@@ -151,7 +156,7 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
     case 'yq':
       return !flags.some((f) => longIs(f, '--inplace', '--split-exp', '--split-exp-file', '--security-enable-system-operator') || shortHas(f, 'is'));
     case 'file':
-      return !flags.some((f) => shortHas(f, 'C') || longIs(f, '--compile'));
+      return !flags.some((f) => shortHas(f, 'Cf') || longIs(f, '--compile', '--files-from'));
     case 'hostname':
       return targets.length === 0;
     case 'mdfind':
@@ -261,11 +266,45 @@ export function isReadOnlyCommand(command: string): boolean {
  * isReadOnlyCommand for a tool call. A leading cd is seen through only for bash, whose shell this app starts itself:
  * not interactive, with no cd search path (shell.ts), and back in its own folder on the next call. In a terminal tab
  * (terminal_run) a cd moves the user's own shell, which may search cdpath or run hooks on it, so that line keeps its
- * check.
+ * check. So does one that sets a variable there, which bash forgets.
  */
 export function isReadOnlyCall(name: string, command: string): boolean {
-  if (name !== 'bash' && leadingCd(command)) return false;
-  return isReadOnlyCommand(command);
+  if (name !== 'bash') return !leadingCd(command) && isReadOnlyCommand(command);
+  return isReadOnlyCommand(command) || readsWithItsOwn(command);
+}
+
+/** Variables that mean something to the shell itself, to what it starts or to how it finds it */
+const SHELL_VARIABLE = /^(?:IFS|.*PATH|.*path|ENV|BASH.*|Z.*|PS\d|R?PROMPT.*|SPROMPT|.*NULLCMD|TMP.*|HOME|PWD|OLDPWD|HIST.*|hist.*|FIGNORE|GLOB.*|LC_.*|LANG.*|LD_.*|DYLD_.*|GIT_.*|[A-Z]*GID|E?UID|USERNAME|SHLVL|SECONDS|RANDOM|LINENO|OPT.*|WORDCHARS|KEYTIMEOUT|TMOUT|TRAP.*|POSTEDIT|DIRSTACK.*|FUNC.*|CHAR.*|psvar|argv|status|pipestatus|signals|options|.*aliases|functions.*|commands|builtins|modules|parameters|reswords|reply|REPLY|match|mbegin|mend|M(?:ATCH|BEGIN|END)|userdirs|nameddirs|widgets|keymaps|jobstates|jobdirs|jobtexts|history|historywords|watch|WATCH.*|LOG.*|TERM.*|COLUMNS|LINES|STTY|CPUTYPE|HOST|MACHTYPE|OSTYPE|VENDOR|ERRNO|PPID|CORRECT.*|READNULLCMD|SAVEHIST|LISTMAX|MAIL.*|REPORT.*)$/;
+/** … and those that change what a program does, should they be exported already: on another machine nobody here can tell */
+const PROGRAM_VARIABLE = /^(?:.*(?:OPTS?|OPTIONS|FLAGS|ARGS|PAGER|EDITOR|VISUAL|STARTUP|CONFIG|COMMAND|PRELOAD|PROXY|_proxy|SHELL|INPUTRC|WGETRC|NETRC|CURLRC|HOOK|URL|ENDPOINT|HOST|PROFILE)|(?:NODE|NPM|npm|PNPM|YARN|BUN|DENO|PYTHON|PIP|RUBY|GEM|BUNDLE|PERL|JAVA|JDK|CARGO|RUST|GO|PHP|COMPOSER|LUA|AWS|AZURE|GOOGLE|GCP|CLOUDSDK|KUBE|DOCKER|SSH|GPG|XDG|SILO|OPEN_HARNESS|CLAUDE|RIPGREP|GREP|LESS|AWK|JQ|LS|CC|CXX|SWIFT|XCODE|DEVELOPER)(?:_.*|[A-Z0-9]*))$/;
+/** A value that is a plain word: nothing in it is put in or opened up */
+const PLAIN_VALUE = /^(?:[\w@%+:,./-]*|'[\w@%+:,./ -]*'|"[\w@%+:,./ -]*")$/;
+
+/**
+ * True for a line that sets variables of its own to plain words and else only reads, with those words put in too:
+ * F=src/a.ts; cat $F. One that is there for programs already would reach them, one of the shell's own changes how it reads.
+ */
+function readsWithItsOwn(command: string): boolean {
+  const raw = command.trim();
+  const { parts } = readLine(raw);
+  if (!parts[0]?.assigns || !plainForShell(raw)) return false;
+  const { ways } = spelledLine(raw);
+  let reads = 0;
+  for (const p of parts) {
+    if (p.op && !['&&', ';', '\n', '|'].includes(p.op)) return false;
+    if (p.assigns && !p.argv.length) {
+      const plain = p.op !== '|' && p.lexed.words.length > 0 && p.lexed.raw.every((r) => {
+        const [name, ...value] = r.split('=');
+        return /^[A-Za-z_]\w*$/.test(name) && !SHELL_VARIABLE.test(name) && !PROGRAM_VARIABLE.test(name) && process.env[name] === undefined && PLAIN_VALUE.test(value.join('='));
+      });
+      if (!plain || p.lexed.writes.length) return false;
+      continue;
+    }
+    const put = (ways.get(p.text) ?? []).map((w) => w.parts.map((c) => c.text));
+    if (![p.text, ...put.flat()].every(isReadOnlyCommand) || put.some((w) => w.length !== 1)) return false;
+    reads++;
+  }
+  return reads > 0;
 }
 
 /** Programs on the list that open none of the files their words may name */
@@ -280,21 +319,28 @@ const PATTERN_FIRST = new Set(['grep', 'rg', 'ag', 'fd', 'sed', 'awk', 'jq', 'yq
  * loop's too, is read with its values. `part`: only that command of the line.
  */
 export function readsUnknown(line: string, part?: string): boolean {
-  const values = lineValues(line);
-  const lost = lineFolders(line, '/').unknown;
-  return (part === undefined ? lineCommands(line) : [part]).some((simple) => {
-    const ways = spelled(simple, values);
-    return (ways.length ? ways : [simple]).some((way) => opensUnknown(way, lost));
-  });
+  const found = unknownReads(line);
+  return part === undefined ? found.size > 0 : found.has(part);
 }
 
+/** The commands of a line, by their text, that read a file nobody can tell */
+const unknownReads = kept((line: string): Set<string> => {
+  const lost = lineFolders(line, '/').unknown;
+  const { ways } = spelledLine(line);
+  const found = new Set<string>();
+  for (const s of readLine(line).all) {
+    if (found.has(s.text)) continue;
+    const put = (ways.get(s.text) ?? []).flatMap((w) => w.parts);
+    if ((put.length ? put : [s]).some((way) => opensUnknown(way, lost))) found.add(s.text);
+  }
+  return found;
+});
+
 /** `lost`: the line may be in a folder nobody can tell */
-function opensUnknown(simple: string, lost: boolean): boolean {
-  const { argv, lexed } = argvOf(simple);
-  const prog = path.basename(argv[0] ?? '');
+function opensUnknown({ text, argv, prog, lexed }: Simple, lost: boolean): boolean {
   const args = argv.slice(1);
   if (!READ_ONLY_PROGRAMS.has(prog)) return false;
-  const written = writtenWords(simple).filter((w) => w.open).map((w) => lex(w.text));
+  const written = writtenWords(text).filter((w) => w.open).map((w) => lex(w.text));
   const unknown = new Set(written.flatMap((w) => [...w.words, ...w.reads]).filter((w) => w.replace(/\$(?:HOME\b|\{HOME\})/g, '').includes('$')));
   if (lexed.reads.some((r) => unknown.has(r))) return true;
   if (OPENS_NOTHING.has(prog)) return false;

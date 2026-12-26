@@ -99,6 +99,21 @@ const q = JSON.stringify;
     await app.key('Escape');
     await app.waitFor(`!document.querySelector('dialog#settings').open`, 5000, 'Settings to close');
 
+    await open();
+    p = await find('flows');
+    check('the list of flows in Settings, and the tab beside the chat', p.rows[0] === 'Flows' && p.notes[0] === 'Settings' && p.rows.includes('Toggle flow'), p);
+    await app.key('Enter');
+    await app.waitFor(`document.querySelector('dialog#settings').open && window.__oc_debug.settings.state().section === 'flows'`, 5000, 'Settings at Flows');
+    await app.key('Escape');
+    await app.waitFor(`!document.querySelector('dialog#settings').open`, 5000, 'Settings to close');
+    await open();
+    p = await find('cases');
+    check('the page of cases', p.rows[0] === 'Cases', p);
+    await app.key('Enter');
+    await app.waitFor(`document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the page');
+    await app.key('l', { meta: true });
+    await app.waitFor(`document.activeElement?.id === 'input'`, 5000, 'the chat bar');
+
     // ---- What a mod adds, a skill, and what stood in the chat bar ----
     await app.fill('#input', 'for the summer sale');
     await open();

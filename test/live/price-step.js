@@ -13,6 +13,7 @@ const { check, done } = checker();
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
   const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-price-')));
   for (let i = 1; i <= 8; i++) fs.writeFileSync(path.join(project, `part${i}.txt`), `Part ${i}\n${'A line of the report that is read. '.repeat(500)}\n`);
+  fs.writeFileSync(path.join(project, 'AGENTS.md'), 'Keep the figures as they are.\n');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-profile-'));
   fs.mkdirSync(path.join(profile, 'home-config'));
   fs.writeFileSync(path.join(profile, 'home-config', 'settings.json'), JSON.stringify({ prices: { 'mock-model': { input: 1, output: 5, long: { over: 100_000, input: 2, output: 7.5 } } }, portkey: { contextWindow: 1_000_000 } }));
@@ -50,6 +51,17 @@ const { check, done } = checker();
     await app.key('Escape');
     const panel = await app.frameEval('mod://context', 'document.body.innerText');
     check('the Context panel too', /Costs more \(over 100k\)/.test(panel) && /until auto-compact/.test(panel), panel);
+
+    // What is behind a number opens under its own row, and nothing is listed twice
+    const rows = () => app.frameEval('mod://context', `[...document.querySelectorAll('.list > li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim())`);
+    const names = (await rows()).map((r) => r.replace(/ [\d<].*$/, ''));
+    check('the Context panel names each part once', names.length > 3 && names.includes('Instructions files') && new Set(names).size === names.length, names);
+    await app.frameEval('mod://context', `document.querySelector('.fold[data-key="instructions"]').click()`);
+    const files = (await rows()).find((r) => r.startsWith('Instructions files'));
+    check('… and opens a part under its own row', /^Instructions files \S+ \S+ .*AGENTS\.md/.test(files) && (await app.frameEval('mod://context', `document.querySelector('.fold[data-key="instructions"]').getAttribute('aria-expanded')`)) === 'true', files);
+    check('… one with nothing more to tell does not open', await app.frameEval('mod://context', `!document.querySelector('.fold[data-key="skills"]') && Boolean(document.querySelector('.row[data-key="skills"]'))`));
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'context-panel'));
 
     app.mock.state.replies.push(read(6, 88_000), read(7, 95_000), { content: 'Seven parts read.', usage: usage(41_000) });
     await app.send('Go on with six and seven');

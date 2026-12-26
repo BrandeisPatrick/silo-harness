@@ -4,7 +4,7 @@
 // nor index.ts changes when a feature does. Types only.
 
 import type { CommandInfo, CommandResult } from './workspace';
-import type { RewindResult, SessionMeta, TranscriptItem } from './session';
+import type { FilesBack, RewindResult, SessionMeta, TranscriptItem } from './session';
 import type { LiveState } from './events';
 import type { AppConfig } from './config';
 import type { PermissionMode } from './permissions';
@@ -31,12 +31,14 @@ import type { VoiceRpc } from './voice';
 import type { GoalRpc } from './goal';
 import type { PluginsEvents, PluginsRpc } from './plugins';
 import type { DraftsEvents, DraftsRpc } from './drafts';
+import type { CasesEvents, CasesRpc } from './cases';
 import type { FlowsEvents, FlowsRpc } from './flows';
 import type { NetworkEvents, NetworkRpc } from './network';
 import type { SpacesEvents, SpacesRpc } from './spaces';
 import type { RecordsRpc } from './records';
 import type { InstructionsRpc } from './instructions';
 import type { AgentsRpc } from './agents';
+import type { PartFilesRpc } from './part-files';
 import type { PartsEvents, PartsRpc } from './parts';
 import type { ToolsListRpc } from './tools-list';
 
@@ -54,8 +56,8 @@ export interface CoreRpc {
    * runs, and only for the newest turn that changed files. A file something else changed since stays, unless `agreed` names it
    */
   'sessions.undoTurn': (session: string, turn: number, agreed?: string[]) => Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'> & { undone: boolean };
-  /** The files a rewind of the session to this checkpoint leaves as they are unless told otherwise: something else may have changed them since */
-  'sessions.changedSince': (session: string, turn: number) => string[];
+  /** What a rewind of the session to this checkpoint, or an undo of that turn, would do to the files */
+  'sessions.filesBack': (session: string, turn: number) => FilesBack;
   /** Gives a session its own permission mode, from its next step on. The window follows config:changed */
   'sessions.setMode': (id: string, mode: PermissionMode) => void;
   /** New sessions start in this session's mode ("Use for new sessions") */
@@ -71,5 +73,5 @@ export interface CoreEvents {
   'sessions:show': string;
 }
 
-export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & RecordsRpc & NetworkRpc & SpacesRpc & PartsRpc & ToolsListRpc & InstructionsRpc & AgentsRpc;
-export type RpcEvents = CoreEvents & DraftsEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents & SpacesEvents & PartsEvents;
+export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & CasesRpc & RecordsRpc & NetworkRpc & SpacesRpc & PartsRpc & ToolsListRpc & InstructionsRpc & AgentsRpc & PartFilesRpc;
+export type RpcEvents = CoreEvents & DraftsEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & CasesEvents & NetworkEvents & SpacesEvents & PartsEvents;

@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, cardSeen } = require('./rig.js');
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-session-modes-'));
@@ -64,6 +64,7 @@ const { launch, checker, sleep } = require('./rig.js');
     await app.waitFor(`document.querySelector('.approval')`, 10_000, 'the card');
     const B = await current();
     await app.evaluate(`document.querySelector('.approval .btn.allow').focus()`);
+    await cardSeen();
     await app.key('a');
     await app.waitIdle();
     check("a card's answer for this session puts this session in Accept edits", (await chipIs('acceptEdits')) && fs.existsSync(path.join(project, 'two.txt')) && (await appsMode()) === 'ask', await chip());

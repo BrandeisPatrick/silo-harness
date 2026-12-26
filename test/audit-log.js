@@ -152,6 +152,19 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   ];
   const untold = ran.filter((command) => !targetOf('bash', { command }).includes('deleted-it') || targetOf('bash', { command }).includes('left out'));
   check('a script on the lines below a shell or an interpreter is what ran, and is told', !untold.length, untold.map((command) => targetOf('bash', { command })));
+  // … and what any other program may do with a text it is given: left out is only what the line shows to be stored
+  const given = (head, after = '') => `${head} <<'EOF'\ntouch deleted-it\nEOF${after}`;
+  const more = [
+    given('crontab -'), given('at now'), given('batch'), given('parallel'), given('kubectl apply -f -'), given('make -f -'), given('patch -p1'), given('git apply'), given('silo run'), given('some-tool --stdin'), "cat <<'EOF' | sudo tee /etc/cron.d/x\ntouch deleted-it\nEOF",
+    given('read -r x', '\neval "$x"'), given('x=$(cat', '\n)\neval "$x"'), given('cat > Makefile', '\nmake'), given('cat > package.json', '\nnpm test'), given('cat > Dockerfile', '\ndocker build .'), given('cat > a.test.js', '\nnpx jest'), given('cat > "$F"', '\nsh "$F"'), given('cat > .git/hooks/pre-push'), given('cat > notes.md', '\nsh notes.md'), given('cat > ~/.zshrc'), given('cat > /etc/cron.d/x'),
+    'cat > a.md <<EOF\nnow: $(touch deleted-it)\nEOF', `sh -c "cat > a <<'EOF'\ntouch deleted-it\nEOF\nsh a"`,
+  ];
+  const missing = more.filter((command) => !targetOf('bash', { command }).includes('deleted-it'));
+  check('… so is any text the line does not show to be stored, with nothing in it that starts it', !missing.length, missing.map((command) => targetOf('bash', { command })));
+  const filedAway = [given('cat > a.txt'), given('cat > docs/a.md', '\nnpm test'), given('cat >> src/a.ts', '\ngit add src/a.ts && git status'), given('tee a.txt'), given('git commit -F -'), "git commit -m \"$(cat <<'EOF'\ntouch deleted-it\nEOF\n)\" && git push", "gh pr create --title x --body \"$(cat <<'EOF'\ntouch deleted-it\nEOF\n)\"", 'cat > a.md <<EOF\ncosts $5, touch deleted-it\nEOF', 'cat > a.txt <<A\ntouch deleted-it\nA\ncat > b.txt <<B\ntouch deleted-it\nB'];
+  const shown = filedAway.filter((command) => /deleted-it/.test(targetOf('bash', { command })) || !/ … ⏎ [EAB]\w* ?.*characters left out, SHA-256/.test(targetOf('bash', { command })));
+  check('… and a text that is stored is left out, with how much it was', !shown.length, shown.map((command) => targetOf('bash', { command })));
+  check('… also when the line has secrets, which are hidden either way', /^API_KEY=… cat > a.txt <<'EOF' ⏎ … ⏎ EOF \[/.test(targetOf('bash', { command: `API_KEY=hunter2 ${given('cat > a.txt')}` })) && /password=… ⏎ touch deleted-it/.test(targetOf('bash', { command: "bash <<'EOF'\npassword='hunter2'\ntouch deleted-it\nEOF" })), [targetOf('bash', { command: `API_KEY=hunter2 ${given('cat > a.txt')}` }), targetOf('bash', { command: "bash <<'EOF'\npassword='hunter2'\ntouch deleted-it\nEOF" })]);
   const long = `echo ${'x'.repeat(900)}; touch pushed-to-production`;
   const cut = targetOf('bash', { command: long });
   check('a long command keeps its beginning and its end, and says how much is missing, with the hash of it all', /^echo x+ … x+; touch pushed-to-production \[\d+ of 933 characters left out, SHA-256 of the whole /.test(cut) && cut.includes(sha(long)) && cut.length < 800, cut);

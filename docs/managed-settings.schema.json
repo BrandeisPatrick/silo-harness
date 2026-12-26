@@ -163,6 +163,14 @@
       },
       "description": "Custom agents turned off, by name, e.g. [\"release\"]: the agent is not told of them and they do not start. A project file adds to yours."
     },
+    "flowsOff": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Flows turned off, by name, e.g. [\"release\"]: they are not offered and do not start. A project file adds to yours."
+    },
     "hooksOff": {
       "type": "array",
       "items": {
@@ -598,12 +606,32 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 36500,
-          "description": "How many days the runs of silo run, the conversations of silo acp and the runs of flows that are over are kept. Unless set, the newest 50, 200 and all of the app's. Your own settings.json only."
+          "description": "How many days the runs of silo run, the conversations of silo acp, the results of cases and the runs of flows that are over are kept. Unless set, the newest 50, 200, 300 and all of the app's. Your own settings.json only."
         },
         "trashDays": {
           "type": "number",
           "minimum": 0,
           "description": "Days a deleted session stays in the trash; 0 deletes it for good at once. The same as historyTrashDays, over which it goes. Your own settings.json only."
+        }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "description": "Where Silo sends numbers about runs, model calls and tool calls, as OpenTelemetry (OTLP over HTTP with JSON), e.g. \"https://otel.example.com\": names, times, tokens and dollars, never a text. Empty: nowhere (the default). Your own settings.json only."
+        },
+        "headers": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers for that address, e.g. { \"authorization\": \"Bearer ${OTEL_TOKEN}\" }; ${VAR} is expanded in the values. Your own settings.json only."
         }
       }
     },
@@ -1387,6 +1415,54 @@
       "type": "boolean",
       "description": "Turn off every hook from the settings files and from plugins (mods' hooks still run). In a project's file: that file's own hooks only."
     },
+    "plugins": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The plugins everybody has.",
+      "properties": {
+        "required": {
+          "type": "array",
+          "description": "Installed at the next start and by silo plugin update. Nobody here can switch one off or remove it.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A repository (acme/tools, https://git.acme.com/tools/silo, git@git.acme.com:tools/silo.git), a link to a folder in one, or a folder of this computer."
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Its branch, tag or commit. Without it, the repository's own default."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Which plugin, when the repository holds several (a marketplace)."
+              },
+              "agreed": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A setting, as silo plugin agree names it: permissions.allow, providers.acme"
+                },
+                "description": "What it changes of a person's settings that would otherwise wait for their yes, also after an update. Anything else asks them as usual."
+              }
+            }
+          }
+        },
+        "failClosed": {
+          "type": "boolean",
+          "description": "true: no run starts while one of them is not in use. By itself, the app says what is missing and goes on."
+        }
+      }
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,
@@ -1530,7 +1606,7 @@
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)."
+                    "description": "An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *). A variable that decides what it runs is refused unless it stands before the command: NODE_OPTIONS=* /opt/acme/server *."
                   },
                   "description": "Only these."
                 },
@@ -1539,7 +1615,7 @@
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *)."
+                    "description": "An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *). A variable that decides what it runs is refused unless it stands before the command: NODE_OPTIONS=* /opt/acme/server *."
                   },
                   "description": "Never these."
                 }
@@ -1580,7 +1656,7 @@
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text."
+                    "description": "An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text. A variable that decides what it runs is refused unless it stands before the command."
                   },
                   "description": "Only these."
                 },
@@ -1589,7 +1665,7 @@
                   "items": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text."
+                    "description": "An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text. A variable that decides what it runs is refused unless it stands before the command."
                   },
                   "description": "Never these."
                 }

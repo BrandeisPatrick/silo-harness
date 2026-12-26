@@ -18,7 +18,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 // The order of the modules (§2): each may value-import only the modules on lines above its own
-const MAIN_ORDER = [['platform'], ['machines', 'office'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods', 'parts'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'editors', 'flows', 'spaces', 'records'], ['plugins']];
+const MAIN_ORDER = [['platform'], ['machines', 'office'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods', 'parts'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'editors', 'flows', 'spaces', 'records', 'cases'], ['plugins']];
 /** Above the kit, below renderer.ts */
 const RENDERER_ORDER = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript', 'bars', 'flows', 'side-pane', 'sessions', 'mods', 'settings', 'pages', 'palette'];
 /** The renderer modules moved into their folders so far: checks 3, 4 and 6 hold for these (each R-stage adds its module) */
@@ -27,7 +27,7 @@ const RENDERER_MOVED = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript'
 const KIT = ['dom.ts', 'icons.ts', 'highlight.ts', 'markdown.ts', 'rpc.ts', 'bus.ts', 'home.ts', 'xterm-globals.d.ts'];
 const ENTRY = ['renderer.ts', 'artifact-viewer.ts'];
 /** src/main's entries: the app, one run without the window (silo run), an editor's panel (silo acp), and what the last two share */
-const MAIN_ENTRY = ['index.ts', 'run.ts', 'acp.ts', 'headless.ts'];
+const MAIN_ENTRY = ['index.ts', 'run.ts', 'acp.ts', 'headless.ts', 'cases-run.ts', 'case-try.ts'];
 /** The entry's first imports, run before anything reads config or a data folder */
 const LAUNCH_SIDE_EFFECT = ['config/space-at-launch.ts', 'config/carry-over.ts', 'config/reset-at-launch.ts'];
 /** One-line re-exports left at src/main's top level while a stage is half done; empty when the migration ends */
@@ -45,10 +45,9 @@ const BUDGETS = {
   'renderer/side-pane/terminal.ts': 1350,
   'main/browser/controller.ts': 1200,
   'main/mcp/manager.ts': 950,
-  'renderer/mcp/mcp.ts': 900,
+  'renderer/mcp/mcp.ts': 850,
   'main/agent/perf.ts': 850,
   'renderer/side-pane/side-pane.ts': 850,
-  'renderer/sessions/sidebar.ts': 850,
   'renderer/settings/mods-section.ts': 850,
   'renderer/tool-calls/tool-card.ts': 700,
 };
@@ -513,8 +512,8 @@ function findCycle(graph) {
   rule(`7: every src file within its line budget (${BUDGET_DEFAULT} unless BUDGETS says), and no budget 100 or more above its file`, budgets);
 
   // 8. The silo command stays free of electron: follow the static value imports (barrels included) of every built
-  // module bin/silo.js loads; a lazy require('electron') inside a function is not an import and is not followed
-  const siloReads = readsOf(tokenize(scan, K, fs.readFileSync(path.join(projectDir, 'bin', 'silo.js'), 'utf8')));
+  // module bin/silo.js and the files beside it load; a lazy require('electron') inside a function is not an import and is not followed
+  const siloReads = fs.readdirSync(path.join(projectDir, 'bin')).filter((n) => n.endsWith('.js')).flatMap((n) => readsOf(tokenize(scan, K, fs.readFileSync(path.join(projectDir, 'bin', n), 'utf8'))));
   const siloStarts = [...new Set(siloReads.filter((r) => !r.unfollowed).map((r) => r.dist))].sort();
   const electron = [];
   const reached = new Set();

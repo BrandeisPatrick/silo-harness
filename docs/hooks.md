@@ -92,6 +92,8 @@ In a session that does a step of a flow, every event also has `flow` (the flow's
 
 The hook runs in the session's folder with the app's environment plus `CLAUDE_PROJECT_DIR` and `SILO_PROJECT_DIR` (both the session's folder; for a session in a git worktree, the project's own folder, where the hooks' scripts are). For a session [on another machine](reference.md#another-machine) the hook runs on your Mac, in your home folder: `cwd` and `CLAUDE_PROJECT_DIR` are the folder there, and `machine` in the input and `SILO_MACHINE` name the machine. `SILO_AGENT_SESSION` is the session's id, as in [every command an agent runs](reference.md#silo-run).
 
+In a [case](cases.md#your-hooks) the environment has `SILO_CASE=1` and the input `silo_case: true`. `http` hooks and commands that call or send to somebody in their own line do not run there, but for an organisation's.
+
 ### Tool names
 
 Where this app's tool is the same thing as one of Claude Code's, a hook sees Claude Code's name and input shape, so `jq -r .tool_input.command` and `"matcher": "Edit|Write"` work unchanged. `silo_tool_name` and `silo_tool_input` always carry this app's own. A matcher or an `if` rule may use either name.

@@ -571,6 +571,9 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     sendComments,
     commit: () => ({ info: (session, root) => rpc('commit.info', session, root), suggest: (session, files, root) => rpc('commit.suggest', session, files, root), run: (req) => rpc('commit.run', req), pullRequest: (session, root) => rpc('commit.pullRequest', session, root) }),
     openLink: (url) => void browser.openExternal(url),
+    openPreview: async (path) => {
+      if ((await rpc('cards.openDocument', path)) === 'pane') showPaneTab('browser');
+    },
   });
 
   // Flow tab
@@ -771,6 +774,11 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     visible: () => paneVisible,
     tab: () => paneTab,
     showPaneTab,
+    /** A run of a flow, in the Flow tab */
+    showRun: (id: string) => {
+      showPaneTab('flow');
+      flowPane.showRun(id);
+    },
     togglePane,
     hidePane,
     /** Closes a tab of the strip, as its × does: 'page:<id>', or a tool's tab */

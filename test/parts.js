@@ -279,8 +279,7 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   org.write({ policy: { features: { mods: false } } });
   const { policy } = dist('config/index.js');
   pushed.length = 0;
-  policy.look();
-  policy.tell();
+  policy.refresh();
   await sleep(80);
   held = pushed.filter(([ch]) => ch === 'parts:changed').at(-1)?.[1];
   check('8: another file: the window is told, though no setting changed', held && !of(held, 'mcp').held && of(held, 'mcp').now !== 'Off', held && of(held, 'mcp'));
