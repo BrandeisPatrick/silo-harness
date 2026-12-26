@@ -51,7 +51,7 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   check('1: the diff of a Word file is of its text', !d.binary && d.inside === true && d.original.includes('1. Pack the goods\n') && d.current.includes('1. Pack every unit\n') && !d.current.includes('PK\u0003'), d);
   d = await diffOf(session, project, at('openpyxl.xlsx'));
   check('1: … of a workbook a line for each cell, of a formula not its result', d.original.includes('\nC2: 12\n') && d.current.includes('\nC2: 15\n') && d.current.includes('\nA5: West\n') && d.current.includes('\nE2: =C2*D2\n'), d.current);
-  check('1: one change of it cannot be undone alone', /revert the whole file/.test(await undoChangePart(session, project, at('pandoc.docx'), { oldStart: 1, newStart: 1, oldLines: [], newLines: [] }).then(() => '', (e) => e.message)));
+  check('1: one change of it cannot be undone alone', /undo the whole file/.test(await undoChangePart(session, project, at('pandoc.docx'), { oldStart: 1, newStart: 1, oldLines: [], newLines: [] }).then(() => '', (e) => e.message)));
   check('1: the count without the texts is the same', changedFileCount(session, project) === 3);
 
   // What somebody else tracked elsewhere is no change of this session, though it has one more author now
@@ -192,7 +192,7 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
     // A run for a script: as before, by name only
     const alone = { id: 'r', messages: [], turns: [{ at: 0, createdAt: 1, text: '', files: {} }] };
     await noteChange(alone, alone.turns[0], at('large.docx'), Buffer.from('x'), new SessionStore(path.join(tmp, 'run')));
-    check('2b: a run for a script keeps no copies', same(Object.values(alone.changes), [{ original: null, skipped: true, wrote: alone.changes[at('large.docx')].wrote, over: alone.changes[at('large.docx')].over }]) && /No copy of this file was kept/.test(await revertChange(alone, project, at('large.docx')).then(() => '', (e) => e.message)), alone.changes);
+    check('2b: a run for a script keeps no copies', same(Object.values(alone.changes), [{ original: null, skipped: true, wrote: alone.changes[at('large.docx')].wrote, over: alone.changes[at('large.docx')].over, log: alone.changes[at('large.docx')].log }]) && /No copy of this file was kept/.test(await revertChange(alone, project, at('large.docx')).then(() => '', (e) => e.message)), alone.changes);
     for (const n of ['large.docx', 'huge.docx', 'other.bin']) fs.rmSync(at(n));
   }
 

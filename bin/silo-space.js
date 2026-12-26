@@ -16,7 +16,9 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
 
   function contentsLines(c, movesTo) {
     const { formatBytes } = load('tools/index.js');
+    const { shownPath } = load('platform/index.js');
     const some = (list) => (list.length ? list.join(', ') : 'none');
+    const { flowRunsText } = load('spaces/index.js');
     const { git, useMine, name } = c.space;
     const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
     return [
@@ -24,10 +26,12 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
       ...(git ? [`commits as      ${[git.name, git.email && `<${git.email}>`].filter(Boolean).join(' ')}`] : []),
       ...(useMine.length ? [`reads yours     ${useMine.join(', ')}`] : []),
       `sessions        ${c.sessions}${c.runs ? `, and ${c.runs} of silo run and editors` : ''}`,
-      `keys            ${some([...c.keys, ...(c.keysInFiles ? [`${c.keysInFiles} in its files`] : [])])}`,
+      ...(c.flowRuns.runs ? [`flows           ${flowRunsText(c.flowRuns)}`, `                to keep their records: silo --space ${name} flow record --all ${name}-flows`] : []),
+      `keys            ${some([...c.keys, ...c.keysInFiles.map((k) => `${k} (in its files)`), ...c.filesUnread.map((f) => `those in ${f}, which cannot be read`)])}`,
       `sign-ins        ${some(c.signIns)}`,
       `settings        ${some(c.settings)}`,
       ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
+      ...(c.worksIn.length ? [`works in        ${c.worksIn.map(shownPath).join('\n                ')}`] : []),
       `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
       ...(c.auditDays && !movesTo ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
       ...(c.auditDays && movesTo ? [`                your organisation keeps the log: it moves to ${movesTo}`] : []),
@@ -70,12 +74,12 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     const space = load('platform/index.js').findSpace(name).name;
     const problem = removeProblem(space);
     if (problem) fail(problem);
-    const contents = spaceContents(space);
+    const contents = spaceContents(space, load('flows/index.js').countRuns);
     // An organisation keeps the audit log on: it does not go with its space
     const { auditDir, keepLog, KEPT, LOG_KEPT } = load('records/index.js');
     const { outerDataDir, spaceDataDir } = load('platform/index.js');
     const keeps = load('config/index.js').keepsLog() && contents.auditDays ? path.join(auditDir(outerDataDir()), KEPT) : null;
-    if (!json()) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted; its folder goes to the Trash, with its ${keeps ? 'usage totals. Its audit log stays' : 'audit log and usage totals'}.`].join('\n')}\n\n`);
+    if (!json()) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted${contents.filesUnread.length ? `, but for keys in ${contents.filesUnread.join(' and ')}, which cannot be read` : ''}; its folder goes to the Trash, with its ${[...(keeps ? [] : ['audit log']), 'usage totals', ...(contents.flowRuns.runs ? ['runs of flows'] : [])].join(', ').replace(/, ([^,]+)$/, ' and $1')}.${keeps ? ' Its audit log stays.' : ''}`].join('\n')}\n\n`);
     const canAsk = process.stdin.isTTY && process.stdout.isTTY && !json();
     if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
       if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
@@ -129,10 +133,12 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     if (rest.length > 1) fail(`space ${sub} takes one name`, 2);
     if (flags.month !== undefined && sub !== 'cost') fail(`space ${sub ?? 'list'} does not take --month (see: silo space --help)`, 2);
     if (!sub || sub === 'list') {
-      const all = listSpaces();
+      const { pluginsOf } = load('spaces/index.js');
+      const all = listSpaces().map((s) => ({ ...s, plugins: pluginsOf(s.name) }));
       const here = currentSpace()?.name;
-      const wide = Math.max(0, ...all.map((s) => s.name.length));
-      return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide)}  ${s.colour}`).join('\n') : NO_SPACES, { spaces: all, here: here ?? null });
+      const wide = (of) => Math.max(0, ...all.map((s) => of(s).length));
+      const kits = (s) => s.plugins.map((p) => `${[p.name, p.version].filter(Boolean).join(' ')}${p.on ? '' : ' (off)'}`).join(', ');
+      return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide((x) => x.name))}  ${s.colour.padEnd(wide((x) => x.colour))}  ${kits(s)}`.trimEnd()).join('\n') : NO_SPACES, { spaces: all, here: here ?? null });
     }
     if (sub === 'new') {
       const colour = flags.colour ?? flags.color ?? 'grey';
@@ -146,7 +152,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     if (sub === 'show') {
       const name = rest[0] ?? currentSpace()?.name;
       if (!name) fail('space show needs a name (see: silo space list)', 2);
-      const contents = load('spaces/index.js').spaceContents(findSpace(name).name);
+      const contents = load('spaces/index.js').spaceContents(findSpace(name).name, load('flows/index.js').countRuns);
       return emit([`${contents.space.name} (${contents.space.colour})`, ...contentsLines(contents)].join('\n'), contents);
     }
     if (sub === 'cost') return spaceCost(rest[0], flags);

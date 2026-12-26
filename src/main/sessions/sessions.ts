@@ -5,14 +5,13 @@ import type OpenAI from 'openai';
 import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, RunEndReason, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
-import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
 import { policy } from '../config';
 import { writeJsonAtomic } from '../platform';
 import { type StoredNote, withNotes } from './notes';
 import { FAILED_RESULT, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
-import { FILE_BLOCK_RE, mentionedPaths, SKILL_NOTE_RE } from '../workspace';
+import { FILE_BLOCK_RE, forked, mentionedPaths, SKILL_NOTE_RE, type Snapshot } from '../workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
 import { actionDetails, actionLine, blockedReason } from '../permissions';
 import { LOAD_TOOLS } from '../tools';
@@ -667,7 +666,7 @@ export class SessionStore {
       titleLocked: src.titleLocked,
       messages: structuredClone(src.messages),
       plans: src.plans ? structuredClone(src.plans) : undefined,
-      changes: src.changes ? structuredClone(src.changes) : undefined,
+      changes: src.changes ? forked(src.changes) : undefined,
       compactions: src.compactions?.map((c) => ({ ...structuredClone(c), seeded: c.folded.length })),
       lastPrompt: src.lastPrompt ? { ...src.lastPrompt } : undefined,
       prunedResults: src.prunedResults ? [...src.prunedResults] : undefined,

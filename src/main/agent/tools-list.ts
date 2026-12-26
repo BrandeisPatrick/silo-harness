@@ -63,6 +63,12 @@ export function listTools(app: App, cwd: string): ToolInfo[] {
   });
 }
 
+/** Names and patterns that take no tool away here. One of a server may not be connected yet, so it is never among them. */
+export function unknownTools(app: App, cwd: string, names: string[]): string[] {
+  const all = listTools(app, cwd).map((t) => t.name);
+  return names.filter((n) => !n.startsWith('mcp__') && !all.some((t) => takes([n], t)));
+}
+
 /**
  * The change of your own settings.json that turns tools off or on. One that a pattern there takes away ("browser_*")
  * comes back alone: the pattern becomes the names of the others it took. Two names mean more than one tool, as Claude

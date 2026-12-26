@@ -36,7 +36,7 @@ import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../provide
 import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
 import { policy } from '../config';
-import { notRun, onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
+import { noteWorkedIn, notRun, onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
@@ -578,6 +578,7 @@ export class Agent {
       // A session from before folders were per session adopts the app's folder the first time it runs.
       if (!this.session.cwd) this.session.cwd = cfg.workingDirectory;
       this.runCwd = this.session.cwd;
+      noteWorkedIn([this.runCwd, ...(this.session.folders ?? [])]);
       this.context.beforeRun();
       policy.refresh();
       let org = policy.files();
@@ -734,7 +735,7 @@ export class Agent {
           // A message of the user's that waits is a request of its own; any other is there for the next one
           if ((await this.deliver(signal, skills)) !== 'request') {
             reason = signal.aborted ? 'aborted' : 'max_spend';
-            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over.text : `${over.text} Write again to go on, or ${raiseIt(over.key, over.of, 'raise "limits" in settings.json')}.` });
+            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over.text : `${over.text} Write again to go on, or ${raiseIt(over.key, over.of, 'raise it in Settings → General')}.` });
             break;
           }
           guards.newMessage();
@@ -774,7 +775,10 @@ export class Agent {
           break;
         }
         // (a folder the user added meanwhile: the note and the instructions say so from here on)
-        if (cfg.folders !== this.session.folders) cfg = { ...cfg, folders: this.session.folders };
+        if (cfg.folders !== this.session.folders) {
+          cfg = { ...cfg, folders: this.session.folders };
+          noteWorkedIn(cfg.folders ?? []);
+        }
         this.prompt.addContextNote(cfg);
         tt.step('context_note');
         this.skillUse.nextTurn();

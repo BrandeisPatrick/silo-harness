@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginNeed, PluginOption } from '../../shared/plugins';
 import { configDir, fillForModel, isRecord, keptFor, type KeptOptions, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
-import { layLocal } from './plugin-local';
+import { asSigned, layLocal } from './plugin-local';
 import { PROMPT_PARTS } from './prompt-names';
 
 /** What the app keeps of an installed plugin (<config folder>/plugins/.installed.json) */
@@ -26,7 +26,7 @@ export interface PluginRecord {
   /** The files' hash as installed */
   hash: string;
   /** The public key they were signed with (plugins/signature.ts), and the name its marketplace gives that key */
-  signed?: { key: string; by?: string };
+  signed?: { key: string; by?: string; /** Its marketplace called the key back: since when ("2026-12-01"; '' when it does not say) */ withdrawn?: string };
   installedAt: number;
   updatedAt: number;
   enabled: boolean;
@@ -38,12 +38,14 @@ export interface PluginRecord {
   setAt?: number;
   /** What the user said yes to of its settings.json: by field, each value as text (config/plugin-settings.ts) */
   agreed?: Record<string, string[]>;
+  /** What the version before it had in force of what may cost more: this one goes above that only with a yes (limitsOf in config/plugin-settings.ts) */
+  held?: Record<string, unknown>;
   /** The version before this one, to go back to: its files are in .versions (plugin-local.ts) */
   before?: PluginVersion;
 }
 
 /** What a record says of one version of a plugin */
-export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'signed' | 'agreed' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
+export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'signed' | 'agreed' | 'held' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
 
 export type PluginRecords = Record<string, PluginRecord>;
 
@@ -95,6 +97,12 @@ export interface InstalledPlugin {
   data: string;
   record: PluginRecord;
   pkg: PluginPackage;
+  /** Why the organisation does not allow it: nothing of it is used, on or not */
+  refused?: string;
+  /** Files of yours over it or in it that do not count, as it is allowed only for who signed it: `root` is then the copy as it came */
+  unused?: string[];
+  /** The organisation requires it and allows it only as it was signed: its flows, and the agents they name, go before yours of the same name */
+  first?: true;
 }
 
 /** What its skills and agents are read from; the record is there once it is installed */
@@ -125,18 +133,34 @@ export function pluginData(name: string, dir = pluginsDir()): string {
 
 export const recordsFile = (dir = pluginsDir()): string => path.join(dir, '.installed.json');
 
+/** What of the record cannot be read: null for nothing, or why all of it, or whose entries */
+export function recordsProblem(dir = pluginsDir()): { why: string } | { entries: string[] } | null {
+  let raw: unknown;
+  try {
+    raw = readJson(recordsFile(dir));
+  } catch (err) {
+    return { why: err instanceof Error ? err.message : String(err) };
+  }
+  if (raw === undefined) return null;
+  if (!isRecord(raw) || !isRecord(raw.plugins)) return { why: 'It is JSON, but has no "plugins"' };
+  const entries = Object.entries(raw.plugins).filter(([name, r]) => !isEntry(name, r)).map(([name]) => name);
+  return entries.length ? { entries } : null;
+}
+
+const isEntry = (name: string, r: unknown): r is Record<string, unknown> => isPluginName(name) && isRecord(r) && typeof r.source === 'string';
+
+/** The plugins that are installed, by name; what cannot be read counts for nothing (recordsProblem says what) */
 export function readRecords(dir = pluginsDir()): PluginRecords {
   let raw: unknown;
   try {
     raw = readJson(recordsFile(dir));
   } catch {
-    console.warn(`[plugins] ${recordsFile(dir)} is not JSON: no plugin is loaded`);
     return {};
   }
   const out: PluginRecords = {};
   if (!isRecord(raw) || !isRecord(raw.plugins)) return out;
   for (const [name, r] of Object.entries(raw.plugins)) {
-    if (!isPluginName(name) || !isRecord(r) || typeof r.source !== 'string') continue;
+    if (!isEntry(name, r)) continue;
     out[name] = {
       ...versionIn(r),
       installedAt: Number(r.installedAt) || 0,
@@ -169,14 +193,35 @@ function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
     ...str('commit'),
     ...(isRecord(r.entry) ? { entry: r.entry } : {}),
     hash: String(r.hash ?? ''),
-    ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}) } } : {}),
+    ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}), ...(typeof r.signed.withdrawn === 'string' ? { withdrawn: r.signed.withdrawn } : {}) } } : {}),
     updatedAt: Number(r.updatedAt) || 0,
     ...(isRecord(r.agreed) ? { agreed: Object.fromEntries(Object.entries(r.agreed).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((v) => typeof v === 'string'))) } : {}),
+    ...(isRecord(r.held) ? { held: r.held } : {}),
   };
 }
 
-export function writeRecords(records: PluginRecords, dir = pluginsDir()): void {
-  writeJsonAtomic(recordsFile(dir), { version: 1, plugins: records }, { mode: 0o600, space: 2 });
+/** Writes the record. One that could not be read is kept beside it, as somebody may put it right: gives where, or null. */
+export function writeRecords(records: PluginRecords, dir = pluginsDir()): string | null {
+  const file = recordsFile(dir);
+  let aside: string | null = null;
+  if (recordsProblem(dir)) {
+    aside = freeName(`${file}.broken-${dayOf(Date.now())}`);
+    fs.renameSync(file, aside);
+    fs.chmodSync(aside, 0o600);
+  }
+  writeJsonAtomic(file, { version: 1, plugins: records }, { mode: 0o600, space: 2 });
+  return aside;
+}
+
+/** "2026-12-26" */
+export const dayOf = (at: number): string => {
+  const d = new Date(at);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+};
+
+/** The path, or with "-2", "-3" where something is there */
+export function freeName(at: string): string {
+  for (let n = 1; ; n++) if (!fs.existsSync(n > 1 ? `${at}-${n}` : at)) return n > 1 ? `${at}-${n}` : at;
 }
 
 /** A path with its links followed, as a plugin's own processes would see it */
@@ -196,10 +241,13 @@ const packages = new Map<string, { key: string; pkg: PluginPackage }>();
  */
 export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];
+  const asItCame = new Set<string>();
   for (const [name, record] of Object.entries(readRecords(dir)).sort(([a], [b]) => a.localeCompare(b))) {
-    const root = real(path.join(dir, name));
+    const signed = onlySigned(record) ? asSigned(dir, name, record.hash) : null;
+    const root = real(signed?.root ?? path.join(dir, name));
     const rev = `${record.hash}:${record.updatedAt}`;
-    const key = `${rev}\n${layLocal(dir, name, rev)}`;
+    const key = `${rev}\n${signed ? '' : layLocal(dir, name, rev)}`;
+    const refused = pluginRefused(record) ?? (signed && !signed.root ? NOT_AS_SIGNED : null);
     let known = packages.get(root);
     if (!known || known.key !== key || !fs.existsSync(root)) {
       try {
@@ -212,36 +260,57 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
     const { options } = known.pkg;
     const secrets = secretsIn(options, record);
     for (const of of [{ options: record.options, secrets }, record.before]) for (const key of of?.secrets ?? []) if (!keychainName(of?.options?.[key])) remember(of?.options?.[key]);
-    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg });
+    if (signed) asItCame.add(name);
+    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg, ...(refused ? { refused } : {}), ...(signed?.unused.length ? { unused: signed.unused } : {}) });
   }
+  // (with what they need, as the organisation requires those too)
+  const first = (p: InstalledPlugin): void => {
+    if (p.first || !asItCame.has(p.name)) return;
+    p.first = true;
+    for (const n of p.pkg.needs) for (const base of out) if (base.name === n.name) first(base);
+  };
+  for (const p of out) if (requires(p.name, p.record)) first(p);
   return out;
 }
 
-/** Why a plugin from this link or folder may not be used, or null (config/gates.ts says it) */
-let refuses: (source: string, got?: Pick<PluginRecord, 'signed'>) => string | null = () => null;
-export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
-
-/** Which of these keys, each under a name, a plugin was signed with; null for none of them, or when nobody signed it */
-export function signedBy(r: Pick<PluginRecord, 'signed'>, keys: Readonly<Record<string, string>>): string | null {
-  return Object.entries(keys).find(([, key]) => r.signed !== undefined && key === r.signed.key)?.[0] ?? null;
+/** What an organisation is asked about a plugin */
+export interface PluginAsked extends Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick'>> {
+  /** The link or the folder it is from */
+  source: string;
+  /** Once it was fetched: who signed it. Until then only where it is from can be judged */
+  got?: Pick<PluginRecord, 'signed'>;
+  /** The plugin that its marketplace has from this place */
+  of?: Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick'>> & { source: string };
 }
 
-/**
- * Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it
- * was fetched, so who signed it is known; until then only where it is from can be judged.
- */
-export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'hash' | 'signed'>>): string | null {
+/** Why it may not be used, or null (config/gates.ts says it) */
+let refuses: (what: PluginAsked) => string | null = () => null;
+export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
+
+/** Whether the organisation requires what is installed under this name (plugins/required.ts says it) */
+let requires: (name: string, record: PluginRecord) => boolean = () => false;
+export const gateFirst = (says: typeof requires): void => void (requires = says);
+
+/** Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it was fetched. */
+export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick' | 'hash' | 'signed'>>): string | null {
+  const got = r.hash === undefined ? {} : { got: { signed: r.signed } };
   const at = isRecord(r.entry?.source) ? [r.entry.source.repo, r.entry.source.url] : [];
-  for (const from of [r.source, ...at]) {
-    const no = typeof from === 'string' && from ? refuses(from, r.hash === undefined ? undefined : { signed: r.signed }) : null;
+  const it = { source: r.source, ref: r.ref, path: r.path, pick: r.pick };
+  for (const what of [it, ...at.map((source) => ({ source, of: it }))]) {
+    const no = typeof what.source === 'string' && what.source ? refuses({ ...what, source: what.source, ...got }) : null;
     if (no) return no;
   }
   return null;
 }
 
+const NOT_AS_SIGNED = 'Your organisation allows it only as it was signed. Its files here are not those, and there is no copy of them: remove it and install it again.';
+
+/** Whether it is allowed for who signed it alone: then only the signed files are */
+export const onlySigned = (r: Parameters<typeof pluginRefused>[0]): boolean => r.signed !== undefined && !pluginRefused(r) && pluginRefused({ ...r, signed: undefined }) !== null;
+
 /** The plugins that are on */
 export function pluginsOn(dir = pluginsDir()): InstalledPlugin[] {
-  return installedPlugins(dir).filter((p) => p.record.enabled && !pluginRefused(p.record));
+  return installedPlugins(dir).filter((p) => p.record.enabled && !p.refused);
 }
 
 /** Plugins in the order they build on each other: one that others need comes before them, and the rest by name */

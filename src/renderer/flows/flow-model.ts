@@ -41,7 +41,8 @@ export interface Card {
   current: boolean;
 }
 
-export type Row = { card: Card } | { group: string; title: string; time: string; mark: Mark; cards: Card[] };
+/** `signs`: what is to be signed of the group as a whole stands open below its cards */
+export type Row = { card: Card } | { group: string; title: string; time: string; mark: Mark; cards: Card[]; signs?: boolean };
 
 export interface Loop {
   from: string;
@@ -167,22 +168,12 @@ export function meters(run: FlowRun, seenAt: number, now: number): { name: strin
   return rows;
 }
 
-const MORE = {
-  usd: { from: [1, 2, 5, 10, 20, 50, 100], share: 0.75 },
-  tokens: { from: [50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000], share: 0.75 },
-  minutes: { from: [5, 10, 15, 30, 60, 120], share: 0.35 },
-};
-
 /** The button of a run that stands still: what it says, and the new limit it sets */
 export function goOn(run: FlowRun): { label: string; limits?: FlowLimits } {
-  const at = run.reached;
-  if (!at) return { label: run.state === 'failed' ? 'Try again' : 'Go on' };
-  const limit = run.limits[at] ?? 0;
-  const { from, share } = MORE[at];
-  const more = from.filter((n) => n <= limit * share).pop() ?? from[0];
-  const label = at === 'usd' ? `Go on with ${dollars(more)} more` : at === 'tokens' ? `Go on with ${formatCount(more)} more tokens` : `Go on for ${more} more minutes`;
-  // A step can end a little over the limit: what is added counts from where the run is
-  return { label, limits: { [at]: Math.ceil(Math.max(limit, run.spent[at] ?? 0)) + more } };
+  const { usd, tokens, minutes } = run.raise ?? {};
+  // (what the limit will be, not what is added: a step can end above its limit, and then the two are not the same)
+  const upTo = usd !== undefined ? dollars(usd) : tokens !== undefined ? `${formatCount(tokens)} tokens` : minutes !== undefined ? `${minutes} minutes` : '';
+  return upTo ? { label: `Go on up to ${upTo}`, limits: run.raise } : { label: run.state === 'failed' ? 'Try again' : 'Go on' };
 }
 
 // ---------- Pictures ----------
@@ -216,15 +207,14 @@ function noteOf(st: FlowStepRun): string {
   }
 }
 
-/** The card what is to be signed stands in. A group has no card of its own: the one of its steps that is stuck, or its last. */
-export function signCard(run: FlowRun): string | undefined {
-  const at = run.signoff?.step;
-  const members = run.flow.steps.find((s) => s.name === at)?.steps ?? [];
-  if (!members.length) return at;
-  return (members.find((m) => run.steps.some((s) => s.step === m.name && s.state === 'stuck')) ?? members[members.length - 1]).name;
-}
+/**
+ * Where what is to be signed stands: in the card of its step. That of a group (one of its steps is stuck, or did not
+ * approve too often) is about all of them, so it stands in the group's box, below its steps.
+ */
+export const signCard = (run: FlowRun): string | undefined => run.signoff?.step;
 
-function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | null, loops: FlowRun['loops'], now: number, onScreen?: string): Card {
+/** `asked`: the group it is in has the question of why it is stuck */
+function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | null, loops: FlowRun['loops'], now: number, onScreen?: string, asked = false): Card {
   const state = st?.state ?? 'todo';
   /** In the middle of its work, in a run that stands still */
   const paused = run?.state === 'paused' && (state === 'running' || (state === 'waiting' && !st?.waits));
@@ -232,7 +222,7 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   const stateWords = paused ? 'paused' : STATE_WORDS[state];
   const who = whoDoes(step);
   // (why it is stuck stands in what is to be signed)
-  const note = paused ? 'paused' : signs && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
+  const note = paused ? 'paused' : (signs || asked) && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
   const sessions = st?.sessions ?? [];
   // A person's step has no time of its own: it is as long as the person took. One the run only reached has none yet.
   const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'todo' && state !== 'skipped' && !paused;
@@ -261,12 +251,13 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
 export function pictureOf(flow: FlowInfo, run: FlowRun | null, now: number, onScreen?: string): Picture {
   const states = new Map((run?.steps ?? []).map((s) => [s.step, s]));
   const loops = run?.loops ?? allSteps(flow).flatMap((s) => (s.back ? [{ from: s.name, to: s.back.to, used: 0, max: s.back.max }] : []));
-  const card = (s: FlowStep): Card => stepCard(s, states.get(s.name), run, loops, now, onScreen);
+  const card = (s: FlowStep, asked = false): Card => stepCard(s, states.get(s.name), run, loops, now, onScreen, asked);
   const rows = flow.steps.map((s): Row => {
     if (s.kind !== 'group') return { card: card(s) };
     const st = states.get(s.name);
-    const time = st?.startedAt !== undefined && (st.endedAt || run?.state !== 'paused') ? clock((st.state === 'running' ? now : (st.endedAt ?? now)) - st.startedAt) : '';
-    return { group: s.name, title: `${s.name}, side by side`, time, mark: markOf(st?.state ?? 'todo'), cards: (s.steps ?? []).map(card) };
+    const signs = !!run && signCard(run) === s.name;
+    const time = signs ? (st?.state === 'waiting' ? STATE_WORDS.waiting : STATE_WORDS.stuck) : st?.startedAt !== undefined && (st.endedAt || run?.state !== 'paused') ? clock((st.state === 'running' ? now : (st.endedAt ?? now)) - st.startedAt) : '';
+    return { group: s.name, title: `${s.name}, side by side`, time, mark: markOf(st?.state ?? 'todo'), cards: (s.steps ?? []).map((m) => card(m, signs)), ...(signs ? { signs } : {}) };
   });
   const names = new Set(allSteps(flow).map((s) => s.name));
   return {
@@ -438,14 +429,14 @@ export function columnsOf(pic: Picture, width: number): Columns {
       continue;
     }
     const room = rows - GROUP_PAD * 2;
-    // What is to be signed is read there: it needs the width
-    const n = r.cards.some((c) => c.signs) ? 1 : across(r.cards.length, room);
+    const n = across(r.cards.length, room);
     out.across.set(r.group, n);
     for (const c of r.cards) set(c, Math.floor((room - GROUP_GAP * (n - 1)) / n));
   }
   return out;
 }
 
+/** `height`: of a card, and of what stands open in a group below its cards */
 export function place(pic: Picture, cols: Columns, height: (id: string) => number): Placed {
   const boxes = new Map<string, Box>();
   const downs: Placed['downs'] = [];
@@ -478,7 +469,7 @@ export function place(pic: Picture, cols: Columns, height: (id: string) => numbe
       });
       top += h + GROUP_GAP;
     }
-    const h = top - GROUP_GAP + GROUP_PAD - y;
+    const h = top - GROUP_GAP + GROUP_PAD - y + (r.signs ? height(r.group) : 0);
     boxes.set(r.group, { id: r.group, x: SIDE, y, w: cols.rows, h, group: true });
     y += h;
   });

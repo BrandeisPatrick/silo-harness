@@ -10,7 +10,7 @@ import { policy, settingsLayer } from '../config';
 import { reloadSettingsNow } from '../config/setup';
 import { count } from '../parts';
 import { isRecord, primeKeychain, trashItem } from '../platform';
-import { readRecords, recordsFile } from '../workspace';
+import { readRecords, recordsFile, recordsProblem } from '../workspace';
 import { pluginChanges } from './changes';
 import { Plugins } from './required';
 import { REMOVED_DIR } from './service';
@@ -21,12 +21,15 @@ const WATCH_MS = 2000;
 const RETRY_MS = 5 * 60_000;
 
 export function setupPlugins(app: AppHost): Plugins {
-  const svc = new Plugins({ trash: trashItem, keychain: () => app.config().keychain !== false });
+  const svc = new Plugins({ trash: trashItem, keychain: () => app.config().keychain !== false, cwd: () => app.config().workingDirectory });
   svc.close(); // sweeps what a crash left
   primeKeychain(Object.values(readRecords(svc.dir)).flatMap((r) => Object.values(r.options ?? {})));
   void svc.seed().catch((err: unknown) => console.warn('[plugins] what is installed could not be kept as it was installed:', err));
   const file = recordsFile(svc.dir);
   let known = JSON.stringify(readRecords(svc.dir));
+  /** The file as it was last looked at, with what of it cannot be read */
+  const look = () => JSON.stringify([readRecords(svc.dir), recordsProblem(svc.dir)]);
+  let seen = look();
 
   /** To the Trash with what the silo command removed: it has none of its own to put things in */
   const sweep = async () => {
@@ -35,9 +38,11 @@ export function setupPlugins(app: AppHost): Plugins {
   };
 
   const changed = () => {
-    const now = readRecords(svc.dir);
-    const was = JSON.parse(known) as typeof now;
+    const was = JSON.parse(known) as ReturnType<typeof readRecords>;
+    // (what cannot be read there was not removed: somebody may put it right)
+    const now = { ...(recordsProblem(svc.dir) ? was : {}), ...readRecords(svc.dir) };
     known = JSON.stringify(now);
+    seen = look();
     for (const line of pluginChanges(was, now)) app.service<AuditService>('audit')?.note(line);
     // (first: the list says what of theirs holds)
     reloadSettingsNow();
@@ -51,19 +56,24 @@ export function setupPlugins(app: AppHost): Plugins {
     })().catch((err: unknown) => console.warn('[plugins]', err));
   };
   const onFile = () => {
-    if (JSON.stringify(readRecords(svc.dir)) !== known) changed();
+    if (look() !== seen) changed();
   };
   fs.watchFile(file, { interval: WATCH_MS, persistent: false }, onFile);
   // Those an organisation requires: now, when its file changes, and again while one could not be had
   const bring = async () => {
     if (!svc.due()) return;
-    if (await svc.getRequired((message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }))) changed();
+    const say = (message: string) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message });
+    if (await svc.getRequired(say, { note: say })) changed();
     // What is missing, or no longer is: the window says it in Settings, and in the banner where no run starts
     app.push('settings:changed', settingsLayer.info(app.config()));
     app.push('config:changed', app.windowConfig());
   };
   const brought = () => void bring().catch((err: unknown) => console.warn('[plugins] what your organisation requires:', err));
-  const off = policy.onChange(brought);
+  const off = policy.onChange(() => {
+    // (what is allowed is another now: each row says so)
+    app.push('plugins:changed', svc.list());
+    brought();
+  });
   const again = setInterval(brought, RETRY_MS);
   again.unref();
   brought();
@@ -87,6 +97,7 @@ export function setupPlugins(app: AppHost): Plugins {
     group: 'What you can add',
     order: 6,
     opens: { settings: 'plugins' },
+    held: { feature: 'plugins', keys: ['policy.use.plugin'] },
     now() {
       const all = svc.list();
       const on = all.filter((p) => p.enabled).length;
@@ -94,11 +105,18 @@ export function setupPlugins(app: AppHost): Plugins {
     },
   });
   app.rpc.handle('plugins.list', () => svc.list());
+  app.rpc.handle('plugins.note', () => svc.note());
   app.rpc.handle('plugins.fetch', (source) => svc.fetch(String(source ?? '')));
   app.rpc.handle('plugins.pick', (token, name) => svc.pick(String(token), String(name)));
   app.rpc.handle('plugins.install', (token, values, answers) => after(svc.install(String(token), isRecord(values) ? values : {}, { agree: namesIn(answers?.agree), take: namesIn(answers?.take), over: Array.isArray(answers?.over) ? answers.over.map(String) : [] })));
   app.rpc.handle('plugins.agree', (name, key, yes, shown) => after(svc.agree(String(name), String(key), yes === true, shown === undefined ? undefined : String(shown))));
   app.rpc.handle('plugins.rollback', (name) => after(svc.rollback(String(name))));
+  app.rpc.handle('plugins.difference', async (name, file) => {
+    const both = await svc.difference(String(name), String(file));
+    app.push('plugins:changed', svc.list());
+    return both;
+  });
+  app.rpc.handle('plugins.useOwn', (name, file) => after(svc.useOwn(String(name), String(file))));
   app.rpc.handle('plugins.cancel', (token) => svc.cancel(String(token)));
   app.rpc.handle('plugins.check', (name) => svc.check(String(name)));
   app.rpc.handle('plugins.setEnabled', (name, on) => after(svc.setEnabled(String(name), on === true)));

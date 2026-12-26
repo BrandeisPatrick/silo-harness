@@ -157,3 +157,12 @@ export function isTextField(el: Element | null): boolean {
   if (el instanceof HTMLInputElement) return !['checkbox', 'radio', 'button', 'submit', 'range', 'color'].includes(el.type);
   return (el as HTMLElement).isContentEditable === true;
 }
+
+/** A press beside the dialog closes it: one that begins there, not the end of a selection that was dragged past its edge */
+export function closeOutside(dialog: HTMLDialogElement): void {
+  let outside = false;
+  dialog.addEventListener('pointerdown', (e) => (outside = e.target === dialog));
+  dialog.addEventListener('click', (e) => {
+    if (outside && e.target === dialog) dialog.close();
+  });
+}

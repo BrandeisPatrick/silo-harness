@@ -129,6 +129,9 @@ function cut(lines: string[], from: number, bad: (line: number, text: string) =>
 
 const textOf = (body: Part['body']): string => body.map((l) => l.text).join('\n').trim();
 
+/** "(a number, such as 1042)" shows what an answer looks like; it is none */
+const EXAMPLE = /\b(?:such as|for example|for instance|e\.\s?g\b|example:)|^(?:like|eg)\s/i;
+
 /** The front matter: name, description, limits, asks, copy, model */
 function readTop(data: Record<string, FmValue>, lineOf: (key: string, under?: string) => number, bad: (line: number, text: string, warning?: boolean) => void, file: string): Pick<FlowInfo, 'name' | 'description' | 'limits' | 'copy' | 'asks' | 'model'> {
   const own = (file.split('/').pop() ?? '').replace(/\.md$/i, '');
@@ -157,7 +160,8 @@ function readTop(data: Record<string, FmValue>, lineOf: (key: string, under?: st
       if (!/^[\w-]+$/.test(key)) bad(line, `asks: "${key}" does not do as a name. Use letters, digits and dashes: the text says {${key.replace(/[^\w-]+/g, '-')}} where the answer goes.`);
       else if (KNOWN_WORDS.includes(key)) bad(line, `asks: {${key}} is filled in by the app. Take another name.`);
       else if (!m?.[1]) bad(line, `asks: "${key}" has no question.`);
-      asks.push({ name: key, question: m?.[1] || key, ...(m?.[2] ? { default: m[2].trim() } : {}) });
+      const inside = m?.[2]?.trim();
+      asks.push({ name: key, question: m?.[1] || key, ...(inside ? { [EXAMPLE.test(inside) ? 'example' : 'default']: inside } : {}) });
     }
   return { name, description: str('description'), limits, copy, asks, ...(model ? { model } : {}) };
 }
@@ -365,6 +369,8 @@ export interface FlowSource {
   source: FlowInfo['source'];
   /** The agents there are, by name; without it, the names are not checked */
   agents?: readonly string[];
+  /** What is wrong with "<provider>:<model>", or null; without it, models are not checked */
+  model?(spec: string): { text: string; warning?: true } | null;
 }
 
 /** Reads one flow file. Problems come by line; one that is not a warning keeps the flow from starting. */
@@ -388,6 +394,14 @@ export function parseFlow(raw: string, from: FlowSource): FlowInfo {
     for (const p of parts.flatMap((x) => [x, ...x.kids])) {
       const name = p.set.agent?.text;
       if (name && !from.agents.some((a) => same(a, name))) bad(p.set.agent!.line, `agent: there is no agent "${name}".${didYouMean(name, from.agents)} Make one (.silo-harness/agents/${name}.md), or take the line out: then a plain agent does it.`);
+    }
+  }
+  if (from.model) {
+    const named = [...(top.model ? [{ text: top.model, line: lineOf('model') }] : []), ...parts.flatMap((x) => [x, ...x.kids]).flatMap((p) => p.set.model ?? [])];
+    for (const { text, line } of named) {
+      // (one that names no provider was said above)
+      const wrong = /^[^\s:]+:\S+$/.test(text) && from.model(text);
+      if (wrong) bad(line, `model: ${wrong.text}`, wrong.warning);
     }
   }
   return { ...top, file: from.file, source: from.source, background: textOf(background), steps, problems: problems.sort((a, b) => a.line - b.line) };

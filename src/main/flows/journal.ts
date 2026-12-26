@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowInfo, FlowLimits } from '../../shared/flows';
+import type { FlowInfo, FlowLimits, FlowOthers } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
 import type { Base, Shown } from './signature';
@@ -60,14 +60,15 @@ export type Fact =
   | { t: 'go'; from: string; back?: GoBack }
   /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck. `since`: what changed after they were shown it before */
   | ({ t: 'ask'; step: string; why: AskWhy; since?: string } & Shown)
-  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' }
+  /** `others`: the files that were others' by then, when they are not those that were shown */
+  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone'; others?: FlowOthers[] }
   /** Something a step was not allowed to do, and something it did outside this computer or may have (every `run:` command): for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
   | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)
   /** A hook of the user's did not let a result pass, and its step had to put that right first */
   | ({ t: 'held'; session: string; why: string } & UnitId)
-  /** Nothing runs any more until the user says so */
-  | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
+  /** Nothing runs any more until the user says so. `hand`: it was they who paused it */
+  | { t: 'pause'; reason: string; reached?: keyof FlowLimits; hand?: true; by?: string }
   | { t: 'resume'; limits?: FlowLimits; by?: string }
   /** From here on its steps work in another permission mode: the user said so */
   | { t: 'mode'; mode: PermissionMode }

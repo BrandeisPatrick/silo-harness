@@ -10,7 +10,7 @@ import type { ManagedFeature, SettingOwner, SettingsInfo } from '../../shared/se
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { McpPanel } from '../mcp/index.js';
 import type { RulesPanel } from './rules.js';
-import { h } from '../dom.js';
+import { closeOutside, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
@@ -691,9 +691,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       searchInput.focus();
     }
   });
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close();
-  });
+  closeOutside(dialog);
   dialog.addEventListener('close', () => {
     // The event comes a moment after close(); when the page was opened again in between (closed, then a link in the
     // chat opened it), it is old news: running it would stop the page that is on screen now

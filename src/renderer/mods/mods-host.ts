@@ -978,13 +978,6 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
   }
 
   railToggle?.addEventListener('click', () => toggleRail());
-  document.addEventListener('keydown', (e) => {
-    if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e') return;
-    // Not while a page has the main column (its top bar has no toggle then) or a dialog is open
-    if (shellEl?.classList.contains('page-open') || document.querySelector('dialog[open]')) return;
-    e.preventDefault();
-    toggleRail();
-  });
 
   railEdge?.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !rail) return;

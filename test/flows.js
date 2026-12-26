@@ -72,7 +72,7 @@ Send it.
     const shape = (step) => Object.keys(t.requestsOf(step)[0].payload.tools.find((x) => x.function.name === 'finish_step').function.parameters.properties);
     check('a check is asked for approved and problems, the others are not', shape('Check').includes('approved') && shape('Check').includes('problems') && !shape('Write').includes('approved'), [shape('Check'), shape('Write')]);
     const meta = t.app.store.get(sessionOf(id, 'Write'));
-    check('its sessions are of a flow, beside the session it was started from', meta.origin === 'flow' && meta.flow.run === id && meta.parentId === front && meta.title === 'report: Write', [meta.origin, meta.flow, meta.title]);
+    check('its sessions are of a flow, beside the session it was started from', meta.origin === 'flow' && meta.flow.run === id && meta.parentId === front && meta.title === 'report · week 51: Write', [meta.origin, meta.flow, meta.title]);
     check('and nothing was said in that session', !t.app.store.get(front).messages.length && t.requestsOf('Send').length === 0);
     const ended = (step) => at.steps.find((x) => x.step === step).endedAt;
     check('what is side by side ran at once', s('Sales').startedAt <= ended('Support') && s('Support').startedAt <= ended('Sales'));

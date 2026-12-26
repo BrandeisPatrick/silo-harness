@@ -4,18 +4,19 @@
 
 import type { Brought, PartTarget } from '../../shared/part-files';
 import { dirname, h } from '../dom.js';
-import { shortDir } from '../home.js';
 import type { Whose } from '../widgets/index.js';
 import type { Ctx } from './ctx.js';
-import { formField, formPanel } from './form.js';
+import { formPanel, kept, projectField, whoseField } from './form.js';
 import type { PartForm, PartsPage } from './parts-page.js';
-import { button, type MenuItem, note, segmented } from './ui.js';
+import { button, type MenuItem, note } from './ui.js';
 
 /** What the editor has to know of one in the list */
 export interface TextPart {
   name: string;
   file: string;
   whose: Whose;
+  /** The plugin it comes with */
+  plugin?: string;
   /** In a space: yours in every space, which this one only reads */
   shared?: boolean;
 }
@@ -27,10 +28,10 @@ export interface TextPartsOptions {
   starter: string;
   /** Under the text: how such a file is written */
   hint: string;
-  /** `session`: the one that was on screen when the form was opened. Its project is where a project's file is. */
-  read(name: string, session: string): Promise<string>;
+  /** `folder`: the project on screen when the form was opened, which is where a project's file is */
+  read(name: string, folder: string): Promise<string>;
   /** Gives the name it has now */
-  write(raw: string, to: PartTarget, session: string): Promise<string>;
+  write(raw: string, to: PartTarget, folder: string): Promise<string>;
   bring(): Promise<Brought | null>;
   /** Reads the list and draws it again */
   reload(): Promise<void>;
@@ -40,33 +41,52 @@ export interface TextPartsOptions {
   starts(name: string): string;
 }
 
+/** What the editor of one is made of */
+interface Opened {
+  how: 'new' | 'edit' | 'read';
+  part?: TextPart;
+  /** The text it starts from: of the file, of the one it is a copy of, or of what was imported */
+  raw: string;
+  /** A copy of the one with this name */
+  like?: string;
+  brought?: Brought;
+  folder: string;
+}
+
+/** One that was typed in, as it is kept over a reload */
+interface Unsaved extends Opened {
+  typed: { text: string; scope: 'user' | 'project' };
+}
+
 export interface TextParts {
   /** A click on a row */
   toggle(p: TextPart): void;
   /** New ⌄: a new one, and Import… */
   items(): MenuItem[];
+  /** Once the list is there: one that was typed in before a reload or a quit comes back */
+  restore(): Promise<void>;
 }
 
 /** The text with another name in its header */
 const renamed = (raw: string, name: string): string => (/^name:.*$/m.test(raw) ? raw.replace(/^name:.*$/m, `name: ${name}`) : raw);
 /** One of the app keeps its name, since yours goes before it; a plugin's loses the plugin's; another gets a new one */
-const copyName = (p: TextPart): string => (p.whose === 'builtin' ? p.name : p.whose === 'plugin' ? p.name.split(':').pop()! : `${p.name}-copy`);
+const copyName = (p: TextPart): string => (p.whose === 'builtin' ? p.name : p.whose === 'plugin' ? p.name.split(':').pop()! : `${p.name.split(':').pop()}-copy`);
 const listed = (files: string[]): string => (files.length > 6 ? `${files.slice(0, 5).join(', ')} and ${files.length - 5} more` : files.join(', '));
 
 export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextParts {
   /** The name of the one that was saved last */
   let saved = '';
+  const unsaved = kept<Unsaved>(o.what);
+  const here = (): string => ctx.config().workingDirectory;
 
-  function build(how: 'new' | 'edit' | 'read', raw: string, p?: TextPart, more: { like?: string; files?: string[] } = {}): PartForm {
-    const session = ctx.currentSessionId();
-    const folder = ctx.config().workingDirectory;
-    const its = how !== 'new' ? p! : null;
+  function build(from: Opened, typed?: Unsaved['typed']): PartForm {
+    const { how, raw, like, brought, folder } = from;
+    const its = how !== 'new' ? from.part! : null;
     const text = h('textarea', { class: 'sp-input sp-file-text', id: `${o.what}-form-text`, spellcheck: 'false', 'aria-label': its ? `The file of ${its.name}` : `The new ${o.what}`, 'aria-describedby': `${o.what}-form-hint` });
-    text.value = raw;
+    text.value = typed?.text ?? raw;
     text.readOnly = how === 'read';
-    let scope = its ? (its.whose === 'project' ? 'project' : 'user') : ctx.scope();
-    const whose = segmented([{ value: 'user' as const, label: 'You' }, { value: 'project' as const, label: 'This project' }], scope, (v) => (scope = v));
-    const target = (): PartTarget => (how === 'edit' ? { edit: its!.name, was: raw } : { scope, ...(more.like ? { like: more.like } : {}), ...(more.files ? { brought: true } : {}) });
+    let scope: 'user' | 'project' = its ? (its.whose === 'project' ? 'project' : 'user') : (typed?.scope ?? ctx.scope());
+    const target = (): PartTarget => (how === 'edit' ? { edit: its!.name, was: raw } : { scope, ...(like ? { like } : {}), ...(brought?.id ? { brought: brought.id } : {}) });
     const box = formPanel(
       {
         label: its ? its.name : `New ${o.what}`,
@@ -81,34 +101,39 @@ export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextP
             ]
           : [],
         async onSave() {
-          saved = await o.write(text.value, target(), session);
+          saved = await o.write(text.value, target(), folder);
           await o.reload();
           page.saved(saved);
-          if (scope === 'project' && folder !== ctx.config().workingDirectory) page.say(`${saved} is saved in ${shortDir(folder)}, which is not the project on screen.`);
         },
         onCancel: () => page.close(),
+        confirm: ctx.confirm,
+        ...(how === 'read' ? {} : { draft: { keep: () => unsaved.set({ ...from, typed: { text: text.value, scope } }), drop: unsaved.drop, typed: Boolean(typed) } }),
       },
       ...(its ? [] : [h('div', { class: 'sp-form-title' }, `New ${o.what}`)]),
-      ...(how === 'read' ? [note(its!.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${its!.whose === 'plugin' ? `the plugin ${its!.name.split(':')[0]}` : 'the app'}. Copy it to change it.`)] : []),
+      ...(how === 'read' ? [note(its!.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${its!.whose === 'plugin' ? `the plugin ${its!.plugin ?? its!.name.split(':')[0]}` : 'the app'}. Copy it to change it.`)] : []),
       ...(its ? (o.facts?.(its.name) ?? []) : []),
       text,
       h('p', { class: 'sp-note', id: `${o.what}-form-hint` }, o.hint),
-      ...(more.files?.length ? [note(`Comes along: ${listed(more.files)}.`)] : []),
-      ...(its ? [] : [formField('For', whose)]),
+      ...(brought?.files.length ? [note(`Comes along: ${listed(brought.files)}.`)] : []),
+      ...(!its ? [whoseField(scope, folder, (v) => (scope = v))] : how === 'edit' && scope === 'project' ? [projectField(folder)] : []),
     ) as PartForm;
     box.first = text;
+    box.folder = folder;
     box.project = () => (scope === 'project' ? folder : undefined);
     return box;
   }
 
-  const start = (raw: string, p?: TextPart, more?: { like?: string; files?: string[] }) => page.open('', () => build('new', raw, p, more));
-  const copy = (p: TextPart, raw: string) => void start(renamed(raw, copyName(p)), p, { like: p.name });
+  const start = (raw: string, more?: { like?: string; brought?: Brought }) => page.open('', () => build({ how: 'new', raw, ...more, folder: here() }));
+  const copy = (p: TextPart, raw: string) => void start(renamed(raw, copyName(p)), { like: p.name });
 
   /** What was typed is saved first: what starts is what is in the file */
   async function tryIt(box: PartForm): Promise<void> {
     let name = page.form()?.key ?? '';
     if (box.typed()) {
+      const project = box.project?.() ?? here();
       if (!(await box.store())) return;
+      // (the chat bar is that of another project by now: the page says where it is saved)
+      if (project !== here()) return;
       name = saved;
     }
     ctx.askAgent(o.starts(name));
@@ -127,14 +152,24 @@ export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextP
     if (page.form()?.el.typed()) return void start('');
     try {
       const got = await o.bring();
-      if (got) await start(got.raw, undefined, { files: got.files });
+      if (got) await start(got.raw, { brought: got });
     } catch (err) {
       page.say(ctx.cleanError(err), true);
     }
   }
 
   return {
-    toggle: (p) => page.toggle(p.name, async () => build((p.whose === 'user' && !p.shared) || p.whose === 'project' ? 'edit' : 'read', await o.read(p.name, ctx.currentSessionId()), p)),
+    toggle: (p) =>
+      page.toggle(p.name, async () => {
+        const folder = here();
+        return build({ how: (p.whose === 'user' && !p.shared) || p.whose === 'project' ? 'edit' : 'read', raw: await o.read(p.name, folder), part: p, folder });
+      }),
+    async restore() {
+      const left = page.form() ? null : unsaved.get();
+      if (!left || (left.typed.scope === 'project' && left.folder !== here())) return;
+      const { typed, ...from } = left;
+      await page.open(from.how === 'edit' ? from.part!.name : '', () => build(from, typed), true);
+    },
     items: () => [
       { label: `New ${o.what}…`, icon: 'file-plus', run: () => void start(o.starter) },
       { label: 'Import…', icon: 'download', run: () => void bring() },

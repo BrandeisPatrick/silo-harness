@@ -504,19 +504,21 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     { passive: false },
   );
 
+  /** What a tab can hold besides a page */
+  const paneTools = (): NewTabTool[] => [
+    // With the Terminal tab open on a terminal, the row starts another one (the Terminal pane has no row of its own
+    // to do it from while there is only one)
+    isOpen('terminal') && terminals.length
+      ? { tab: 'terminal:new', title: 'New terminal', iconHtml: icon('terminal'), kbd: '⌘ T' }
+      : { tab: 'terminal', title: 'Terminal', iconHtml: icon('terminal'), kbd: '⌘ ⇧ T' },
+    { tab: 'diff', title: 'Diff', iconHtml: icon('file-diff'), kbd: '⌘ ⇧ D', count: changeCount },
+    { tab: 'flow', title: 'Flow', iconHtml: icon('flow'), kbd: '⌘ ⇧ F' },
+    ...(paneMods?.tabs() ?? []).map((t) => ({ tab: `mod:${t.key}`, title: t.title, iconHtml: t.el.querySelector('.tab-icon')?.innerHTML ?? '' })),
+  ];
   /** The New tab page: a row per tool; a click opens that tool's tab, and the blank tab it was in closes if another page is open. */
   const newTabPage = createNewTabPage({
     root: byId('new-tab-page'),
-    tools: (): NewTabTool[] => [
-      // With the Terminal tab open on a terminal, the row starts another one (the Terminal pane has no row of its own
-      // to do it from while there is only one)
-      isOpen('terminal') && terminals.length
-        ? { tab: 'terminal:new', title: 'New terminal', iconHtml: icon('terminal'), kbd: '⌘ T' }
-        : { tab: 'terminal', title: 'Terminal', iconHtml: icon('terminal'), kbd: '⌘ ⇧ T' },
-      { tab: 'diff', title: 'Diff', iconHtml: icon('file-diff'), kbd: '⌘ ⇧ D', count: changeCount },
-      { tab: 'flow', title: 'Flow', iconHtml: icon('flow'), kbd: '⌘ ⇧ F' },
-      ...(paneMods?.tabs() ?? []).map((t) => ({ tab: `mod:${t.key}`, title: t.title, iconHtml: t.el.querySelector('.tab-icon')?.innerHTML ?? '' })),
-    ],
+    tools: paneTools,
     open: (tab) => {
       const blank = browserTabs.activeId();
       if (tab === 'terminal:new') openNewTerminal();
@@ -587,6 +589,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
       openTool('flow');
       applyPane();
     },
+    confirm,
     cleanError,
   });
 
@@ -787,6 +790,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     setModTabs: (tabs: ModPaneTabs) => {
       paneMods = tabs;
     },
+    /** The tools a tab can hold, the panes of mods among them, as the New tab page lists them */
+    tools: paneTools,
     paneTabsChanged,
     paneLayoutChanged,
     syncBrowserView,
@@ -798,11 +803,17 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     restore,
     browserDebug,
     browserFocused,
-    /** ⌘⇧N, ⌘W, ⌘L, ⌘F, ⌘+ ⌘− ⌘0 and ⌥⌘I while the pane's chrome has the focus (keys inside the page itself reach the main process) */
-    newBrowserTab: newPageTab,
-    closeBrowserTab: () => void browserTabs.closeActive(),
-    focusUrl: () => browserTabs.focusUrl(),
-    openFind: () => browserFind.openBar(),
+    /** ⌘⇧N, ⌘W, ⌘L and ⌘F, then ⌘+ ⌘− ⌘0 and ⌥⌘I, while the pane's chrome has the focus (keys inside the page itself reach the main process). False: not a key of the browser's now */
+    browserKey: (key: string, shift: boolean): boolean => {
+      if (!browserFocused()) return false;
+      if (key === 'n' && shift) newPageTab();
+      else if (shift) return false;
+      else if (key === 'w') void browserTabs.closeActive();
+      else if (key === 'l') browserTabs.focusUrl();
+      else if (key === 'f') browserFind.openBar();
+      else return false;
+      return true;
+    },
     zoomBrowser: (change: 'in' | 'out' | 'reset') => void browserTabs.zoom(change),
     browserDevTools: () => void browserTabs.devTools(),
     /** The one-time note about the browser's profile, when it is due */

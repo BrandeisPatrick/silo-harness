@@ -13,13 +13,25 @@ const ENTRIES: Record<UseKind, [what: string, entry: string]> = {
   provider: ['Model services, by host.', HOSTS],
   model: ['Models, by id.', 'A model id, with * for any part of it: claude-*'],
   mcp: ['MCP servers, by address or command.', 'An address (https://mcp.example.com/*) or a command with its arguments (npx -y @example/server *). A variable that decides what it runs is refused unless it stands before the command: NODE_OPTIONS=* /opt/acme/server *.'],
-  plugin: ['Plugins, by repository.', 'A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*).'],
+  plugin: ['Plugins, by repository or by who signed them.', 'A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*).'],
   hook: ["Hooks of anybody else, by address or command. The organisation's own always run.", 'An address (https://hooks.example.com/*) or a command with its arguments (/opt/acme/check *). A command that uses the shell (; | $ …) is matched by its whole text. A variable that decides what it runs is refused unless it stands before the command.'],
   web: ['Websites, by host: the Browser pane, web pages the agent reads, and commands in the sandbox.', HOSTS],
 };
 
+const SIGNER = 'A name under plugins.keys of these files, not what a marketplace calls its own.';
+const SIGNED = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['signedBy'],
+  properties: { signedBy: { type: 'string', minLength: 1, description: SIGNER } },
+  description: 'A plugin signed with one of the keys of that name, wherever it is from. It is looked at once the plugin is fetched.',
+};
+
 function policySchema(): Record<string, unknown> {
-  const list = (description: string, entry: string) => ({ type: 'array', items: { type: 'string', minLength: 1, description: entry }, description });
+  const list = (kind: string, description: string, entry: string) => {
+    const text = { type: 'string', minLength: 1, description: entry };
+    return { type: 'array', items: kind === 'plugin' ? { anyOf: [text, SIGNED] } : text, description };
+  };
   const flag = (description: string) => ({ type: 'boolean', description });
   const block = (description: string, properties: Record<string, unknown>) => ({ type: 'object', additionalProperties: false, description, properties });
   return block('What is not allowed on this copy, whatever anybody sets. An entry here that cannot be read counts as a lock that is on.', {
@@ -31,7 +43,7 @@ function policySchema(): Record<string, unknown> {
     features: block('false turns a part of the app off.', Object.fromEntries(Object.entries(FEATURES).map(([f, name]) => [f, flag(`false: no ${name.replace(/^the /, '')}`)]))),
     use: block(
       'What may be used. No list: everything. An allow list closes the rest, and deny wins over it.',
-      Object.fromEntries(Object.entries(ENTRIES).map(([kind, [what, entry]]) => [kind, block(what, { allow: list('Only these.', entry), deny: list('Never these.', entry) })])),
+      Object.fromEntries(Object.entries(ENTRIES).map(([kind, [what, entry]]) => [kind, block(what, { allow: list(kind, 'Only these.', entry), deny: list(kind, 'Never these.', entry) })])),
     ),
   });
 }
@@ -41,7 +53,7 @@ function pluginsSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    description: 'The plugins everybody has.',
+    description: 'The plugins everybody has, and the keys plugins are known by.',
     properties: {
       required: {
         type: 'array',
@@ -54,9 +66,15 @@ function pluginsSchema(): Record<string, unknown> {
             source: text('A repository (acme/tools, https://git.acme.com/tools/silo, git@git.acme.com:tools/silo.git), a link to a folder in one, or a folder of this computer.'),
             ref: text("Its branch, tag or commit. Without it, the repository's own default."),
             name: text('Which plugin, when the repository holds several (a marketplace).'),
+            signedBy: text(`Who must have signed it. ${SIGNER}`),
             agreed: { type: 'array', items: text('A setting, as silo plugin agree names it: permissions.allow, providers.acme'), description: "What it changes of a person's settings that would otherwise wait for their yes, also after an update. Anything else asks them as usual." },
           },
         },
+      },
+      keys: {
+        type: 'object',
+        description: 'Whose key is whose: under a name of yours the public key that silo plugin sign prints, or a list while a new one takes the place of an old one. The names are what signedBy takes.',
+        additionalProperties: { anyOf: [text('A public key.'), { type: 'array', items: text('A public key.') }] },
       },
       failClosed: { type: 'boolean', description: 'true: no run starts while one of them is not in use. By itself, the app says what is missing and goes on.' },
     },

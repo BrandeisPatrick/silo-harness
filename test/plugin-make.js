@@ -38,7 +38,7 @@ check('1: what JSON.parse takes, it takes', ['{"a":[],"b":{},"c":-1.5e3,"d":"\\u
 
 // ---------- 2. A new one ----------
 let s = silo('new', 'acme-setup');
-check('2: silo plugin new writes a folder, and says what to do next', s.code === 0 && /silo plugin check acme-setup/.test(s.out) && ['.claude-plugin/plugin.json', 'settings.json', 'INSTRUCTIONS.md', 'README.md'].every((f) => fs.existsSync(path.join(tmp, 'acme-setup', f))), s);
+check('2: silo plugin new writes a folder, and says what to do next', s.code === 0 && /silo plugin check acme-setup/.test(s.out) && ['skills/', 'flows/', 'cases/'].every((f) => fs.readFileSync(path.join(tmp, 'acme-setup/README.md'), 'utf8').includes(`\`${f}\``)) && ['.claude-plugin/plugin.json', 'settings.json', 'INSTRUCTIONS.md', 'README.md'].every((f) => fs.existsSync(path.join(tmp, 'acme-setup', f))), s);
 s = silo('check', './acme-setup');
 check('2: … with nothing wrong in it', s.code === 0 && s.out === 'acme-setup 0.1.0 would install: 1 skill, 1 setting, instructions.\n', s);
 s = silo('install', './acme-setup', '--yes');
@@ -90,6 +90,22 @@ s = silo('check', 'kit');
 check('3: … a manifest that is none: it would not install', s.code === 1 && /^\.claude-plugin\/plugin\.json:3: not valid JSON/m.test(s.out) && /It would not install\.$/m.test(s.out), s.out);
 fs.mkdirSync(path.join(tmp, 'empty'));
 check('3: a folder that is no plugin, and one that is not there', silo('check', 'empty').code === 1 && /There is no plugin/.test(silo('check', 'empty').out) && silo('check', 'none').code === 1 && silo('check').code === 2);
+// Its models: one that its provider does not list, and dollars that nobody can count
+const dear = tree(path.join(tmp, 'dear'), {
+  '.claude-plugin/plugin.json': { name: 'dear', version: '1.0.0' },
+  'settings.json': '{\n  "providers": {\n    "acme": { "type": "openai-compatible", "baseURL": "https://models.acme.example/v1", "model": "acme-large", "models": ["acme-large", "acme-small"] },\n    "house": { "type": "ollama", "model": "qwen3" }\n  },\n  "models": { "title": "acme:acme-smal" },\n  "limits": { "usd": 2 }\n}\n',
+  'flows/claim.md': '---\nname: claim\ndescription: d\nlimits: $2, 15 min\n---\n## Look\n- model: acme:acme-smal\nLook.\n\n## Say\n- model: acme:own-tune\nSay.\n',
+  'flows/house.md': '---\nname: house\ndescription: d\nlimits: $2\nmodel: house:qwen3:latest\n---\n## Look\nLook.\n',
+});
+s = silo('check', 'dear', '--json');
+let looked = s.json().findings;
+const has = (file, n, re, wrong) => looked.some((f) => f.file === file && f.line === n && re.test(f.text) && f.wrong === wrong);
+check('3: a model its provider does not list, in a flow and in the settings', s.code === 1 && has('flows/claim.md', 7, /^model: "acme-smal" is not among the "models" of the provider "acme"\. Did you mean "acme-small"\?$/, true) && has('settings.json', 6, /^models\.title: "acme-smal"/, true) && has('flows/claim.md', 11, /"own-tune" is not among/, false) && !looked.some((f) => f.file === 'flows/house.md'), looked);
+check('3: … a limit in dollars for a model without a price, and what holds instead', has('settings.json', 7, /^limits\.usd: the prices of acme-large and .* are not known, and a plugin cannot set one\..* Set limits\.tokens too/, false) && has('flows/claim.md', 4, /^limits: the prices of .* Set a limit in tokens too/, false), looked);
+write(path.join(dear, 'settings.json'), fs.readFileSync(path.join(dear, 'settings.json'), 'utf8').replace('"usd": 2', '"usd": 2, "tokens": 500000'));
+write(path.join(dear, 'flows/claim.md'), fs.readFileSync(path.join(dear, 'flows/claim.md'), 'utf8').replace('15 min', '500k tokens'));
+looked = silo('check', 'dear', '--json').json().findings;
+check('3: … and nothing where a limit in tokens stands beside it', !looked.some((f) => /price/.test(f.text)), looked);
 check('3: nothing is installed or left by a check', same(silo('list', '--json').json().plugins.map((p) => p.name), ['acme-setup', 'base', 'customer']) && !fs.readdirSync(path.join(config, 'plugins')).some((n) => n.startsWith('.fetch-')));
 
 // What its files name that is not there
@@ -173,13 +189,13 @@ check('5: it does not go in without the token it needs', s.code !== 0 && /Acme t
 process.env.ACME_TOKEN_OF_TEST = 'tok-acme-1a2b3c';
 s = silo('install', 'docs/ex/acme-setup', '--yes', '--agree', 'providers.acme', '--agree', 'prompt.replace.finish', '--set-env', 'token=ACME_TOKEN_OF_TEST');
 const acme = silo('list', '--json').json().plugins.find((p) => p.name === 'acme-setup');
-check('5: with it, it does, from its folder, and says what it holds and what waits', s.code === 0 && !s.out.includes('tok-acme') && /1 hook, 1 MCP server, 1 skill, 1 agent, 1 flow, 7 settings, instructions/.test(silo('list').out) && /Not used until you say yes: models\.title, permissions\.allow/.test(silo('list').out), silo('list').out);
+check('5: with it, it does, from its folder, and says what it holds and what waits', s.code === 0 && !s.out.includes('tok-acme') && /1 hook, 1 MCP server, 1 skill, 1 agent, 1 flow, 8 settings, instructions/.test(silo('list').out) && /Not used until you say yes: models\.title, permissions\.allow/.test(silo('list').out), silo('list').out);
 check('5: … with no problem of its own', same(acme.problems, []) && same(acme.notes, []), [acme.problems, acme.notes]);
 const { SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
 const { defaultConfig } = require(path.join(projectDir, 'dist/main/config/config.js'));
 process.env.SILO_HARNESS_CONFIG_DIR = config;
 const cfg = new SettingsLayer().load({ ...defaultConfig(), workingDirectory: tmp });
-check('5: its provider is there with the token, and its words, rules and limit hold', cfg.providers.acme.baseURL === 'https://models.acme.example/v1' && cfg.providers.acme.apiKey === 'tok-acme-1a2b3c' && cfg.prompt.plugins[0].replace.finish.startsWith('End with three') && cfg.limits.usd === 5 && cfg.permissions.plugins.find((p) => p.name === 'acme-setup').deny.length === 2 && cfg.models?.title === undefined, [cfg.providers, cfg.prompt, cfg.limits]);
+check('5: its provider is there with the token, and its words, rules and limit hold', cfg.providers.acme.baseURL === 'https://models.acme.example/v1' && cfg.providers.acme.apiKey === 'tok-acme-1a2b3c' && cfg.prompt.plugins[0].replace.finish.startsWith('End with three') && cfg.limits.usd === 5 && cfg.limits.tokens === 3_000_000 && cfg.permissions.plugins.find((p) => p.name === 'acme-setup').deny.length === 2 && cfg.models?.title === undefined, [cfg.providers, cfg.prompt, cfg.limits]);
 const guard = (command) => spawnSync(process.execPath, [path.join(example, 'hooks/no-live-database.js')], { input: JSON.stringify({ tool_input: { command } }), encoding: 'utf8' });
 check('5: its hook refuses the live database, and nothing else', guard('psql billing-live -c "select 1"').status === 2 && /billing-test/.test(guard('psql billing-live').stderr) && guard('psql billing-test').status === 0);
 const page = fs.readFileSync(path.join(projectDir, 'docs/plugins.md'), 'utf8');

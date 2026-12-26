@@ -3,10 +3,9 @@
 
 import type { FlowInfo } from '../../shared/flows';
 import type { Ctx, Section } from './ctx.js';
-import { firstSentence } from './model.js';
 import { offList, opener, partsPage, type Part } from './parts-page.js';
 import { textParts } from './text-parts.js';
-import { note, row } from './ui.js';
+import { listDesc, note, row } from './ui.js';
 
 const STARTER = `---
 name: setup-guide
@@ -40,19 +39,20 @@ export function flowsSection(ctx: Ctx): Section {
     what: 'flow',
     starter: STARTER,
     hint: 'Each ## is a step with an agent of its own. The lines under it that start with a dash say what it gets, what it may do and when it goes back.',
-    read: (name, session) => ctx.call('flows.text', session, name),
-    write: (raw, to, session) => ctx.call('flows.save', session, raw, to),
+    read: (name, folder) => ctx.call('flows.text', name, folder),
+    write: (raw, to, folder) => ctx.call('flows.save', raw, to, folder),
     bring: () => ctx.call('flows.import'),
     reload,
     starts: (name) => `/flow ${name} `,
   });
 
   function flowPart(f: FlowInfo): Part {
-    const r = row({ id: `flow-${f.source}-${f.name.replace(/[^\p{L}\p{N}-]+/gu, '_')}`, title: f.name, desc: firstSentence(f.description), keywords: `flow ${f.description} ${f.steps.map((s) => s.name).join(' ')}` });
-    r.el.title = f.file;
+    const r = row({ id: `flow-${f.source}-${f.name.replace(/[^\p{L}\p{N}-]+/gu, '_')}`, title: f.name, keywords: `flow ${f.description} ${f.steps.map((s) => s.name).join(' ')}` });
+    listDesc(r, [f.instead && `${f.instead[0].toUpperCase()}${f.instead.slice(1)}.`, f.description].filter(Boolean).join(' '));
+    r.el.querySelector<HTMLElement>('.sp-row-name')!.title = f.file;
     if (f.problems.length) r.problem(mistakes(f));
-    off.add(f.name, r);
-    return { key: f.name, whose: f.source, row: r, opener: opener(r, () => text.toggle({ name: f.name, file: f.file, whose: f.source })) };
+    off.add(f.name, r, f.name.split(':').pop());
+    return { key: f.name, whose: f.source, row: r, opener: opener(r, () => text.toggle({ name: f.name, file: f.file, whose: f.source, plugin: f.plugin })) };
   }
 
   async function reload(): Promise<void> {
@@ -68,6 +68,7 @@ export function flowsSection(ctx: Ctx): Section {
     async load() {
       try {
         await reload();
+        await text.restore();
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
         page.list.replaceChildren(note(`Couldn't list the flows: ${ctx.cleanError(err)}`, 'error'));

@@ -14,6 +14,12 @@
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
 - **The record of a flow.** Export in the Flow tab, or `silo flow record`, writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
 - **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake. They run in a copy, where tools and commands that would change the project or reach somebody are switched off, and the result says which ([details](docs/cases.md)).
+- **Runs you can tell apart.** A run is called by its flow and what you started it with, "claim · 1042", in the sidebar, its search, the Flow tab, notifications, on your phone, in the record and the audit log ([details](docs/flows.md#in-the-sidebar)).
+- **You sign for what this run changed.** What another run or session wrote in the same folder meanwhile stands apart by name and no longer holds up the signature; what nobody can be named for is signed for ([details](docs/flows.md#signatures)).
+- **Pause a flow.** The button of a running flow holds it and Go on takes it up where it was. End run, which asks once, ends one that stands still, on your phone too, and Start again keeps the answers ([details](docs/flows.md#how-it-runs)).
+- **A limit that cannot hold says so first.** Without a price for the model, a flow's limit in dollars stops nobody: the start page, `silo run --flow` and `silo plugin check` say it before the money is spent ([details](docs/flows.md#limits)).
+- **Mistakes in a flow file, found sooner.** A step's model that its provider does not list is one, and an example in a question, "such as 1042", is no longer taken for the answer ([details](docs/flows.md#the-file)).
+- **Commands you can paste.** What Silo prints to go on with does the same in zsh and bash, names a limit above what is spent, and has `--space` in it from within a space ([details](docs/flows.md#without-the-window)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
 - **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.
@@ -32,6 +38,7 @@
 - **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
 - **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
 - **Signed plugins.** `silo plugin sign` puts your signature on a plugin's files; the review says whose it is, and an update without it is refused ([details](docs/plugins.md#signing-one)).
+- **A lost signing key.** A marketplace's list can name it as withdrawn: what it signed is no longer installed or updated, and one you have says so ([details](docs/plugins.md#signing-one)).
 - **Plugins of many machines in one table.** `silo plugin list --json` has the hash of each, what was changed in it, whose yes it has and what waits for one ([details](docs/plugins.md#a-table-of-many-machines)).
 - **A permission mode per session.** Let one session plan while another works in Auto; the mode under the chat bar is that session's alone ([details](docs/reference.md#permission-modes)).
 - **A mode for each sub-session.** An agent's file or the call can name one; the card always says which, and a looser one is yours to allow ([details](docs/agents.md#permission-mode)).
@@ -52,6 +59,7 @@
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Settings for an organisation.** One file an administrator puts on the Mac sets what nobody else can change: models, modes, rules, servers, plugins, websites; `silo doctor --policy` tries each lock ([details](docs/enterprise.md)).
 - **Plugins everybody in an organisation has.** Its file names them; they are installed at the next start, and stay on ([details](docs/enterprise.md#plugins-everybody-has)).
+- **Only plugins your organisation signed.** Its file names its own keys, and `{ "signedBy": "Acme" }` in the list of plugins, or on one it requires, lets in what they signed and nothing else ([details](docs/enterprise.md#plugins-we-signed)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 - **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
 - **A goal a command checks.** `/goal --check "npm test" the tests pass` goes by the command's exit code instead of a model's reading, and so does `silo run --check` ([details](docs/reference.md#goals)).
@@ -74,6 +82,24 @@
 
 ### Improved
 
+- **Small things on the command line.** `silo space list` shows which version of a plugin each space runs, `silo config get limits` prints the block, the review of `silo plugin install --set` shows the values you gave, and the README of `silo plugin new` names `cases/`.
+- **What an update ends is said.** Where a new version asks for another value than the one you had agreed to, its card says what holds until you agree again ([details](docs/plugins.md#what-needs-your-yes)).
+- **A file you changed that an update changed too stays marked.** The plugin's row and `silo plugin list` say so until you look at both changes, on its page or with `silo plugin diff`, or take the plugin's own ([details](docs/plugins.md#updating-turning-off-removing)).
+- **What a space holds of flows.** `silo space show` and `silo space remove` count its runs of flows, those that wait for a signature and those that were signed, and so does the receipt; `silo flow list` names every run, and `silo flow record --all <folder>` writes the record of each ([details](docs/spaces.md#removing-one)).
+- **`silo plugin check` and a kit's cases.** A case is held against the kit's own flows and agents, as `silo cases` does it: a renamed step, an answer nobody asks for or a flow that is not there is found before a customer has the kit ([details](docs/cases.md#the-file)).
+- **Cases of a flow that somebody signs.** A case that ends at the signature says so, with the steps that were not tried; `sign: approve` in it goes on past every signature, in its copy ([details](docs/cases.md#where-a-person-signs)).
+- **Whose flow runs.** A flow, agent or skill of yours with the name of a plugin's is named on the plugin's row, in `silo plugin list` and in the first line of a run; `claims-kit:claim` starts the plugin's own ([details](docs/flows.md#where-the-files-are)).
+- **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
+- **What an agent hears of its flow** is one quiet line in the chat, "Flow claim · 1042 waits for you: Sign", whose name shows the run, not a bubble with the text written for the agent ([details](docs/flows.md#how-it-runs)).
+- **New flow** opens the flow it made and says where the file is.
+- **Settings for a project.** Customize → This project has a form for its model, tools, rules, limits and look, written to the project's `settings.json` ([details](docs/customize.md#this-project)).
+- **A spending limit in Settings.** General has the model calls, dollars and tokens a request may take, side by side; a search for "budget" or "cost" finds them ([details](docs/reference.md#a-spending-limit)).
+- **What a setting does is never cut.** Its words wrap, and a cut line in the lists of agents and skills shows the whole description when you point at it.
+- **A hook can be changed** in Settings → Hooks, not only deleted and made again, and the list says when it runs in the words of the form ([details](docs/hooks.md)).
+- **One word for one thing.** The permission modes have the same names in the same order everywhere (Ask, Accept edits, Auto, Plan, Bypass), a file in the Diff pane and a dream's suggestion have Undo, not Revert, and the panel beside the chat calls a provider what the rest of the app does.
+- **Settings says whose they are.** In a [space](docs/spaces.md) its title has the space's name and dot, and a new space starts with a colour no other has.
+- **A command palette** (`⌘K`): one field for the window's actions, your sessions, the pages of Settings, and skills and commands. The chat bar is `⌘L` now ([details](docs/reference.md#keyboard)).
+- **Dreaming says what it is** under its title, and a tag no longer looks like a button.
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Sessions that wait for you.** They have an amber dot, also while they run or sit in a folded session, and a group of their own on top of the sidebar ([details](docs/reference.md#sessions)).
 - **One sign that a card waits.** The line over the chat bar says so with the card's keys, nothing spins, and the turn's time leaves out your own ([details](docs/reference.md#approval-cards)).
@@ -92,6 +118,17 @@
 
 ### Fixed
 
+- **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
+- **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
+- **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).
+- **`refused` of `silo run --json` has everything that was refused,** with by whom and why: a deny rule, your organisation and its list of websites, a hook, Plan mode, a flow's step. It had only what nobody was there to allow, and the text called the others failed, or ok ([details](docs/reference.md#silo-run)).
+- **Why a try did not run** is on the page of `silo cases --report` too when a part of the case had held by then ([details](docs/cases.md#the-command)).
+- **What a group came to, in a case.** `expect: Second look: approved` counts where steps run side by side, as it does in the flow, and one of them can be named; so does a command that nobody waits for a verdict of ([details](docs/cases.md#the-file)).
+- **The plugin's name.** Settings → Flows said "Comes with the plugin claim", which is the flow's name; it names the plugin now.
+- **A question about a whole group.** When steps side by side are stuck, or do not approve, what you decide stands in their box, not in one of them ([details](docs/reference.md#flow-tab)).
+- **Forms in Settings keep your text.** An agent, a skill, a flow, a hook or an instructions file you are writing is there again after a reload or a quit; Escape asks before it goes, and dragging a selection past the edge no longer closes Settings.
+- **The right project.** A form left open for one project is saved there, or refused with its name, when another project is on screen by then ([details](docs/agents.md#settings--agents)).
+- **Your files stay yours.** Adding a hook, a key or a server changes only those lines of `settings.json` and `.mcp.json`; an instructions or agent file keeps its encoding and line ends ([details](docs/customize.md#instructions)).
 - **Your own variables stay.** `silo` started from inside a space for another one took out a variable your script or shell profile had set, when the space's settings set one of that name; now only one that still has their value goes ([details](docs/spaces.md#what-is-apart)).
 - **Fewer false alarms.** `gh pr review --repo acme/silo --approve` no longer counts as signing a flow, nor a commit message, a search or an `echo` that mentions a space's folder as reaching into it; `silo space list` and other programs' `--space` do not ask. `F=a.txt; cat $F` is a read again in Auto and Plan mode ([details](docs/spaces.md#what-is-apart)).
 - **Fewer questions for plain commands.** `cp .env.example .env` no longer counts as reading secrets, and Plan mode also runs `comm`, `strings`, `xxd`, `unzip -l` and `tar t`.
@@ -146,9 +183,12 @@
 - **A killed `silo run --flow`** no longer keeps its run from going on when another program has its process number.
 - **`silo run` that does not start** ends as soon as it has said why, not three seconds later.
 - **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
+- **The list of your plugins.** When its file cannot be read, it is kept beside the new one and the Plugins page says so; it was replaced by an empty one.
 
 ### Security
 
+- **A removed space leaves no key in the Trash.** `silo space remove` takes the keys that were in the space's settings files out of them before its folder goes there, as it said it did, and the receipt names them ([details](docs/spaces.md#removing-one)).
+- **Adding a hook approves only that hook.** When a pull brought another one a moment before, the project's file asks to be reviewed again. A project's `settings.json` that links outside the project is not written ([details](docs/configure.md#trusting-a-projects-file)).
 - **A link out of the project asks.** A repository can bring a link that leads to a folder elsewhere on your Mac. An edit or a redirect through it ran without a question in Accept edits, or where a rule covered the command; it is now judged by where it lands, and the card says where that is.
 - **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
 - **Commands read as the shell reads them.** Quotes, comments, line ends and `<<EOF` texts no longer hide a command from the guard, your deny and ask rules, hooks and Plan mode: `cd app && \` with the command on the next line, `echo \>& cmd`, `$'it\'s'`, `# don't`. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).
@@ -164,6 +204,8 @@
 - **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too, and so are git's own settings and hooks and files it was told not to look at: what matters most first, a build's output as a number, and all of it by name with Show all. What cannot be looked at is named beside the signature, and a log that a program keeps writing can be left out by its name ([details](docs/flows.md#signatures)).
 - **A person signs.** `silo run --approve` and `--send-back` refuse in a command an agent runs; every such command can tell by `SILO_AGENT_SESSION` ([details](docs/flows.md#signatures)).
 - **One customer's files from another's space.** A command that gets there by a variable, by taking a folder above whole or through `silo` itself now asks as one that names the folder does ([details](docs/spaces.md#what-is-apart)).
+- **A flow beside a signed one.** Where your organisation requires a plugin as it was signed, its flows run by their names, with their own agents: a file of the same name no longer takes the signature out of `silo run --flow` ([details](docs/enterprise.md#plugins-we-signed)).
+- **One customer's project from another's space.** A folder a space has worked in is that customer's: in another space, and outside all of them, reading, searching or writing there asks first, and `silo run` refuses it ([details](docs/spaces.md#what-is-apart)).
 - **More ways into another space ask.** `env -C <folder>`, a character class in a name (`[[:alpha:]]paces`) and git told to work there got past the card in Auto and Plan mode, and to files with keys as well. So did what a program is given to read: `xargs cat <<< <path>`, `bash <<< "…"`, `echo "…" | sh` ([details](docs/spaces.md#what-is-apart)).
 - **A customer's key stays in its space.** A key in the `env` block of one space's settings no longer goes along when `silo` is started from there for another space ([details](docs/spaces.md#what-is-apart)).
 - **An organisation's audit log outlives a space.** `silo space remove` moves the space's log beside your own before anything is deleted, and `silo audit --removed <name>` prints it; the receipt says where it is ([details](docs/spaces.md#removing-one)).
@@ -183,6 +225,7 @@
 - **Reads that were more.** Some commands that write or start something passed for plain reads, such as `sort --outp=x`, `git remote -v update` and `go list -toolexec`. They no longer do.
 - **A link to a file that is not there yet.** Your rules now judge it as the file it leads to, like any other link: a deny rule for that place missed it, and an allow rule for the project alone covered it ([details](docs/reference.md#permission-rules)).
 - **Links to keys.** A link in a project that leads to a key or credentials now asks as the file itself does, also when `grep -R` or `cp -RL` follows it through a folder ([details](docs/access.md#files)), and an `AGENTS.md` that is one is not read.
+- **What a plugin's update asks.** One that would hand a saved secret to a hook that is new or starts something else, or raise or drop a spending limit the plugin set, waits for your yes; until then the new version goes without the secret, and the lower limit stays ([details](docs/plugins.md#what-needs-your-yes)).
 - **The plugin you looked at.** When two plugins of a marketplace were opened one after the other, Install could put in the other one. It installs the one on screen, or says so.
 - **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
 - **Websites for the sandbox.** List the sites sandboxed commands may reach, such as npm's registry; installs then run inside, with nothing else open ([details](docs/reference.md#the-shell-sandbox)).

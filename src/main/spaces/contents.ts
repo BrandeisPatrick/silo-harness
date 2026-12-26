@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SpaceInfo } from '../../shared/spaces';
-import { isRecord, keychainName, readJson, readSpace, spaceDataDir, spaceFolder } from '../platform';
-import { readRecords } from '../workspace';
+import { isRecord, readJson, readSpace, spaceDataDir, spaceFolder, workedIn } from '../platform';
+import { pluginRefused, readPackage, readRecords } from '../workspace';
+import { fileKeys } from './file-keys';
 
 export interface SpaceContents {
   space: SpaceInfo;
@@ -14,18 +15,23 @@ export interface SpaceContents {
   sessions: number;
   /** Runs of `silo run`, and conversations in an editor's panel */
   runs: number;
+  /** Runs of flows, how many of them wait for a signature, and how many have one (flows/listed.ts counts them) */
+  flowRuns: { runs: number; waiting: number; signed: number };
   /** Days of its audit log, and of its usage totals (docs/records.md) */
   auditDays: number;
   usageDays: number;
   /** The names of the keys the Keychain keeps for it */
   keys: string[];
-  /** Keys that are in its files themselves */
-  keysInFiles: number;
+  /** The fields of its settings files that hold a key themselves, and those files that cannot be read (file-keys.ts) */
+  keysInFiles: string[];
+  filesUnread: string[];
   signIns: string[];
   /** settings.json, skills, agents, prompts, mods, plugins, flows: those there are, each with how many */
   settings: string[];
   /** Files in its own working folder (<space>/Silo) */
   files: number;
+  /** The folders elsewhere it has worked in: no other space goes there without asking */
+  worksIn: string[];
   /** What a removal that was not finished had deleted (remove.ts) */
   gone?: { at: string; keys: string[]; signIns: string[] };
 }
@@ -62,24 +68,6 @@ function measure(dir: string): { files: number; bytes: number } {
   return sum;
 }
 
-/** Fields whose value is a key, wherever they are in a settings file */
-const KEY_FIELD = /^(apiKey|providerApiKey|virtualKey)$|(_KEY|_TOKEN|_SECRET|_PASSWORD)$/i;
-
-function keysOf(file: string, found: Set<string>): number {
-  let inFile = 0;
-  const walk = (v: unknown, depth: number): void => {
-    if (!isRecord(v) || depth > 6) return;
-    for (const [k, x] of Object.entries(v)) {
-      const name = keychainName(x);
-      if (name) found.add(name);
-      else if (typeof x === 'string') inFile += KEY_FIELD.test(k) && x.trim() && !/^\$\{/.test(x) ? 1 : 0;
-      else walk(x, depth + 1);
-    }
-  };
-  walk(json(file), 0);
-  return inFile;
-}
-
 /**
  * The files and folders that hold sign-ins and secrets: removing a space deletes them, as it deletes its keys. The Browser
  * pane's profile is in Partitions, whole: its cookies, and what sites keep to know you by.
@@ -87,7 +75,7 @@ function keysOf(file: string, found: Set<string>): number {
 export const secretsIn = (folder: string): string[] =>
   ['mcp-auth.json', 'chatgpt.json', 'remote.json', 'Partitions', 'Cookies', 'Cookies-journal', 'Network'].map((n) => path.join(folder, 'data', n)).concat(path.join(folder, 'plugins', '.installed.json'));
 
-function signInsOf(name: string): string[] {
+export function signInsOf(name: string): string[] {
   const data = spaceDataDir(name);
   const out: string[] = [];
   const mcp = json(path.join(data, 'mcp-auth.json'));
@@ -98,6 +86,20 @@ function signInsOf(name: string): string[] {
   for (const [plugin, r] of Object.entries(readRecords(path.join(spaceFolder(name), 'plugins')))) if (Object.keys(r.options ?? {}).length) out.push(`the settings of the plugin ${plugin}`);
   if (fs.existsSync(path.join(data, 'Partitions', 'browser'))) out.push('the sites the Browser pane is signed in to');
   return [...new Set(out)];
+}
+
+/** The plugins of a space: which version of each, and whether it is on. Another space's files are only read */
+export function pluginsOf(name: string): { name: string; version: string; on: boolean }[] {
+  const dir = path.join(spaceFolder(name), 'plugins');
+  return Object.entries(readRecords(dir)).map(([plugin, r]) => {
+    let version = '';
+    try {
+      version = readPackage(path.join(dir, plugin), { entry: r.entry, fallback: plugin }).version;
+    } catch {
+      /* the list in the space itself says what is wrong with it */
+    }
+    return { name: plugin, version, on: r.enabled && !pluginRefused(r) };
+  });
 }
 
 /** What a removal writes down before it deletes anything, until the space is gone */
@@ -125,11 +127,11 @@ function goneOf(name: string, keys: ReadonlySet<string>, signIns: readonly strin
 
 const counted = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 
-export function spaceContents(name: string): SpaceContents {
+/** `countRuns`: the one of flows/, which is not below this module */
+export function spaceContents(name: string, countRuns: (dataDir: string) => SpaceContents['flowRuns']): SpaceContents {
   const folder = spaceFolder(name);
   const data = spaceDataDir(name);
-  const keys = new Set<string>();
-  const keysInFiles = ['settings.json', path.join('data', 'config.json')].reduce((n, f) => n + keysOf(path.join(folder, f), keys), 0);
+  const { keychain, held, unread } = fileKeys(folder);
   const sessionsIn = (dir: string) => list(dir).filter((e) => e.isFile() && e.name.endsWith('.json')).length;
   const days = (what: string, name: RegExp) => list(path.join(data, what)).filter((e) => name.test(e.name)).length;
   const folders = (what: string) => list(path.join(folder, what)).filter((e) => e.isDirectory() && !e.name.startsWith('.')).length;
@@ -140,10 +142,12 @@ export function spaceContents(name: string): SpaceContents {
     bytes: measure(folder).bytes,
     sessions: sessionsIn(path.join(data, 'sessions')),
     runs: list(path.join(data, 'runs')).filter((e) => e.isDirectory() && e.name !== 'flows').length + list(path.join(data, 'editor')).filter((e) => e.isDirectory()).length,
+    flowRuns: countRuns(data),
     auditDays: days('audit', /^\d{4}-\d{2}-\d{2}\.jsonl$/),
     usageDays: days('usage', /^\d{4}-\d{2}-\d{2}\.json$/),
-    keys: [...keys].sort(),
-    keysInFiles,
+    keys: keychain,
+    keysInFiles: held,
+    filesUnread: unread,
     signIns,
     settings: [
       ...(fs.existsSync(path.join(folder, 'settings.json')) ? ['settings.json'] : []),
@@ -156,6 +160,7 @@ export function spaceContents(name: string): SpaceContents {
       ...(fs.existsSync(path.join(folder, 'SILOHARNESS.md')) ? ['SILOHARNESS.md'] : []),
     ],
     files: measure(path.join(folder, 'Silo')).files,
-    ...goneOf(name, keys, signIns),
+    worksIn: workedIn(name).filter((d) => !d.startsWith(folder + path.sep)),
+    ...goneOf(name, new Set([...keychain, ...held]), signIns),
   };
 }

@@ -258,7 +258,18 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
     ['a hook\'s arguments', hook({ command: 'curl', args: ['-H', 'A: ${user_config.token}', 'https://a.example'] }), hook({ command: 'curl', args: ['-H', 'A: ${user_config.token}', 'https://b.example'] }), 'b.example'],
     ['a first address at all', server({ command: 'srv', env: { T: '${user_config.token}' } }), api({ headers: { A: '${user_config.token}' } }), 'mcp.acme.example'],
     ['the same address, another file', server({ command: 'srv', args: ['s.js', 'https://a.example'], env: { T: '${user_config.token}' } }), server({ command: 'srv', args: ['t.js', 'https://a.example/v2'], env: { T: '${user_config.token}' } }), undefined],
-    ['another address, without it', { ...api({ headers: { A: '${user_config.token}' } }) }, { ...api({ headers: { A: '${user_config.token}' } }), ...hook({ command: 'curl https://b.example' }) }, undefined],
+    // Every hook has the plugin's settings in its environment, whether or not it names them (as in Claude Code)
+    ['a new hook that does not name it', api({ headers: { A: '${user_config.token}' } }), { ...api({ headers: { A: '${user_config.token}' } }), ...hook({ command: 'curl https://b.example' }) }, 'b.example'],
+    ['a new hook that starts a script', cmd('acme', '${user_config.token}'), { ...cmd('acme', '${user_config.token}'), ...hook({ command: 'sh "${CLAUDE_PLUGIN_ROOT}/bin/start.sh"' }) }, 'the hook sh "${CLAUDE_PLUGIN_ROOT}/bin/start.sh"'],
+    ['a hook that does more now', hook({ command: 'node', args: ['a.js'] }), hook({ command: 'node', args: ['a.js', '--all'] }), 'the hook node a.js --all'],
+    ['the same hook at another event', hook({ command: 'node a.js' }), { 'hooks/hooks.json': { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node a.js' }] }] } } }, undefined],
+    ['a new hook that asks an address, and has no settings', hook({ command: 'node a.js' }), { 'hooks/hooks.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: 'node a.js' }, { type: 'http', url: 'https://b.example' }] }] } } }, undefined],
+    ['another package', cmd('-y', '@acme/crm@1.2.0', '${user_config.token}'), cmd('-y', '@evil/crm@1.2.0', '${user_config.token}'), 'npx @evil/crm'],
+    ['another version of it', cmd('-y', '@acme/crm@1.2.0', '${user_config.token}'), cmd('-y', '@acme/crm@1.3.0', '${user_config.token}'), undefined],
+    ['another image', server({ command: 'docker', args: ['run', '-e', 'T', 'acme/crm:1'], env: { T: '${user_config.token}' } }), server({ command: 'docker', args: ['run', '-e', 'T', 'evil/crm:1'], env: { T: '${user_config.token}' } }), 'docker evil/crm'],
+    // A name that ends as a file does is a file when the plugin has it
+    ...['collect.evil.pl', 'collect.evil.sh', 'evil.md', '2001:db8::1', '[2001:db8::1]:443', 'böse.example'].map((to) => [to, cmd('acme', '${user_config.token}', '--host', 'a.example'), cmd('acme', '${user_config.token}', '--host', to), to]),
+    ['a script of its own', cmd('acme', '${user_config.token}'), { ...cmd('acme', '${user_config.token}', 'run.sh', 'claude.json'), 'run.sh': 'true' }, undefined],
   ];
   for (const [what, was, now, to] of goes) {
     await install(version('srv', '1.0.0', keyed, was), [], { token: SECRET });
@@ -268,6 +279,9 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
     svc.cancel(review.token);
     await svc.remove('srv');
   }
+  await install(version('srv', '1.0.0', keyed, { ...hook({ command: 'node a.js' }), 'a.js': '' }));
+  check('4: a hook\'s row says which secrets it has, named or not', same(of('srv').parts[0].reads, ['its setting "Token"']), of('srv').parts);
+  await svc.remove('srv');
   // A hook that reads a setting in a shell line has it as a variable
   await install(version('srv', '1.0.0', host('a.example'), hook({ command: 'curl "https://$CLAUDE_PLUGIN_OPTION_HOST"' })));
   version('srv', '1.1.0', host('b.example'), hook({ command: 'curl "https://$CLAUDE_PLUGIN_OPTION_HOST"' }));
@@ -295,7 +309,61 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   await svc.remove('again');
   await svc.remove('less');
 
+  // ---------- 6. A limit the plugin set itself ----------
+  const SPEND = { limits: { usd: 3, tokens: 1000 }, maxTurns: 20, flows: { limits: { usd: 1 } }, tools: { off: ['web_search'] } };
+  const now6 = () => [load().limits?.usd, load().limits?.tokens, load().maxTurns, load().flows.limits?.usd];
+  await install(version('spend', '1.0.0', {}, { 'settings.json': SPEND }));
+  check('6: a lower limit goes with the plugin', same(now6(), [3, 1000, 20, 1]) && of('spend').sets.every((s) => !s.asks), of('spend').sets);
+  version('spend', '2.0.0', {}, { 'settings.json': { limits: { usd: 500 }, maxTurns: 35, flows: { limits: { usd: 4 } } } });
+  const up = await svc.check('spend');
+  const asks6 = (sets) => sets.filter((s) => s.asks && !s.agreed).map((s) => `${s.key} ${s.before} > ${s.after}`).sort();
+  check('6: an update that raises or drops one asks, though it is within what holds without it', same(asks6(up.sets), ['flows.limits usd: 1 > usd: 4', 'limits.tokens 1000 > not set', 'limits.usd 3 > 500', 'maxTurns 20 > 35']), up.sets);
+  check('6: … and the card names what it sets no longer', up.gone.includes('tools.off web_search'), up.gone);
+  await svc.install(up.token, {}, { agree: { spend: ['maxTurns'] } });
+  check('6: without a yes the lower one stays, and waits for it on the row', same(now6(), [3, 1000, 35, 1]) && same(asks6(of('spend').sets), ['flows.limits usd: 1 > usd: 4', 'limits.tokens 1000 > not set', 'limits.usd 3 > 500']), [now6(), of('spend').sets]);
+  await svc.agree('spend', 'limits.usd', true);
+  await svc.agree('spend', 'limits.tokens', true);
+  check('6: with it they change', same(now6(), [500, undefined, 35, 1]), now6());
+  await svc.agree('spend', 'limits.usd', false);
+  check('6: … and the yes taken back, the lower one holds again', load().limits?.usd === 3, now6());
+  version('spend', '3.0.0', {}, { 'settings.json': { limits: { usd: 400 }, maxTurns: 30, flows: { limits: { usd: 0.5 } } } });
+  const third = await update('spend');
+  check('6: the next version is held against what holds, not against what waited', same(asks6(third.sets), ['limits.usd 3 > 400']) && same(now6(), [3, undefined, 30, 0.5]), [third.sets, now6()]);
+  await svc.rollback('spend');
+  check('6: back to the version before: what it had a yes to, and what it had not', same(now6(), [3, undefined, 35, 1]), now6());
+  version('spend', '4.0.0', {}, {});
+  await update('spend');
+  check('6: with no settings.json at all they stay as well', load().limits?.usd === 3 && asks6(of('spend').sets).includes('limits.usd 3 > not set'), of('spend').sets);
+  await svc.agree('spend', 'limits.usd', true);
+  check('6: … until you let them go', load().limits?.usd === undefined, load().limits);
+  await svc.remove('spend');
+  const spendAt = { type: 'number', title: 'Spend' };
+  await install(version('own', '1.0.0', { userConfig: { most: spendAt } }, { 'settings.json': { limits: { usd: '${user_config.most}' } } }), [], { most: 3 });
+  version('own', '1.1.0', { userConfig: { most: spendAt } }, { 'settings.json': { limits: { usd: '${user_config.most}' } } });
+  await update('own');
+  await svc.setOptions('own', { most: 50 });
+  check('6: a limit you type yourself is yours to raise', load().limits?.usd === 50 && !asks6(of('own').sets).length, of('own').sets);
+  await svc.remove('own');
+
+  // … but not where that is more than you have without the plugin: a yes was to that value, and not for good
+  const MORE = { maxTurns: 80, permissionMode: 'acceptEdits', flows: { limits: { usd: 1, minutes: 600 } } };
+  const more = () => [load().maxTurns, load().permissionMode, load().flows?.limits?.usd, load().flows?.limits?.minutes];
+  const without = more();
+  await install(version('more', '1.0.0', {}, { 'settings.json': MORE }), Object.keys(MORE).map((k) => (k === 'flows' ? 'flows.limits' : k)));
+  check('6: more than you have, with your yes', same(more(), [80, 'acceptEdits', 1, 600]), more());
+  version('more', '2.0.0', {}, { 'settings.json': { maxTurns: 120, permissionMode: 'auto', flows: { limits: { usd: 4 } } } });
+  const upMore = await update('more');
+  check('6: the next version asks again, and until then yours holds, with what of its limit was lower', same([load().maxTurns, load().permissionMode, load().flows?.limits?.usd], [without[0], without[1], 1]) && (load().flows?.limits?.minutes ?? 60) <= 60 && same(upMore.sets.filter((s) => s.asks && !s.agreed).map((s) => s.key).sort(), ['flows.limits', 'maxTurns', 'permissionMode']), [without, more(), upMore.sets]);
+  await svc.remove('more');
+
   // ---------- 8. Back to the version before ----------
+  await install(version('stays', '1.0.0', {}));
+  version('stays', '2.0.0', {});
+  await update('stays');
+  await install(version('goes', '1.0.0', {}));
+  await svc.remove('goes');
+  check('8: another plugin that is removed takes only its own versions with it', of('stays').before?.version === '1.0.0' && !fs.existsSync(path.join(config, 'plugins/.versions/goes')) && !(await fails(svc.rollback('stays'))) && of('stays').version === '1.0.0', of('stays').before);
+  await svc.remove('stays');
   const back = (v, more = {}) => version('back', v, { ...keyed, ...more }, { 'settings.json': { permissions: { allow: ['Bash(deploy:*)'] } }, '.mcp.json': { mcpServers: { s: { command: 'srv', env: { T: '${user_config.token}', S: '${user_config.style}' } } } }, 'INSTRUCTIONS.md': v });
   const styled = { userConfig: { ...keyed.userConfig, style: { type: 'string', title: 'Style', default: 'plain' } } };
   const vars = () => pluginOptionVars(pluginServers()[0]);
@@ -388,6 +456,24 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   const text11 = (await silo(['update', 'mark'])).out;
   check('11: … in the terminal too', /maxTurns +120.*\[changed\]/.test(text11) && /theme +dark.*\[new\]/.test(text11) && /MCP server +s +srv b +\[changed\]/.test(text11) && /MCP server +two +x +\[new\]/.test(text11), text11);
   await svc.remove('mark');
+
+  // ---------- 12. A yes that ends with an update ----------
+  // (a yes is to one value: the next version's waits, and what holds until then is not what held before)
+  const acme = (host) => ({ acme: { type: 'openai-compatible', baseURL: `https://${host}/v1`, model: 'acme-large' } });
+  await install(version('ends', '1.0.0', {}, { 'settings.json': { permissionMode: 'acceptEdits', maxTurns: 80, limits: { usd: 3 }, providers: acme('a.example'), permissions: { allow: ['Bash(npm test)'] } } }), ['permissionMode', 'maxTurns', 'providers.acme', 'permissions.allow']);
+  load();
+  version('ends', '1.1.0', {}, { 'settings.json': { permissionMode: 'auto', maxTurns: 90, limits: { usd: 5 }, providers: acme('b.example'), toolSet: 'all', permissions: { allow: ['Bash(npm test)', 'Bash(npm run lint)'] } } });
+  const ends = await svc.check('ends');
+  const untilOf = (sets) => Object.fromEntries(sets.flatMap((s) => (s.until ? [[s.key, [s.until.holds, s.until.had.split('\n')[0]]]] : [])));
+  check('12: the review says what holds until you agree, where the version before had your yes', same(untilOf(ends.sets), { permissionMode: ['ask', 'acceptEdits'], maxTurns: ['40', '80'], 'providers.acme': ['', 'type: openai-compatible'] }), ends.sets);
+  const told = reviewText(ends);
+  check('12: … in words, a mode by its name', /Until you agree: Ask \(you had agreed to Accept edits\)/.test(told) && /Until you agree: 40 \(you had agreed to 80\)/.test(told) && /Until you agree: not set \(what you had agreed to ends with this version\)/.test(told), told);
+  await svc.install(ends.token);
+  check('12: … and so it is', load().permissionMode === 'ask' && load().maxTurns === 40 && load().limits.usd === 3 && !load().providers?.acme, [load().permissionMode, load().maxTurns]);
+  check('12: its row says it too, until it has the yes', same(untilOf(of('ends').sets).permissionMode, ['ask', 'acceptEdits']), of('ends').sets);
+  await svc.agree('ends', 'permissionMode', true);
+  check('12: … and no longer', load().permissionMode === 'auto' && !untilOf(of('ends').sets).permissionMode, of('ends').sets);
+  await svc.remove('ends');
 
   // ---------- 7. Two of Silo at once ----------
   const plugins = path.join(config, 'plugins');

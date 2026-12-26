@@ -24,7 +24,7 @@ import { settingsLayer } from '../config';
 import { reloadSettingsNow } from '../config/setup';
 import { isRecord } from '../platform';
 import { bundledProviders } from '../config';
-import { projectSets, whose } from '../parts';
+import { projectSays, whose } from '../parts';
 import { costNote } from './cost';
 import { listChatGptModels } from './responses';
 import { CHATGPT_API, chatGptAccounts, chatGptProblem, signInWithChatGpt, signOutOfChatGpt, takeChatGptWelcome, useChatGptAccount } from './chatgpt';
@@ -491,13 +491,14 @@ function modelPart(app: App): Disposer {
     group: 'The agent',
     order: 1,
     opens: { settings: 'model' },
+    held: { keys: ['policy.use.provider', 'policy.use.model', 'policy.features.keyCommand'] },
     now(cwd) {
       const r = resolveProvider(app.configIn(cwd));
       const field = r.name === 'ollama' || r.name === 'portkey' ? `${r.name}.model` : `providers.${r.name}`;
       const service = r.type === 'openai-compatible' ? r.name : r.label;
       return { text: r.model ? `${r.model} on ${service}` : `None chosen yet on ${service}`, from: whose(app, cwd, 'provider', field) };
     },
-    project: () => ({ text: projectSets('provider', 'providers', 'ollama', 'portkey').length ? 'Sets the model or its service' : '', opens: { settings: 'file-project' } }),
+    project: () => ({ text: projectSays('Sets the model or its service', 'provider', 'providers', 'ollama', 'portkey'), opens: { form: 'model' } }),
   });
 }
 

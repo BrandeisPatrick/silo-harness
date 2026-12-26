@@ -23,7 +23,7 @@ import { agentEnv, asRefusal, expandEnvRefs, forNode, loginPath, maskedConfig, s
 import { guardedFetch, hasTokens, InsecureEndpointError, McpOAuthProvider, MemoryTokenStore, moveRecord, NeedsSignInError, signIn as runSignIn, type TokenStore } from './mcp-auth';
 import { CHANGED_SINCE_TRUSTED, configVars, expandHome, NOT_TRUSTED_YET, PROJECT_FILE, targetOf, transportOf } from './config';
 import { addServers, enableServer, enableTool, removeServer } from './edit';
-import { pluginOptionVars, pluginVars } from './plugin-servers';
+import { pluginOAuth, pluginOptionVars, pluginVars } from './plugin-servers';
 import { type CallResult, connectErrorText, contentToResult, errorText, firstLine, formatMs, isAway, isConnectionLoss, isOldServerAnswer, isTimeout, lastLines, spillResult, toolTitle } from './results';
 import { byScope, type Entry, McpView, modEntry, type ModServer } from './view';
 import { type AsRun, asRun, entryKey, keyOf, type Wanted, wantedServers } from './wanted';
@@ -583,7 +583,7 @@ export class McpManager extends EventEmitter {
     for (const [k, v] of Object.entries(h.headers ?? {})) headers[k] = this.fill(e, v);
     const url = new URL(this.fill(e, h.url));
     const authProvider = this.usesOAuth(e)
-      ? new McpOAuthProvider({ key: this.authKey(e), serverUrl: this.urlOf(e), store: this.store, oauth: h.oauth, onChange: () => void this.refreshSignedIn(e) })
+      ? new McpOAuthProvider({ key: this.authKey(e), serverUrl: this.urlOf(e), store: this.store, oauth: pluginOAuth(h.oauth, e.plugin), onChange: () => void this.refreshSignedIn(e) })
       : undefined;
     const fetchFn = authProvider ? authProvider.noting(guardedFetch(url)) : guardedFetch(url);
     if (kind === 'sse') return new SSEClientTransport(url, { requestInit: { headers }, authProvider, fetch: fetchFn });
@@ -841,7 +841,7 @@ export class McpManager extends EventEmitter {
         key: this.authKey(e),
         serverUrl: url,
         store: this.store,
-        oauth: (e.config as Extract<McpServerConfig, { url: string }>).oauth,
+        oauth: pluginOAuth((e.config as Extract<McpServerConfig, { url: string }>).oauth, e.plugin),
         open,
         fetchFn: guardedFetch(new URL(url)),
         signal: ctl.signal,

@@ -5,6 +5,7 @@
 
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import { escapeHtml, h } from '../dom.js';
+import { projectName } from '../home.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
 import { type Whose, WHOSE } from '../widgets/index.js';
@@ -25,7 +26,9 @@ export interface Part {
 export type PartForm = FormPanel & {
   /** Where the focus goes when it opens */
   first: HTMLElement;
-  /** The project it writes to, when it writes to one: under no row while another project is on screen */
+  /** The project on screen when it was opened */
+  folder?: string;
+  /** … when it writes to that one: under no row while another is on screen, which may have one of the same name */
   project?(): string | undefined;
   /** It is taken away: a picker of its own closes */
   gone?(): void;
@@ -61,15 +64,18 @@ export interface PartsPage {
   /** Reads the list again when a part or a plugin came or went, and on `more`: also behind another page, which the search looks in too */
   follow(reload: () => Promise<unknown>, ...more: (keyof RpcEvents)[]): void;
   part(key: string): Part | undefined;
-  /** Opens an editor under the row `key`, or at the top (''); false: another one has unsaved text, or it could not be read */
-  open(key: string, make: MakeForm): Promise<boolean>;
+  /**
+   * Opens an editor under the row `key`, or at the top (''); false: another one has unsaved text, or it could not be read.
+   * `left`: it has what was typed before a reload or a quit; it comes back where it was, and nothing moves to it.
+   */
+  open(key: string, make: MakeForm, left?: boolean): Promise<boolean>;
   /** A click on a row: opens its editor, or closes it when nothing was typed */
   toggle(key: string, make: MakeForm): void;
   /** The editor that is open; `key` is '' for one at the top */
   form(): { el: PartForm; key: string } | null;
   /** Takes the editor away and goes back to where it was opened from */
   close(): void;
-  /** … after a save, once the list was drawn: the row says "Saved" */
+  /** … after a save, once the list was drawn: the row says "Saved", or the page where it is when another project is on screen */
   saved(key: string): void;
 }
 
@@ -118,18 +124,20 @@ export function aside(r: Row, text: string, title = ''): HTMLElement {
   return el;
 }
 
-/** The switches of a list of names that are off ("skillsOff"): each adds its name to it or takes it out */
-export function offList(ctx: Ctx, field: 'skillsOff' | 'agentsOff' | 'flowsOff', top: Row): { clear(): void; add(name: string, r: Row): void; sync(): void } {
+/** The switches of a list of names that are off ("skillsOff"): each adds its name to it or takes it out. `under`: a name that turns this one off too, whoever's it is */
+export function offList(ctx: Ctx, field: 'skillsOff' | 'agentsOff' | 'flowsOff', top: Row): { clear(): void; add(name: string, r: Row, under?: string): void; sync(): void } {
   const names = (): string[] => ctx.config()[field] ?? [];
-  let all: { name: string; row: Row; input: HTMLInputElement }[] = [];
+  let all: { name: string; under?: string; row: Row; input: HTMLInputElement }[] = [];
   /** They follow the config; one a settings file sets is locked */
   function sync(): void {
     const owner = ctx.ownerOf(field);
     for (const s of all) {
-      s.input.checked = !names().some((n) => same(n, s.name));
+      const by = s.under !== undefined && s.under !== s.name && names().some((n) => same(n, s.under!));
+      s.input.checked = !by && !names().some((n) => same(n, s.name));
       // (one an organisation turned off stays off, whoever's list the others are in)
-      const held = (ctx.managed()?.lists?.[field] ?? []).some((n) => same(n, s.name));
-      s.input.disabled = owner !== null || held;
+      const held = (ctx.managed()?.lists?.[field] ?? []).some((n) => same(n, s.name) || (by && same(n, s.under!)));
+      s.input.disabled = owner !== null || held || by;
+      s.input.title = by && !held ? `Off with ${s.under}` : '';
       s.row.el.classList.toggle('sp-off', !s.input.checked);
       s.row.control.querySelector(':scope > .sp-lock')?.remove();
       if (owner || held) s.input.before(ctx.lock(held ? 'managed' : owner!));
@@ -139,14 +147,14 @@ export function offList(ctx: Ctx, field: 'skillsOff' | 'agentsOff' | 'flowsOff',
   }
   return {
     clear: () => (all = []),
-    add(name, r) {
+    add(name, r, under) {
       const input = switchControl(true, (on) => {
         const rest = names().filter((n) => !same(n, name));
         void ctx.save(r, field, on ? rest : [...rest, name]).then(sync);
       });
       r.control.append(input);
       labelControls(input, r.titleId, r.descEl.id);
-      all.push({ name, row: r, input });
+      all.push({ name, under, row: r, input });
     },
     sync,
   };
@@ -172,11 +180,13 @@ export function partsPage(ctx: Ctx, o: PartsPageOptions): PartsPage {
   /** The list is another by now, and is read when the editor closes */
   let late: (() => void) | null = null;
   const part = (key: string) => parts.find((p) => same(p.key, key));
-  /** The row the open editor is under */
-  function its(): Part | undefined {
-    const project = form?.el.project?.();
-    return form?.key && (!project || project === ctx.config().workingDirectory) ? part(form.key) : undefined;
+  /** The project the open editor writes to, when another one is on screen */
+  function away(): string {
+    const project = form?.el.project?.() ?? '';
+    return project === ctx.config().workingDirectory ? '' : project;
   }
+  /** The row the open editor is under */
+  const its = (): Part | undefined => (form?.key && !away() ? part(form.key) : undefined);
 
   /** … says that it is open */
   function mark(): void {
@@ -194,6 +204,8 @@ export function partsPage(ctx: Ctx, o: PartsPageOptions): PartsPage {
     // (its row is gone, or is another project's: what was typed is kept, at the top)
     const at = its();
     if (at) at.row.el.after(form.el);
+    // (nobody typed in it, and it was opened in another project)
+    else if (!form.el.typed() && form.el.folder && form.el.folder !== ctx.config().workingDirectory) drop();
     // (moved only when it must: a field loses the focus with it)
     else if (form.el.parentElement !== forms) forms.append(form.el);
   }
@@ -204,7 +216,7 @@ export function partsPage(ctx: Ctx, o: PartsPageOptions): PartsPage {
     form = null;
   }
 
-  async function open(key: string, make: MakeForm): Promise<boolean> {
+  async function open(key: string, make: MakeForm, left = false): Promise<boolean> {
     if (form?.el.typed()) {
       form.el.problem('Save this one or cancel it first.');
       form.el.scrollIntoView({ block: 'nearest' });
@@ -218,6 +230,7 @@ export function partsPage(ctx: Ctx, o: PartsPageOptions): PartsPage {
       form = { el: made, key };
       place();
       mark();
+      if (left) return true;
       (its()?.row.el ?? made).scrollIntoView({ block: 'start' });
       made.first.focus({ preventScroll: true });
       return true;
@@ -283,11 +296,13 @@ export function partsPage(ctx: Ctx, o: PartsPageOptions): PartsPage {
       late?.();
     },
     saved(key) {
+      const elsewhere = away();
       drop();
       mark();
-      const p = part(key);
+      const p = elsewhere ? undefined : part(key);
       (p?.opener ?? btn).focus();
       p?.row.saved();
+      if (elsewhere) say(`${key} is saved in ${projectName(elsewhere)}, which is not the project on screen.`);
       late?.();
     },
   };

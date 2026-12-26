@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRun } from '../../shared/flows';
 import type { App } from '../app';
+import { policy } from '../config';
 import { tally } from '../parts';
-import { onMachine } from '../platform';
+import { folderNamed, onMachine } from '../platform';
 import { pickFile, readPicked } from '../workspace';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
@@ -77,27 +78,45 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   // ---------- The window ----------
 
   const id = (v: unknown): string => String(v ?? '');
-  app.rpc.handle('flows.list', (sessionId) => flows.list(flows.cwdOf(id(sessionId))));
+  app.rpc.handle('flows.list', (sessionId) => {
+    const cwd = flows.cwdOf(id(sessionId));
+    // (it waits for no service: what one says of its models comes after)
+    void flows.askModels(cwd).then((news) => news && app.push('flows:changed', null));
+    return flows.list(cwd);
+  });
+  app.rpc.handle('flows.limits', async (sessionId, name) => {
+    const cwd = flows.cwdOf(id(sessionId));
+    const f = flows.find(cwd, id(name));
+    return f ? flows.limits(cwd, f.info, id(sessionId)) : null;
+  });
   app.rpc.handle('flows.all', (sessionId) => flows.all(flows.cwdOf(id(sessionId))).map((f) => f.info));
-  app.rpc.handle('flows.text', (sessionId, name) => flowText(flows, flows.cwdOf(id(sessionId)), id(name)));
+  // (a form is for the project it was opened in, whichever is on screen by the time it is saved)
+  const folderOf = (folder: unknown): string => folderNamed(folder) ?? app.config().workingDirectory;
+  app.rpc.handle('flows.text', (name, folder) => flowText(flows, folderOf(folder), id(name)));
   app.rpc.handle('flows.import', async () => {
     const file = await pickFile(app, 'A flow’s file');
     return file ? readPicked(file) : null;
   });
-  app.rpc.handle('flows.save', async (sessionId, raw, to) => {
-    const name = await saveFlow(app, flows, flows.cwdOf(id(sessionId)), id(raw), to);
+  app.rpc.handle('flows.save', async (raw, to, folder) => {
+    const name = await saveFlow(app, flows, folderOf(folder), id(raw), to);
     app.parts.changed();
     app.push('flows:changed', null);
     return name;
   });
   app.rpc.handle('flows.runs', (sessionId) => runs.list(sessionId === undefined ? undefined : id(sessionId)));
   app.rpc.handle('flows.waiting', (sessionId) => flows.waitingBeside(id(sessionId)));
-  app.rpc.handle('flows.run', (runId) => runs.run(id(runId)));
+  app.rpc.handle('flows.run', (runId) => {
+    // (what is new by then comes as an event of the run)
+    void runs.look(id(runId));
+    return runs.run(id(runId));
+  });
   app.rpc.handle('flows.start', async (sessionId, name, answers, agreed) => {
     const session = id(sessionId);
     const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}) });
     return r.ok ? { ok: true, runId: r.runId } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
+  app.rpc.handle('flows.pause', (runId) => runs.pause(id(runId)));
+  app.rpc.handle('flows.answers', (runId) => runs.begunWith(id(runId))?.answers ?? null);
   app.rpc.handle('flows.stop', (runId) => runs.stop(id(runId)));
   app.rpc.handle('flows.resume', (runId, limits) => runs.resume(id(runId), limits));
   app.rpc.handle('flows.sign', (runId, a) => runs.sign(id(runId), { step: id(a?.step), hash: id(a?.hash), approve: a?.approve === true, note: typeof a?.note === 'string' ? a.note : '', ...(Array.isArray(a?.entries) ? { entries: a.entries.filter((n) => Number.isInteger(n) && n >= 0) } : {}) }));
@@ -105,27 +124,34 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   app.rpc.handle('flows.changed', (runId) => runs.changed(id(runId)));
   app.rpc.handle('flows.open', (sessionId, name) => {
     const cwd = flows.cwdOf(id(sessionId));
-    let file = name === undefined ? undefined : flows.find(cwd, id(name))?.info.file;
-    if (name !== undefined && !file) return { ok: false, error: flows.unknown(cwd, id(name)) };
-    if (!file) {
-      if (onMachine(cwd)) return { ok: false, error: elsewhere() };
-      try {
-        file = placeFor(cwd, 'first-flow', []).file;
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        if (!fs.existsSync(file)) fs.writeFileSync(file, FIRST, { flag: 'wx' });
-      } catch (err) {
-        return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
-      }
+    if (name !== undefined) {
+      const file = flows.find(cwd, id(name))?.info.file;
+      if (!file) return { ok: false, error: flows.unknown(cwd, id(name)) };
+      opts.reveal?.(file);
+      return { ok: true };
     }
-    opts.reveal?.(file);
-    return { ok: true };
+    const off = policy.why('feature', 'flows');
+    if (off) return { ok: false, error: off };
+    if (onMachine(cwd)) return { ok: false, error: elsewhere() };
+    try {
+      let made = 'first-flow';
+      for (let n = 2; flows.find(cwd, made) || fs.existsSync(placeFor(cwd, made, []).file); n++) made = `first-flow-${n}`;
+      const { file } = placeFor(cwd, made, []);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, FIRST.replace('first-flow', made), { flag: 'wx' });
+      app.parts.changed();
+      return { ok: true, made: { name: made, file: path.relative(cwd, file) } };
+    } catch (err) {
+      return { ok: false, error: `The flow could not be made: ${err instanceof Error ? err.message : String(err)}` };
+    }
   });
 
   app.rpc.handle('flows.record', async (runId, as) => {
     const run = runs.run(id(runId));
     if (!run) return { ok: false, error: 'There is no such run.' };
     const format: RecordFormat = as === 'json' ? 'json' : 'markdown';
-    const name = `${run.flow.name.replace(/[\\/:*?"<>|\s]+/g, '-')} ${run.id}.${format === 'json' ? 'json' : 'md'}`;
+    const plain = (text: string): string => text.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^[.…-]+|-+$/g, '');
+    const name = `${[run.flow.name, run.about ?? '', run.id].map(plain).filter(Boolean).join(' ')}.${format === 'json' ? 'json' : 'md'}`;
     try {
       const file = await (opts.chooseRecord ?? ((n, f) => chooseIn(app, n, f)))(name, format);
       if (!file) return { ok: true };
@@ -169,7 +195,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   runs.onRest((run) => {
     tell(run);
     const now: FlowRun = run.run();
-    if (now.state !== 'stopped') opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
+    if (now.state !== 'stopped' && !run.now.paused?.hand) opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
   });
   app.events.on((_id, ev) => {
     if (untold.size && ev.type === 'run_end' && !ev.continued) setImmediate(() => [...untold].forEach(tell));
@@ -185,6 +211,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     group: 'What you can add',
     order: 2,
     opens: { settings: 'flows' },
+    held: { feature: 'flows' },
     now: (cwd) => tally(flows.list(cwd), 'flow'),
     project: (cwd) => ({ text: tally(flows.list(cwd).filter((f) => f.source === 'project'), 'flow', '').text }),
   });

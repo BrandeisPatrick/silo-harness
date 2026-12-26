@@ -146,6 +146,7 @@ export function setupCases(app: App, opts: CasesOptions): Cases {
         ...(several ? { column: column.name } : {}),
         state: t.state,
         ...(t.why ? { why: t.why } : {}),
+        ...(t.ended ? { ended: t.ended } : {}),
         seconds: t.seconds,
         ...(t.usd === undefined ? {} : { usd: t.usd + (t.judgeUsd ?? 0) }),
         off: (t.off ?? []).map((x) => `${x.tool} ${x.what}`.trim()),

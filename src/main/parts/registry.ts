@@ -3,6 +3,7 @@
 
 import type { PartGroup, PartInfo, PartNow, PartOfProject, PartOpens, PartSource } from '../../shared/parts';
 import { scrub } from '../platform';
+import { type HeldBy, heldElsewhere, heldIn } from './held';
 
 export interface Part {
   id: string;
@@ -16,6 +17,8 @@ export interface Part {
   /** What holds in a folder. Never a secret: a key is "set", never what it is. */
   now(cwd: string): PartNow | Promise<PartNow>;
   opens: PartOpens;
+  /** What an organisation's file can turn off or narrow of it */
+  held?: HeldBy;
   /** Only for a part a project's files may set: what they say of it */
   project?(cwd: string): PartOfProject | Promise<PartOfProject>;
 }
@@ -59,14 +62,26 @@ export class Parts {
   async list(cwd: string): Promise<PartInfo[]> {
     const place = (p: Part) => GROUPS.indexOf(p.group) * 1000 + (p.order ?? 999);
     const sorted = [...this.parts].sort((a, b) => place(a) - place(b));
-    return Promise.all(
+    const rows = await Promise.all(
       sorted.map(async (p): Promise<PartInfo> => {
         const { id, name, what, group, opens } = p;
-        const now = await read(p, () => p.now(cwd), { text: 'Could not be read' });
+        const held = p.held && heldIn(p.held);
+        const now: PartNow = held?.off ? { text: 'Off', from: ['managed'] } : await read(p, () => p.now(cwd), { text: 'Could not be read' });
         const own = p.project && (await read(p, () => p.project!(cwd), { text: '' }));
-        return { id, name, what, group, now: line(now.text), from: now.from ? [...new Set(now.from)] : ['builtin'], opens, ...(own ? { project: { text: line(own.text), opens: own.opens ?? opens } } : {}) };
+        return {
+          id, name, what, group,
+          now: line(now.text),
+          from: now.from ? [...new Set(now.from)] : ['builtin'],
+          opens,
+          ...(held ? { held } : {}),
+          ...(own ? { project: { text: line(own.text), opens: own.opens ?? opens } } : {}),
+        };
       }),
     );
+    // On a managed copy, last: what its file holds that no row above has said
+    const rest = heldElsewhere(this.parts.flatMap((p) => p.held ?? []));
+    if (rest !== null) rows.push({ id: 'organisation', name: 'Your organisation', what: 'What else it holds on this copy.', group: 'The app', now: line(rest), from: ['managed'], opens: { settings: 'file-managed' } });
+    return rows;
   }
 }
 

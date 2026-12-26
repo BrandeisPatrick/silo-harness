@@ -2,6 +2,7 @@
 // the file is; the modes, models and features that are not allowed are grey with the reason; an approval card offers no
 // lasting yes; the Browser pane says why a page is not opened; and a file that cannot be used stops every run and says so.
 // Run: npm run build && node test/live/managed.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -58,7 +59,7 @@ const root = path.join(__dirname, '..', '..');
     await app.evaluate(`document.querySelector('#mode-btn').click()`);
     await app.settle();
     const items = await app.evaluate(`[...document.querySelectorAll('.mode-menu .pop-item')].map((b) => [b.querySelector('.pop-title').textContent, b.disabled, b.querySelector('.pop-desc').textContent])`);
-    check('the mode menu: what is not allowed is grey, with the reason', items.length === 5 && items.filter((i) => i[1]).map((i) => i[0]).join() === 'Auto,Bypass permissions' && items.filter((i) => i[1]).every((i) => /Your organisation does not allow/.test(i[2])), items);
+    check('the mode menu: what is not allowed is grey, with the reason', items.length === 5 && items.filter((i) => i[1]).map((i) => i[0]).join() === 'Auto,Bypass' && items.filter((i) => i[1]).every((i) => /Your organisation does not allow/.test(i[2])), items);
     await app.screenshotThemes(path.join(shots, 'mode-menu'));
     await app.evaluate(`document.querySelector('.mode-menu .pop-item:not(:disabled)').click()`);
     await app.settle();
@@ -90,6 +91,8 @@ const root = path.join(__dirname, '..', '..');
     await app.evaluate(`document.querySelector('#sp-row-tool-write_file').closest('.sp-advanced, .sp-disclosure, .sp-tools')?.dispatchEvent(new CustomEvent('sp-open'))`);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'tools'));
+    const heads = await app.evaluate(`[...document.querySelectorAll('#sp-sec-tools .sp-disclosure-row')].map((r) => [r.innerText.replace(/\\s+/g, ' ').trim(), !!r.querySelector('.sp-lock'), r.querySelector('input.switch')?.disabled])`);
+    check('… and a whole kind it took away has the lock on its own row', heads.some(([, lock, off]) => lock && off) && heads.every(([, lock, off]) => lock === off), heads);
     await page('remote');
     check('Remote control: grey, with the reason', /turned off remote control/.test(await text('#sp-row-remote-enabled')) && (await app.evaluate(`document.querySelector('#sp-row-remote-enabled input').disabled`)));
     await app.screenshot(path.join(shots, 'remote.png'));
@@ -161,13 +164,31 @@ const root = path.join(__dirname, '..', '..');
     await app.click('#scheduled-row');
     await app.waitFor(`!!document.querySelector('#scheduled-body')`, 5000, 'the Scheduled page');
     await app.settle();
-    check('Scheduled: nothing new, with the reason', /turned off schedules/.test(await text('#scheduled-banner')) && (await app.evaluate(`[...document.querySelectorAll('#page-view button')].filter((b) => /New task|Create/.test(b.textContent)).every((b) => b.disabled)`)), await text('#page-view'));
+    check('Scheduled: nothing new, with the reason', (await text('#scheduled-empty h2')) === 'Turned off by your organisation' && !(await app.evaluate(`[...document.querySelectorAll('#page-view button')].some((b) => b.offsetParent && /New task|Create|templates/i.test(b.textContent))`)), await text('#page-view'));
     await app.screenshotThemes(path.join(shots, 'scheduled'));
     await app.click('#new-session-btn');
     await app.waitFor(`document.querySelector('#page-view')?.hidden !== false`, 5000, 'the chat again');
     await app.settle();
 
+    // Customize says it row by row
+    await app.click('#customize-row');
+    await app.waitFor(`document.querySelectorAll('.part-row').length > 10`, 5000, 'the parts');
+    await app.settle();
+    const part = (id) => text(`.part-row[data-part="${id}"] .part-value`);
+    const heldBy = (id) => app.evaluate(`document.querySelector('.part-row[data-part="${id}"]').innerText.replace(/\\s+/g, ' ')`);
+    check('Customize: what is off says so and whose word it is', (await Promise.all(['flows', 'mods', 'plugins'].map(part))).every((t) => t === 'Off') && /Organisation/.test(await heldBy('flows')), await heldBy('flows'));
+    check('… and what is limited, how', /Limited · Organisation\. /.test(await heldBy('permissions')) && /Limited · Organisation\. /.test(await heldBy('model')), [await heldBy('permissions'), await heldBy('model')]);
+    await app.screenshotThemes(path.join(shots, 'customize'));
+    await app.click('#new-session-btn');
+    await app.waitFor(`document.querySelector('#page-view')?.hidden !== false`, 5000, 'the chat again');
+
     // The Flow tab
+    await app.key('f', { meta: true, shift: true });
+    await app.waitFor(`document.querySelector('#flow-pane .changes-empty')?.offsetParent`, 10_000, 'the empty Flow tab');
+    check('the Flow tab with no flow: turned off, and no New flow', /Turned off by your organisation\./.test(await text('#flow-pane .changes-empty')) && (await app.evaluate(`[...document.querySelectorAll('#flow-pane button')].every((b) => !b.offsetParent || b.innerText.trim() !== 'New flow')`)));
+    await app.settle();
+    await app.screenshotThemes(path.join(shots, 'flows-empty'));
+    await app.key('f', { meta: true, shift: true });
     const flows = path.join(app.project, '.silo-harness', 'flows');
     fs.mkdirSync(flows, { recursive: true });
     fs.writeFileSync(path.join(flows, 'weekly.md'), '---\nname: weekly\ndescription: Gathers the figures of a week.\n---\n## Write\nWrite it.\n');
@@ -175,7 +196,7 @@ const root = path.join(__dirname, '..', '..');
     await app.key('f', { meta: true, shift: true });
     await app.waitFor(`document.querySelector('#flow-pane .flow-row')?.offsetParent`, 10_000, 'the flow in its list');
     await app.settle();
-    check('the Flow tab: flows are off, with the reason, and none is new', /turned off flows/.test(await text('#flow-pane .flow-notice')) && (await inFlow('New flow')) === 'true', [await text('#flow-pane'), await inFlow('New flow')]);
+    check('the Flow tab: flows are off, with the reason, and none is new', /turned off flows/.test(await text('#flow-pane .flow-notice')) && (await inFlow('New flow')) === '', [await text('#flow-pane'), await inFlow('New flow')]);
     await app.screenshotThemes(path.join(shots, 'flows'));
     await app.click('#flow-pane .flow-row');
     await app.settle();
@@ -238,6 +259,24 @@ const root = path.join(__dirname, '..', '..');
     org.write({ plugins: { required: [{ source: made('acme-setup') }, { source: late }], failClosed: true }, maxTurns: 30 });
     await app.waitFor(`document.querySelector('#conn-banner').hidden`, 10_000, 'the banner to go');
     check('… until it is there', true);
+
+    // One it takes only as it was signed, with a file that was changed since
+    const signed = made('acme-signed');
+    execFileSync(process.execPath, [path.join(root, 'bin', 'silo.js'), 'plugin', 'sign', signed, '--key-file', path.join(app.profile, 'acme.pem'), '--new-key'], { env: { ...process.env, HOME: app.profile } });
+    const { key } = JSON.parse(fs.readFileSync(path.join(signed, '.silo-signature.json'), 'utf8'));
+    org.write({ plugins: { keys: { Acme: key }, required: [{ source: signed, signedBy: 'Acme' }] }, policy: { use: { plugin: { allow: [{ signedBy: 'Acme' }] } } } });
+    await page('plugins');
+    await app.waitFor(`!!document.querySelector('#sp-row-plugin-acme-signed .sp-lock')`, 10_000, 'the signed one');
+    await close();
+    fs.appendFileSync(path.join(app.profile, 'home-config', 'plugins', 'acme-signed', 'skills', 'house-style', 'SKILL.md'), 'Mine.\n');
+    // (a look at its files holds for a second)
+    await new Promise((r) => setTimeout(r, 1200));
+    await page('plugins');
+    const line = await app.evaluate(`(() => { const r = document.querySelector('#sp-row-plugin-acme-signed'); const l = r.querySelector(':scope > .sp-plug-unused'); if (!l) return r.innerText; const [a, b, name] = [l.getBoundingClientRect(), r.querySelector('.sp-row-text').getBoundingClientRect(), r.querySelector('.sp-row-desc').getBoundingClientRect()]; return { text: l.innerText, below: a.top >= b.bottom, left: Math.round(a.left - name.left) }; })()`);
+    check('one that is allowed only as it was signed: the row says that your change is not used, under its line', /only as it was signed, so what you changed in it is not used: skills\/house-style\/SKILL\.md/.test(line.text) && line.below && line.left === 0, line);
+    const not = await app.evaluate(`(() => { const r = document.querySelector('#sp-row-plugin-acme-late'); const d = r.querySelector('.sp-row-desc'); const s = r.querySelector('.switch'); return { text: d.innerText, cut: d.scrollWidth > d.clientWidth, on: s.checked, off: s.disabled }; })()`);
+    check('… and one it allows no more is off, with the whole reason', /that are not signed by Acme\.$/.test(not.text) && !not.cut && !not.on && not.off, not);
+    await app.screenshotThemes(path.join(shots, 'plugins-unused'));
   } catch (err) {
     check('went through', false, err.stack);
     await app.screenshot(path.join(shots, 'crash.png')).catch(() => {});

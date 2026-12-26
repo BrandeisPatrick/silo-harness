@@ -55,9 +55,9 @@ At the top, between the `---` lines:
 | `name` | one word with dashes; `/flow <name>` starts it |
 | `description` | a sentence for the list |
 | `limits` | `$4, 40 min`, `500k tokens`: [where it stops and asks](#limits) |
-| `asks` | what you fill in at the start: `week: Which week? (the last full week)`. The brackets hold the default. `{week}` in a text is the answer, `{today}` the date |
+| `asks` | what you fill in at the start: `week: Which week? (the last full week)`. The brackets hold the default, or an example that is no answer: `(a number, such as 1042)`, `(e.g. 1042)`. `{week}` in a text is the answer, `{today}` the date |
 | `copy: yes` | the run works in a [git worktree](reference.md#git-worktrees) of its own, which stays for you at the end |
-| `model` | `provider:model` for every step; else your session's |
+| `model` | `provider:model` for every step; else your session's. One the provider does not list is a mistake in the file |
 
 The text before the first step is the background: every step reads it.
 
@@ -89,19 +89,22 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 - **What you allow "for this session"** on one step's card does not reach the next step.
 - **Steps wait for a free place** when many sessions run. A flow is never the reason that you cannot start one yourself.
 - **Your [organisation](enterprise.md) may close things**: flows as a whole, a mode, a model. Then a flow does not start or stands still, and says why.
+- **You can pause it.** **Pause** in the Flow tab, or in the menu of its row, stops the step at work, as **Stop** in the chat of that step does. The run stands still, and **Go on** takes the step up where it was; a command runs again from the start. A run that is paused, stuck or waits for you has **End run**, which asks once: it cannot go on after that, but what its steps gave stays. **Start again** opens the flow's page with the answers of that run.
 - **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got.
 
-`/flow` lists your flows and runs, `/flow stop` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you.
+`/flow` lists your flows and runs, `/flow pause` holds one that is at work, `/flow end` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you. The chat shows that as one quiet line, "Flow claim · 1042 waits for you: Sign ›": the name shows the run in the Flow tab (on your phone, what there is to sign), the arrow the whole text. It hears nothing of a pause of yours.
 
 ## In Settings
 
-Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text. A mistake in it stands on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar.
+Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text. A mistake in it stands on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar. What you typed is [kept](customize.md) until you save or cancel.
 
-A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
+A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. It is off by its name, whoever's it is: `claim` is `claims-kit:claim` too. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
 
 ## In the sidebar
 
-A run is one row with the name of its flow: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu stops the run, or deletes the sessions of its steps.
+A run is one row, called by its flow and what you started it with: "claim · 1042". Those few words, the first answers on one short line, stand wherever a run is named: here, in the Flow tab, in a notification, on your phone, in the [record](#the-record-of-a-run) and the audit log. An answer whose name says that it is a password, a key or a token is never among them. Two runs that would be called the same say when they began too. The search finds a run by its answers.
+
+Under the name stands how it goes: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu pauses the run or ends it, or deletes the sessions of its steps.
 
 A run that waits, is stuck or paused has the amber dot, and so has the session that started it: both are on top of the list, under **Waiting for you**, unless one of them is on screen. The Flow tab of every other session of the project has the dot too, and lists the run first, so you can open and sign it from there.
 
@@ -109,7 +112,7 @@ A step that did its work marks nothing unread. The run does, once, when it is ov
 
 ## Limits
 
-A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.
+A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or end the run. The button says how high it goes: **Go on up to $4**. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count. A limit in dollars that no model of the flow has a price for cannot hold. The start page says so and names the limits that do, and so do `/flow` and `silo run --flow`, there on standard error and in `warnings` with `--json`.
 
 A limit the file leaves out comes from your settings.json, and without one there from Silo: $5 and 60 minutes.
 
@@ -129,6 +132,8 @@ You sign what you were shown. If one of those files changes before you sign, you
 
 **How they are listed.** What git follows or would add comes first: changed files, then new ones, then deleted ones. What git ignores comes after, and a folder with more than five such files is one line with their number, such as `.next/: 1,500 files git ignores, changed`. **Show all** lists every file by its name; `silo run` says which file has that list. The signature is for all of them, also those that are only counted.
 
+**What others changed meanwhile.** Several runs, or a run and a chat, often work in one folder: three claims and one Excel file with the results. What another run or session wrote is not what this run did, so it stands apart, "Changed meanwhile by claim · 1043: results.xlsx", and you don't sign for it. It may change again while you read, and nothing is asked twice. The record names it beside the signature. That a file is another's has to be sure: from the state it had when this run began, each write since must be one that the other made with its file tools. A file this run wrote too is signed for, and so is one that a program or a command changed, one you changed yourself, and one of a session that was deleted since.
+
 **A log that keeps changing.** A program that writes into the project while you read, such as a development server with a log, changes what you would sign each time. The page names the file then, and when git ignores it you can **leave it out**; in a terminal `--approve --leave-out dev.log` does it. It stands above the buttons as left out, the signature does not cover what is in it, and the record says who left it out and when. A file git follows or would add is never left out, and without git none is: stop the program first.
 
 **Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, a line above the buttons says what the signature does not cover: folders by their name and why, your home folder, or, on another machine, files that git ignores there. There is room for 10,000 files: those at the top come first, then the small folders, then the large ones, and one that no longer fits is left out whole. The record says it too.
@@ -139,7 +144,7 @@ You decide in the same way when a check still says no after its last round, or w
 
 **A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
 
-**From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve and Send back. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
+**From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve, Send back and End run. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
 
 ## Flows that came with a project
 
@@ -158,20 +163,22 @@ silo run --resume <run> --send-back "The second table is last month's."
 silo run --resume <run> --approve --leave-out dev.log
 ```
 
-At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started.
+At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits '$10'`, in single quotes, since between others the shell takes the `$` away. The command prints the line to paste, with a limit above what is spent. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started. Each knows of itself alone, so at a signature [what others changed meanwhile](#signatures) does not stand apart: it is among the changed files, and signed for.
 
 ## The record of a run
 
 ```
+silo flow list
 silo flow record last record.md
+silo flow record --all records
 silo run --flow weekly-report --record record.json
 ```
 
 One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
-In the app a run that is done or stopped has **Export** at the top of the Flow tab, as Markdown or JSON.
+In the app a run that is done or was ended has **Export** at the top of the Flow tab, as Markdown or JSON.
 
-`silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
+`silo flow list` names every run, the newest first: which flow, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
 
 What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 
@@ -191,5 +198,5 @@ Whole files, in [skills/create-flow/examples](../skills/create-flow/examples). C
 
 ## Where the files are
 
-- Flows: `.silo-harness/flows/` in the project, `~/.silo-harness/flows/` for all projects, and a plugin's `flows/` folder. The project's wins over yours of the same name, yours over a plugin's, and a plugin's over that of one it needs. They are read again when they change; a run keeps the file it began with. In a project on [another machine](reference.md#another-machine), only yours and the plugins' are there.
+- Flows: `.silo-harness/flows/` in the project, `~/.silo-harness/flows/` for all projects, and a plugin's `flows/` folder. The project's wins over yours of the same name, yours over a plugin's, and a plugin's over that of one it needs. The others stay there by whose they are too: `/flow claims-kit:claim` starts the one of the plugin claims-kit, `yours:claim` yours and `project:claim` the project's, in `silo run --flow` as well. Where yours runs instead of a plugin's, the first line of the run says so ("claim: yours, instead of the one of claims-kit"), and so do Settings and `silo plugin list`. A plugin that your organisation requires [as it was signed](enterprise.md#plugins-we-signed) goes before all of them, with its own agents. They are read again when they change; a run keeps the file it began with. In a project on [another machine](reference.md#another-machine), only yours and the plugins' are there.
 - Runs: `flows/<run>/` in the app's [data folder](reference.md#configuration), with `flow.md` (the file as it was), `journal.jsonl` (everything that happened, a line each) and `results/` (each step's result, each round). `silo run` keeps its own in `runs/flows/`, the newest 50.

@@ -21,3 +21,6 @@ export function programFile(command: string, cwd: string, PATH = ''): string | u
   if (command.includes('/')) return path.resolve(cwd, command);
   return PATH.split(':').map((dir) => path.resolve(cwd, dir, command)).find(runs);
 }
+
+/** A program and its arguments as one line for a person: a word with a space in it, or nothing in it, in quotes */
+export const commandLine = (words: readonly string[]): string => words.map((w) => (/^$|\s/.test(w) ? JSON.stringify(w) : w)).join(' ');

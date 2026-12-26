@@ -13,17 +13,18 @@ import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
 import type { App, AuditService } from '../app';
 import { normalizeConfig } from './config';
 import type { PartNow } from '../../shared/parts';
-import { count, projectSets, whose } from '../parts';
+import { count, projectSays, whose } from '../parts';
 import { modeWords, storedLists } from '../permissions';
 import { editUserSettings } from '../providers';
 import type { SettingsFilesService } from '../app';
-import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform';
+import { configDir, editJsonFile, folderNamed, forgetKeychain, isRecord, projectFolder, readJson } from '../platform';
 import { envChanges } from './env-changes';
 import { LOOK_MS, policy } from './policy';
-import { pluginsOn } from '../workspace';
+import { pluginsOn, projectFolders } from '../workspace';
 import { backToPlugin } from './plugin-settings';
+import { projectForm, putFields, whyNot } from './project-form';
 import { settingsLayer, type SettingsLayer } from './settings';
-import { stampOf } from './settings-file';
+import { contentHash, stampOf, trustKey } from './settings-file';
 
 /** The folders of yours that Settings → Agents, Skills, Flows, Mods and Plugins open */
 const LISTS = new Set<string>(['skills', 'agents', 'flows', 'mods', 'plugins']);
@@ -155,7 +156,10 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     for (const line of envChanges(before, info)) app.service<AuditService>('audit')?.note(line);
     const configChanged = !same(next, cur);
     if (configChanged) app.updateConfig(() => next);
-    if (configChanged || !same(info, before)) app.push('settings:changed', info);
+    if (configChanged || !same(info, before)) {
+      app.push('settings:changed', info);
+      app.parts.changed();
+    }
     // The files changed but the config did not (an env block, which fields are owned): the window's resolved
     // providers (key set or not, who owns an entry) may still have changed.
     if (!configChanged && !same(info, before)) app.push('config:changed', app.windowConfig());
@@ -178,17 +182,20 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   });
 
   /** SettingsFilesService: what the pages of Settings write in a file rather than in config.json */
-  const edit: SettingsFilesService['edit'] = (scope, mutate) => {
+  const edit: SettingsFilesService['edit'] = (scope, mutate, folder = app.config().workingDirectory) => {
     if (scope === 'user') {
       editUserSettings(layer.userFile(), mutate);
       recompute();
       return { file: layer.userFile(), applied: true };
     }
-    const file = layer.projectFile();
-    const mine = !fs.existsSync(file) || layer.info().files.some((f) => f.scope === 'project' && f.applied);
-    editUserSettings(file, mutate, { what: "The project's settings.json", mode: 0o644 });
-    recompute(mine ? (cfg) => layer.withTrust(cfg, true) : undefined);
-    return { file, applied: mine };
+    // (a git worktree's is its project's)
+    const key = trustKey(folder);
+    const file = layer.projectFile(key);
+    // (what was there right before the write, not what was read of it a moment ago: a pull may have brought a line since)
+    const { was, now } = editJsonFile(file, mutate, { what: `The settings.json of ${path.basename(key)}`, within: projectFolders(key).root });
+    const applied = !was || app.config().settingsTrusted?.[key] === contentHash(was);
+    recompute(applied ? (cfg) => layer.withTrust(cfg, true, { hash: contentHash(now), addresses: [] }, folder) : undefined);
+    return { file, applied };
   };
   app.provide('settings-files', { edit } satisfies SettingsFilesService);
 
@@ -197,10 +204,34 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     app.rpc.handle('settings.info', () => layer.info(app.config())),
     app.rpc.handle('settings.projectChanges', () => layer.projectChanges(app.config())),
     app.rpc.handle('settings.trustProject', (trust, shown) => recompute((cfg) => layer.withTrust(cfg, Boolean(trust), isRecord(shown) ? { hash: String(shown.hash), addresses: Array.isArray(shown.addresses) ? shown.addresses.map(String) : [] } : undefined))),
+    app.rpc.handle('settings.projectForm', () => {
+      const key = trustKey(app.config().workingDirectory);
+      const theirs = layer.projectRead(app.config(), key);
+      if (!theirs) return null;
+      let data: unknown = null;
+      try {
+        data = readJson(layer.projectFile(key));
+      } catch {
+        /* none, or one that says so itself */
+      }
+      return projectForm(key, theirs.read(), isRecord(data) ? data : null, theirs.own);
+    }),
+    app.rpc.handle('settings.saveProject', (values, folder) => {
+      if (!isRecord(values)) throw new Error('Nothing to save.');
+      const at = folderNamed(folder) ?? app.config().workingDirectory;
+      const theirs = layer.projectRead(app.config(), trustKey(at));
+      if (!theirs) throw new Error('This folder has no settings of its own: it is where yours are.');
+      const { applied } = edit('project', (data) => {
+        putFields(data, values);
+        const why = whyNot(theirs.read(JSON.stringify(data)), Object.keys(values));
+        if (why) throw new Error(why);
+      }, at);
+      return { applied };
+    }),
     app.rpc.handle('settings.usePlugin', (p) => recompute((cfg) => (Object.hasOwn(layer.info().plugins ?? {}, String(p)) ? backToPlugin(cfg, String(p)) : cfg))),
     app.rpc.handle('settings.reload', () => recompute()),
     app.rpc.handle('settings.open', async (scope) => {
-      const file = scope === 'project' ? layer.projectFile(app.config().workingDirectory) : layer.userFile();
+      const file = scope === 'project' ? layer.projectFile(trustKey(app.config().workingDirectory)) : layer.userFile();
       if (!fs.existsSync(file)) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, '{}\n', { flag: 'wx' });
@@ -242,15 +273,19 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
 
 /** The permission mode with the rules, and the limits, for the Customize page */
 function registerParts(app: App): void {
+  /** The rules that count: where only the organisation's allow rules do, yours that allow are none */
   const rulesOf = (cwd: string): PartNow & { file: number } => {
     const cfg = app.configIn(cwd);
     const mine = storedLists(cfg.allowRules?.[projectFolder(cwd)]);
-    const yours = [mine.allow, mine.ask, mine.deny, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
+    const org = cfg.permissions?.managed;
+    const allow = org?.only ? [] : [mine.allow, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow];
+    const yours = [...allow, mine.ask, mine.deny, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
     const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0);
-    const theirs = (cfg.permissions?.plugins ?? []).reduce((n, p) => n + p.allow.length + p.ask.length + p.deny.length, 0);
+    const theirs = (cfg.permissions?.plugins ?? []).reduce((n, p) => n + (org?.only ? 0 : p.allow.length) + p.ask.length + p.deny.length, 0);
+    const its = (org?.files ?? []).reduce((n, f) => n + f.allow.length + f.ask.length + f.deny.length, 0);
     const mode = modeWords(cfg.permissionMode);
-    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : []), ...(theirs ? ['plugin' as const] : [])];
-    const all = yours + file + theirs;
+    const from = [...whose(app, cwd, 'permissionMode').filter((s) => s !== 'builtin'), ...(yours ? ['user' as const] : []), ...(file ? ['project' as const] : []), ...(theirs ? ['plugin' as const] : []), ...(its ? ['managed' as const] : [])];
+    const all = yours + file + theirs + its;
     return { text: `${mode.name}: ${mode.description.charAt(0).toLowerCase()}${mode.description.slice(1)}${all ? `. ${count(all, 'rule')}` : ''}`, from: from.length ? from : undefined, file };
   };
   app.parts.register({
@@ -260,10 +295,11 @@ function registerParts(app: App): void {
     group: 'The agent',
     order: 4,
     opens: { settings: 'permissions' },
+    held: { keys: ['policy.allowedModes', 'policy.managedRulesOnly', 'policy.sandboxRequired'] },
     now: rulesOf,
     project(cwd) {
       const { file } = rulesOf(cwd);
-      return { text: [projectSets('permissionMode').length ? 'Sets the mode' : '', file ? count(file, 'stricter rule') : ''].filter(Boolean).join(', '), opens: { settings: 'file-project' } };
+      return { text: [projectSays('Sets the mode', 'permissionMode'), file ? count(file, 'stricter rule') : ''].filter(Boolean).join(', '), opens: { form: 'permissions' } };
     },
   });
   app.parts.register({
@@ -278,7 +314,7 @@ function registerParts(app: App): void {
       const spend = [cfg.limits?.usd ? `$${cfg.limits.usd}` : '', cfg.limits?.tokens ? count(cfg.limits.tokens, 'token') : ''].filter(Boolean).join(' or ');
       return { text: `${count(cfg.maxTurns, 'model call')} a request, ${spend || 'no spending limit'}`, from: whose(app, cwd, 'maxTurns', 'limits', 'guards') };
     },
-    project: () => ({ text: projectSets('maxTurns', 'goalMaxChecks').length ? 'Lowers yours' : '', opens: { settings: 'file-project' } }),
+    project: () => ({ text: projectSays('Lowers yours', 'maxTurns', 'goalMaxChecks'), opens: { form: 'limits' } }),
   });
 }
 

@@ -48,7 +48,8 @@ import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
 import { appNotice, unframe } from './transcript/index.js';
 import { sessionProvider } from './bars/index.js';
-import { createShortcutsSheet } from './widgets/index.js';
+import { type ActionId, actionOfKeys, createShortcutsSheet } from './widgets/index.js';
+import { createPalette } from './palette/index.js';
 import { createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
@@ -317,7 +318,7 @@ const turnFold = createTurnFold({
 });
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
-const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), addUserRow: transcript.addUserRow });
+const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), openRun: (id) => pane.showRun(id), addUserRow: transcript.addUserRow });
 
 // Tool rows, and the runs of them that fold into one line (tool-groups.ts)
 const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow });
@@ -452,10 +453,8 @@ function renderTranscript(items: TranscriptItem[]): void {
         addSystemMessage(notice, 'notice');
         return;
       }
-      let el: HTMLElement;
-      if (item.origin === 'session') el = sessionMessages.addReceived(item.text ?? '', item.from, item.turn);
-      else if (item.origin === 'goal') el = sessionMessages.addGoal(item.text ?? '', item.turn);
-      else {
+      let el = sessionMessages.addLine(item.origin, item.text ?? '', item.from, item.turn);
+      if (!el) {
         const images = Array.isArray(item.images) ? item.images.filter((src): src is string => typeof src === 'string' && Boolean(src)) : [];
         const shown = unframe(item.origin, item.text ?? '');
         el = addUserMessage(shown.text, images.map((src) => ({ src })), Array.isArray(item.mentions) ? item.mentions : null, { turn: item.turn, originLabel: item.origin ? originLabel(item.origin, item.from, shown.note) : undefined, markdown: writtenByModel(item.origin), folded: item.origin === 'dream' });
@@ -651,22 +650,16 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setRunning(true);
       break;
     case 'user_message': {
-      if (ev.origin === 'session' || ev.origin === 'goal') {
+      const starts = () => {
         finishThinking();
         endAssistant();
         turnFold.turnStarted();
-        if (ev.origin === 'goal') sessionMessages.addGoal(String(ev.text ?? ''), ev.turn);
-        else sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
-        break;
-      }
+      };
+      if (sessionMessages.addLine(ev.origin, String(ev.text ?? ''), ev.from, ev.turn, starts)) break;
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
       if (notice !== null) {
-        if (ev.origin === 'terminal') {
-          // It starts a turn, or is read in one
-          finishThinking();
-          endAssistant();
-          turnFold.turnStarted();
-        }
+        // It starts a turn, or is read in one
+        if (ev.origin === 'terminal') starts();
         addSystemMessage(notice, 'notice');
         break;
       }
@@ -674,9 +667,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       const shown = unframe(ev.origin, String(ev.text ?? ''));
       const label = originLabel(ev.origin, ev.from, shown.note);
       if (!label) break;
-      finishThinking();
-      endAssistant();
-      turnFold.turnStarted();
+      starts();
       addUserMessage(shown.text, [], null, { turn: ev.turn, originLabel: label, markdown: writtenByModel(ev.origin), folded: ev.origin === 'dream' });
       break;
     }
@@ -1010,68 +1001,52 @@ document.addEventListener('keydown', (e) => {
     if (!pane.browserFocused()) return;
     e.preventDefault();
     pane.zoomBrowser(e.key === '0' ? 'reset' : e.key === '-' || e.key === '_' ? 'out' : 'in');
-  } else if (k === 'n' && e.shiftKey) {
-    // The browser's tabs, while its chrome has the focus (inside a page the main process handles the same keys)
-    if (!pane.browserFocused()) return;
+  } else if (pane.browserKey(k, e.shiftKey)) {
     e.preventDefault();
-    pane.newBrowserTab();
-  } else if (k === 'w' && !e.shiftKey) {
-    if (!pane.browserFocused()) return;
+  } else if (k === 'k' && inTerminal) {
     e.preventDefault();
-    pane.closeBrowserTab();
-  } else if (k === 'l' && !e.shiftKey) {
-    if (!pane.browserFocused()) return;
+    terminalPane.clearActive();
+  } else {
+    const id = actionOfKeys(e);
+    if (!id || deeds[id].can?.() === false) return;
     e.preventDefault();
-    pane.focusUrl();
-  } else if (k === 'n' && !e.shiftKey) {
-    e.preventDefault();
-    void newSession();
-  } else if (k === 'b' && !e.shiftKey) {
-    e.preventDefault();
-    toggleSidebar();
-  } else if (k === 'b' && e.shiftKey) {
-    e.preventDefault();
-    togglePane('browser');
-  } else if (k === 'm' && e.shiftKey) {
-    if (dialogOpen() || pageOpen()) return;
-    e.preventDefault();
-    voiceInput.toggle();
-  } else if (k === 'c' && e.shiftKey) {
-    if (dialogOpen()) return;
-    e.preventDefault();
-    void copyLastReply();
-  } else if (k === 'd' && e.shiftKey) {
-    e.preventDefault();
-    togglePane('diff');
-  } else if (k === 'f' && e.shiftKey) {
-    e.preventDefault();
-    togglePane('flow');
-  } else if (k === 't' && e.shiftKey) {
-    e.preventDefault();
-    toggleTerminal();
-  } else if (k === 't') {
-    e.preventDefault();
-    openNewTerminal();
-  } else if (e.key === ',') {
-    e.preventDefault();
-    openSettings();
-  } else if (e.key === '/' || e.key === '?') {
-    e.preventDefault();
-    openShortcuts();
-  } else if (k === 'k') {
-    e.preventDefault();
-    if (inTerminal) terminalPane.clearActive();
-    else {
-      closeMenu();
-      inputEl.focus();
-    }
-  } else if (k === 'f' && !e.shiftKey) {
-    // In the browser's chrome, find in the page; anywhere else, search the sessions
-    e.preventDefault();
-    if (pane.browserFocused()) pane.openFind();
-    else focusSearch();
+    deeds[id].run();
   }
 });
+
+const onSession = (): boolean => !dialogOpen() && !pageOpen();
+const hasTurns = (): boolean => onSession() && !running() && !!messagesEl.querySelector(':scope > .msg.user[data-turn]');
+/** What each action of the window does and when it can (always, unless it says), for its key and for the command palette (widgets/actions.ts has the list) */
+const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
+  palette: { run: () => palette.toggle() },
+  'new-session': { run: () => void newSession() },
+  compose: { can: () => !dialogOpen(), run: () => (closeMenu(), pagesView?.close(), inputEl.focus()) },
+  search: { run: focusSearch },
+  rename: { can: () => !pageOpen(), run: () => startTitleEdit() },
+  fork: { can: hasTurns, run: () => void forkSession(currentSessionId()) },
+  'copy-reply': { can: () => !dialogOpen(), run: () => void copyLastReply() },
+  stop: { can: running, run: () => void oc.abort(currentSessionId()) },
+  rewind: { can: hasTurns, run: () => rewindLatest() },
+  voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
+  sidebar: { run: toggleSidebar },
+  browser: { run: () => togglePane('browser') },
+  diff: { run: () => togglePane('diff') },
+  terminal: { run: () => toggleTerminal() },
+  'new-terminal': { run: () => openNewTerminal() },
+  flow: { run: () => togglePane('flow') },
+  'mods-rail': { can: () => onSession() && !$('rail-toggle').hidden, run: () => $('rail-toggle').click() },
+  model: { can: onSession, run: () => modelBtn.click() },
+  mode: { can: onSession, run: () => modeBtn.click() },
+  folder: { can: onSession, run: () => cwdBtn.click() },
+  settings: { run: () => openSettings() },
+  customize: { run: () => openPage({ page: 'customize' }) },
+  cases: { run: () => openPage({ page: 'cases' }) },
+  scheduled: { can: () => !$('scheduled-row').hidden, run: () => openPage({ page: 'scheduled' }) },
+  'new-task': { can: () => !$('scheduled-row').hidden, run: () => openTaskForm() },
+  dreaming: { can: () => !$('dreaming-row').hidden, run: () => openPage({ page: 'dreaming' }) },
+  'new-space': { run: () => newSpace() },
+  shortcuts: { run: () => openShortcuts() },
+};
 
 
 // ---------- Header / config: the mode, model and folder chips (header.ts) ----------
@@ -1215,7 +1190,7 @@ const renderSessionList = (): void => sidebarView?.render();
 
 // ---------- Slash menu (skills) ----------
 
-const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection } = createSlashMenu({
+const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, slashItems, putCommand } = createSlashMenu({
   menu: slashMenu,
   input: inputEl,
   listSkills: () => oc.skills.list(),
@@ -1266,6 +1241,27 @@ const { openShortcuts } = createShortcutsSheet({
   afterClose: () => {
     syncBrowserView();
     inputEl.focus();
+  },
+});
+
+// ---------- Command palette ----------
+
+const palette = createPalette({
+  deeds,
+  dialogOpen,
+  hideBrowser: () => oc.browser.setVisible(false),
+  afterClose: syncBrowserView,
+  sessions: () => sessions(),
+  currentId: () => (pageOpen() ? '' : currentSessionId()),
+  openSession: (id) => void openFromPage(id),
+  openSettings: (section) => openSettings(section),
+  tools: pane.tools,
+  openTool: (tab) => showPaneTab(tab as PaneTab),
+  slashItems,
+  putCommand: (name) => {
+    pagesView?.close();
+    putCommand(name);
+    updateSendButton();
   },
 });
 
@@ -1395,6 +1391,9 @@ const dreamingPage = createDreamingPage({
 });
 const customizePage = createCustomizePage({
   cwd: () => config?.workingDirectory ?? '',
+  config: () => config,
+  confirm: confirmAction,
+  settings: (target) => openSettings(target),
   open(part, opens, scope) {
     if ('settings' in opens) return openSettings(opens.settings, { scope });
     if ('page' in opens) return openPage({ page: opens.page });
@@ -1576,7 +1575,7 @@ setupNextStep({
 // [feature:updates]
 import { setupSpaceMark, setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
-setupSpaceMark({ cleanError, hideBrowser: () => oc.browser.setVisible(false), afterClose: () => syncBrowserView() });
+const newSpace = setupSpaceMark({ cleanError, hideBrowser: () => oc.browser.setVisible(false), afterClose: () => syncBrowserView() });
 
 // [feature:history]
 

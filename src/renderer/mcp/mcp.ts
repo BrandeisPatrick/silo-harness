@@ -7,7 +7,7 @@ import type { McpApi, McpScope, McpServerConfig, McpServerInfo } from '../../sha
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { escapeHtml } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
-import { shortDir } from '../home.js';
+import { projectName, shortDir } from '../home.js';
 import { noteMcpServers } from './mcp-labels.js';
 import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, importedServers, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, shownName, type MenuKind } from './mcp-model.js';
 import { WHOSE } from '../widgets/index.js';
@@ -174,8 +174,15 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   };
   /** The name the form filled in last (a name the user typed is never replaced) */
   let suggested = '';
+  /** The project on screen when the form was opened, by its name in the form: a server is added there or, once another is on screen, not at all */
+  let folder = '';
   const setFormOpen = (open: boolean, focus = true) => {
     if (!form.root) return;
+    if (open) {
+      folder = opts.projectDir();
+      const its = els.scope.querySelector('option[value="project"]');
+      if (its && folder) its.textContent = `${projectName(folder)} (.mcp.json)`;
+    }
     form.root.hidden = !open;
     if (open && focus) els.spec.focus();
     if (!open) {
@@ -493,7 +500,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     els.add.querySelector('span:last-child')!.textContent = 'Adding…';
     syncForm();
     try {
-      const next = await api.add(name, spec, scope, Object.keys(parsed.env).length ? parsed.env : undefined, Object.keys(parsedHeaders.headers).length ? parsedHeaders.headers : undefined);
+      const next = await api.add(name, spec, scope, Object.keys(parsed.env).length ? parsed.env : undefined, Object.keys(parsedHeaders.headers).length ? parsedHeaders.headers : undefined, folder || undefined);
       hideAddError();
       hideStatus();
       els.name.value = '';

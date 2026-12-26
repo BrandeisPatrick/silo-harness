@@ -3,7 +3,8 @@
 // tick of its own, off until you set it: without it the rest applies and that provider is not used.
 
 import type { ProjectChange, ProjectChanges, ProjectSend } from '../../shared/settings-info';
-import { h } from '../dom.js';
+import { isMode, MODES } from '../bars/index.js';
+import { closeOutside, h } from '../dom.js';
 import { shortDir } from '../home.js';
 
 const isVariable = (r: ProjectChange): boolean => r.key.startsWith('env.');
@@ -14,9 +15,13 @@ function runsTitle(runs: ProjectChange[]): string {
   return n ? `Runs ${n === 1 ? 'this command' : `these ${n} commands`} on your Mac` : 'Changes which programs commands run';
 }
 
+/** A mode goes by its name, as everywhere */
+export const valueWords = (key: string, text: string): string => (/^(permissionMode|subagents\.mode)$/.test(key) && isMode(text) ? MODES[text].label : text);
+
 /** "theme   system → dark"; what is added to yours has no "before" */
 export function changeRow(c: ProjectChange): HTMLElement {
-  const value = (text: string, none: string, cls: string) => h('span', { class: `trust-value ${cls}${text ? '' : ' none'}` }, text || none);
+  const words = (text: string): string => valueWords(c.key, text);
+  const value = (text: string, none: string, cls: string) => h('span', { class: `trust-value ${cls}${text ? '' : ' none'}` }, words(text) || none);
   const values =
     c.before === undefined
       ? [value(c.after, 'nothing', 'after')]
@@ -78,9 +83,7 @@ export function askProjectTrust(changes: ProjectChanges): Promise<string[] | nul
       dlg.close();
     };
     cancel.onclick = () => dlg.close();
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg) dlg.close();
-    });
+    closeOutside(dlg);
     dlg.addEventListener('close', () => {
       dlg.remove();
       resolve(answer);

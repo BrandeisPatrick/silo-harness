@@ -56,7 +56,8 @@ Usage: silo <command> [options]
 Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
   acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
-  flow record <run> [<file>]         what was done in the run of a flow, step by step, and who signed what
+  flow list                          the runs of flows: which, when, and how each stands
+  flow record <run> [<file>]         what was done in one, step by step, and who signed what
   cases [<name> ...]                 try the agent on your own examples, and say which came out right (silo cases --help)
 
 Providers
@@ -172,7 +173,7 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
   --leave-out <file>  with --approve: sign without a file git ignores, because a program keeps writing it (repeatable;
                       the record says so)
-  --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
+  --limits "<what>"   with --resume, for a run that reached a limit: '$10, 2 h' (in single quotes, for the $)
   --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
                       later: silo flow record <run>
 
@@ -203,21 +204,6 @@ Exit codes: 0 every case passed every try, 1 a case failed, 2 asked for in a way
 run (a file with a mistake, no model, stopped), 5 your organisation does not allow it.
 
 The guide: docs/cases.md`,
-  flow: `Usage: silo flow record <run> [<file>]
-
-The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
-and cost, each round's problems, every signature with name, time, note and hash, what was refused, and what was done
-outside this computer. It is printed as Markdown, or written to <file> (JSON when the name ends in .json).
-
-  silo flow record last record.md
-  silo flow record 20261225-195746-1a2b3c record.json
-
-<run> is a run of "silo run --flow" or of the app, or "last" for this folder's newest.
-
-  --cwd <folder>   the folder "last" is about
-  --json           {"ok": true, "record": {...}}
-
-A name in it is that of the user account; who sat there is not checked, and the file is not sealed.`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
@@ -262,19 +248,21 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config: `Usage: silo config <path|get|set|unset> ...
 
   config path                  where settings.json (yours) and config.json (the window's) are
-  config get [<key>]           a field the app uses, or all of them; keys show as set / not set
+  config get [<key>]           a field the app uses, a block such as limits, or all of them; keys show as set / not set
   config set <key> <value>     e.g. config set theme dark, config set maxTurns 60, config set ollama.model qwen3:8b
   config set <key> --stdin     for a secret (portkey.apiKey, portkey.providerApiKey, env.SOME_KEY): read from standard input
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check|sign> ...
+  plugin: `Usage: silo plugin <list|install|update|diff|rollback|agree|set|enable|disable|remove|new|check|sign> ...
 
   plugin list                                     what is installed: version, commit, what of yours stands above it, and
                                                   what waits for your yes; for a table of many machines, --json
   plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes] [--force]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
                                                   without a name also gets those your organisation requires
+  plugin diff <name> [<file> ...] [--take <file>] files of yours whose own one an update changed too, with both changes;
+                                                  --take puts the plugin's in the place of yours
   plugin rollback <name>                          the version before the last update again
   plugin agree <name> [<key> ...] [--undo]        what it would change of your settings, and your yes to it
   plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
@@ -301,6 +289,9 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
 The app sees a change at once when it is open.`,
   get space() {
     return require('./silo-space.js').HELP;
+  },
+  get flow() {
+    return require('./silo-flow.js').HELP;
   },
   get audit() {
     return require('./silo-audit.js').HELP;
@@ -362,7 +353,7 @@ const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take', 'leave-out']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'month', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', 'all', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -442,7 +433,7 @@ function readSettings() {
   if (!raw.trim()) return { file, data: {}, exists: true };
   let data;
   try {
-    data = JSON.parse(raw);
+    data = load('platform/index.js').parseJson(raw);
   } catch (err) {
     fail(`${file} is not valid JSON (${err.message}). Fix it first; nothing was changed.`);
   }
@@ -450,29 +441,33 @@ function readSettings() {
   return { file, data, exists: true };
 }
 
-/** Writes settings.json atomically (a temporary file renamed over it), two-space JSON, owner-only when it is new. */
+/** Writes settings.json so that it says `data`: only the lines of what changed (platform/json-file.ts), owner-only when it is new. */
 function writeSettings(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  let mode = 0o600;
   try {
-    mode = fs.statSync(file).mode & 0o777;
-  } catch {
-    /* new file */
+    load('platform/index.js').editJsonFile(
+      file,
+      (now) => {
+        for (const key of Object.keys(now)) if (!(key in data)) delete now[key];
+        Object.assign(now, data);
+      },
+      { what: file, ...(fs.existsSync(file) ? {} : { mode: 0o600 }) },
+    );
+  } catch (err) {
+    fail(err.message);
   }
-  const tmp = path.join(path.dirname(file), `.settings.json.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode });
-  fs.renameSync(tmp, file);
 }
 
 /** What the app would use now: config.json with the settings files applied, the way the app loads it. */
 function effective() {
-  const { readStoredConfig, normalizeConfig } = load('config/index.js');
-  const { SettingsLayer } = load('config/index.js');
+  const { normalizeConfig, policy, readStoredConfig, SettingsLayer } = load('config/index.js');
   const layer = new SettingsLayer();
   const stored = readStoredConfig(configJsonFile());
   // (a ChatGPT plan's sign-in is the app's, kept beside its settings)
   load('providers/index.js').useChatGptFile(path.join(path.dirname(configJsonFile()), 'chatgpt.json'));
   const cfg = normalizeConfig(layer.load(stored));
+  if (policy.current()?.required.plugins.length) {
+    load('plugins/index.js'); // says which of them are there (layer.info)
+  }
   layer.addCheck(load('providers/index.js').modelProblems);
   layer.addCheck(load('agent/index.js').promptProblems);
   return { cfg, stored, layer, info: layer.info(cfg) };
@@ -657,8 +652,8 @@ async function providerCmd(sub, pos, flags) {
       const row = providerRows(cfg, info).find((r) => r.name === name);
       const notes = [];
       if (row && row.key === 'missing') notes.push(row.error);
-      if (row && !row.model) notes.push(`No model yet: silo provider use ${name} --model <id>`);
-      if (!flags.use && cfg.provider !== name) notes.push(`To use it: silo provider use ${name}`);
+      if (row && !row.model) notes.push(`No model yet: ${load('platform/index.js').siloCommand(`provider use ${name} --model <id>`)}`);
+      if (!flags.use && cfg.provider !== name) notes.push(`To use it: ${load('platform/index.js').siloCommand(`provider use ${name}`)}`);
       if (flags.use && cfg.provider !== name) notes.push(`A project's settings.json chooses "${cfg.provider}", which wins over yours in that folder.`);
       emit(`${existing !== undefined ? 'Replaced' : 'Added'} provider "${name}" (${row ? row.label : entry.type}) in ${file}.${flags.use ? ' It is now the provider in use.' : ''}${notes.length ? '\n' + notes.join('\n') : ''}`, { file, provider: row, replaced: existing !== undefined, notes });
       return;
@@ -778,6 +773,14 @@ async function configCmd(sub, pos, flags) {
         emit(v === undefined ? `${key} is not set in your settings.json` : typeof shown === 'string' ? shown : JSON.stringify(shown), { key, value: shown === undefined ? null : shown, source: 'settings.json' });
         return;
       }
+      // A block by its name ("limits"): the fields of it that are set
+      const block = fields.filter((f) => f.startsWith(`${key}.`));
+      if (block.length && !fields.includes(key)) {
+        const set = block.map((f) => [f.slice(key.length + 1), displayValue(f, getPath(cfg, f)), sourceOf(f)]).filter(([, v]) => v !== undefined && v !== 'not set');
+        if (!set.length) fail(`"${key}" is not set`);
+        const value = Object.fromEntries(set.map(([f, v]) => [f, v]));
+        return emit(JSON.stringify(value, null, 2), { key, value, source: [...new Set(set.map(([, , from]) => from))].join(', ') });
+      }
       if (!fields.includes(key) && !/^providers\.[^.]+$/.test(key)) fail(`"${key}" is not a setting (see: silo config --help)`, 2);
       const v = displayValue(key, getPath(cfg, key));
       if (v === undefined) fail(`"${key}" is not set`);
@@ -797,11 +800,11 @@ async function configCmd(sub, pos, flags) {
         if (pos.length > 1) fail('give the value on standard input or as an argument, not both', 2);
         value = await readSecretFromStdin(key);
       } else {
-        if (secret) fail(`${key} holds a secret, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
+        if (secret) fail(`${key} holds a secret, which is never taken from the command line. Pipe it in: ${load('platform/index.js').siloCommand(`config set ${key} --stdin`)}`, 2);
         if (pos.length < 2) fail(`config set ${key} needs a value`, 2);
         if (pos.length > 2) fail(`config set takes one value; quote it if it has spaces`, 2);
         value = pos[1];
-        if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: silo config set ${key} --stdin`, 2);
+        if (key === 'network.proxy' && load('platform/index.js').shownProxy(value).includes('…@') && !String(value).includes('${')) fail(`the address holds a password, which is never taken from the command line. Pipe it in: ${load('platform/index.js').siloCommand(`config set ${key} --stdin`)}`, 2);
       }
       notTheirs(effective(), key, key, value);
       const { file, data } = readSettings();
@@ -907,14 +910,13 @@ function reachLines(reach, status) {
 /** What an organisation set here, for the end of doctor's list; nothing on a copy nobody manages */
 function managedLines(m) {
   if (!m) return [];
-  return ['', `managed by      ${m.files.join('\n                ')}`, ...m.locks.map((l) => `                ${l.text}`), '                (silo doctor --policy tries each lock)'];
+  return ['', `managed by      ${m.files.join('\n                ')}`, ...m.locks.map((l) => `                ${l.text}`), `                (${load('platform/index.js').siloCommand('doctor --policy')} tries each lock)`];
 }
 
 /** doctor --policy: what is in force from an organisation's managed settings, and each lock tried */
 async function doctorPolicy() {
   const { cfg, info, layer } = effective();
   const { policy } = load('config/index.js');
-  load('plugins/index.js'); // says which required plugins are there
   const r = await load('app/index.js').checkPolicy(cfg);
   if (!r) {
     const at = policy.place();
@@ -1002,10 +1004,10 @@ async function doctor(flags) {
     `model           ${active.model || '-'}`,
     `key             ${keyText(active)}`,
     ...(networkLine(network) ? [`network         ${networkLine(network)}`] : []),
-    ...(promptParts.length ? [`system prompt   ${promptParts.map((p) => `${p.id} ${p.how === 'off' ? 'left out' : 'replaced'} (${p.from})`).join(', ')}; silo run --show-prompt prints it`] : []),
+    ...(promptParts.length ? [`system prompt   ${promptParts.map((p) => `${p.id} ${p.how === 'off' ? 'left out' : 'replaced'} (${p.from})`).join(', ')}; ${load('platform/index.js').siloCommand('run --show-prompt')} prints it`] : []),
     ...managedLines(info.managed),
     '',
-    problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ' Nothing was called yet: silo doctor --reach tries the connections.'}`,
+    problems.length ? `Problems:\n${problems.map((p) => `  - ${p}`).join('\n')}` : `No problems found in the settings.${flags.reach ? '' : ` Nothing was called yet: ${load('platform/index.js').siloCommand('doctor --reach')} tries the connections.`}`,
     ...(notes.length ? ['', ...notes] : []),
   ];
   let ok = !active.error && !(userFile && userFile.error) && !info.managed?.stop;
@@ -1091,7 +1093,7 @@ function runProgress(say, note) {
   const key = (ev) => `${ev.session ?? ''} ${ev.id}`;
   const by = (ev) => (ev.session ? `${names.get(ev.session)}: ` : '');
   return (ev) => {
-    if (ev.type === 'start') note(`${ev.run}  ${ev.agent ? `${ev.agent}, ` : ''}${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    if (ev.type === 'start') note(`${ev.instead ? `${ev.agent}: ${ev.instead}\n` : ''}${ev.run}  ${ev.agent ? `${ev.agent}, ` : ''}${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
     else if (ev.type === 'session') {
       names.set(ev.session, ev.title);
       note(ev.state === 'running' ? `  begins  ${ev.title} (${ev.agent ? `${ev.agent}, ` : ''}${ev.model}, ${ev.mode} mode)` : `  ends    ${ev.title}${ev.reason === 'done' ? '' : ` (${TURN_ENDS[ev.reason] ?? ev.reason})`}`);
@@ -1112,14 +1114,25 @@ function runSummary(r) {
   return [...lines, ...refusedLines(r.refused)].join('\n');
 }
 
-/** Lines for the actions nobody was there to allow, with the rules that would */
-function refusedLines(refused) {
-  if (!refused.length) return [];
-  const rules = [...new Set(refused.flatMap((x) => x.allow || []))];
+/** Who refused it, and why */
+const REFUSED_BY = {
+  organisation: (x) => `your organisation: ${x.rule ?? x.reason ?? `the hook ${x.hook}`}`,
+  rule: (x) => `the rule ${x.rule}`,
+  hook: (x) => `a hook: ${x.reason ?? x.hook}`,
+  check: (x) => `Auto mode's check: ${x.reason}`,
+  settings: () => 'the tool is turned off in the settings',
+};
+
+/** Lines for the actions nobody was there to allow, with the rules that would; then for those that something said no to */
+function refusedLines(all) {
+  const open = all.filter((x) => x.by === 'nobody');
+  const closed = all.filter((x) => x.by !== 'nobody');
+  const rules = [...new Set(open.flatMap((x) => x.allow || []))];
+  const line = (x, why) => `  ${x.action}${why ? ` (${why})` : ''}`;
   return [
-    `${some(refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${refused.length === 1 ? 'it' : 'them'}:`,
-    ...refused.map((x) => `  ${x.action}${x.reason ? ` (${x.reason})` : ''}`),
-    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`] : []),
+    ...(open.length ? [`${some(open.length, 'action was', 'actions were')} refused, since nobody was there to allow ${open.length === 1 ? 'it' : 'them'}:`, ...open.map((x) => line(x, x.reason))] : []),
+    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow ${load('platform/index.js').shellWord(x)}`).join(' ')}`] : []),
+    ...(closed.length ? [`${some(closed.length, 'action was', 'actions were')} refused:`, ...closed.map((x) => line(x, REFUSED_BY[x.by]?.(x) ?? x.reason))] : []),
   ];
 }
 
@@ -1152,7 +1165,7 @@ function flowOptions(words, flags, given) {
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
 function flowProgress(say, note) {
   return (ev) => {
-    if (ev.type === 'start') note(`${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    if (ev.type === 'start') note(`${ev.instead ? `${ev.flow}: ${ev.instead}\n` : ''}${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}${ev.about ? ` · ${ev.about}` : ''}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
     else if (ev.type === 'step') note(`  ${(FLOW_STATES[ev.state] ?? ev.state).padEnd(12)} ${ev.step}${ev.round > 1 ? `, round ${ev.round}` : ''}${ev.state !== 'running' && ev.seconds ? `  (${seconds(ev.seconds)})` : ''}${ev.note ? `  ${ev.note}` : ''}`);
     else if (ev.type === 'refused') note(`  refused      ${ev.step ? `${ev.step}: ` : ''}${ev.action}`);
     else if (ev.type === 'notice') say(ev.text);
@@ -1182,36 +1195,11 @@ function flowSummary(r) {
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...changedLines(r.waits),
+    ...(r.waits?.others ?? []).map((x) => `Changed meanwhile by ${x.by}, so not signed for: ${x.files.join(', ')}${x.more ? ` and ${x.more.toLocaleString('en-US')} more` : ''}`),
     ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');
-}
-
-/** `silo flow record`: what is kept of a run, printed or written to a file */
-function flowCmd(sub, args, flags) {
-  if (sub !== 'record') fail(`${sub ? `unknown command "flow ${sub}"` : 'flow needs a command: record'} (see: silo flow --help; a flow is started with silo run --flow <name>)`, 2);
-  const extra = Object.keys(flags).filter((f) => !['cwd', 'json'].includes(f) && !(Array.isArray(flags[f]) && !flags[f].length));
-  if (extra.length) fail(`flow record does not take --${extra[0]} (see: silo flow --help)`, 2);
-  const [run, file, more] = args;
-  if (!run || more) fail('flow record takes a run and, if you like, a file: silo flow record <run|last> [<file>]', 2);
-  const { flowRecord } = load('run.js');
-  const json = file ? /\.json$/i.test(file) : JSON_OUT;
-  // Standard output is the record's alone
-  console.log = console.info = console.error;
-  let text;
-  try {
-    text = flowRecord({ dataDir: path.dirname(configJsonFile()), cwd: path.resolve(flags.cwd ?? '.'), run, format: json ? 'json' : 'markdown' });
-  } catch (err) {
-    fail(err.message, err.usage ? 2 : 1);
-  }
-  if (!file) return emit(text, json ? { record: JSON.parse(text) } : {});
-  try {
-    fs.writeFileSync(file, text);
-  } catch (err) {
-    fail(`${file} could not be written (${err.code || err.message})`);
-  }
-  emit(`Written to ${file}`, { file: path.resolve(file) });
 }
 
 /** What --schema names: a file, or the schema itself when it starts with { */
@@ -1350,6 +1338,7 @@ async function casesCmd(words, flags, models) {
   // Standard output is the result's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
   const { folders, model, ...how } = runHow(flags, mode);
+  await requiredPlugins(PLUGIN_WAIT_MS.run);
   if (words[0] === 'list') {
     if (words.length > 1) fail('cases list takes no names', 2);
     const cases = await listCases(how).catch((err) => fail(err.message, err.policy ? 5 : err.usage ? 2 : 3));
@@ -1517,15 +1506,16 @@ async function askEach(reviewed, answers) {
 /** Shows a review, asks, installs. Without a terminal and without --yes it only shows it. */
 async function agreeAndInstall(svc, r, verb, flags) {
   const { reviewText } = load('plugins/index.js');
+  const { siloCommand } = load('platform/index.js');
   const values = settingsFrom(flags, r.settings);
   const reviewed = [...r.brings, r];
-  if (!JSON_OUT) process.stdout.write(`${reviewText(r)}\n\n`);
+  if (!JSON_OUT) process.stdout.write(`${reviewText(r, values)}\n\n`);
   const answers = answersFrom(flags, reviewed);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
-  if (!flags.yes && !(canAsk && (await askYesNo(`${verb} ${r.name}?`)))) {
+  if (!flags.yes && !(canAsk && (await askYesNo(r.moves ? `Take ${r.name} from ${r.source} from now on?` : `${verb} ${r.name}?`)))) {
     svc.cancel(r.token);
     if (!canAsk && !JSON_OUT) {
-      process.stderr.write(`silo: nothing was installed. Add --yes to ${verb.toLowerCase()} it.\n`);
+      process.stderr.write(`silo: nothing was ${r.moves ? 'changed. Add --yes to take it from there' : `installed. Add --yes to ${verb.toLowerCase()} it`}.\n`);
       process.exitCode = 1;
     }
     return null;
@@ -1544,9 +1534,9 @@ async function agreeAndInstall(svc, r, verb, flags) {
     const waits = [...new Set(now?.sets.filter((s) => s.asks && !s.agreed && !s.waits).map((s) => s.key) ?? [])];
     if (now?.kept && (x.edited || answers.take[x.name])) process.stdout.write(`Your own files that ${x.name} no longer uses are in ${now.kept}.\n`);
     if (x.mine?.some((m) => !answers.take[x.name]?.includes(m.file))) process.stdout.write(`The files you had changed in ${x.name} are kept, in ${now.local.dir}.\n`);
-    if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${x.name}).\n`);
+    if (waits.length) process.stdout.write(`Not used until you say yes: ${waits.join(', ')} (${siloCommand(`plugin agree ${x.name}`)}).\n`);
     const lost = x.settings.filter((s) => s.set && !now?.settings.some((n) => n.key === s.key && n.set));
-    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: silo plugin set ${x.name} --set-env ${s.key}=<VAR>\n`);
+    for (const s of lost) process.stdout.write(`Your saved "${s.title}" did not go to this version of ${x.name}. To give it one: ${siloCommand(`plugin set ${x.name} --set-env ${s.key}=<VAR>`)}\n`);
   }
   return plugin;
 }
@@ -1560,10 +1550,14 @@ const PLUGIN_WAIT_MS = { run: 60_000, acp: 20_000 };
 /** Gets the plugins an organisation requires that are not here; what could not be had is said, and the run goes on (or is refused: policy.why) */
 async function requiredPlugins(waitMs) {
   const { policy } = load('config/index.js');
-  if (!policy.current()?.required.plugins.length) return;
+  const wanted = policy.current()?.required.plugins.length;
+  if (!wanted && !load('workspace/index.js').recordsProblem()) return;
   // (loaded in any case: it is what says whether they are there)
   const { svc } = openPlugins();
-  if (svc.due()) await noted(() => svc.getRequired((text) => void process.stderr.write(`silo: ${text}\n`), { waitMs }));
+  const broken = svc.note();
+  if (broken) process.stderr.write(`silo: ${broken}\n`);
+  const say = (text) => void process.stderr.write(`silo: ${text}\n`);
+  if (wanted && svc.due()) await noted(() => svc.getRequired(say, { waitMs, note: say }));
   svc.close();
 }
 
@@ -1587,25 +1581,28 @@ function openPlugins() {
 }
 
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
+  if (!sub) fail('plugin needs a command: list, install, update, diff, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, differenceText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
+  const { shellWord, siloCommand } = load('platform/index.js');
   const { svc, aside } = openPlugins();
   const [name, extra] = args;
   const only = (n, what) => {
     if (extra || (!name && n)) fail(`plugin ${sub} takes ${what} (see: silo plugin --help)`, 2);
   };
+  const find = () => svc.list().find((p) => p.name === name) ?? fail(`there is no plugin "${name}"`, 1);
   try {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
-      const plugins = svc.list();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins: JSON_OUT ? await svc.report() : plugins });
+      const plugins = await svc.report();
+      const broken = svc.note();
+      return emit([...(broken ? [broken] : []), ...(plugins.length ? [listText(plugins)] : broken ? [] : [`No plugins. Add one: ${siloCommand('plugin install <link>')}`])].join('\n'), { plugins, ...(broken ? { note: broken } : {}) });
     }
     if (sub === 'new') {
       only(1, 'one folder');
       const dir = path.resolve(name);
       const need = flags.needs ? await needOf(svc, linkOf(flags.needs)) : undefined;
       const made = newPlugin(dir, need);
-      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  silo plugin check ${name}\n         silo plugin install ${linkOf(name) === name ? dir : name}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
+      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  ${siloCommand(`plugin check ${shellWord(name)}`)}\n         ${siloCommand(`plugin install ${shellWord(linkOf(name) === name ? dir : name)}`)}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
     }
     if (sub === 'check') {
       only(1, 'one folder');
@@ -1629,28 +1626,42 @@ async function pluginCmd(sub, args, flags) {
         if (!flags.pick) {
           svc.cancel(catalog.token);
           const wide = Math.min(32, Math.max(...catalog.plugins.map((p) => p.name.length)));
-          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
+          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.note ? `${catalog.note}\n` : ''}${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
         }
         review = await svc.pick(catalog.token, flags.pick);
       } else if (flags.pick && flags.pick !== review.name) fail(`there is one plugin there, ${review.name}, and not "${flags.pick}"`, 2);
       if (review.same) return emit(`${review.name} is installed, and this is the same version.`, { installed: true, same: true, plugin: svc.list().find((p) => p.name === review.name) });
       const plugin = await agreeAndInstall(svc, review, review.replaces ? 'Update' : 'Install', flags);
+      if (plugin && review.moves) return emit(`${plugin.name} comes from ${plugin.source} now, not from ${review.replaces.source} any more. The version is the same.`, { installed: true, same: true, moved: { from: review.replaces.source, to: plugin.source }, plugin });
       return emit(plugin ? `Installed ${plugin.name}.` : '', plugin ? { installed: true, plugin } : { installed: false, review });
     }
     if (sub === 'update') {
       only(0, 'one name, or none for all');
       // (first those an organisation requires that are not here)
-      const had = svc.list().map((p) => p.name);
-      const lacked = [];
-      if (!name && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
-      const got = name ? [] : svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
-      for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
+      const which = (p) => [p.name, p.source, p.commit, p.installedAt, p.updatedAt].join('\n');
+      const old = svc.list();
+      const [lacked, notes] = [[], []];
+      if ((!name || svc.behind(name)) && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true, note: (text) => notes.push(text) });
+      const got = svc.list().filter((p) => !old.some((o) => which(o) === which(p)));
+      const newer = (p) => old.some((o) => o.name === p.name && o.installedAt === p.installedAt);
+      for (const text of [...lacked, ...notes]) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
       if (lacked.length) process.exitCode = 1;
-      for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
-      const names = name ? [name] : had;
+      for (const p of got) if (!JSON_OUT) emit(`${newer(p) ? 'Updated' : 'Installed'} ${p.name}, which your organisation requires.`);
+      // (those they require first: what these need comes with them, in the version they want)
+      const isIn = (list, p) => list.some((x) => x.name === p.name);
+      const rest = svc.list().filter((p) => isIn(old, p) && !isIn(got, p));
+      const first = (p) => p.required && !p.neededBy;
+      const names = name ? (isIn(got, { name }) ? [] : [name]) : rest.sort((a, b) => first(b) - first(a)).map((p) => p.name);
       if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {
+        const behind = svc.behind(n);
+        if (behind) {
+          // (said above: what is here is not the version they require)
+          results.push({ name: n, state: 'failed', error: behind });
+          process.exitCode = 1;
+          continue;
+        }
         try {
           const review = await svc.check(n);
           if (review.same) {
@@ -1669,7 +1680,18 @@ async function pluginCmd(sub, args, flags) {
           process.exitCode = 1;
         }
       }
-      return emit('', { updated: results, ...(got.length ? { installed: got } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
+      return emit('', { updated: [...got.filter(newer).map((p) => ({ name: p.name, state: 'updated', version: p.version, commit: p.commit })), ...results], ...(got.some((p) => !newer(p)) ? { installed: got.filter((p) => !newer(p)).map((p) => p.name) } : {}), ...(notes.length ? { notes } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
+    }
+    if (sub === 'diff') {
+      if (!name) fail('plugin diff takes a name, then the files you want to see (see: silo plugin --help)', 2);
+      for (const file of flags.take) await svc.useOwn(name, file);
+      const moved = find().local?.moved ?? [];
+      const files = [];
+      // (with files named, those; else all of them, looked at before or not)
+      for (const file of args.slice(1).length ? args.slice(1) : flags.take.length ? [] : moved.map((m) => m.file)) files.push(await svc.difference(name, file));
+      const taken = flags.take.map((file) => `${file} is the plugin's own again. Yours is in ${find().kept}.`);
+      const texts = files.map((f) => differenceText(f, moved.find((m) => m.file === f.file)?.version ?? ''));
+      return emit([...taken, ...texts].join('\n\n') || `No update changed a file of ${name} that you changed too.`, { name, files, ...(taken.length ? { taken: flags.take, kept: find().kept } : {}) });
     }
     if (sub === 'rollback') {
       only(1, 'one name');
@@ -1678,16 +1700,12 @@ async function pluginCmd(sub, args, flags) {
     }
     if (sub === 'agree') {
       if (!name) fail('plugin agree takes a name, then the settings you say yes to (see: silo plugin --help)', 2);
-      const find = () => svc.list().find((p) => p.name === name);
-      if (!find()) fail(`there is no plugin "${name}"`, 1);
       for (const key of args.slice(1)) await svc.agree(name, key, !flags.undo);
       const sets = find().sets.filter((s) => s.asks);
       return emit(sets.length ? sets.map((s) => setText(s, Math.max(...sets.map((x) => x.key.length)))).join('\n') : `${name} asks for no yes.`, { name, sets });
     }
     if (sub === 'set') {
       if (!name) fail('plugin set takes a name, then <key>=<value> (see: silo plugin --help)', 2);
-      const find = () => svc.list().find((p) => p.name === name);
-      if (!find()) fail(`there is no plugin "${name}"`, 1);
       const values = settingsFrom(flags, find().settings, args.slice(1));
       if (Object.keys(values).length) await svc.setOptions(name, values);
       const { settings } = find();
@@ -1704,6 +1722,9 @@ async function pluginCmd(sub, args, flags) {
       return emit(`Removed ${name}. Its files are in ${path.dirname(aside())}; the app moves them to the Trash.`, { name, removed: true });
     }
   } finally {
+    // (the list says it itself)
+    const broken = sub !== 'list' && svc.note();
+    if (broken) process.stderr.write(`silo: ${broken}\n`);
     svc.close();
   }
   fail(`unknown command "plugin ${sub}" (see: silo plugin --help)`, 2);
@@ -1839,11 +1860,11 @@ function openSpaceWindow() {
   return openWindow(name, { exe, root });
 }
 
-/** What a command in a file of its own gets of this one (silo-space.js, silo-audit.js) */
+/** What a command in a file of its own gets of this one (silo-space.js, silo-flow.js, silo-audit.js) */
 const SHARED = { load, fail, emit, json: () => JSON_OUT, askYesNo, appVersion, configJsonFile, effective, table, count, SUMS, tellUnread, onlyFlags };
 
 /** Subcommands of provider, config and plugin that change something */
-const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agree', 'rollback', 'update', 'enable', 'disable']);
+const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agree', 'diff', 'rollback', 'update', 'enable', 'disable']);
 
 async function main(argv) {
   // (before they are parsed: what is wrong with them is said in the same way)
@@ -1871,7 +1892,7 @@ async function main(argv) {
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
   if (cmd === 'cases' || cmd === 'case') return casesCmd(pos.slice(1), flags, models);
-  if (cmd === 'flow') return flowCmd(sub, rest, flags);
+  if (cmd === 'flow') return require('./silo-flow.js')(SHARED).flowCmd(sub, rest, flags);
   if (cmd === 'provider') return CHANGES.has(sub) ? noted(() => providerCmd(sub, rest, flags)) : providerCmd(sub, rest, flags);
   if (cmd === 'config') return CHANGES.has(sub) ? noted(() => configCmd(sub, rest, flags)) : configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return CHANGES.has(sub) ? noted(() => pluginCmd(sub, rest, flags)) : pluginCmd(sub, rest, flags);

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AppConfig, ApprovalScope, Bounds, BrowserState, ChangeEntry, ChangePart, ImageAttachment, McpScope, McpServerInfo, ModelCapabilities, ProjectRules, RuleEntry, RuleList, StoredRules } from '../../shared/types';
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
-import { projectFolder } from '../platform';
+import { mustBeHere, projectFolder } from '../platform';
 import type { AppHost } from './app';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
@@ -122,6 +122,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
         voice: { ...current.voice, ...next.voice },
         autoMode: { ...current.autoMode, ...next.autoMode } as AppConfig['autoMode'],
         sandbox: { ...current.sandbox, ...next.sandbox },
+        limits: { ...current.limits, ...next.limits },
         subagents: { ...current.subagents, ...next.subagents } as AppConfig['subagents'],
         // Named providers change through the files, the command line and providers.setModel only.
         providers: current.providers,
@@ -193,7 +194,8 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return app.mcp;
   };
   ipcMain.handle('mcp:list', () => app.mcp?.list() ?? []);
-  ipcMain.handle('mcp:add', (_e, name: string, spec: string, scope: McpScope, env?: unknown, headers?: unknown) => {
+  ipcMain.handle('mcp:add', (_e, name: string, spec: string, scope: McpScope, env?: unknown, headers?: unknown, folder?: unknown) => {
+    if (scope === 'project') mustBeHere(folder, cfg().workingDirectory);
     const cleanEnv: Record<string, string> = {};
     if (env && typeof env === 'object' && !Array.isArray(env)) for (const [k, v] of Object.entries(env as Record<string, unknown>)) if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) cleanEnv[k] = String(v);
     // Header names are HTTP tokens; a value with a line break is dropped (it could not be sent as one header)
@@ -357,8 +359,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const r = parseRule(String(text ?? ''), list);
     return 'error' in r ? r.error : list === 'allow' ? policy.why('rule') : null;
   });
-  ipcMain.handle('rules:add', (_e, list: unknown, text: unknown) => {
+  ipcMain.handle('rules:add', (_e, list: unknown, text: unknown, folder?: unknown) => {
     if (!isList(list)) throw new Error('choose allow, ask or deny');
+    mustBeHere(folder, cfg().workingDirectory);
     const r = parseRule(String(text ?? ''), list);
     if ('error' in r) throw new Error(r.error);
     const no = list === 'allow' ? policy.why('rule') : null;

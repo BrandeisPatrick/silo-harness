@@ -6,7 +6,7 @@ export { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 export { createConnection } from './connection.js';
 export { createEffortPill } from './effort.js';
 export { createHeader } from './header.js';
-export { modeOf, MODES } from './modes.js';
+export { isMode, MODE_ORDER, modeOf, MODES } from './modes.js';
 export { activeProvider, allProviders, sessionProvider } from './provider-view.js';
 export { type SetupChecks } from './setup.js';
 export { setupSpaceMark, spaceTag } from './space-mark.js';

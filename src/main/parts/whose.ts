@@ -39,8 +39,9 @@ export function whose(app: Pick<App, 'config' | 'configIn'>, cwd: string, ...fie
   return all.length ? all : ['builtin'];
 }
 
-/** The keys of the project's settings.json that is in effect in the folder on screen, of those named (or a field of them) */
-export function projectSets(...names: string[]): string[] {
+/** `text` when the settings.json of the project on screen sets one of these (or a field of them), else ''; with a word on it while the file waits for your yes */
+export function projectSays(text: string, ...names: string[]): string {
   const file = settingsLayer.info().files.find((f) => f.scope === 'project');
-  return file?.applied ? file.keys.filter((k) => names.some((n) => k === n || k.startsWith(`${n}.`))) : [];
+  if (!file?.keys.some((k) => names.some((n) => k === n || k.startsWith(`${n}.`)))) return '';
+  return file.applied ? text : `${text}, once you approve the file`;
 }

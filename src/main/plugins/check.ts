@@ -10,6 +10,7 @@ import { didYouMean, parseFlow } from '../flows';
 import { compileRules, ruleVerdict } from '../permissions';
 import { isRecord } from '../platform';
 import { INSTRUCTIONS_BUDGET, installedPlugins, type InstalledPlugin, PluginError, PROMPT_PARTS, readPackage } from '../workspace';
+import { checkModels } from './check-models';
 import { checkNames } from './check-names';
 import { SIGNATURE } from './fetch';
 import { type JsonLines, jsonLines } from './json-lines';
@@ -123,7 +124,9 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
     if (s.asks) add(false, file, file === 'settings.json' ? line : undefined, `${s.key}: ${s.asks}, so everyone who installs it is asked for a yes to it first${base && s.key !== 'permissions.allow' ? `. The plugin ${base.name} it builds on sets this too, and this loosens it` : ''}.`);
   }
   const has = (name: string) => ['ollama', 'portkey'].includes(name) || facts.sets.some((s) => s.key === `providers.${name}`) || bases.some((b) => setsKey(b, `providers.${name}`));
-  checkNames({ dir, pkg: readPackage(dir, { fallback: facts.name }), bases, all: bases.length === facts.needs.length, brings: has, say: add });
+  const pkg = readPackage(dir, { fallback: facts.name });
+  checkNames({ dir, pkg, bases, all: bases.length === facts.needs.length, brings: has, say: add });
+  checkModels({ dir, pkg, bases, lineOf: (key) => settings.lineOf(key), say: add });
   for (const s of facts.sets) {
     const provider = s.key === 'provider' ? s.after : /^(?:models|agentModels)\./.test(s.key) || s.key === 'autoMode.model' ? /^([^:/]+):/.exec(s.after)?.[1] : undefined;
     if (provider && !has(provider)) add(false, 'settings.json', settings.lineOf(s.key), `${s.key}: neither this plugin nor one it builds on brings the provider "${provider}", so it works only for those who have one of that name.`);

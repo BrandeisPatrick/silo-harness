@@ -6,12 +6,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { CaseCheck, CaseInfo, CaseTry } from '../shared/cases';
-import type { SiloFlowResult, SiloRunResult } from '../shared/types';
+import type { RefusedAction, SiloFlowResult, SiloRunResult } from '../shared/types';
 import { builtInToolNames, judge, type JudgedWork } from './agent';
 import type { AppHost } from './app';
 import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
 import { settingsLayer } from './config';
-import { outcomesOf } from './flows';
+import { outcomesOf, waitsAt } from './flows';
 import type { HookEngine } from './hooks';
 import { isOfficePath, MAX_OFFICE_BYTES } from './office';
 import { parseRule } from './permissions';
@@ -44,6 +44,8 @@ interface Came {
   cwd: string;
   files: string[];
   steps?: ReturnType<typeof outcomesOf>;
+  /** The flow waits for a signature (CaseTry.ended) */
+  ended?: string;
   /** For the script: the whole of it */
   result: SiloRunResult | SiloFlowResult;
 }
@@ -75,6 +77,14 @@ function whyCut(r: SiloRunResult, c: CaseInfo): Came['cut'] {
     default:
       return { why: firstLine(r.error ?? '') || 'It did not come to an end.', ran: true };
   }
+}
+
+/** Where a flow waits for a signature, and what was not tried for it; none: that was its last step */
+function endedAt(root: string, run: string): string | undefined {
+  const at = waitsAt(root, run);
+  if (!at?.after.length) return undefined;
+  const names = at.after.map((n) => `"${n}"`);
+  return `Ended at "${at.step}": ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} were` : `${names[0]} was`} not tried (sign: approve in the case goes on past it).`;
 }
 
 function whyFlowCut(r: SiloFlowResult, c: CaseInfo): Came['cut'] {
@@ -114,6 +124,7 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
   let main = '';
   const host: RunHost = {
     keep: job.keep,
+    ...(c.sign ? { signs: `the case ${c.name} (sign: approve)` } : {}),
     of: job.of,
     ready: (app) => {
       app.provide('tool-swap', outside.swap);
@@ -156,6 +167,7 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
       cwd: r.worktree?.path ?? cwd,
       files: r.waits?.files ?? [],
       steps,
+      ended: endedAt(job.keep, r.run),
       result: r,
     };
   } else {
@@ -163,7 +175,9 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
     const r = await runSilo({ ...shared, prompt, ...(agent ? { agent } : {}), ...(schema === undefined ? {} : { schema }) }, (ev) => ev.type === 'notice' && !ev.session && note(ev.text), signal, host);
     came = { answer: r.result, value: r.answer, cut: whyCut(r, c), usd: r.usd, tokens: Object.values(r.tokens).reduce((a, b) => a + b, 0), kept: job.keep, session: main, cwd, files: r.changed, result: r };
   }
-  for (const r of came.result.refused) note(`Refused: ${clip(r.action, 200)}${r.reason ? ` (${r.reason})` : ''}`);
+  // (what a hook refused was said as it happened, but for a sub-session's)
+  const said = (r: RefusedAction): boolean => r.hook !== undefined && notes.some((n) => [`A PreToolUse hook blocked ${r.tool}`, `A PermissionRequest hook denied ${r.tool}`].some((start) => n.startsWith(start)) && n.includes(r.reason ?? ''));
+  for (const r of came.result.refused) if (!said(r)) note(`Refused: ${clip(r.action, 200)}${r.reason ? ` (${r.reason})` : ''}`);
   return { came, calls, notes };
 }
 
@@ -251,6 +265,7 @@ export async function tryCase(job: TryJob, signal: AbortSignal): Promise<CaseTry
   const all: CaseTry = {
     state: 'passed',
     checks: [],
+    ...(came.ended ? { ended: came.ended } : {}),
     answer: clip(came.answer, MAX_ANSWER),
     seconds,
     ...(came.usd === undefined ? {} : { usd: came.usd }),

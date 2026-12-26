@@ -52,7 +52,7 @@ export function doesField(start: { prompt: string; flow?: ScheduledFlow; cwd: st
     if (f.agree) about.append(h('p', { class: 'hint task-flow-agree', id: 'task-flow-agree' }, `${f.agree} Until then the task does not start it.`));
     f.asks.forEach((a, i) => {
       const id = `task-ask-${i}`;
-      const input = h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', 'data-ask': a.name, placeholder: a.default ?? '' }) as HTMLInputElement;
+      const input = h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', 'data-ask': a.name, placeholder: a.default ?? a.example ?? '' }) as HTMLInputElement;
       input.value = answers[a.name] ?? '';
       input.addEventListener('input', () => (answers[a.name] = input.value));
       about.append(h('div', { class: 'field task-field' }, h('label', { class: 'field-label', for: id }, a.question), input));

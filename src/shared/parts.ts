@@ -8,8 +8,11 @@ export type PartSource = 'builtin' | 'user' | 'project' | 'plugin' | 'managed';
 /** The headings of the page, in this order (parts/registry.ts) */
 export type PartGroup = 'The agent' | 'What you can add' | 'The app';
 
-/** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, or a file */
-export type PartOpens = { settings: string } | { page: 'scheduled' | 'dreaming' | 'cases' } | { tab: 'flow' } | { file: string };
+/** The parts whose place in a project is its settings.json: the page has a form for each (renderer/pages/project-form.ts) */
+export type ProjectFormId = 'model' | 'tools' | 'permissions' | 'limits' | 'window';
+
+/** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, a file, or a form under the row */
+export type PartOpens = { form: ProjectFormId } | { settings: string } | { page: 'scheduled' | 'dreaming' | 'cases' } | { tab: 'flow' } | { file: string };
 
 /** What holds now */
 export interface PartNow {
@@ -17,6 +20,14 @@ export interface PartNow {
   text: string;
   /** Every place it comes from; absent: the app itself; an empty list: there is nothing yet */
   from?: PartSource[];
+}
+
+/** What an organisation's managed settings hold of a part (docs/enterprise.md) */
+export interface PartHeld {
+  /** All of it: nobody here can use it */
+  off?: true;
+  /** What is limited, in a few words ("Only these models: acme/large"); '' where it is off */
+  text: string;
 }
 
 /** What the project's own files say, for a part they may set */
@@ -36,6 +47,8 @@ export interface PartInfo {
   now: string;
   from: PartSource[];
   opens: PartOpens;
+  /** Absent: an organisation leaves it as you have it, or there is none */
+  held?: PartHeld;
   /** Absent: a project's files may not set it */
   project?: { text: string; opens: PartOpens };
 }

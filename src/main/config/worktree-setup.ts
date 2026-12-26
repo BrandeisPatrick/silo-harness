@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import type { AppConfig } from '../../shared/types';
-import { isRecord } from '../platform';
+import { isRecord, parseJson } from '../platform';
 import { policy } from './policy';
 import { pluginLayer } from './plugin-settings';
 import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './settings';
@@ -27,7 +27,7 @@ function setupIn(file: string, trusted?: string | null): string {
   try {
     const raw = fs.readFileSync(file, 'utf8');
     if (trusted !== undefined && trusted !== contentHash(raw)) return '';
-    return setupOf(JSON.parse(raw));
+    return setupOf(parseJson(raw));
   } catch {
     return '';
   }

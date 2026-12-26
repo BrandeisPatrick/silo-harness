@@ -24,6 +24,23 @@ const taught = /```markdown\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(dir
 check('the flow the skill teaches with reads too', parseFlow(taught, { file: 'x.md', source: 'user' }).problems.length === 0, parseFlow(taught, { file: 'x.md', source: 'user' }).problems);
 const weekly = examples['weekly-report'];
 check('limits are read', same(weekly.limits, { usd: 4, minutes: 40 }) && same(examples['customer-import'].limits, { usd: 10, minutes: 120 }), weekly.limits);
+check(
+  'an example in brackets is no default: nobody gets the answer "a number, such as 1042"',
+  same(
+    ['Which claim? (a number, such as 1042)', 'Which one? (e.g. 1042)', 'Which side? (for example the buyer)', 'Whose? (like Anna)', 'Who? (Anna)', 'Which? (the ones we like)'].map((q) => {
+      const { question, default: is, example } = parse(['---', 'name: x', 'description: y', 'asks:', `  a: ${q}`, '---', '## A', 'Do.'].join('\n')).asks[0];
+      return [question, is ?? '', example ?? ''];
+    }),
+    [
+      ['Which claim?', '', 'a number, such as 1042'],
+      ['Which one?', '', 'e.g. 1042'],
+      ['Which side?', '', 'for example the buyer'],
+      ['Whose?', '', 'like Anna'],
+      ['Who?', 'Anna', ''],
+      ['Which?', 'the ones we like', ''],
+    ],
+  ),
+);
 check('what it asks, with the default in brackets', same(weekly.asks, [{ name: 'week', question: 'Which week?', default: 'the last full week' }]), weekly.asks);
 check('the text before the first step is the background', weekly.background.startsWith('The readers are the management team.') && weekly.background.endsWith('said to be missing.'));
 check('steps have the kind that does them', same(allSteps(weekly.steps).map((s) => `${s.name}:${s.kind}`), ['Gather:group', 'Sales:agent', 'Support:agent', 'Write:agent', 'Check the figures:agent', 'Sign-off:person', 'Send:agent']));

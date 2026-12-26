@@ -70,9 +70,12 @@ export function toolsSection(ctx: Ctx): Section {
     const all = switchControl(on > 0, (to) => void setOff(free.filter((t) => Boolean(t.off) === to).map((t) => t.name), !to, (m) => problem(fold, m)));
     all.disabled = !free.length;
     all.setAttribute('aria-label', `All of ${name}`);
-    const line = `${on === tools.length ? plural(on, 'tool') : `${on} of ${tools.length} on`}${tools[0].from === 'builtin' ? '' : `, ${PART_SOURCES[tools[0].from]}`}`;
+    // None of them is yours to turn on: the lock stands here too, and says whose word it is when it is one for all
+    const lock = free.length ? null : locked(tools[0]);
+    const why = lock && new Set(tools.map(howItGoes)).size === 1 ? howItGoes(tools[0]) : '';
+    const line = `${why || (on === tools.length ? plural(on, 'tool') : `${on} of ${tools.length} on`)}${tools[0].from === 'builtin' ? '' : `, ${PART_SOURCES[tools[0].from]}`}`;
     const head = fold.querySelector<HTMLElement>('.sp-disclosure-row')!;
-    head.replaceChildren(head.firstElementChild!, h('span', { class: 'sp-tools-line' }, line), all);
+    head.replaceChildren(...[head.firstElementChild!, h('span', { class: 'sp-tools-line' }, line), lock, all].filter((x) => x !== null));
     fold.body.replaceChildren(...tools.map(toolRow));
     return fold;
   }

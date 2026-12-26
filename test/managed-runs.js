@@ -289,7 +289,7 @@ const failed = async (fn) => {
     };
     const ASK = /sk whoever looks after this (Mac|computer) to raise it: your organisation sets it\.$/;
     let text = await ends({}, { limits: { tokens: 1000 } });
-    check('your own spending limit: where to raise it', /Write again to go on, or raise "limits" in settings\.json\.$/.test(text), text);
+    check('your own spending limit: where to raise it', /Write again to go on, or raise it in Settings → General\.$/.test(text), text);
     text = await ends({ limits: { tokens: 1000 } });
     check('theirs: whom to ask', /Write again to go on, or a/.test(text) && ASK.test(text) && !/settings\.json/.test(text), text);
     text = await ends({}, { maxTurns: 1 });

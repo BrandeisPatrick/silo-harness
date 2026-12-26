@@ -143,12 +143,13 @@ silo provider test
 | `provider use <name> [--model ID]` | Selects it, and sets its model. Works for `ollama` and `portkey` too. |
 | `provider test [<name>]` | One tiny chat completion: `ok  OpenRouter · anthropic/claude-sonnet-4.5  (812 ms)`, or the service's error in plain words. |
 | `config path` | Where settings.json and config.json are. |
-| `config get [<key>]` | What the app uses: one field, or all of them. Keys show as `set` / `not set`. |
+| `config get [<key>]` | What the app uses: one field, a block by its name (`config get limits`), or all of them. Keys show as `set` / `not set`. |
 | `config set <key> <value>` | Sets a field in settings.json, checked by the app's own rules (`config set theme dark`, `config set maxTurns 60`, `config set dreaming.time 04:30`). |
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |
 | `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
 | `cases [<name>…]`, `cases list` | Tries your own examples, and says which came out right ([cases.md](cases.md), `silo cases --help`). |
+| `flow list`, `flow record <run> [<file>]`, `flow record --all <folder>` | The runs of flows there are, and the record of one or of each ([flows.md](flows.md#the-record-of-a-run)). |
 | `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
 | `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |
@@ -160,7 +161,7 @@ Every command but `run`, `cases` and `acp`, which have their own output, takes `
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
-But for `run`, `acp`, `plugin` and `space`, the command writes only your settings.json (and what it changed there into the audit log), atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place. `--space <name>`, or `SILO_SPACE`, puts any command into a [space](spaces.md), whose data and default folder no other variable moves.
+But for `run`, `acp`, `plugin` and `space`, the command writes only your settings.json (and what it changed there into the audit log), atomically, and changes only the lines that say something else than before: your order, indent and long numbers stay. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place. `--space <name>`, or `SILO_SPACE`, puts any command into a [space](spaces.md), whose data and default folder no other variable moves.
 
 ### silo run in CI
 
@@ -214,7 +215,7 @@ Precedence: defaults < plugins < config.json < your settings.json < the project'
 
 **An address for a provider has a tick of its own, off at first.** Without it the rest of the file applies and that provider is not used; "Allow" under the file adds it later. An address on this Mac, or of a provider of yours, needs none. You are asked again for another address.
 
-When the file changes it stops applying, and Review shows only what is different from what you approved. "Stop applying" takes back all of it.
+When the file changes it stops applying, and Review shows only what is different from what you approved. A change you make in Settings (a hook, for one) keeps the approval, when the file was the approved one right before it. Silo does not write a project's file that is a link to one outside the project. "Stop applying" takes back all of it.
 
 ### What a project's file may set
 
@@ -598,7 +599,7 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 
 `guards` (`continuations`, 0 to 20, default 2; `repeatWarn`, 2 to 50, default 3; `repeatStop`, 3 to 50, default 5; in your own file only): how often a reply cut at the output limit is continued, and after how many identical calls in a row with the same result the agent is told to try something else and then stopped. See [Retries](reference.md#retries).
 
-`limits` (`usd`, `tokens`, both off unless set; in your own file only): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`. See [A spending limit](reference.md#a-spending-limit).
+`limits` (`usd`, `tokens`, both off unless set; yours alone): what one request may cost, its sub-sessions included, before it stops and waits for you, e.g. `"limits": { "usd": 5 }`, or in Settings → General. A project's file may not set it, only lower `maxTurns`, the model calls of a request. See [A spending limit](reference.md#a-spending-limit).
 
 `audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
 

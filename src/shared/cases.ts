@@ -28,6 +28,8 @@ export interface CaseInfo {
   files: string[];
   /** What the flow asks before it starts, by name */
   answers: Record<string, string>;
+  /** Of a flow: what a person has to sign is approved, in the copy, and it goes on. Else the case ends there */
+  sign?: 'approve';
   tries: number;
   critical: boolean;
   /** What a tool gives instead of being called: a file beside the case, by the tool's name */
@@ -70,6 +72,8 @@ export interface CaseTry {
   /** Why it did not pass, in one sentence */
   why?: string;
   checks: CaseCheck[];
+  /** The flow waits for a signature: at which step, and which were not tried, in one sentence */
+  ended?: string;
   /** The answer, cut at some length */
   answer: string;
   seconds: number;
@@ -185,6 +189,8 @@ export interface CaseDetail {
     column?: string;
     state: CaseTryState;
     why?: string;
+    /** It ended at a signature (CaseTry.ended) */
+    ended?: string;
     seconds: number;
     usd?: number;
     /** What was switched off, a line each */

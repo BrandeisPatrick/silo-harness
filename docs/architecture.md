@@ -17,7 +17,7 @@ acp.ts         an editor's panel (`silo acp`): an App without Electron for each 
 cases-run.ts   the cases of a folder, run or listed (`silo cases`, below)
 case-try.ts    one try of a case, a process of its own: reads its job on standard input, does it with run.ts, holds what came out against the case
 headless.ts    that App, as they all make it: nothing of the app's own files is written
-platform/      a leaf: where data lives (paths.ts; space.ts: the space the process is in, below, and space-running.ts, what runs in one), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
+platform/      a leaf: where data lives (paths.ts; space.ts: the space the process is in, below, space-folders.ts, where each has worked, and space-running.ts, what runs in one), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
@@ -53,7 +53,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
                wires the engine into the app
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts; writing one: skill-edit.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), a file of the user's own to import (bring-in.ts) or to save (own-file.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
+               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), a file of the user's own to import (bring-in.ts) or to save (own-file.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the keys they are signed with (plugin-keys.ts), the user's own files over theirs (plugin-local.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts, a large one: copies.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
@@ -142,25 +142,25 @@ dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
-               over with (finish.ts), signatures (signature.ts), limits.ts and clock.ts, the files and consent to them (files.ts),
+               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts),
                the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
-               message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts), what is kept of one
+               message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), what is kept of one
                (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.
                What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
                who signed one (signature.ts), what is shown before installing (review.ts; sets.ts: what it sets beside what
-               holds; runs.ts: what its hooks and servers run, and where a secret goes), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
+               holds; runs.ts: what its hooks and servers run; sent.ts: who is handed a secret), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts; moved.ts: those an update changed too),
                install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too, one
                process after the other: lock.ts), what that prints (terminal.ts), and for the one who makes a plugin a folder to
-               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, json-lines.ts);
+               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, check-models.ts, json-lines.ts);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
                the protocol's words (content.ts)
-spaces/        one closed place per customer (docs/spaces.md, below): what one holds (contents.ts), removing one with its receipt
-               (remove.ts), opening its window (open.ts); without Electron, since the silo command uses them; setup.ts:
+spaces/        one closed place per customer (docs/spaces.md, below): what one holds (contents.ts; file-keys.ts: the keys that are in
+               its settings files themselves), removing one with its receipt (remove.ts), opening its window (open.ts); without Electron, since the silo command uses them; setup.ts:
                setupSpaces (the File and Dock menus, the window's spaces.* RPCs)
 records/       what is kept beside the conversations (docs/records.md). The audit log: what it is told of an app (audit.ts, from the
                events and changes there are; a feature with more to say notes it through the 'audit' service), a changed setting
@@ -199,7 +199,9 @@ removed. What a settings file puts into the environment is named in `SILO_SETTIN
 none goes along into another space.
 
 What reaches into another space asks (`SPACE_REASON`: `reachesSpace` in permissions/paths.ts for a file tool,
-permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it.
+permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it. The
+folders a space works in are its too (platform/space-folders.ts): each run of an agent notes its folder in the data folder of
+its place (`noteWorkedIn`), and `spacesOf` says whose a path is, from a list that is read at most once a second.
 
 `test/space-places.js` holds the list of everything that turns a place of the user's into a path, with what a space does with
 it: a new reader fails the test until it is on the list. It also watches a run in a space at the file system.
@@ -689,6 +691,9 @@ settings/         settings-page.ts (the page around the sections), the sections 
 pages/            pages.ts (the host, below), customize-page.ts (the list of parts), cases-page.ts (behind its row Cases; case-dialog.ts: "Save as a case…"), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal
                   cards), pages-model.ts (pure; test/pages.js)
+palette/          the command palette (⌘K): dialog.ts, entries.ts (what it finds, each kind from the list its own menu is drawn from),
+                  model.ts (what fits what is typed; pure). The window's actions with their keys are widgets/actions.ts:
+                  the keys, the shortcuts sheet and the palette read it, renderer.ts says what each does
 ```
 
 ## Renderer seams

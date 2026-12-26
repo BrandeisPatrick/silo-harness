@@ -47,6 +47,28 @@ const plugin = (name, files, manifest = {}) => {
   check('a mistake in a case is found, by file and line', r.findings.some((f) => f.file === 'cases/odd.md' && f.line === 3 && f.wrong && /fils/.test(f.text)), r.findings);
   check('… and a file that only the project has is no mistake here', !r.findings.some((f) => f.file === 'cases/theirs.md'), r.findings);
 
+  const FLOW = '---\nname: triage\ndescription: Decides.\nasks:\n  claim: Which claim?\n---\n## Decide\n- gives: one of pay, refer\nDecide on {claim}.\n\n## Sign\n- person: head of claims\nRight?\n\n## Result\nSay it.\n';
+  const own = plugin('claims', {
+    'flows/triage.md': FLOW,
+    'agents/reader.md': '---\nname: reader\ndescription: Reads.\n---\nRead.\n',
+    'cases/good.md': '---\nflow: triage\nexpect:\n  Decide: pay\n---\n1042\n',
+    'cases/mine.md': '---\nflow: claims:triage\nanswers:\n  claim: "1042"\ncontains: x\n---\n',
+    'cases/step.md': '---\nflow: triage\nexpect:\n  Decid: pay\n---\n1042\n',
+    'cases/word.md': '---\nflow: triage\nexpect:\n  Decide: payed\n---\n1042\n',
+    'cases/answer.md': '---\nflow: triage\nanswers:\n  claimm: "1042"\ncontains: x\n---\n',
+    'cases/flow.md': '---\nflow: triaage\ncontains: x\n---\n1042\n',
+    'cases/late.md': '---\nflow: triage\nexpect:\n  Result: approved\n---\n1042\n',
+    'cases/agent.md': '---\nagent: readr\ncontains: x\n---\nRead it.\n',
+    'cases/reads.md': '---\nagent: reader\ncontains: x\n---\nRead it.\n',
+  });
+  r = await checkPlugin(svc, own);
+  const found = r.findings.filter((f) => f.file.startsWith('cases/')).map((f) => `${f.wrong ? '' : 'look: '}${f.file}:${f.line}: ${f.text}`).sort();
+  check('its cases are held against its own flows and agents, as `silo cases` does it', same(found.map((t) => t.split(': ')[0]), ['cases/agent.md:2', 'cases/answer.md:4', 'cases/flow.md:2', 'cases/late.md:4', 'cases/step.md:4', 'cases/word.md:4']), found);
+  check('… with what was meant', /Did you mean "triage"/.test(found[2]) && /Did you mean "Decide"/.test(found[4]) && /Did you mean "reader"/.test(found[0]) && /comes after "Sign"/.test(found[3]), found);
+  const over = plugin('claims-more', { 'cases/base.md': '---\nflow: triage\nexpect:\n  Decid: pay\n---\n1042\n', 'cases/gone.md': '---\nflow: letter\ncontains: x\n---\nGo.\n' }, { dependencies: ['claims'] });
+  r = await checkPlugin(svc, over);
+  check('a flow of one it builds on that is not here is only worth a look', r.findings.filter((f) => f.file.startsWith('cases/')).every((f) => !f.wrong) && r.findings.filter((f) => f.file.startsWith('cases/')).length === 2, r.findings);
+
   // ---------- Who installs it ----------
   const install = async (dir) => {
     const { review } = await svc.fetch(dir);
@@ -55,6 +77,10 @@ const plugin = (name, files, manifest = {}) => {
   const [review] = await install(base);
   const part = (name) => review.parts.find((p) => p.kind === 'case' && p.name === name);
   check('the review says what each runs', part('claim')?.detail === 'Is it covered?' && part('letter')?.detail === 'Write the letter to files/claim.txt.' && /checks\/size\.sh 200/.test(part('letter').says ?? '') && !part('claim').says, review.parts);
+  await install(own);
+  r = await checkPlugin(svc, over);
+  check('… and with that one here it is held against it', same(r.findings.filter((f) => f.wrong).map((f) => `${f.file}:${f.line}`), ['cases/base.md:4', 'cases/gone.md:2']), r.findings);
+  svc.remove('claims');
   await install(kit);
   const project = path.join(tmp, 'project');
   fs.mkdirSync(path.join(project, 'prices'), { recursive: true });

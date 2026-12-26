@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { protocol } from 'electron';
 import type { App } from '../app';
 import { policy } from '../config';
-import { count, projectSets, tally, whose } from '../parts';
+import { count, projectSays, tally, whose } from '../parts';
 import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, resolveModUrl, type ServeContext } from './serve';
 import { installModLockdown } from './lockdown';
 import { createMods, type ModsController } from './mods';
@@ -50,6 +50,7 @@ function registerParts(app: App, ctl: ModsController): void {
     group: 'What you can add',
     order: 7,
     opens: { settings: 'mods' },
+    held: { feature: 'mods' },
     now() {
       const on = ctl.registry.list().filter((m) => m.state === 'on').map((m) => ({ source: m.scope }));
       return { text: on.length ? `${count(on.length, 'mod')} on` : 'None on', from: tally(on, 'mod').from };
@@ -71,6 +72,6 @@ function registerParts(app: App, ctl: ModsController): void {
       const from = [...whose(app, cwd, 'theme').filter((s) => s !== 'builtin'), ...(chosen ? ['user' as const] : [])];
       return { text: `${THEMES[cfg.theme] ?? THEMES.system}, ${wallpaper}`, from: from.length ? from : undefined };
     },
-    project: () => ({ text: projectSets('theme').length ? 'Sets the theme' : '', opens: { settings: 'file-project' } }),
+    project: () => ({ text: projectSays('Sets how it looks', 'theme', 'toolActivity'), opens: { form: 'window' } }),
   });
 }

@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { AgentDraft, AgentOpened, AgentTarget } from '../../shared/agents';
 import { diskOf } from '../machines';
 import { modeNamed } from '../permissions';
-import { configDir, editFrontmatter, type FmValue, onMachine, parseFrontmatter, readOnlyHere } from '../platform';
+import { configDir, editFrontmatter, type FmValue, onMachine, parseFrontmatter, readOnlyHere, textLike, textOf } from '../platform';
 import { readTools } from './agent-tools';
 import { type AgentFile, agentSources, loadAgents, parseAgent } from './agents';
 import { BUILTIN_AGENTS } from './builtin-agents';
@@ -46,7 +46,8 @@ const alsoIn = (raw: string): string[] => Object.keys(parseFrontmatter(raw).data
 function rawOf(a: AgentFile): string {
   const raw = a.source === 'builtin' ? BUILTIN_AGENTS.find((b) => parseAgent(b, '', 'builtin')?.name === a.name) : readOwn(a.path);
   if (!raw) throw new Error(`${a.path || a.name} cannot be read.`);
-  return raw;
+  // (one in UTF-16 is refused)
+  return a.path ? textOf(Buffer.from(raw), path.basename(a.path)) : raw;
 }
 
 function named(cwd: string, name: string): AgentFile {
@@ -148,6 +149,7 @@ export async function saveAgent(cwd: string, draft: AgentDraft, to: AgentTarget)
   const { disk, at } = diskOf(file);
   if (source === 'project') await refuseLinkOut(disk, projectFolders(cwd).root, at, path.basename(file));
   const bytes = old ? await disk.read(at) : null;
-  if ((bytes && bytes.toString('utf8') !== (to as { was: string }).was) || !(await disk.swap(at, bytes, Buffer.from(next)))) throw new Error(`${path.basename(file)} changed while you were writing. Copy your text, close it and open it again.`);
+  const name = path.basename(file);
+  if ((bytes && textOf(bytes, name) !== (to as { was: string }).was) || !(await disk.swap(at, bytes, textLike(bytes, next, name)))) throw new Error(`${path.basename(file)} changed while you were writing. Copy your text, close it and open it again.`);
   return named(cwd, now.name);
 }

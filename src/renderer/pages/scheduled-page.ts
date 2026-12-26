@@ -13,7 +13,7 @@ import { tilde } from '../home.js';
 import { MODES } from '../bars/index.js';
 import { openMenu } from '../widgets/index.js';
 import { formatWhenAt } from '../settings/index.js';
-import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
+import { banner, choiceMenu, emptyPage, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
   TASK_FILTERS,
   TASK_SORTS,
@@ -112,6 +112,12 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     if (mounted?.route.page === 'task') mounted.update();
   });
   void load();
+  let wasOff: string | undefined;
+  bus.on('config', () => {
+    if (turnedOff() === wasOff) return;
+    wasOff = turnedOff();
+    mounted?.update();
+  });
 
   const turnedOff = () => d.config()?.managed?.features.schedules; // Why an organisation has them off: none is added or runs then
   const sessionTitle = (id: string) => d.sessions().find((s) => s.id === id)?.title;
@@ -128,6 +134,15 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     function draw(): void {
       col.innerHTML = '';
       col.append(pageHead('Scheduled tasks'));
+      const body = h('div', { class: 'pg-body', id: 'scheduled-body', role: 'tabpanel', 'aria-label': 'Your tasks' });
+      const off = turnedOff();
+      if (off) {
+        // Nothing here asks to be used: only what is there already is listed
+        tab = 'yours';
+        if (tasks?.length) col.append(banner(off, { id: 'scheduled-banner' }));
+        col.append(body);
+        return drawGrid();
+      }
       const tabs = pageTabs('Scheduled tasks', [{ value: 'yours', label: 'Yours' }, { value: 'templates', label: 'Templates' }], tab, (v) => {
         tab = v;
         keepFocus(col, draw);
@@ -180,7 +195,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
           }), { on: sort !== 'next', menu: true, id: 'task-sort' }),
         );
       }
-      const newBtn = h('button', { type: 'button', class: 'btn sm primary pg-new', id: 'task-new', disabled: !!turnedOff(), 'aria-haspopup': 'menu', 'data-focus': 'task-new' }, h('span', {}, 'New task'), h('span', { class: 'pg-new-chev', html: icon('chevron-down', 12) }));
+      const newBtn = h('button', { type: 'button', class: 'btn sm primary pg-new', id: 'task-new', 'aria-haspopup': 'menu', 'data-focus': 'task-new' }, h('span', {}, 'New task'), h('span', { class: 'pg-new-chev', html: icon('chevron-down', 12) }));
       newBtn.addEventListener('click', () => {
         newBtn.setAttribute('aria-expanded', 'true');
         openMenu(
@@ -207,8 +222,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       });
       tools.append(newBtn);
       col.append(h('div', { class: 'pg-toolbar' }, tabs, h('span', { class: 'spacer' }), tools));
-      col.append(banner(turnedOff() ?? BANNER, { id: 'scheduled-banner' }));
-      const body = h('div', { class: 'pg-body', id: 'scheduled-body', role: 'tabpanel', 'aria-label': tab === 'yours' ? 'Your tasks' : 'Templates' });
+      col.append(banner(BANNER, { id: 'scheduled-banner' }));
+      if (tab === 'templates') body.setAttribute('aria-label', 'Templates');
       col.append(body);
       drawGrid();
     }
@@ -252,7 +267,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     }
 
     function emptyState(): HTMLElement {
-      const create = h('button', { type: 'button', class: 'btn primary', id: 'task-empty-new', disabled: !!turnedOff() }, h('span', { html: icon('plus', 14) }), h('span', {}, 'New task'));
+      if (turnedOff()) return emptyPage('scheduled-empty', 'lock', 'Turned off by your organisation', 'No task runs on a schedule in this copy of Silo.');
+      const create = h('button', { type: 'button', class: 'btn primary', id: 'task-empty-new' }, h('span', { html: icon('plus', 14) }), h('span', {}, 'New task'));
       create.addEventListener('click', () => openForm({}));
       const browse = h('button', { type: 'button', class: 'btn' }, 'Browse templates');
       browse.addEventListener('click', () => {
@@ -260,18 +276,11 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         draw();
         col.querySelector<HTMLElement>('.pg-card')?.focus();
       });
-      return h(
-        'div',
-        { class: 'pg-empty', id: 'scheduled-empty' },
-        h('span', { class: 'pg-empty-icon', html: icon('clock', 20) }),
-        h('h2', { class: 'pg-empty-title' }, 'No scheduled tasks yet'),
-        h('p', { class: 'pg-empty-text' }, 'Run a prompt on a schedule.'),
-        h('div', { class: 'pg-empty-actions' }, create, browse),
-      );
+      return emptyPage('scheduled-empty', 'clock', 'No scheduled tasks yet', 'Run a prompt on a schedule.', create, browse);
     }
 
     draw();
-    mounted = { route, update: () => drawGrid() };
+    mounted = { route, update: () => (turnedOff() || !col.querySelector('.pg-toolbar') ? keepFocus(col, draw) : drawGrid()) };
     return {
       route: () => ({ page: 'scheduled', tab }),
       dispose: () => {
@@ -343,7 +352,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         }
         handle.crumbs = { parent: { label: 'Scheduled tasks', route: { page: 'scheduled' } }, title: s.name, menu };
         const st = taskState(s);
-        const run = h('button', { type: 'button', class: 'btn sm', id: 'task-run-now', 'data-focus': 'run-now', disabled: st === 'running' }, h('span', { html: icon('play', 14) }), h('span', {}, 'Run now'));
+        const run = h('button', { type: 'button', class: 'btn sm', id: 'task-run-now', 'data-focus': 'run-now', disabled: st === 'running' || !!turnedOff(), title: turnedOff() }, h('span', { html: icon('play', 14) }), h('span', {}, 'Run now'));
         run.addEventListener('click', () => void runNow(s, run));
         const sw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', id: 'task-active', 'data-focus': 'active', 'aria-label': 'Active', 'aria-describedby': 'page-sub' }) as HTMLInputElement;
         sw.checked = s.enabled;

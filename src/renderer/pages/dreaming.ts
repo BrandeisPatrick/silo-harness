@@ -1,6 +1,6 @@
 // Dreaming in the window: the dreams as the main process last sent them, and the proposal cards that read them, in a
 // dream's transcript (a registered transcript item) and in Settings → Dreaming. A card shows what is proposed, why,
-// the sessions it came from (links that open them), a preview and its state, with Apply, Dismiss or Revert.
+// the sessions it came from (links that open them), a preview and its state, with Apply, Dismiss or Undo.
 
 import type { Dream, DreamingState, DreamProposal } from '../../shared/dreaming';
 import { h } from '../dom.js';
@@ -82,7 +82,7 @@ export const STATE_WORDS: Record<DreamProposal['state'], string> = {
   applied: 'Applied',
   dismissed: 'Dismissed',
   withdrawn: 'Withdrawn',
-  reverted: 'Reverted',
+  reverted: 'Undone',
   failed: 'Failed',
 };
 
@@ -99,7 +99,7 @@ export function dreamStatus(d: Dream): { text: string; tone: 'run' | 'wait' | 'o
   if (d.status === 'failed') return { text: `Failed: ${d.error ?? 'unknown error'}`, tone: 'bad' };
   if (!shown) return { text: d.status === 'stopped' ? 'Stopped' : 'Nothing to suggest', tone: 'quiet' };
   // Everything decided: what became of it
-  const parts = ([['applied', 'Applied'], ['dismissed', 'dismissed'], ['reverted', 'reverted'], ['failed', 'failed']] as const).filter(([s]) => count(s)).map(([s, w]) => `${w} ${count(s)}`);
+  const parts = ([['applied', 'Applied'], ['dismissed', 'dismissed'], ['reverted', 'undone'], ['failed', 'failed']] as const).filter(([s]) => count(s)).map(([s, w]) => `${w} ${count(s)}`);
   const text = parts.join(' · ');
   return { text: text.charAt(0).toUpperCase() + text.slice(1), tone: applied ? 'ok' : 'quiet' };
 }
@@ -153,7 +153,7 @@ function footOf(p: DreamProposal): HTMLElement {
     return b;
   };
   if (p.state === 'waiting' || p.state === 'planned' || p.state === 'failed') foot.append(btn('Dismiss', 'dreaming.dismiss'), btn(p.state === 'failed' ? 'Try again' : 'Apply', 'dreaming.apply', true));
-  else if (p.state === 'applied') foot.append(btn('Revert', 'dreaming.revert'));
+  else if (p.state === 'applied') foot.append(btn('Undo', 'dreaming.revert'));
   else if (p.state === 'reverted' || p.state === 'dismissed') foot.append(btn('Apply', 'dreaming.apply'));
   return foot;
 }

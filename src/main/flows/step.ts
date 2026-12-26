@@ -4,12 +4,13 @@
 
 import type { FlowAccess, FlowStep } from '../../shared/flows';
 import type { AgentEvent, PermissionMode, SessionAgent, SessionModel } from '../../shared/types';
-import { accessOf, actsOutside, completedHooks, type OverLimit, overLimit } from '../agent';
+import { accessOf, actsOutside, completedHooks, type OverLimit, overLimit, whyNot } from '../agent';
 import type { App, Disposer, SubagentsService } from '../app';
 import type { McpManager } from '../mcp';
 import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
 import { isRecord, parseArgs, scrub } from '../platform';
 import { errorLine, resolveProvider, summarize } from '../providers';
+import { titleIn } from './about';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
@@ -107,11 +108,12 @@ function told(name: string, args: unknown): Did {
 }
 
 /** Why it was refused, without what the model is told to do about it */
-const whyNot = (result: string): string => clip(scrub(result).replace(/^(?:Not permitted[^:]*|Blocked by [^:]+): /, '').split(/(?<=[.!?])\s|\n/)[0].replace(/\.$/, ''), 300);
+const whyRefused = (result: string): string => whyNot(scrub(result));
 
 function titleOf(state: RunState, s: StepState, unit: Unit): string {
   const of = [unit.label ? clip(unit.label, 40) : '', s.round > 1 ? `round ${s.round}` : ''].filter(Boolean).join(', ');
-  return `${state.flow.name}: ${s.step.name}${of ? ` (${of})` : ''}`;
+  // (a title has room for 80 letters, and the step is what tells it from its neighbours)
+  return `${clip(titleIn(state), 40)}: ${s.step.name}${of ? ` (${of})` : ''}`;
 }
 
 /** The session this part of the step goes on in, if there is one still */
@@ -261,7 +263,7 @@ export class StepAtWork {
     // (as the session keeps it: a secret that was found while it ran is hidden there)
     const kept = this.app.store.get(this.session)?.messages.flatMap((m) => (m.role === 'assistant' ? (m.tool_calls ?? []) : [])).filter((c) => c.id === ev.id).pop();
     const did = told(call.name, kept?.type === 'function' ? parseArgs(kept.function.arguments) : call.args);
-    if (ev.halted === 'refused') this.host.did({ t: 'refused', ...did, why: whyNot(ev.result) });
+    if (ev.halted === 'refused') this.host.did({ t: 'refused', ...did, why: whyRefused(ev.result) });
     else if (this.isOutside(call)) {
       // (a command that did not end by itself has a word there, not a number)
       const code = BASH_TOOLS.has(call.name) ? (ev.exit?.toString() ?? exitOf(ev.result)) : undefined;

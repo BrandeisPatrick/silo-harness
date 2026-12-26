@@ -32,6 +32,8 @@ export const SPACE_COLOURS: Record<SpaceColour, string> = {
 export const SPACE_SHARES: SpaceShares[] = ['skills', 'agents', 'instructions', 'mcp'];
 
 const SPACE_FILE = 'space.json';
+/** In a data folder: where its sessions have worked (space-folders.ts) */
+export const FOLDERS_FILE = 'folders.json';
 
 /** Something the user reads as it is */
 export class SpaceError extends Error {}
@@ -101,6 +103,7 @@ export function createSpace(o: { name: string; colour?: SpaceColour; git?: Space
   const dir = spaceFolder(name);
   fs.mkdirSync(path.join(dir, 'data'), { recursive: true, mode: 0o700 });
   fs.chmodSync(dir, 0o700);
+  writeJsonAtomic(path.join(dir, 'data', FOLDERS_FILE), { folders: [] }, { mode: 0o600, space: 2 });
   writeJsonAtomic(path.join(dir, SPACE_FILE), { name, colour: o.colour ?? 'grey', ...(o.git ? { git: o.git } : {}), useMine: o.useMine ?? [], createdAt: new Date().toISOString() }, { mode: 0o600, space: 2 });
   return readSpace(name);
 }
@@ -233,15 +236,15 @@ export function readOnlyHere(file: string): boolean {
 }
 
 /**
- * `fn`'s list, kept for a second while the variables it hangs on are the same: a search asks about every file it finds, and
- * these lists take a look at the disk.
+ * What `fn` finds, kept for a second while the variables it hangs on are the same: a search asks about every file it finds,
+ * and these lists take a look at the disk.
  */
-export function forASecond(fn: () => string[]): () => string[] {
-  let was = { key: '', at: 0, list: [] as string[] };
+export function forASecond<T>(fn: () => T): () => T {
+  let was: { key: string; at: number; found: T } | undefined;
   return () => {
     const key = [process.env.HOME, process.env.SILO_SPACE, envVar('CONFIG_DIR'), envVar('USER_DATA'), process.env.XDG_DATA_HOME, homes().length].join('\n');
-    if (key !== was.key || Date.now() - was.at > 1000) was = { key, at: Date.now(), list: fn() };
-    return was.list;
+    if (key !== was?.key || Date.now() - was.at > 1000) was = { key, at: Date.now(), found: fn() };
+    return was.found;
   };
 }
 

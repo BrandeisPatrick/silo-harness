@@ -9,7 +9,8 @@ const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About ${name}.\n${top}---\n${body}`;
 
 (async () => {
-  const t = (await flowApp('flows-app')).open();
+  const shown = []; // What the Finder was asked to show
+  const t = (await flowApp('flows-app')).open({ reveal: (file) => shown.push(file) });
   const { script, state, project, home } = t;
   const inProject = path.join(project, '.silo-harness', 'flows');
   const front = t.app.runtime.foregroundId();
@@ -23,14 +24,14 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   t.flow('bad', flow('bad', '## Do\n- gets: Dop\nDo {wek}.'), inProject);
   fs.writeFileSync(path.join(inProject, 'README.md'), '# How we use flows');
   const all = await list();
-  check('the flows of the project and the user, by name, those with mistakes too', same(all.map((f) => [f.name, f.source]), [['bad', 'project'], ['both', 'project'], ['mine', 'user']]), all.map((f) => [f.name, f.source]));
+  check('the flows of the project and the user, by name, those with mistakes too', same(all.map((f) => [f.name, f.source]), [['bad', 'project'], ['both', 'project'], ['yours:both', 'user'], ['mine', 'user']]), all.map((f) => [f.name, f.source]));
   check("the project's file comes before the user's of that name", all[1].steps[0].brief === "The project's.");
   check('mistakes come with their lines', all[0].problems.length === 2 && all[0].problems.every((p) => p.line > 1), all[0].problems);
   const pushes = () => t.pushes.filter((p) => p.channel === 'flows:changed').length;
   const before = pushes();
   t.flow('mine', flow('mine', '## Do\nDo it better.'));
   await waitFor(() => pushes() > before, 3000, 'flows:changed');
-  check('an edit is seen, and read at the next start', (await list())[2].steps[0].brief === 'Do it better.');
+  check('an edit is seen, and read at the next start', (await list())[3].steps[0].brief === 'Do it better.');
   check('one with mistakes does not start, and says the first', !(await t.rpc('flows.start', front, 'bad', {})).ok && (await t.rpc('flows.start', front, 'bad', {})).error.includes('Line '));
   check('an unknown name gets the nearest', (await t.rpc('flows.start', front, 'mien', {})).error.includes('Did you mean "mine"?'));
 
@@ -84,7 +85,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     const there = (await list()).find((f) => f.name === 'from-plugin');
     check("a plugin's flows/ folder is read", there?.source === 'plugin', (await list()).map((f) => [f.name, f.source]));
     const asks = await t.rpc('flows.start', front, 'from-plugin', {});
-    check('and its flow shows what it runs before its first start, like a project\'s', asks.consent && /came with a plugin/.test(asks.error), asks);
+    check('and its flow shows what it runs before its first start, like a project\'s', asks.consent && /came with the plugin pack/.test(asks.error), asks);
     const yes = await t.rpc('flows.start', front, 'from-plugin', {}, asks.consent.hash);
     await t.until(yes.runId, 'done');
     fs.rmSync(path.join(home, 'plugins'), { recursive: true });
@@ -115,12 +116,11 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   t.flow('sign', flow('sign', '## Sign\n- person: you\nOk?'));
   await slash('sign');
   await slash('start sign');
-  const two = await slash('stop');
-  check('/flow stop asks which when two are going', /Which one\?/.test(two.card), two);
-  check('and stops the one named', /Stopped "sign" at "Sign"/.test((await slash(`stop ${(await last('sign')).id}`)).notice) && /Stopped/.test((await slash('stop')).notice) && /No flow is running/.test((await slash('stop')).notice));
+  const two = await slash('end');
+  check('/flow end asks which when two are going', /Which one\?/.test(two.card), two);
+  check('and ends the one named', /Ended "sign" at "Sign"/.test((await slash(`end ${(await last('sign')).id}`)).notice) && /Ended/.test((await slash('stop')).notice) && /No flow is running/.test((await slash('stop')).notice));
 
   // ---------- The window ----------
-  t.reveal = [];
   const other = t.app.runtime.create({ cwd: project }).id;
   const r = await t.rpc('flows.start', other, 'mine', {});
   await t.until(r.runId, 'done');
@@ -134,10 +134,12 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   await t.rpc('flows.stop', elsewhere);
   check('… until it is over', same(await waits(front), []));
   check('nonsense from outside is an answer, not an error', (await t.rpc('flows.run', 'nope')) === null && !(await t.rpc('flows.stop', undefined)).ok && !(await t.rpc('flows.sign', r.runId)).ok && !(await t.rpc('flows.resume', r.runId, 'x')).ok && !(await t.rpc('flows.start', front, undefined)).ok);
-  check('flows.open makes a first flow that reads, and leaves one that is there', (await t.rpc('flows.open', front)).ok && (await list()).find((f) => f.name === 'first-flow').problems.length === 0);
+  const made = await t.rpc('flows.open', front);
+  check('New flow makes a first one that reads, and says which and where', same(made, { ok: true, made: { name: 'first-flow', file: '.silo-harness/flows/first-flow.md' } }) && (await list()).find((f) => f.name === 'first-flow').problems.length === 0, made);
   fs.appendFileSync(path.join(inProject, 'first-flow.md'), '\nMore.');
-  await t.rpc('flows.open', front);
-  check('it is not written over', fs.readFileSync(path.join(inProject, 'first-flow.md'), 'utf8').endsWith('More.') && !(await t.rpc('flows.open', front, 'nope')).ok);
+  const second = await t.rpc('flows.open', front);
+  check('the next has a name of its own, and nothing is written over', second.made?.name === 'first-flow-2' && (await list()).find((f) => f.name === 'first-flow-2')?.problems.length === 0 && fs.readFileSync(path.join(inProject, 'first-flow.md'), 'utf8').endsWith('More.'), second);
+  check('… the Finder shows a file only when one is asked for by name', shown.length === 0 && (await t.rpc('flows.open', front, 'first-flow')).ok && same(shown, [path.join(inProject, 'first-flow.md')]) && !(await t.rpc('flows.open', front, 'nope')).ok, shown);
 
   // ---------- At most so many events ----------
   {

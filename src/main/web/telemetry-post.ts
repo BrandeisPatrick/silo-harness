@@ -20,14 +20,14 @@ async function inside(host: string): Promise<boolean> {
   return all.length > 0 && all.every((a) => blockedReason(a.address) !== null);
 }
 
-/** Null: it is there */
-export async function postTelemetry(to: AppConfig['telemetry'], what: 'traces' | 'metrics', body: unknown, ms: number): Promise<NotSent | null> {
+/** Null: it is there. `stop`: nobody waits for it any more */
+export async function postTelemetry(to: AppConfig['telemetry'], what: 'traces' | 'metrics', body: unknown, ms: number, stop?: AbortSignal): Promise<NotSent | null> {
   const url = new URL(to?.endpoint ?? '');
   url.pathname = `${url.pathname.replace(/\/+$/, '')}/v1/${what}`;
   if (isOffline() && !(await inside(url.hostname))) return { error: offlineWords('Nothing is sent'), again: false, offline: true };
   try {
     const headers = Object.fromEntries(Object.entries(to?.headers ?? {}).map(([k, v]) => [k, expandEnvRefs(v)]));
-    const res = await netFetch(url, { method: 'POST', redirect: 'manual', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(ms) });
+    const res = await netFetch(url, { method: 'POST', redirect: 'manual', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.any([AbortSignal.timeout(ms), ...(stop ? [stop] : [])]) });
     await res.body?.cancel().catch(() => undefined);
     return res.ok ? null : { error: `${url.host} answered ${res.status}`, again: res.status === 429 || res.status >= 500 };
   } catch (err) {

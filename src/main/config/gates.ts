@@ -6,7 +6,7 @@ import { gateMachines } from '../machines';
 import { gatePlugins } from '../workspace';
 import { policy } from './policy';
 
-gatePlugins((source) => policy.why('plugin', source));
+gatePlugins((what) => policy.why('plugin', what));
 gateMachines(() => policy.why('feature', 'machines'));
 gateSites((url) => policy.why('feature', 'browser') ?? policy.why('web', url));
 

@@ -77,6 +77,10 @@ export interface PluginSet {
   asks?: string;
   /** … which it has */
   agreed?: boolean;
+  /** You had said yes to another value, in the version before: what holds until you say it to this one ('' for nothing), and what that was */
+  until?: { holds: string; had: string };
+  /** The yes is the organisation's, which requires the plugin: nobody here takes it back */
+  by?: 'organisation';
   /** It is for a setting of the plugin's that has no value yet */
   waits?: boolean;
   /** You set this yourself, so yours is used */
@@ -97,6 +101,16 @@ export interface PluginEdit {
   yours?: string;
   /** The new version's change to it */
   diff?: string;
+}
+
+/** A file of yours over the plugin's whose own one an update changed too */
+export interface PluginMoved {
+  file: string;
+  theirs: 'changed' | 'gone';
+  /** The version that did ('' when it has none) */
+  version: string;
+  /** You looked at both changes since: it is marked no longer */
+  seen?: true;
 }
 
 /** A file that is not the same in an update */
@@ -153,6 +167,16 @@ export interface PluginFacts {
   inWay?: string;
 }
 
+/** A file of yours, or of the project you are in, with the name of a part of the plugin: that name stands for yours */
+export interface PluginInstead {
+  kind: 'flow' | 'agent' | 'skill' | 'case';
+  name: string;
+  file: string;
+  whose: 'user' | 'project';
+  /** … but not for this one: your organisation requires the plugin as it was signed, so the plugin's goes first ("yours:claim" is yours) */
+  behind?: true;
+}
+
 /** An installed plugin */
 export interface PluginInfo extends PluginFacts {
   /** Its files' as they were installed: the same on every machine that has the same copy */
@@ -162,14 +186,20 @@ export interface PluginInfo extends PluginFacts {
   refused?: string;
   /** The organisation requires it: it stays on, and here */
   required?: boolean;
+  /** … as this plugin, which it requires, needs it */
+  neededBy?: string;
   installedAt: number;
   updatedAt: number;
   /** Its folder */
   dir: string;
   /** Where the last update that replaced files you had changed put yours */
   kept?: string;
-  /** Your own files over the plugin's, and the folder they are in */
-  local?: { dir: string; files: string[] };
+  /** Your own files over the plugin's, and the folder they are in. `moved`: those whose own one an update changed too */
+  local?: { dir: string; files: string[]; moved?: PluginMoved[] };
+  /** The files of yours over it or in it that are not used: the organisation allows it only as it was signed */
+  unused?: string[];
+  /** Yours with the name of something in it */
+  instead?: PluginInstead[];
   /** The version before, which it can go back to */
   before?: { version: string; commit: string; hash: string; updatedAt: number };
 }
@@ -181,7 +211,7 @@ export interface PluginReport extends PluginInfo {
   /** Files that are not as they were installed: changed in its own folder, or taken out of it. null: it cannot be told which (or its folder is a link) */
   changed: string[] | null;
   /** What loosens or sends something and has a yes: whose, and to which value */
-  yes: { key: string; value: string; by: 'you' }[];
+  yes: { key: string; value: string; by: 'you' | 'organisation' }[];
   /** … and what has none yet, so it is not used */
   waits: { key: string; value: string; asks: string }[];
 }
@@ -189,16 +219,18 @@ export interface PluginReport extends PluginInfo {
 /** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */
 export interface PluginReview extends PluginFacts {
   token: string;
-  /** Installed already: what is there now. The new copy takes its place. */
-  replaces?: { version: string; commit: string; source: string };
+  /** Installed already: what is there now. The new copy takes its place. `other`: it is another plugin of that name, from somewhere else, so nothing of the old one's goes to it */
+  replaces?: { version: string; commit: string; source: string; other?: boolean };
   /** The plugins it needs that are installed with it, those first that others need: each to be agreed to like this one */
   brings: PluginFacts[];
   /** In an update: the names of what the new version no longer has */
   gone: string[];
   /** … and the files that are not the same, with their text */
   changes?: PluginFileChange[];
-  /** The new copy is the same as the installed one */
+  /** The new copy is the same as the installed one … */
   same?: boolean;
+  /** … but from another place, or at another branch or tag: installing it changes where its updates come from, and nothing else */
+  moves?: boolean;
 }
 
 /** A link that holds several plugins (a marketplace): pick one */
@@ -207,6 +239,8 @@ export interface PluginCatalog {
   name: string;
   description: string;
   source: string;
+  /** What cannot be said of its plugins before one is fetched */
+  note?: string;
   plugins: { name: string; description: string; version: string; installed: boolean; problem?: string }[];
 }
 
@@ -215,6 +249,8 @@ export type PluginFetched = { review: PluginReview } | { catalog: PluginCatalog 
 export interface PluginsRpc {
   /** The installed plugins, by name */
   'plugins.list': () => PluginInfo[];
+  /** What is wrong with the file that says which are installed, or where it was put aside; null for nothing */
+  'plugins.note': () => string | null;
   /** Fetches a link or a folder. Nothing of it runs and nothing is installed */
   'plugins.fetch': (source: string) => PluginFetched;
   /** One plugin of a catalog */
@@ -225,6 +261,10 @@ export interface PluginsRpc {
   'plugins.agree': (name: string, key: string, yes: boolean, shown?: string) => PluginInfo[];
   /** Puts the version before back */
   'plugins.rollback': (name: string) => PluginInfo[];
+  /** Both changes to a file of yours whose own one an update changed too (PluginInfo.local.moved); it is marked no longer */
+  'plugins.difference': (name: string, file: string) => PluginEdit;
+  /** The plugin's own is used in its place: yours goes beside the plugin (PluginInfo.kept) */
+  'plugins.useOwn': (name: string, file: string) => PluginInfo[];
   /** Drops what was fetched */
   'plugins.cancel': (token: string) => void;
   /** Fetches an installed plugin again from where it came: its review, `same` when nothing changed */

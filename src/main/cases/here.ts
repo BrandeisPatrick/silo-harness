@@ -78,7 +78,8 @@ export function flowAnswers(flow: FlowInfo, c: CaseInfo): { answers: Record<stri
       return { at: 'flow', problem: `The flow "${flow.name}" asks for nothing that the text could answer${flow.asks.length ? `, since the case gives every answer` : ''}. Take the text out (a note goes into "from"), or let the flow ask for it.` };
     }
     answers[target.name] = withFiles(text, unnamed, '');
-  } else if (unnamed.length) return { at: 'files', problem: `Nothing tells the flow about ${unnamed[0]}. Name the file in the text, or in one of the answers.` };
+  } else if (needed.length) return { at: Object.keys(answers).length ? 'answers' : 'flow', problem: `The flow "${flow.name}" asks for ${listed(needed.map((a) => a.name))}. Give ${needed.length > 1 ? 'each' : 'it'} under answers, or in the text of the case.` };
+  else if (unnamed.length) return { at: 'files', problem: `Nothing tells the flow about ${unnamed[0]}. Name the file in the text, or in one of the answers.` };
   return { answers };
 }
 
@@ -102,8 +103,27 @@ export function whyNever(flow: FlowInfo, name: string, expected: CaseValue): str
     return said === undefined ? '' : `The step "${step.name}" gives one of ${listed(oneOf)}, never "${String(said)}".`;
   }
   if (step.gives) return typeof expected === 'number' ? '' : `The step "${step.name}" gives a list. Expect how many entries it has (a number), or a field of them ("${step.name}.${step.gives.list[0]}").`;
-  if (step.back || step.kind === 'command') return ['approved', 'not approved'].includes(String(expected)) ? '' : `The step "${step.name}" gives approved or not approved.`;
+  // (what runs side by side is judged together: "if not approved" is written once, above them)
+  if (step.back || step.kind === 'command' || flow.steps.some((s) => s.back && s.steps?.includes(step))) return ['approved', 'not approved'].includes(String(expected)) ? '' : `The step "${step.name}" gives approved or not approved.`;
   return `The step "${step.name}" gives a text and no word that can be expected. Use contains, or let the step give one of a few words (gives: one of …).`;
+}
+
+/** What is wrong with the case for this flow, by the line it is in; and the answers it starts with, null when they do not fit */
+export function fitsFlow(flow: FlowInfo, c: CaseInfo): { answers: Record<string, string> | null; wrong: CaseProblem[] } {
+  const wrong: CaseProblem[] = [];
+  const bad = (text: string, key: string, name?: string): void => void wrong.push({ line: lineIn(c.file, key, name), text });
+  const strange = Object.keys(c.answers).filter((k) => !flow.asks.some((x) => x.name === k));
+  for (const k of strange) bad(`The flow "${flow.name}" does not ask for "${k}".${didYouMean(k, flow.asks.map((x) => x.name)) || (flow.asks.length ? ` It asks for ${listed(flow.asks.map((x) => x.name))}.` : ' It asks for nothing.')}`, 'answers', k);
+  const given = strange.length ? null : flowAnswers(flow, c);
+  if (given && 'problem' in given) bad(given.problem, given.at);
+  const signs = flow.steps.findIndex((s) => s.kind === 'person' && !s.onlyIf);
+  if (c.sign && !flow.steps.some((s) => s.kind === 'person')) bad(`The flow "${flow.name}" has no step that a person signs.`, 'sign');
+  for (const [name, v] of Object.entries(c.expect ?? {})) {
+    const at = flow.steps.findIndex((s) => stepsOf([s]).some((x) => sameName(x.name, name)));
+    const text = signs >= 0 && at > signs && !c.sign ? `The step "${name}" comes after "${flow.steps[signs].name}", which a person signs, and there the case ends. With sign: approve it goes on.` : whyNever(flow, name, v);
+    if (text) bad(text, 'expect', name);
+  }
+  return { answers: given && 'answers' in given ? given.answers : null, wrong };
 }
 
 const typeOf = (v: CaseValue): Record<string, unknown> => (Array.isArray(v) ? { type: 'array', ...(v.length ? { items: typeOf(v[0]) } : {}) } : { type: yesOrNo(v) === null ? typeof v : 'boolean' });
@@ -124,20 +144,16 @@ export function readyCase(app: App, cwd: string, file: CaseFile, cfg: AppConfig)
   if (c.flow) {
     const flows = app.service<FlowsService>('flows');
     const list = flows?.list(cwd) ?? [];
-    const flow = list.find((f) => sameName(f.name, c.flow!));
+    const flow = flows?.named(cwd, c.flow) ?? list.find((f) => sameName(f.name, c.flow!));
     if (!flow) bad(`There is no flow "${c.flow}" here.${didYouMean(c.flow, list.map((f) => f.name)) || (list.length ? ` There are: ${listed(list.map((f) => f.name))}.` : '')}`, 'flow');
     else {
-      const given = flowAnswers(flow, c);
-      if ('problem' in given) bad(given.problem, given.at);
-      const answers = 'answers' in given ? given.answers : {};
-      const looked = flows!.look({ name: flow.name, cwd, answers });
-      if ('answers' in given && looked.error) bad(looked.error, Object.keys(c.answers).length ? 'answers' : 'flow');
-      for (const [name, v] of Object.entries(c.expect ?? {})) {
-        const why = whyNever(flow, name, v);
-        if (why) bad(why, 'expect', name);
-      }
+      const { answers, wrong } = fitsFlow(flow, c);
+      const looked = flows!.look({ name: flow.name, cwd, answers: answers ?? {} });
+      // (that the answers do not fit is among what is wrong)
+      if (looked.error && answers) bad(looked.error, 'flow');
+      problems.push(...wrong);
       if (looked.agree) asks.flow = { name: flow.name, runs: looked.runs, how: looked.agree };
-      work.flow = { name: flow.name, answers };
+      work.flow = { name: flow.name, answers: answers ?? {} };
     }
   } else {
     if (c.agent) {

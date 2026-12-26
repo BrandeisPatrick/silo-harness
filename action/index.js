@@ -140,7 +140,7 @@ function run(bin, args, piped, childEnv, cwd) {
       else if (ev.type === 'start') console.log(`${ev.model} (${ev.provider}), mode ${ev.mode}`);
       else if (ev.type === 'session') names.set(ev.session, ev.title) && ev.state === 'running' && console.log(`· begins ${ev.title}`);
       else if (ev.type === 'tool') console.log(`· ${ev.session ? `${names.get(ev.session)}: ` : ''}${ev.action}`);
-      else if (ev.type === 'refused') console.log(`✗ refused: ${ev.action}${ev.allow?.length ? ` (allow: ${ev.allow.join(' and ')})` : ''}`);
+      else if (ev.type === 'refused') console.log(`✗ refused: ${ev.action}${ev.allow?.length ? ` (allow: ${ev.allow.join(' and ')})` : ev.reason ? ` (${ev.reason})` : ''}`);
       else if (ev.type === 'notice') console.log(`! ${ev.text}`);
       else if (ev.type === 'text' && !ev.last) console.log(ev.text);
     };
@@ -210,7 +210,7 @@ async function main() {
   const facts = ['Silo', end.model, time, end.usd === undefined ? '' : `$${end.usd < 0.01 ? end.usd.toFixed(4) : end.usd.toFixed(2)}`].filter(Boolean).join(' · ');
   const answer = input('schema') ? `\`\`\`json\n${end.result}\n\`\`\`` : quiet(end.result ?? '');
   const failed = end.ok ? '' : `**The run did not finish:** ${quiet(end.error || end.reason || 'no reason given')}\n\n`;
-  const refused = end.refused?.length ? `\n\n<details><summary>Not allowed: ${end.refused.length}</summary>\n\n${end.refused.map((r) => `- \`${r.action.replace(/`/g, "'").split('\n')[0]}\`${r.allow?.length ? `, allowed by ${r.allow.map((a) => `\`${a}\``).join(' and ')}` : ''}`).join('\n')}\n\n</details>` : '';
+  const refused = end.refused?.length ? `\n\n<details><summary>Not allowed: ${end.refused.length}</summary>\n\n${end.refused.map((r) => `- \`${r.action.replace(/`/g, "'").split('\n')[0]}\`${r.allow?.length ? `, allowed by ${r.allow.map((a) => `\`${a}\``).join(' and ')}` : r.reason ? `: ${r.reason}` : ''}`).join('\n')}\n\n</details>` : '';
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${failed}${answer}${refused}\n\n<sub>${facts}</sub>\n`);
   if (pr && input('comment') !== 'false' && !input('schema') && (end.ok ? end.result?.trim() : true)) {
     try {

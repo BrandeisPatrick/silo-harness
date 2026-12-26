@@ -6,9 +6,8 @@ import type { IconName } from '../icons.js';
 export type ModeTone = 'neutral' | 'accent' | 'success' | 'danger';
 
 export interface ModeInfo {
+  /** Its one name, wherever a mode is shown (main/permissions/modes.ts has the same) */
   label: string;
-  /** The word under the chat bar */
-  short: string;
   /** One line under the label in the mode menu, also the chip's tooltip */
   desc: string;
   /** Second sentence of the "Permission mode: …" notice */
@@ -21,8 +20,7 @@ export interface ModeInfo {
 
 export const MODES: Record<PermissionMode, ModeInfo> = {
   ask: {
-    label: 'Ask before actions',
-    short: 'Ask',
+    label: 'Ask',
     desc: 'Approve commands, writes and edits',
     hint: 'Commands and edits ask first',
     icon: 'shield-check',
@@ -31,7 +29,6 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
   acceptEdits: {
     label: 'Accept edits',
-    short: 'Accept edits',
     desc: 'Edits run; commands still ask',
     hint: 'Edits in the working folder run without asking; commands still ask',
     icon: 'file-check',
@@ -40,7 +37,6 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
   auto: {
     label: 'Auto',
-    short: 'Auto',
     desc: 'Runs on its own; a safety check blocks risky actions',
     hint: 'A safety check blocks risky actions; you can allow them',
     icon: 'zap',
@@ -49,7 +45,6 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
   plan: {
     label: 'Plan',
-    short: 'Plan',
     desc: 'Read-only; propose a plan to approve',
     hint: 'Read-only until you approve a plan',
     icon: 'clipboard',
@@ -57,8 +52,7 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
     chipClass: 'plan',
   },
   bypass: {
-    label: 'Bypass permissions',
-    short: 'Bypass',
+    label: 'Bypass',
     desc: 'Runs everything without asking',
     hint: 'Everything runs without asking, risky actions too',
     icon: 'shield-off',
@@ -67,6 +61,8 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
 };
 
+/** The order every list of them has */
+export const MODE_ORDER = Object.keys(MODES) as PermissionMode[];
 /** ⇧Tab cycles these; Bypass is only reachable from the menu. */
 export const MODE_CYCLE: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan'];
 export const MODE_CHIP_CLASSES = Object.values(MODES)

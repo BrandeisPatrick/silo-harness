@@ -44,7 +44,7 @@ const STATE_WORDS: Record<DreamProposal['state'], string> = {
   applied: 'the app applied it',
   dismissed: 'the user dismissed it',
   withdrawn: 'withdrawn',
-  reverted: 'the user reverted it',
+  reverted: 'the user undid it',
   failed: 'applying it failed',
 };
 

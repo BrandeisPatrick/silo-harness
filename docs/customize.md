@@ -10,7 +10,7 @@ where you change it.
 | Instructions | The files every session is told first, and an extra prompt ([below](#instructions)) |
 | Tools | Which tools the agent has ([below](#tools)) |
 | Permissions | What runs by itself, what asks you first, what is refused ([reference.md](reference.md#permission-rules)) |
-| Limits | When a request stops and asks you to go on ([reference.md](reference.md#a-spending-limit)) |
+| Limits | How many model calls, dollars and tokens a request may take before it asks you ([reference.md](reference.md#a-spending-limit)) |
 | Agents | Workers with instructions and tools of their own ([agents.md](agents.md)) |
 | Flows | Several agents, one after another, from a file ([flows.md](flows.md)) |
 | Cases | Your own examples, and whether the agent gets them right ([cases.md](cases.md)) |
@@ -21,14 +21,23 @@ where you change it.
 | Mods | Panels, looks and tools for the app ([mods.md](mods.md)) |
 | Window | Theme, wallpaper, chat bar and conversation |
 
-Under each value stands whose it is: **Built in**, **You**, **This project**, **Plugin** or **Organisation**.
+Under each value stands whose it is: **Built in**, **You**, **This project**, **Plugin** or **Organisation**. A part that
+your [organisation](enterprise.md) turned off says "Off", and one it narrows has a line with a lock that says how.
 
 ## This project
 
 Switch to **This project** to see what the files of the project on screen say. They count for everyone who works in it.
 Only the parts a project may set are listed: a repository is someone else's text, so it can make your rules stricter and
-never looser. A setting opens at the project's `settings.json`, which does nothing before you approve it
-([reference.md](reference.md#settingsjson)); something new you make from here is made in the project.
+never looser.
+
+**Model**, **Tools**, **Permissions**, **Limits** and **Window** open a form under the row, with what a project may set and
+a word on what is yours alone. Save writes the project's `settings.json` and changes only those lines; an empty field takes
+its line out. A file you start here counts at once. One that came with the repository, or that a pull changed, does
+nothing before you approve it, and the row and the form say so ([configure.md](configure.md#trusting-a-projects-file)).
+Only its rules that ask or refuse hold from the start.
+
+The other rows open their page in Settings, **Cases** a page of its own. Something new you make from here is made in
+the project: the form that opens has its name chosen under **For**.
 
 ## Instructions
 
@@ -38,6 +47,9 @@ last has the last word. **Show** goes to the plugin a file is from ([plugins.md]
 **Edit** opens a file under its row, and **Write** starts one that is not there yet; a save goes to the file, and to
 nothing else. When the files together are more than the 32 KB that are sent, those further up are shortened or left out,
 and their rows say so. A file that somebody changed while you were writing is not overwritten.
+What you typed stays until you save it or say it can go, also over a quit; the editors of an agent, a skill, a flow and a hook do the same.
+A file keeps its encoding, its byte order mark and its line ends. One in UTF-16 is shown as not editable: save it as UTF-8
+in your editor first.
 
 The **Extra system prompt** under them is part of your settings (`systemPromptExtra`) and goes with every request.
 
@@ -63,7 +75,8 @@ These six pages of Settings work in the same way.
   or folder. You see it before anything is written. **Open folder** shows where yours are.
 
 An editor holds the file itself, and a save writes only what you changed. Somebody else's change to the file meanwhile
-is not overwritten, and what you typed is not thrown away by a click elsewhere.
+is not overwritten. What you typed stays when Settings closes, the window reloads or the app quits; Cancel and Escape ask
+before they throw it away. One for a project names it, and is saved there also when another project is on screen by then.
 
 | | |
 | --- | --- |
@@ -79,6 +92,8 @@ is not overwritten, and what you typed is not thrown away by a click elsewhere.
 A feature of the app registers its part where it is wired up, and the page shows it without any other change:
 
 ```ts
+import { whose } from '../parts';
+
 app.parts.register({
   id: 'voice',
   name: 'Voice',
@@ -89,6 +104,8 @@ app.parts.register({
 });
 ```
 
-`now` is one line for a person and never holds a secret. Add `project(cwd)` when a project's files may set the part, and
-call `app.parts.changed()` when it shows something that is not in the settings. The rest is in
+`now` is one line for a person and never holds a secret; `from` says whose it is. Add `project(cwd)` when a project's files
+may set the part: it returns what they say, '' for nothing, and `opens` when that is another place. Add `held` with the
+keys an organisation can hold it by, and the row says when it does. Call `app.parts.changed()` when the part shows
+something that is not in the settings. The rest is in
 [architecture.md](architecture.md).

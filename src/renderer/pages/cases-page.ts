@@ -104,6 +104,7 @@ export function createCasesPage(d: CasesPageDeps): CasesPage {
       { class: `case-try ${t.state === 'failed' ? 'failed' : ''}` },
       h('div', { class: 'case-try-head' }, h('span', { class: 'case-try-state' }, of > 1 ? `Try ${i + 1}: ${word.toLowerCase()}` : word), h('span', { class: 'pg-row-meta' }, facts), h('span', { class: 'spacer' }), opens),
       t.why ? h('p', { class: 'case-why' }, t.why) : null,
+      t.ended ? h('p', { class: 'pg-row-meta' }, t.ended) : null,
       t.off.length ? h('p', { class: 'pg-row-meta' }, `Switched off for the try: ${t.off.join(', ')}`) : null,
       t.leftOut.length ? h('p', { class: 'pg-row-meta' }, `Hooks that did not run: ${t.leftOut.join(', ')}`) : null,
     );

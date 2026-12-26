@@ -409,6 +409,7 @@ kbd {
 /* The space this window is in, before the title on every page: its name, and the one place its colour is used */
 .space-mark { display: flex; align-items: center; gap: 7px; flex: none; max-width: 220px; height: 18px; padding-right: 12px; margin-right: 4px; border-right: 1px solid var(--border); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
 .shell.page-open:not(.page-detail) .space-mark { border-right-color: transparent; }
+.space-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-width: 0; margin-left: 6px; font-size: var(--fs-ui); font-weight: 400; color: var(--text-400); vertical-align: baseline; }
 .space-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .space-tag { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-width: 0; margin-left: 6px; font-size: var(--fs-ui); font-weight: 400; color: var(--text-400); vertical-align: baseline; }
 .space-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot); }
@@ -1615,6 +1616,19 @@ input.switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offse
 .hint { margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .hint code { font-family: var(--mono); font-size: var(--fs-micro); }
 
+/* The command palette: its top stays where it is while what it finds changes */
+dialog.dialog.palette-dialog { margin-top: 14vh; max-height: 60vh; }
+.palette-field { display: flex; align-items: center; gap: 10px; flex: none; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border-subtle); color: var(--text-400); }
+.palette-field input { flex: 1; min-width: 0; height: 100%; padding: 0; border: none; background: none; outline: none; font: inherit; font-size: var(--fs-ui); color: var(--text-100); }
+.palette-field input::placeholder { color: var(--text-400); }
+.palette-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; }
+.palette-label { padding: 8px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.palette-row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--r-control); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); cursor: pointer; }
+.palette-row.active { background: var(--bg-300); color: var(--text-100); }
+.palette-icon { display: inline-flex; flex: none; width: 16px; color: var(--text-400); }
+.palette-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.palette-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); color: var(--text-400); }
+.palette-keys { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
 .shortcuts-dialog { width: 460px !important; }
 .shortcut-list { display: grid; grid-template-columns: 1fr auto; margin: 0; padding: 12px 0 20px; }
 .shortcut-list dt, .shortcut-list dd { display: flex; align-items: center; height: 36px; margin: 0; border-bottom: 1px solid var(--border-subtle); font-size: var(--fs-ui); line-height: var(--lh-ui); }

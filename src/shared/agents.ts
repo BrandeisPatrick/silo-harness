@@ -34,10 +34,13 @@ export interface AgentsRpc {
   /** The custom agents of the folder on screen, those that are off included */
   'agents.list': () => AgentInfo[];
   'agents.open': (name: string) => AgentOpened;
-  /** Throws, in words for the user, when it cannot be saved. The name it has now, and the list with it. */
-  'agents.save': (draft: AgentDraft, to: AgentTarget) => { name: string; agents: AgentInfo[] };
+  /**
+   * Throws, in words for the user, when it cannot be saved. The name it has now, and the list of the folder on screen.
+   * `folder`: the project the form was opened in, where it is written, whichever is on screen by now.
+   */
+  'agents.save': (draft: AgentDraft, to: AgentTarget, folder?: string) => { name: string; agents: AgentInfo[] };
   /** By name, for each whose model is not to be had: "sonnet not found, uses mock-model". Asks the provider for its models. */
   'agents.missingModels': () => Record<string, string>;
-  /** A new session that runs as the agent, in the folder on screen: its id, for the window to open */
-  'agents.try': (name: string) => string;
+  /** A new session that runs as the agent, in the folder on screen or in `folder`: its id, for the window to open */
+  'agents.try': (name: string, folder?: string) => string;
 }

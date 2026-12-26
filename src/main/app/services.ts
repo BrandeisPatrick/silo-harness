@@ -86,6 +86,8 @@ export interface SubagentsService {
 export interface FlowsService {
   /** The flows of a folder, those with mistakes included */
   list(cwd: string): FlowInfo[];
+  /** The one of this name, or of this plugin ("claims-kit:claim") */
+  named(cwd: string, name: string): FlowInfo | undefined;
   /**
    * Starts one and returns as soon as it runs; onRest says how it went. Nobody is asked here: a flow of the project
    * the user has not agreed to yet is refused (it is started by hand once), as is one with an open question.
@@ -101,6 +103,8 @@ export interface FlowsService {
   stop(id: string): { ok: boolean; error?: string };
   /** The runs in which a person has to sign or decide (`signoff`), newest first */
   waiting(): FlowRun[];
+  /** A person gets what waits in this run before them: once this resolves, it names what others changed up to now */
+  opened(id: string): Promise<void>;
   /** Every changed file of what waits in this run; null: nothing waits, or the list is gone */
   changed(id: string): FlowFileChange[] | null;
   /** Signs, or sends back with a note, as the window does. `hash`: of what they were shown. `via`: where, for the record. */
@@ -145,11 +149,11 @@ export interface SkillUsageService {
 /** app.service<SettingsFilesService>('settings-files') */
 export interface SettingsFilesService {
   /**
-   * Changes your settings.json, or that of the project on screen, and takes it in at once. A project's file you
-   * approved, or that the app makes now, stays approved: what is new in it is what you just chose. One that still waits
-   * for your approval goes on waiting (`applied` false).
+   * Changes your settings.json, or that of a project (`folder`; without it, the one on screen), and takes it in at once.
+   * A project's file you approved as it was right before the change, or that the app makes now, stays approved: what is
+   * new in it is what you just chose. Any other goes on waiting for your approval (`applied` false).
    */
-  edit(scope: 'user' | 'project', mutate: (data: Record<string, unknown>) => void): { file: string; applied: boolean };
+  edit(scope: 'user' | 'project', mutate: (data: Record<string, unknown>) => void, folder?: string): { file: string; applied: boolean };
 }
 
 /** app.service<AutoBlocksService>('auto-blocks') */

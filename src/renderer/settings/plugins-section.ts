@@ -2,8 +2,8 @@
 // with a switch and what it brings, or what it still needs of you. One opens to its parts, its settings, a look for a newer
 // version, and Remove.
 
-import type { PluginCatalog, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
-import { h } from '../dom.js';
+import type { PluginCatalog, PluginEdit, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
+import { dirname, h } from '../dom.js';
 import { tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
@@ -11,7 +11,7 @@ import { formField, formPanel } from './form.js';
 import { pluginRowId, waitsFor } from './model.js';
 import { aside, folds, type PartForm, partsPage, type Part } from './parts-page.js';
 import { settingRows } from './plugin-fields.js';
-import { changesBlock, mineBlock, setsBlocks, setsCount, toldBlock } from './plugin-sets.js';
+import { changesBlock, mineBlock, movedBlock, setsBlocks, setsCount, toldBlock } from './plugin-sets.js';
 import { actions, busy, button, chip, disclosure, iconButton, labelControls, lockButton, newChip, note, offNote, row, switchControl, textControl, type Row } from './ui.js';
 
 /** What runs comes first: that is what the user agrees to */
@@ -158,8 +158,10 @@ export function pluginsSection(ctx: Ctx): Section {
   /** What the organisation requires and could not be had */
   const lacksEl = h('div', {});
   const off = offNote();
+  /** The record of them cannot be read, or could not */
+  const recordEl = h('div', {});
   page.top.el.after(off, lacksEl);
-  page.list.before(reviewEl);
+  page.list.before(reviewEl, recordEl);
   /** Turned off by the organisation: nothing can be added, and what is there says it is not used */
   function showOff(): void {
     const why = ctx.managed()?.features.plugins;
@@ -183,6 +185,7 @@ export function pluginsSection(ctx: Ctx): Section {
           await busy(box.querySelector<HTMLButtonElement>('.btn.primary'), () => fetchLink(source));
         },
         onCancel: () => page.close(),
+        confirm: ctx.confirm,
       },
       h('div', { class: 'sp-form-title' }, 'Add a plugin'),
       formField('From', input, 'A Git link, owner/repo, or a folder on this Mac. Nothing is installed before you have seen what is in it.'),
@@ -231,6 +234,13 @@ export function pluginsSection(ctx: Ctx): Section {
 
   // ---------- One plugin, before it is installed ----------
 
+  /** What becomes of the one that is installed */
+  function takesPlace(r: PluginReview, was: NonNullable<PluginReview['replaces']>): string {
+    if (r.moves) return `This version is installed, from ${was.source}. Its updates would come from ${r.source} from now on. What you filled in and agreed to stays.`;
+    if (was.other) return `A plugin ${r.name} from ${was.source} is installed. This one takes its place. It is from somewhere else, so it does not get what you filled in and agreed to there.`;
+    return `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.`;
+  }
+
   function reviewCard(r: PluginReview, back?: () => void): HTMLElement {
     const runs = [r, ...r.brings].some((x) => x.parts.some((p) => p.kind === 'hook' || p.kind === 'server'));
     const values: Record<string, unknown> = {};
@@ -238,15 +248,16 @@ export function pluginsSection(ctx: Ctx): Section {
     const asked = askedOf(r, answers);
     const bad = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
     const go = button(
-      r.replaces ? (r.replaces.source === r.source ? 'Update' : 'Replace') : 'Install',
+      r.moves ? 'Change the source' : r.replaces ? (r.replaces.other ? 'Replace' : 'Update') : 'Install',
       (b) =>
         void busy(b, async () => {
           try {
             const list = await ctx.call('plugins.install', r.token, values, { ...answers, over: [r, ...r.brings].filter((x) => x.inWay).map((x) => x.name) });
             // Its details say where your files went
             for (const x of [r, ...r.brings]) if (x.edited || x.mine?.length) open.add(x.name);
-            const same = was?.source === r.source;
-            done = { name: r.name, text: `${[same ? 'Updated' : 'Installed', same && r.version ? 'to' : '', r.version, was && !same ? 'in its place' : ''].filter(Boolean).join(' ')}.`, back: !!was };
+            const same = was && !was.other;
+            if (r.moves) done = { name: r.name, text: `It comes from ${r.source} now. The version is the same.`, back: false };
+            else done = { name: r.name, text: `${[same ? 'Updated' : 'Installed', same && r.version ? 'to' : '', r.version, was && !same ? 'in its place' : ''].filter(Boolean).join(' ')}.`, back: !!was };
             render(list);
             token = '';
             drop();
@@ -265,7 +276,7 @@ export function pluginsSection(ctx: Ctx): Section {
       { class: 'sp-form sp-plug-review', role: 'group', 'aria-label': `What ${r.title} brings`, tabindex: '-1' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, r.title), h('div', { class: 'sp-plug-origin' }, originLine(r, 'not signed'))),
       r.description ? h('div', { class: 'sp-plug-about' }, r.description) : null,
-      was ? note(was.source === r.source ? `Takes the place of ${[was.version, was.commit].filter(Boolean).join(' · ') || 'the installed one'}. New and changed parts are marked, and the text of what changed is below.` : `A plugin ${r.name} from ${was.source} is installed. This one takes its place.`) : null,
+      was ? note(takesPlace(r, was)) : null,
       ...inWayNote(r),
       ...asked.mine,
       r.edited ? h('div', { class: 'sp-plug-about' }, r.edited) : null,
@@ -297,6 +308,7 @@ export function pluginsSection(ctx: Ctx): Section {
       'div',
       { class: 'sp-form', role: 'group', 'aria-label': c.name || 'Marketplace' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, `${c.plugins.length} plugins in ${c.name || c.source}`), h('div', { class: 'sp-plug-origin' }, c.source)),
+      c.note ? note(c.note) : null,
       c.plugins.length >= SEARCH_FROM ? h('div', { class: 'sp-form-line' }, search) : null,
       list,
       foot,
@@ -338,6 +350,9 @@ export function pluginsSection(ctx: Ctx): Section {
 
   let plugins: PluginInfo[] = [];
   const open = new Set<string>();
+  /** Of files both changed: which are open, by plugin, and both changes as they were got */
+  const bothOpen: Record<string, Set<string>> = {};
+  const both = new Map<string, PluginEdit>();
   let fieldRows: { name: string; key: string; row: Row }[] = [];
   const fieldOf = (name: string, key: string) => fieldRows.find((f) => f.name === name && f.key === key)?.row;
   const rowOf = (name: string) => page.part(name)?.row;
@@ -388,16 +403,19 @@ export function pluginsSection(ctx: Ctx): Section {
       }),
       { icon: 'refresh', aria: `Look for a newer ${p.title}` },
     );
-    const sw = switchControl(p.enabled, (on, box) => {
+    // (one the organisation allows no more is off, whatever you chose: that holds again once it is allowed)
+    const isOn = p.enabled && !p.refused;
+    const sw = switchControl(isOn, (on, box) => {
       void ctx.call('plugins.setEnabled', p.name, on).then(render, (err) => {
         box.checked = !on;
         r.problem(ctx.cleanError(err));
       });
     });
     sw.disabled = Boolean(p.required);
-    r.control.append(...(p.required ? [lockButton('Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
+    r.control.append(...(p.required ? [lockButton(p.neededBy ? `${p.neededBy}, which your organisation requires, needs it` : 'Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
     labelControls(sw, r.titleId, r.descEl.id);
     r.el.classList.toggle('sp-off', !p.enabled);
+    r.el.classList.toggle('sp-refused', !!p.refused);
     const remove = button(
       'Remove',
       async () => {
@@ -448,7 +466,28 @@ export function pluginsSection(ctx: Ctx): Section {
       ...(waits.length ? [h('div', { class: 'sp-plug-about' }, brings(p) ? `It brings ${brings(p)}.` : `${holds(p)}.`)] : []),
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
-      ...(p.local ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.local && !p.unused ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.instead ?? []).map((i) => {
+        const whose = i.whose === 'user' ? 'yours' : 'project';
+        const mine = i.whose === 'user' ? `Your ${i.kind}` : `The project's ${i.kind}`;
+        const says = i.behind ? `Its ${i.kind} ${i.name} goes before ${i.whose === 'user' ? 'yours' : "the project's"}, as your organisation requires it. The other one is ${whose}:${i.name}.` : `${mine} ${i.name} is used instead of its own${i.kind === 'case' ? '' : `, which is ${p.name}:${i.name}`}.`;
+        return h('div', { class: 'sp-plug-kept' }, h('span', {}, says), revealButton(dirname(i.file).replace(/\/$/, ''), `Reveal ${i.whose === 'user' ? 'your' : "the project's"} ${i.kind} ${i.name}`));
+      }),
+      ...movedBlock(
+        p,
+        (bothOpen[p.name] ??= new Set()),
+        async (m) => {
+          const key = [p.name, p.hash, m.file, m.version].join('\n');
+          if (!both.has(key) || !m.seen) both.set(
+              key,
+              await ctx.call('plugins.difference', p.name, m.file).catch((err: unknown) => {
+                throw new Error(ctx.cleanError(err));
+              }),
+            );
+          return both.get(key)!;
+        },
+        (m, b) => void busy(b, async () => ctx.call('plugins.useOwn', p.name, m.file).then(render, (err) => r.problem(ctx.cleanError(err)))),
+      ),
       ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files of yours an update replaced: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
       ...sets,
@@ -459,6 +498,8 @@ export function pluginsSection(ctx: Ctx): Section {
     );
     if (done?.name === p.name) r.el.append(h('div', { class: 'sp-plug-done', tabindex: '-1', role: 'status' }, h('span', {}, done.text), done.back ? rollback() : null));
     if (p.problems.length) r.problem(p.problems.join('\n'));
+    // (seen without opening the row: what the user wrote is not what runs)
+    if (p.unused) r.el.append(h('div', { class: 'sp-plug-kept sp-plug-unused' }, h('span', {}, `Your organisation allows it only as it was signed, so what you changed in it is not used: ${p.unused.join(', ')}`), revealButton(p.local?.dir ?? p.dir, 'Reveal your files')));
     if (p.refused) ctx.refuse(r, p.refused);
     return { key: p.name, whose: 'user', row: r, opener: folds(r, p.name, open, detail) };
   }
@@ -492,8 +533,21 @@ export function pluginsSection(ctx: Ctx): Section {
     page.draw(plugins.map(pluginPart), 'No plugins yet.');
     focus();
   }
+  /** Where the record of them cannot be read, or could not */
+  async function sayRecord(): Promise<void> {
+    const text = await ctx.call('plugins.note').catch(() => null);
+    recordEl.replaceChildren(...(text ? [note(text, 'error')] : []));
+    // (there may be plugins, only which ones cannot be told)
+    page.list.hidden = !!text && !plugins.length;
+  }
+  // (a file of yours with the name of something in one)
+  page.follow(async () => {
+    const list = await ctx.call('plugins.list');
+    if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+  });
   onPush('plugins:changed', (list) => {
     if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+    void sayRecord();
   });
 
   return {
@@ -504,6 +558,7 @@ export function pluginsSection(ctx: Ctx): Section {
       showOff();
       try {
         render(await ctx.call('plugins.list'));
+        await sayRecord();
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
         page.list.replaceChildren(note(`Couldn't list the plugins: ${ctx.cleanError(err)}`, 'error'));

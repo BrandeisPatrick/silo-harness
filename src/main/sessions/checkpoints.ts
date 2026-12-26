@@ -5,7 +5,7 @@
 import path from 'node:path';
 import type { FilesBack } from '../../shared/types';
 import { trashCopy } from '../platform';
-import { asLeft, isKept, keep, type Kept, keptBytes, type Mark, markOf, MAX_COPY, readNow, realFile, replaceFile, setLeft, snapshotOf } from '../workspace';
+import { asLeft, isKept, keep, type Kept, keptBytes, type Mark, markOf, MAX_COPY, MAX_LOG, readNow, realFile, replaceFile, setLeft, snapshotOf, type Written } from '../workspace';
 import { pruneTurnTimes, type Session, type SessionStore, type Turn } from './sessions';
 
 /** One change of a file, as the notes beside the session's file have it */
@@ -15,6 +15,8 @@ interface ChangeNote {
   was?: Kept;
   over: Mark;
   wrote: Mark;
+  /** When a file tool of the session wrote it (Snapshot.log); unset: a hook did, after it */
+  at?: number;
   /** Something else had changed the file since the session last wrote it: createdAt of the turn it did that in (0: none) */
   others?: number;
   /** createdAt of the turn, and on its first change what else a turn has: its own message may never have been saved */
@@ -55,6 +57,8 @@ function applyNote(s: Session, n: ChangeNote): void {
   snap.wrote = n.wrote;
   snap.over = n.over;
   if (n.others !== undefined) snap.others = true;
+  // (notes are read again when the crash came between the session's file and their end)
+  if (n.at !== undefined && !snap.log?.some(([at, , wrote]) => at === n.at && wrote === n.wrote)) snap.log = [...(snap.log ?? []), [n.at, n.over, n.wrote] satisfies Written].slice(-MAX_LOG);
 }
 
 function note(s: Session, n: ChangeNote, store?: SessionStore): void {
@@ -88,7 +92,7 @@ export async function noteChange(s: Session, turn: Turn | null, file: string, ne
   const abs = realFile(file);
   const now = await readNow(abs);
   const snap = snapshotOf(s, abs);
-  const n: ChangeNote = { file: abs, over: markOf(now), wrote: markOf(next) };
+  const n: ChangeNote = { file: abs, over: markOf(now), wrote: markOf(next), at: Date.now() };
   if (snap && !asLeft(snap, now)) n.others = s.turns?.filter((t) => holds(t, abs)).at(-1)?.createdAt ?? 0;
   if (!snap || (turn && !holds(turn, abs))) {
     n.was = keep(now, store?.copies);

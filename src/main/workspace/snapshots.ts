@@ -35,7 +35,19 @@ export interface Snapshot {
   over?: Mark;
   /** Something else changed the file between two changes of the session's own */
   others?: true;
+  /**
+   * Each write of its own file tools, oldest first, the newest MAX_LOG of them: when, what was there, what it wrote. Whose
+   * a file is that several sessions work on is told from these alone (flows/meanwhile.ts), so what a hook made of the file
+   * is not among them, and a fork starts without any.
+   */
+  log?: Written[];
 }
+
+export type Written = [at: number, over: Mark, wrote: Mark];
+export const MAX_LOG = 100;
+
+/** For a fork: the files as they are, and nothing that says it wrote them */
+export const forked = (changes: Record<string, Snapshot>): Record<string, Snapshot> => Object.fromEntries(Object.entries(changes).map(([file, { log: _log, ...snap }]) => [file, structuredClone(snap)]));
 
 /** The most that is kept in the session's own file */
 export const MAX_SNAPSHOT = 2 * 1024 * 1024;

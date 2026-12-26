@@ -4,7 +4,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PluginError } from '../workspace';
+import { isDeepStrictEqual } from 'node:util';
+import { entryBrings, PluginError, type PluginRecord, pluginRefused } from '../workspace';
 
 export interface PluginSource {
   kind: 'git' | 'folder';
@@ -106,4 +107,28 @@ export function showSource(s: Pick<PluginSource, 'url' | 'ref' | 'path'>): strin
 export function sourceName(s: PluginSource): string {
   const last = (s.path || s.url).replace(/\.git$/, '').split(/[/:]/).filter(Boolean).pop() ?? '';
   return last.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').slice(0, 64);
+}
+
+type Origin = Pick<PluginRecord, 'source' | 'pick' | 'path' | 'ref' | 'hash' | 'entry'>;
+const sameOrigin = (a: Origin, b: Origin): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;
+/** The very same files, and nothing on top of them from a marketplace. `root`: where they are */
+const sameCopy = (a: Origin, b: Origin, root: string): boolean => a.hash === b.hash && (isDeepStrictEqual(a.entry, b.entry) || ![a, b].some((r) => entryBrings(root, r.entry)));
+
+/**
+ * Whether `next`, whose files are in `root`, is the plugin that is installed, in whichever version: it is from the same
+ * place, or the very copy that is here from another one. What the user filled in, agreed to and changed is for it too.
+ */
+export const samePlugin = (now: Origin, next: Origin, root: string): boolean => sameOrigin(now, next) || sameCopy(now, next, root);
+
+/** Whether it is the installed version: `same`, or the same from another place or at another branch, so that its updates `moves` there */
+export function sameVersion(now: Origin, next: Origin, root: string): { same?: true; moves?: true } {
+  if (!sameCopy(now, next, root)) return {};
+  if (!sameOrigin(now, next) || now.ref !== next.ref) return { moves: true };
+  return isDeepStrictEqual(now.entry, next.entry) ? { same: true } : {};
+}
+
+/** Throws why the organisation does not allow a plugin from there */
+export function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {
+  const no = pluginRefused(r);
+  if (no) throw new PluginError(no);
 }

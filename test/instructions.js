@@ -77,6 +77,22 @@ const cwd4 = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr4-'));
 check('loadInstructions reads the user file from the config folder', loadInstructions(cwd4).some((f) => f.text === 'new user file'));
 fs.rmSync(path.join(conf, 'SILOHARNESS.md'));
 check('…and OPENHARNESS.md there when it is the only one', loadInstructions(cwd4).some((f) => f.text === 'old user file' && /OPENHARNESS\.md$/.test(f.label)));
+// What a form or "#" writes back is written as the file is: its encoding, its mark, each line's own line end
+const { textLike, textOf } = require(path.join(projectDir, 'dist/main/platform/text-file.js'));
+const like = (was, next) => textLike(Buffer.from(was), next, 'x.md').toString();
+check('mixed line ends: only the changed lines are new, and they end as most do', like('a\r\nb\nc\r\nd\r\n', 'a\nb\nX\nc\nd\n') === 'a\r\nb\nX\r\nc\r\nd\r\n' && like('a\r\nb\nc\n', 'b\nc\n') === 'b\nc\n' && like('a\nb\r\nc', 'a\nb\nc') === 'a\nb\r\nc');
+check('… and a byte order mark stays, whether the field gives it back or not', like('\uFEFFa\n', 'b\n') === '\uFEFFb\n' && like('\uFEFFa\n', '\uFEFFb\n') === '\uFEFFb\n');
+const old = Buffer.from('# Regeln\nGr\u00fc\u00dfe an M\u00fcller\n', 'latin1');
+check('a file that is not UTF-8 keeps every other byte', textLike(old, `${textOf(old, 'x.md')}Kurz.\n`, 'x.md').equals(Buffer.concat([old, Buffer.from('Kurz.\n')])) && /Gr\u00fc\u00dfe/.test(textOf(old, 'x.md')));
+const said = (fn) => { try { fn(); return ''; } catch (e) { return e.message; } };
+check('… a character it cannot hold is refused by name, and UTF-16 as a whole', /cannot be written in it/.test(said(() => textLike(old, 'Kurz \u2192 gut\n', 'x.md'))) && said(() => textLike(old, 'Kurz \u2192 gut\n', 'x.md')).includes('"\u2192"') && /^x\.md is not saved as UTF-8/.test(said(() => textOf(Buffer.from('a\nb', 'utf16le'), 'x.md'))));
+const cwd5 = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr5-'));
+fs.writeFileSync(path.join(cwd5, 'AGENTS.md'), old);
+await appendInstruction(cwd5, 'fasse dich kurz');
+check('… "#" adds its line to one, and what the agent is told of it is readable', fs.readFileSync(path.join(cwd5, 'AGENTS.md')).equals(Buffer.concat([old, Buffer.from('- fasse dich kurz\n')])) && loadInstructions(cwd5).some((f) => /Gr\u00fc\u00dfe an M\u00fcller/.test(f.text)));
+fs.writeFileSync(path.join(cwd5, 'AGENTS.md'), Buffer.from('\uFEFF# Rules\r\n', 'utf16le'));
+check('… and leaves one in UTF-16 alone', /not saved as UTF-8/.test(await appendInstruction(cwd5, 'x').then(() => '', (e) => e.message)) && fs.readFileSync(path.join(cwd5, 'AGENTS.md')).equals(Buffer.from('\uFEFF# Rules\r\n', 'utf16le')));
+
 // Settings → Instructions: the files in effect in order, the ones that can be made, and reading and saving one
 const { instructionFiles, readInstructionFile, writeInstructionFile } = require(path.join(projectDir, 'dist/main/workspace/instruction-files.js'));
 const refused = (p, re) => p.then(() => false, (e) => re.test(e.message) || e.message);

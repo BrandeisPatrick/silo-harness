@@ -4,6 +4,7 @@
 
 import path from 'node:path';
 import type { Disk, Entry } from '../machines';
+import { othersFolders } from '../platform';
 import { deniedByRule, type ReadRules, readRules, realish } from '../permissions';
 import type { ToolContext } from './types';
 
@@ -103,6 +104,14 @@ export class LeftOut {
     const text = leftOutNote(this, this.cut);
     return text ? `\n${text}` : '';
   }
+}
+
+/** The line under a search from above a folder that belongs to another space, whose files are left out as secrets are; '' for none */
+export function othersNote({ real, cwd }: Pick<Root, 'real' | 'cwd'>): string {
+  const top = real === '/' ? real : `${real}/`.toLowerCase();
+  const left = othersFolders().filter((d) => d.toLowerCase().startsWith(top)).map((d) => ((from) => (from.startsWith('..') ? d : from))(path.relative(cwd, d)));
+  if (!left.length) return '';
+  return `\n(Left out, since ${left.length === 1 ? 'it belongs' : 'they belong'} to another space: ${left.slice(0, NAMED).join(', ')}${left.length > NAMED ? ` and ${left.length - NAMED} more` : ''}. Give ${left.length === 1 ? 'it' : 'one of them'} as the path to ask for it.)`;
 }
 
 /** What the rules say of a file that no call names as its own path (a template, a page of the browser): the refusal's words, or null. One that asks puts up its card */

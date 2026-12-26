@@ -1,12 +1,13 @@
 // silo run --flow, cut short: a limit, Ctrl-C, a kill, a timeout, and going on after each with nothing done twice; and the
 // record of a run (--record, silo flow record).
 // Run: npm run build && node test/flows-run-stops.js
+const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { gives, call, textOf } = require('./support/flow-app.js');
-const { tmp, config, data, cwd, write, start, run, record, mine, runName, suite } = require('./support/flow-cli.js');
-const { check, sleep, waitFor } = require('./support/check.js');
+const { tmp, silo, config, data, cwd, env, write, start, run, record, mine, runName, suite } = require('./support/flow-cli.js');
+const { check, same, sleep, waitFor } = require('./support/check.js');
 const { gate } = require('./support/mock-model.js');
 
 suite(async ({ state, script, settings }) => {
@@ -25,6 +26,59 @@ suite(async ({ state, script, settings }) => {
   mine('plain', '## One\nDo.\n\n## Two\nDo.');
   r = await run('--flow', 'plain');
   check('a limit of your settings.json holds where the file has none', r.code === 3 && /2,000 tokens/.test(r.err), r);
+  settings();
+
+  // ---------- What it prints to go on with, pasted into a terminal ----------
+  const bin = path.join(tmp, 'paste');
+  fs.chmodSync(write(path.join(bin, 'silo'), `#!/bin/sh\nexec "${process.execPath}" "${silo}" "$@"\n`), 0o755);
+  /** As zsh and bash take the line somebody pastes, with no setting of this Mac's own */
+  const paste = (shell, line, more = {}) =>
+    new Promise((resolve) => execFile(shell, [shell === 'zsh' ? '-fc' : '-c', line], { cwd, env: { ...env, PATH: `${bin}:${env.PATH}`, ...more } }, (err, out, said) => resolve({ code: err ? err.code : 0, out, err: said })));
+  const toGoOn = (x) => /^(?:silo: )?To go on: (.+)$/m.exec(x.err)?.[1] ?? '';
+  const shells = ['bash', 'zsh'].filter((x) => ['/bin', '/usr/bin'].some((d) => fs.existsSync(path.join(d, x))));
+  const costly = { prices: { 'mock-model': { input: 100, output: 100 } } };
+  mine('pricey', '## One\nDo.\n\n## Two\nDo.', 'limits: $0.02\n');
+  mine('long', '## One\nDo.\n\n## Two\nDo.', 'limits: 700 tokens\n');
+  settings(costly);
+  for (const [name, amount] of [['pricey', /--limits '\$[\d.]+'$/], ['long', /--limits '\d+k tokens'$/]]) {
+    for (const shell of shells) {
+      r = await run('--flow', name);
+      const line = toGoOn(r);
+      check(`${name}: the printed command names a limit above what is spent, in single quotes`, r.code === 3 && amount.test(line), r);
+      const x = await paste(shell, line);
+      check(`… and pasted into ${shell} it goes on to the end`, x.code === 0 && x.out === 'two\n', [line, x]);
+    }
+  }
+  r = await run('--flow', 'pricey');
+  const spentAll = runName(r);
+  let x = await paste('bash', `silo run --resume ${spentAll} --limits "$10"`);
+  check('in double quotes a shell eats the $: that is said, with what to write', x.code === 2 && /"0" does not do/.test(x.err) && x.err.includes("'$10, 2 h'") && /single quotes/.test(x.err), x);
+  x = await paste('bash', `silo run --resume ${spentAll} --limits "$5"`);
+  check('… also when nothing is left of it', x.code === 2 && x.err.includes("'$10, 2 h'"), x);
+  // A limit in dollars that cannot hold is said before the money is spent, however the run is asked for
+  settings();
+  const NOTE = 'The price of mock-model is not known, so the limit of $0.02 cannot hold: the run stops only at 60 min. Set its price under "prices" in settings.json, or a limit in tokens.';
+  r = await run('--flow', 'pricey');
+  check('without a price for the model, the limit in dollars is said not to hold, before the first step ends', r.code === 0 && r.err.split(NOTE).length === 2 && r.err.indexOf(NOTE) < r.err.indexOf('done         One'), r);
+  r = await run('--flow', 'pricey', '--json');
+  check('… with --json on standard error, and in the object', r.err === `silo: ${NOTE}\n` && same(JSON.parse(r.out).warnings, [NOTE]), r);
+  r = await run('--flow', 'pricey', '--stream');
+  check('… and with --stream as a line of it', r.out.split('\n').some((l) => l.includes('"warn":true') && JSON.parse(l).text === NOTE), r.out);
+  settings(costly);
+  r = await run('--flow', 'pricey', '--json');
+  check('with a price nothing is said', JSON.parse(r.out).warnings === undefined && !/cannot hold/.test(r.err), r);
+  // In a space each printed command says so: in a terminal of no space the run is not there
+  await paste('bash', 'silo space new acme');
+  const there = path.join(config, 'spaces', 'acme');
+  write(path.join(there, 'settings.json'), fs.readFileSync(path.join(config, 'settings.json'), 'utf8'));
+  write(path.join(there, 'flows', 'pricey.md'), fs.readFileSync(path.join(config, 'flows', 'pricey.md'), 'utf8'));
+  write(path.join(there, 'flows', 'signed.md'), '---\nname: signed\n---\n## Sign\n- person: legal\nIs it right?');
+  r = await paste('bash', 'silo --space acme run --flow pricey');
+  x = await paste('bash', toGoOn(r));
+  check('in a space the printed command has the space in it, and works outside it', /^silo --space acme run --resume /.test(toGoOn(r)) && x.code === 0 && x.out === 'two\n', [r, x]);
+  r = await paste('bash', 'silo run --flow signed', { SILO_SPACE: 'acme' });
+  x = await paste('bash', toGoOn(r));
+  check('… as at a signature', r.code === 4 && (r.err.match(/silo --space acme run --resume/g) ?? []).length === 2 && x.code === 0, [r, x]);
   settings();
 
   // ---------- Stopped ----------

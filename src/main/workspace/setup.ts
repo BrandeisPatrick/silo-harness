@@ -2,9 +2,11 @@
 // saves them through here) with the prompt of your own, and the skills, both as parts of the Customize page. The agent
 // reads them when it runs (agent/prompt.ts); nothing starts here.
 
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { App } from '../app';
 import { count, tally, whose } from '../parts';
+import { folderNamed } from '../platform';
 import { pickFile, readPicked } from './bring-in';
 import { instructionFiles, readInstructionFile, scopeOf, writeInstructionFile } from './instruction-files';
 import { loadInstructions, userInstructionsFile } from './instructions';
@@ -26,20 +28,23 @@ export function setupWorkspace(app: App): void {
   });
   // ---------- Settings → Skills: a skill's file ----------
 
-  /** The folder of the skill Import… read last. The window says that it goes along, never which folder it is. */
-  let brought: string | undefined;
-  const folderOf = (session?: string): string => (session && app.store.get(String(session))?.cwd) || here().workingDirectory;
-  app.rpc.handle('skills.open', (name, session) => openSkill(folderOf(session), app.appRoot, String(name)));
+  /** The folders of the skills Import… read. The window says which one goes along, never where it is. */
+  const brought = new Map<string, string>();
+  app.rpc.handle('skills.open', (name, folder) => openSkill(folderNamed(folder) ?? here().workingDirectory, app.appRoot, String(name)));
   app.rpc.handle('skills.import', async () => {
     const file = await pickFile(app, 'A skill’s folder, or its SKILL.md', true);
     if (!file) return null;
     const { raw, files, dir } = readPicked(file, true);
-    brought = dir;
-    return { raw, files };
+    if (!dir) return { raw, files };
+    const id = randomUUID();
+    brought.set(id, dir);
+    return { raw, files, id };
   });
-  app.rpc.handle('skills.save', async (raw, to, session) => {
-    const name = await saveSkill(folderOf(session), app.appRoot, String(raw ?? ''), to, brought);
-    if ('scope' in to && to.brought) brought = undefined;
+  app.rpc.handle('skills.save', async (raw, to, folder) => {
+    const id = 'scope' in to ? to.brought : undefined;
+    if (id && !brought.has(id)) throw new Error('The files that came along with it are not at hand any more, since Silo was closed. Copy your text, then import it again.');
+    const name = await saveSkill(folderNamed(folder) ?? here().workingDirectory, app.appRoot, String(raw ?? ''), to, id && brought.get(id));
+    if (id) brought.delete(id);
     app.parts.changed();
     return name;
   });
@@ -51,6 +56,7 @@ export function setupWorkspace(app: App): void {
     group: 'The agent',
     order: 2,
     opens: { settings: 'instructions' },
+    held: { keys: ['prompt'] },
     now(cwd) {
       const files = loadInstructions(cwd);
       const extra = Boolean(app.configIn(cwd).systemPromptExtra);
@@ -72,6 +78,7 @@ export function setupWorkspace(app: App): void {
     group: 'What you can add',
     order: 3,
     opens: { settings: 'skills' },
+    held: { keys: ['skillsOff'] },
     now: (cwd) => tally(skillsOn(loadSkills(cwd, app.appRoot), app.configIn(cwd).skillsOff), 'skill'),
     project: (cwd) => ({ text: tally(loadSkills(cwd, app.appRoot).filter((s) => s.source === 'project'), 'skill', '').text }),
   });

@@ -75,13 +75,14 @@ Markdown, one case each; the file's name is the case's name. Where they are read
 | --- | --- |
 | `.silo-harness/cases/` in the project | everyone's who works in it; its cases go before yours of the same name |
 | `~/.silo-harness/cases/` | yours, for every project; in a [space](spaces.md), the space's |
-| `cases/` in a [plugin](plugins.md#making-one) | whoever installs it; `silo plugin check` finds mistakes in them |
+| `cases/` in a [plugin](plugins.md#making-one) | whoever installs it; `silo plugin check` finds mistakes in them, and holds them against the flows and agents of the plugin: a step or an answer that its flow does not have |
 
 What is asked is the text under the second `---`. Between the lines:
 
 | Key | |
 | --- | --- |
 | `flow` | the [flow](flows.md) that has to do it, with `answers` for what it asks at the start (`answers:`, then `  week: 12` on a line each). A flow needs no text; what is there goes along as the starting material |
+| `sign` | `approve`: the flow goes on past each step that [a person signs](flows.md#signatures). Without it the case ends there ([below](#where-a-person-signs)) |
 | `agent` | the [custom agent](agents.md) that has to do it. Without `flow` and `agent` it is a plain request |
 | `files` | files that go along: beside the case, else in the project. `files: a.txt`, or a list |
 | `tries` | how often it is asked, 1 unless you say. An agent does not answer the same twice: 3 for what matters |
@@ -93,7 +94,7 @@ And what a good answer has. At least one, or the file is a mistake:
 
 | Key | Holds when |
 | --- | --- |
-| `expect` | these fields have these values. The agent is asked for an answer with them (`schema: file.json` for a shape of your own). With a flow, a line for a step: `Decide: refer`, `Check: approved`, `Read: 3` for so many entries, `Read.total: 1200` for a field |
+| `expect` | these fields have these values. The agent is asked for an answer with them (`schema: file.json` for a shape of your own). With a flow, a line for a step: `Decide: refer`, `Check: approved` (of steps side by side: all of them did; one of them can be named too), `Read: 3` for so many entries, `Read.total: 1200` for a field |
 | `contains`, `not contains` | the answer has these words, or has none of them. Capitals and line breaks do not count |
 | `never` | the agent used none of these tools, nor tried to: `web_search`, `mcp__policy__pay`, `Bash(rm:*)`, written as [permission rules](reference.md#permission-rules) |
 | `command` | your script beside the case ends with 0. It works in the folder the agent worked in, with the answer on its standard input and in the file `$SILO_ANSWER`, and all of the result in `$SILO_RESULT`. Its last line is the reason |
@@ -128,6 +129,12 @@ standins:
 ```
 
 It stands in for a server that is not there too, so a case runs on a build machine without the customer's systems. `web_fetch` and `web_search` can have one as well.
+
+### Where a person signs
+
+Nobody signs in a case, so a flow ends at the step that a person signs, and the result says what was left: `Ended at "Sign": "Result" was not tried`. Its answer is then what the person would get to see, and a case that expects something of a later step is a mistake.
+
+With `sign: approve` every such step is approved as it comes, and the flow goes on to its end. It does so in the copy, with all that acts outside switched off as before, and the run's journal says that the case signed it, and no person. A check that sends the work back too often still ends the case: that is for a person to decide.
 
 ### Your hooks
 

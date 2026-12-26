@@ -3,7 +3,9 @@
 
 import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
+import { aboutOf } from './about';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
+import { raised, spentOf } from './limits';
 import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
 import { allSteps } from './parse';
 import type { Base, Shown } from './signature';
@@ -66,6 +68,8 @@ export interface RunState {
   limits: FlowLimits;
   mode?: PermissionMode;
   base?: Base;
+  /** When `base` had been looked at */
+  baseAt: number;
   worktree?: { path: string; branch: string };
   startedAt: number;
   endedAt?: number;
@@ -77,7 +81,8 @@ export interface RunState {
   spent: Map<string, { tokens: number; usd?: number }>;
   /** Working time so far */
   ms: number;
-  paused?: { reason: string; reached?: keyof FlowLimits };
+  /** `hand`: the user did it themselves */
+  paused?: { reason: string; reached?: keyof FlowLimits; hand?: true };
   ask?: { step: string; why: AskWhy; since?: string } & Shown;
   /** A person's answer that the run has not acted on yet */
   verdict?: { step: string; why: AskWhy; approve: boolean; note?: string; entries?: number[] };
@@ -119,6 +124,7 @@ export function replay(entries: readonly Entry[]): RunState | null {
     limits: first.limits,
     ...(first.mode ? { mode: first.mode } : {}),
     ...(first.base ? { base: first.base } : {}),
+    baseAt: first.at,
     ...(first.tell ? { tell: true } : {}),
     startedAt: first.at,
     at: 0,
@@ -146,6 +152,7 @@ export function apply(state: RunState, e: Entry): void {
       state.cwd = e.cwd;
       state.worktree = { path: e.path, branch: e.branch };
       state.base = e.base;
+      state.baseAt = e.at;
       break;
     case 'open':
       open(state, step!, e.at);
@@ -219,7 +226,7 @@ export function apply(state: RunState, e: Entry): void {
       state.ask = undefined;
       break;
     case 'pause':
-      state.paused = { reason: e.reason, ...(e.reached ? { reached: e.reached } : {}) };
+      state.paused = { reason: e.reason, ...(e.reached ? { reached: e.reached } : {}), ...(e.hand ? { hand: true } : {}) };
       // Nothing runs while it is paused
       for (const s of state.steps.values()) for (const u of s.units) if (u.state === 'running') cut(s, u);
       break;
@@ -308,13 +315,6 @@ function goBack(state: RunState, from: string, back: GoBack, at: number): void {
 
 // ---------- For the window ----------
 
-/** Spent so far. `usd` is missing when a model's price is unknown; `known` is what the priced ones came to. */
-export function spentOf(state: RunState): { usd?: number; known: number; tokens: number } {
-  const all = [...state.spent.values()];
-  const known = all.reduce((n, s) => n + (s.usd ?? 0), 0);
-  return { ...(all.every((s) => s.usd !== undefined) ? { usd: known } : {}), known, tokens: all.reduce((n, s) => n + s.tokens, 0) };
-}
-
 function unitsState(state: RunState, units: Unit[]): FlowStepState {
   const running = units.filter((u) => u.state === 'running');
   if (state.over === 'stopped') return 'stopped';
@@ -388,7 +388,7 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
     return { state: 'stuck', reason: shownFor(state, state.ask.step, state.ask.why).text };
   }
   const v = state.verdict;
-  if (v && !v.approve && v.why === 'sign' && !state.steps.get(v.step)?.step.back) return { state: 'stuck', reason: `"${v.step}" was sent back${v.note ? `: ${v.note.trim().replace(/\.$/, '')}` : ''}. The flow does not say which step does it again. Change what is needed yourself and go on to sign again, or stop.` };
+  if (v && !v.approve && v.why === 'sign' && !state.steps.get(v.step)?.step.back) return { state: 'stuck', reason: `"${v.step}" was sent back${v.note ? `: ${v.note.trim().replace(/\.$/, '')}` : ''}. The flow does not say which step does it again. Change what is needed yourself and go on to sign again, or end the run.` };
   const units = [...state.steps.values()].filter((s) => s.top === state.at).flatMap((s) => s.units.map((u) => ({ s, u })));
   const running = units.filter(({ u }) => u.state === 'running');
   if (running.length) return { state: running.every(({ u }) => u.waits) ? 'waiting' : 'running' };
@@ -409,10 +409,13 @@ function signoffOf(state: RunState, ask: Ask): FlowSignoff {
 /** The run as the window draws it */
 export function runOf(state: RunState): FlowRun {
   const { usd, tokens } = spentOf(state);
+  const raise = raised(state);
+  const about = aboutOf(state.flow, state.words);
   const loops = [...state.steps.values()].flatMap(({ step }) => (step.back ? [{ from: step.name, to: step.back.to, used: state.used.get(step.name) ?? 0, ...(step.back.max === undefined ? {} : { max: step.back.max }) }] : []));
   return {
     id: state.id,
     flow: state.flow,
+    ...(about ? { about } : {}),
     ...standing(state),
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,
@@ -426,14 +429,17 @@ export function runOf(state: RunState): FlowRun {
     limits: state.limits,
     ...(state.ask ? { signoff: signoffOf(state, state.ask) } : {}),
     ...(state.paused?.reached ? { reached: state.paused.reached } : {}),
+    ...(raise ? { raise } : {}),
   };
 }
 
 export function summaryOf(state: RunState): FlowRunSummary {
   const at = state.over === 'done' ? undefined : state.flow.steps[state.at]?.name;
+  const about = aboutOf(state.flow, state.words);
   return {
     id: state.id,
     name: state.flow.name,
+    ...(about ? { about } : {}),
     state: standing(state).state,
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,
