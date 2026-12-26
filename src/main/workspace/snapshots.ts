@@ -2,10 +2,9 @@
 // what it last wrote, to tell whether something else (the user, another session, a command) has changed the file since.
 
 import { createHash } from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import { diskOf } from '../machines';
-import { decodeText, isBinary, onMachine, trashCopy, trashItem } from '../platform';
+import { decodeText, isBinary, onMachine, realPlace, trashCopy, trashItem } from '../platform';
 import { copyAt, copyInto, markAt, MAX_COPY } from './copies';
 
 /** Content told apart without keeping it: its size and a hash. null: no file */
@@ -116,18 +115,7 @@ export function realFile(p: string): string {
   const abs = path.resolve(p);
   // (a file tool has resolved it on its machine)
   if (onMachine(abs)) return abs;
-  const rest: string[] = [];
-  let head = abs;
-  for (;;) {
-    try {
-      return path.join(fs.realpathSync.native(head), ...rest);
-    } catch {
-      const up = path.dirname(head);
-      if (up === head) return abs;
-      rest.unshift(path.basename(head));
-      head = up;
-    }
-  }
+  return realPlace(abs);
 }
 
 /** The snapshot of a file. Sessions saved by earlier versions may hold a key that was never resolved; those match too. */
