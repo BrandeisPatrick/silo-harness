@@ -169,7 +169,12 @@ const quoted = (argv: readonly string[]): string => argv.map((w) => `'${w.replac
 /** Aliases that lead to others */
 const MOST_ALIASES = 10;
 
+/** Of those: what is about a place on this computer */
+const ABOUT_PLACES = new Set(['deletes a broad path', 'recursive delete of a broad path', 'deletes outside the working directory']);
+
 export interface Outward extends Ground {
+  /** Where on this computer it works says nothing: only whether it reaches somebody or something else */
+  anywhere?: true;
   /** The aliases of git there are, by their names in lower case */
   aliases?: Readonly<Record<string, string>>;
 }
@@ -183,13 +188,13 @@ export function actsOutward(command: string, cwd: string, ground: Outward = {}, 
   return oneLook(() => {
     for (const text of [line, ...parts.map((c) => c.text)]) {
       const said = guardCommand(text, cwd, [root]);
-      if (said && ELSEWHERE.has(said)) return said;
+      if (said && ELSEWHERE.has(said) && !(ground.anywhere && ABOUT_PLACES.has(said))) return said;
     }
     for (const simple of parts) {
       const said = why(simple);
       if (said) return said;
     }
-    const elsewhere = changesElsewhere(line, cwd, ground);
+    const elsewhere = ground.anywhere ? null : changesElsewhere(line, cwd, ground);
     if (elsewhere) return elsewhere;
     const aliases = { ...ground.aliases, ...aliasesIn(parts) };
     for (const { prog, argv } of parts) {
