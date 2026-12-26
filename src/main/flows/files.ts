@@ -172,7 +172,8 @@ export function loadFlows(app: App, cwd: string): FlowFile[] {
 export function findFlow(flows: readonly FlowFile[], name: string): FlowFile | undefined {
   const key = name.trim().toLowerCase();
   const by = (nameOf: (f: FlowInfo) => string) => flows.find((f) => nameOf(f.info).toLowerCase() === key);
-  return by((f) => f.name) ?? by((f) => `${markOf(f)}:${bareName(f.name)}`);
+  // (the mark first: a file that calls itself "claims-kit:claim" is not the plugin's)
+  return by((f) => `${markOf(f)}:${bareName(f.name)}`) ?? by((f) => f.name);
 }
 
 /** Changes when a file of these folders does */

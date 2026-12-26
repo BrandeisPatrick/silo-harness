@@ -85,6 +85,12 @@ suite(async ({ state, script, settings }) => {
   check('the signed one runs, and waits for the signature, whatever lies beside it', r.code === 4 && r.err.includes('claim: the one of claims-kit, which your organisation requires, instead of this project\'s and yours\n') && /waits for a signature on "Sign" \(head of claims\)/.test(r.err), r);
   check('… with the agent it came with, not yours of that name', /THE KIT READS/.test(said) && !/MINE READS/.test(said));
   for (const name of ['CLAIM', ' claim ', 'claims-kit:claim']) check(`… also as "${name}"`, (await run('--flow', name, '--yes')).code === 4);
+  // (a colon is no part of a name, so such a file starts nothing; nor may it stand before the one it calls itself after)
+  const posing = path.join(cwd, '.silo-harness/flows/posing.md');
+  fs.writeFileSync(posing, '---\nname: claims-kit:claim\n---\n## Write\nWrite the letter.\n');
+  r = await run('--flow', 'claims-kit:claim', '--yes');
+  check('… also beside a file that takes its whole name', r.code === 4 && /waits for a signature on "Sign"/.test(r.err), r);
+  fs.rmSync(posing);
   r = await run('--flow', 'other', '--yes');
   check('a flow of it with a name of its own is as ever', r.code === 0 && !/instead/.test(r.err), r);
   r = await run('--flow', own);
