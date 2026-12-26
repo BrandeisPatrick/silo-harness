@@ -159,13 +159,66 @@ const PAYMENT = 'printf "pay 100 to Ann" > payment.txt; mkdir -p out; printf "pa
   });
   const from = Date.now();
   ({ run, at } = await waits(full, 'full', '## Make\n- run: echo b > small/a.txt; echo x > data/1\n\n## Boss\n- person: you\nIs it right?\n\n## Go\n- run: true'));
-  const words = 'Not covered: changes to files in data/. There is too much to look at, or it cannot be read.';
+  const words = 'Not covered: changes in data/ (too many files to look at).';
   check('a folder with too much in it is named, and the others are covered', at.signoff.uncovered === words && same(at.signoff.files, ['small/a.txt']), at.signoff);
   put(full, 'data/2', 'changed');
   check('what is not covered does not ask again', (await approve(run)).ok);
   check('… in a sensible time', Date.now() - from < 20_000, Date.now() - from);
   const record = readRecord(folder(run));
   check('the record says it beside the signature', record.signatures[0].uncovered === words && recordText(record).includes(words) && record.proves.some((p) => p.includes('node_modules')), record.signatures);
+
+  // Too much in all of them together: the files at the top first, then the small folders, and what is left out is named
+  const wide = project('wide', (d) => {
+    for (let k = 10; k < 36; k++) {
+      fs.mkdirSync(path.join(d, `d${k}`));
+      for (let i = 0; i < 500; i++) fs.writeFileSync(path.join(d, `d${k}`, `${i}`), '');
+    }
+    put(d, 'zz/last.csv', '1');
+    put(d, 'payment.txt', 'pay 100 to Ann');
+  });
+  ({ run, at } = await waits(wide, 'wide', '## Make\n- run: echo 2 > zz/last.csv; echo x > d10/1; echo x > d35/1\n\n## Boss\n- person: you\nIs it right?\n\n## Go\n- run: true'));
+  check('a folder too full for all: a small folder is looked at before the large ones', same(at.signoff.files, ['d10/1', 'zz/last.csv']), at.signoff.files);
+  check('… and every folder that is left out is named, with why', at.signoff.uncovered === 'Not covered: changes in d29/, d30/, d31/, d32/, d33/, d34/ and d35/ (too many files to look at).', at.signoff.uncovered);
+  put(wide, 'payment.txt', 'pay 100000 to Eve');
+  r = await approve(run);
+  check('… a file at the top is never signed unseen', !r.ok && r.error.startsWith('payment.txt changed') && signoff(run).files.includes('payment.txt'), r);
+  await t.runs.stop(run);
+
+  const { listFiles, touched } = dist('workspace/listing.js');
+  const few = { files: 10, ms: 10_000, hashed: 1024, total: 10_000 };
+  const crowded = project('crowded', (d) => {
+    for (let i = 0; i < 12; i++) put(d, `f${i}`, '');
+    for (let i = 0; i < 6; i++) put(d, `six/${i}`, '');
+    for (let i = 0; i < 5; i++) put(d, `five/a/${i}`, '');
+    put(d, 'one/x', '');
+  });
+  let list = await listFiles(crowded, null, [], few);
+  check('too many files at the top: that is said of the top alone, and its folders are looked at, the smallest first', same(Object.keys(list.files).sort(), ['five/a/0', 'five/a/1', 'five/a/2', 'five/a/3', 'five/a/4', 'one/x']) && same(list.left, [['./', 'many'], ['six/', 'many']]), list);
+  put(crowded, 'one/x', 'changed');
+  put(crowded, 'f1', 'changed');
+  for (let i = 0; i < 4; i++) put(crowded, `five/a/b/${i}`, '');
+  const then = touched(list, await listFiles(crowded, null, [], few, list));
+  check('what was not looked at then is not now either: so what grew has its room', ['five/a/b/0', 'five/a/b/3', 'one/x'].every((x) => then.files.includes(x)) && then.files.every((x) => /^(five|one)\//.test(x)) && same(then.left, [['./', 'many'], ['six/', 'many']]), then);
+  list = await listFiles(crowded, null, [], { ...few, ms: -1 });
+  check('no time left is another reason', list.left.some(([f, why]) => f === 'six/' && why === 'time'), list.left);
+  list = await listFiles(crowded, ['six/', 'five/a/1', 'five/a/2'], [], { ...few, files: 7 });
+  check('of single files of a folder too: all of them or none', same(Object.keys(list.files).sort(), ['five/a/1', 'five/a/2']) && same(list.left, [['six/', 'many']]), list);
+  const { inWords } = dist('workspace/since.js');
+  const mixed = [...Array.from({ length: 11 }, (_, i) => [`a${10 + i}/`, 'many']), ['b/', 'unread'], ['c.txt', 'unread']];
+  check('several reasons: none is said of what is only counted', inWords(mixed) === 'in a10/, a11/, a12/, a13/, a14/, a15/, a16/, a17/ and a18/ (too many files to look at), and in 4 more folders or files', inWords(mixed));
+  check('… and each of the named ones has its own', inWords([['a/', 'many'], ['b/', 'unread'], ['./', 'many']]) === 'in a/ and the top folder itself (too many files to look at), and in b/ (it cannot be read)');
+  check('a folder that is not there', same((await listFiles(path.join(crowded, 'none'), null, [], few)).left, [['', 'unread']]));
+
+  const crowd = project('crowd', (d) => {
+    for (let k = 10; k < 50; k++) {
+      fs.mkdirSync(path.join(d, `d${k}`));
+      for (let i = 0; i < 400; i++) fs.writeFileSync(path.join(d, `d${k}`, `${i}`), '');
+    }
+  });
+  ({ run, at } = await waits(crowd, 'crowd', '## Boss\n- person: you\nIs it right?'));
+  check('of many folders that are left out the line names some and says how many more, and the whole list has them all', /^Not covered: changes in d35\/, d36\/, .*, d43\/ and 6 more folders \(too many files to look at\)\.$/.test(at.signoff.uncovered) && at.signoff.left === 15 && (await t.rpc('flows.changed', run)).filter((f) => f.how === 'unseen').length === 15, [at.signoff, await t.rpc('flows.changed', run)]);
+  check('… and the record names them', ((x) => x.uncovered === at.signoff.uncovered && x.left === 15)(readRecord(folder(run)).signatures[0]));
+  await t.runs.stop(run);
 
   const home = project('home');
   const { HOME } = process.env;

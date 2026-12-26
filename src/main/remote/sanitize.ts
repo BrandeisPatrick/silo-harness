@@ -128,6 +128,7 @@ const toldFiles = (s: FlowFiles): FlowFiles => ({
   ...(s.how ? { how: Object.fromEntries(Object.entries(s.how).map(([f, how]) => [tilde(f), how])) } : {}),
   ...(s.folders ? { folders: s.folders.map((x) => ({ ...x, folder: tilde(x.folder) })) } : {}),
   ...(s.more ? { more: s.more } : {}),
+  ...(s.left ? { left: s.left } : {}),
 });
 
 /** So many lines a phone gets of the whole list */

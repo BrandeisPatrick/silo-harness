@@ -1,6 +1,6 @@
 // What the files of a folder were at a moment, for those git says nothing about: a folder without git, and what git ignores
 // (since.ts). A size and the times say whether a file was touched, a hash whether it holds something else. There is a limit
-// to it: a folder with too much in it is named as not looked at, and the others are looked at all the same.
+// to it: what there is no room for is named as not looked at, a whole folder each, and the rest is looked at all the same.
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -10,8 +10,11 @@ import { WORKTREES_DIR } from '../platform';
 export interface Listing {
   /** By their path from the root, with /: size and times, and fileHash of what it held when it is small enough to read */
   files: Record<string, [stat: string, hash?: string]>;
-  /** What was not looked at: folders (with a / at the end) that hold too much or cannot be read, and such files; '': nothing was */
-  left: string[];
+  /**
+   * What was not looked at, and why: folders (with a / at the end) and files. './': the files at the top, but not the
+   * folders there; '': all of it. many: with it there would be too many files; time: looking took too long
+   */
+  left: [entry: string, why: 'many' | 'time' | 'unread'][];
   /** Of a repository: the folders in it that are repositories themselves */
   inside?: string[];
 }
@@ -56,31 +59,6 @@ export function fileHash(file: string): string {
   }
 }
 
-/** The files below one entry; null: too many, no time left, or a folder that cannot be read */
-async function below(root: string, entry: string, skip: (rel: string) => boolean, room: number, until: number): Promise<string[] | null> {
-  if (!entry.endsWith('/')) return [entry];
-  const out: string[] = [];
-  const todo = [entry];
-  for (let at = todo.pop(); at; at = todo.pop()) {
-    if (Date.now() > until) return null;
-    let list: fs.Dirent[];
-    try {
-      list = await fs.promises.readdir(path.join(root, at), { withFileTypes: true });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      return null;
-    }
-    for (const e of list) {
-      const rel = `${at}${e.name}${e.isDirectory() ? '/' : ''}`;
-      if (skip(rel)) continue;
-      if (e.isDirectory()) todo.push(rel);
-      else out.push(rel);
-    }
-    if (out.length > room) return null;
-  }
-  return out;
-}
-
 /** Whether git's worktrees of the app, a package folder, a cache or one of `skip` (whole paths) */
 function skipper(root: string, skip: string[]): (rel: string) => boolean {
   const own = new Set(skip.map((p) => path.relative(root, p)));
@@ -90,19 +68,93 @@ function skipper(root: string, skip: string[]): (rel: string) => boolean {
   };
 }
 
-/** `entries`: only these of the root (a folder with a / at its end), and what is below them */
-export async function listFiles(root: string, entries: string[] | null, skip: string[] = [], limits = LIMITS): Promise<Listing> {
-  const until = Date.now() + limits.ms;
-  const skipped = skipper(root, skip);
-  const left: string[] = [];
-  const found: string[] = [];
-  const all = entries ?? (await fs.promises.readdir(root, { withFileTypes: true }).then((l) => l.map((e) => `${e.name}${e.isDirectory() ? '/' : ''}`), () => null));
-  if (!all || all.length > limits.files) return { files: {}, left: [''] };
-  for (const entry of all.filter((e) => !skipped(e)).sort()) {
-    const files = await below(root, entry, skipped, limits.files - found.length, until);
-    if (files && found.length + files.length <= limits.files) found.push(...files);
-    else left.push(entry);
+/** A folder that is looked at whole or not at all, and how far it has been counted */
+interface Part {
+  key: string;
+  /** Files of its own that are known already */
+  files: string[];
+  count: number;
+  todo: string[];
+}
+
+/** What is in one folder; none when it is gone meanwhile, null when it cannot be read */
+async function inFolder(root: string, at: string, skip: (rel: string) => boolean): Promise<{ files: string[]; folders: string[] } | null> {
+  try {
+    const all = (await fs.promises.readdir(path.join(root, at), { withFileTypes: true })).map((e) => `${at}${e.name}${e.isDirectory() ? '/' : ''}`).filter((rel) => !skip(rel));
+    return { files: all.filter((rel) => !rel.endsWith('/')), folders: all.filter((rel) => rel.endsWith('/')) };
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { files: [], folders: [] } : null;
   }
+}
+
+/**
+ * Which files there is room for: those at the top, then the folders, the one with the fewest files first. So a folder
+ * that is full keeps no other one from being looked at. They are counted a little further each time around: a folder of
+ * a million files costs no more than the others need.
+ */
+async function pick(root: string, entries: string[], skip: (rel: string) => boolean, max: number, until: number, known: Set<string>): Promise<{ files: string[]; left: Listing['left'] }> {
+  const files: string[] = [];
+  const left: Listing['left'] = [];
+  const parts = new Map<string, Part>();
+  for (const e of [...new Set(entries)].sort()) {
+    const folder = e.endsWith('/');
+    const key = folder ? e : `${path.posix.dirname(e)}/`;
+    if (known.has(key) || skip(e)) continue;
+    if (!parts.has(key)) parts.set(key, { key, files: [], count: 0, todo: [] });
+    const part = parts.get(key)!;
+    if (folder) part.todo.push(e);
+    else part.count = part.files.push(e);
+  }
+  /** Its files by name, now that there is room for them */
+  const take = async (p: Part): Promise<void> => {
+    if (p.count > max - files.length) return void left.push([p.key, 'many']);
+    const found = [...p.files];
+    const todo = p.key === './' || p.files.length === p.count ? [] : [p.key];
+    for (let at = todo.pop(); at; at = todo.pop()) {
+      const here = await inFolder(root, at, skip);
+      found.push(...(here?.files ?? []));
+      todo.push(...(here?.folders ?? []));
+    }
+    if (found.length > max - files.length) left.push([p.key, 'many']);
+    else files.push(...found);
+  };
+  const top = parts.get('./');
+  if (top) await take(top);
+  let open = [...parts.values()].filter((p) => p !== top);
+  for (let upTo = 16; open.length; upTo *= 4) {
+    const done: Part[] = [];
+    const more: Part[] = [];
+    for (const p of open) {
+      let why: Listing['left'][number][1] | undefined;
+      while (p.todo.length && p.count <= upTo && !why) {
+        const here = Date.now() > until ? null : await inFolder(root, p.todo.pop()!, skip);
+        if (!here) why = Date.now() > until ? 'time' : 'unread';
+        else {
+          p.count += here.files.length;
+          p.todo.push(...here.folders);
+        }
+      }
+      if (why) left.push([p.key, why]);
+      else (p.todo.length || p.count > upTo ? more : done).push(p);
+    }
+    for (const p of done.sort((a, b) => a.count - b.count || (a.key < b.key ? -1 : 1))) await take(p);
+    // (the ones that are left have more than that)
+    open = upTo < max - files.length ? more : [];
+    if (!open.length) left.push(...more.map((p): Listing['left'][number] => [p.key, 'many']));
+  }
+  return { files, left };
+}
+
+/**
+ * `entries`: only these of the root (a folder with a / at its end), and what is below them. `before`: an earlier listing
+ * of it: what was left out of that one cannot be compared, so it is left out here too, and makes room.
+ */
+export async function listFiles(root: string, entries: string[] | null, skip: string[] = [], limits = LIMITS, before?: Listing): Promise<Listing> {
+  const until = Date.now() + limits.ms;
+  const all = entries ?? (await fs.promises.readdir(root, { withFileTypes: true }).then((l) => l.map((e) => `${e.name}${e.isDirectory() ? '/' : ''}`), () => null));
+  if (!all) return { files: {}, left: [['', 'unread']] };
+  if (before?.left.some(([e]) => e === '')) return { files: {}, left: before.left };
+  const { files: found, left } = await pick(root, all, skipper(root, skip), limits.files, until, new Set(before?.left.map(([e]) => e)));
   const files: Listing['files'] = {};
   let total = 0;
   const look = async (rel: string): Promise<void> => {
@@ -118,20 +170,20 @@ export async function listFiles(root: string, entries: string[] | null, skip: st
       const stat = hash && Date.now() - st.ctimeMs < JUST_NOW ? '' : `${st.size} ${st.mtimeMs}${away ? '' : ` ${st.ctimeMs}`}`;
       files[rel] = hash ? [stat, hash] : [stat];
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') left.push(rel);
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') left.push([rel, 'unread']);
     }
   };
   for (let i = 0; i < found.length; i += 64) await Promise.all(found.slice(i, i + 64).map(look));
-  return { files, left };
+  return { files, left: left.sort(([a], [b]) => (a < b ? -1 : 1)) };
 }
 
 /** What may have changed between two listings of a folder, by its path from the root, and what neither can say anything of */
-export function touched(before: Listing, now: Listing): { files: string[]; left: string[] } {
-  const all = [...new Set([...before.left, ...now.left])].sort();
-  const isIn = (rel: string, e: string): boolean => e === '' || (e.endsWith('/') ? rel.startsWith(e) : rel === e);
-  const left = all.filter((e) => !all.some((o) => o !== e && isIn(e, o)));
+export function touched(before: Listing, now: Listing): { files: string[]; left: Listing['left'] } {
+  const all = [...new Map([...now.left, ...before.left])].sort(([a], [b]) => (a < b ? -1 : 1));
+  const isIn = (rel: string, e: string): boolean => e === '' || (e === './' ? !rel.includes('/') : e.endsWith('/') ? rel.startsWith(e) : rel === e);
+  const left = all.filter(([e]) => !all.some(([o]) => o !== e && isIn(e, o)));
   const same = (was: string, is: string): boolean => was !== '' && (is === was || is.startsWith(`${was} `));
   const files = Object.keys(now.files).filter((rel) => !before.files[rel] || !same(before.files[rel][0], now.files[rel][0]));
   for (const rel of Object.keys(before.files)) if (!now.files[rel]) files.push(rel);
-  return { files: files.filter((rel) => !left.some((e) => isIn(rel, e))), left };
+  return { files: files.filter((rel) => !left.some(([e]) => isIn(rel, e))), left };
 }

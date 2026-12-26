@@ -68,6 +68,7 @@ const js = (v) => JSON.stringify(v);
         if (a.needs > 1) bad.push(a.id + ' is ' + a.needs + ' px too low');
         for (const b of cards.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) bad.push(a.id + ' lies over ' + b.id);
       }
+      for (const li of document.querySelectorAll('#flow-pane .flow-files li')) for (const e of li.children) if (e.getBoundingClientRect().right > li.closest('.flow-sign').getBoundingClientRect().right + 1) bad.push(li.textContent + ' runs out of the card');
       const s = document.querySelector('#flow-pane .flow-scroll');
       if (s.scrollWidth > s.clientWidth) bad.push('scrolls sideways');
       return bad;
@@ -231,21 +232,24 @@ const js = (v) => JSON.stringify(v);
     await paint();
     check('Show all opens it', !(await ev(`document.querySelector('#flow-pane .flow-result').classList.contains('folded')`)) && !(await drawnWell()).length, await drawnWell());
     // Refused, because the state behind it is another one now
-    await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'], since: 'src/late-change.ts changed', uncovered: 'Not covered: changes to files in data/ and models/. There is too much to look at, or it cannot be read.' }) }), true);
+    await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'], since: 'src/late-change.ts changed', uncovered: 'Not covered: changes in data/ and models/ (too many files to look at), and in private/ (it cannot be read).' }) }), true);
     await press('Approve');
     await sleep(120);
     check('something changed since: refused, the new state is there and says so', (await calls()).at(-1)[2].hash === 'h1' && /^src\/late-change\.ts changed since you looked/.test(await text('.flow-changed')) && /late-change\.ts/.test(await text('.flow-sign')) && (await shown('.flow-sign')), [await calls(), await text('.flow-sign')]);
-    check('… and what it does not cover stands under the files', /^Not covered: changes to files in data\//.test(await text('.flow-uncovered')) && !(await drawnWell()).length, await drawnWell());
+    check('… and what it does not cover stands right above the buttons', /^Not covered: changes in data\//.test(await text('.flow-uncovered')) && (await ev(`document.querySelector('#flow-pane .flow-uncovered').getBoundingClientRect().bottom <= document.querySelector('#flow-pane .flow-sign > .flow-actions').getBoundingClientRect().top`)) && !(await drawnWell()).length, await drawnWell());
     await press('Approve');
     check('… a click right after, meant for what stood there before, is not taken', (await calls()).length === 1, await calls());
     await shoot('10-changed');
     // A long list: what matters first, folders with their number, and all of it on request
     const names = [...['src/cart.ts', 'src/rates.json'].map((name) => ({ name, how: 'changed' })), { name: 'src/a-very-long-folder-name-for-one/checkout/of/a/shop/price-in-every-currency-of-the-world.ts', how: 'new' }, { name: 'src/old-rates.json', how: 'deleted' }, { name: 'dev.log', how: 'changed', ignored: true }, ...Array.from({ length: 1240 }, (_, i) => ({ name: `dist/assets/chunk-${i}.js`, how: 'new', ignored: true })), ...Array.from({ length: 312 }, (_, i) => ({ name: `coverage/${i}.html`, how: 'new', ignored: true }))];
     await ev(`window.__oc_debug.flow.changed(${js(names)})`);
-    await push(at('signing', { signoff: signoff('h2b', { files: names.slice(0, 5).map((f) => f.name), how: { [names[2].name]: 'new', [names[3].name]: 'deleted' }, folders: [{ folder: 'dist/', files: 1240 }, { folder: 'coverage/', files: 312 }] }) }));
+    await push(at('signing', { signoff: signoff('h2b', { files: names.slice(0, 5).map((f) => f.name), how: { [names[2].name]: 'new', [names[3].name]: 'deleted' }, folders: [{ folder: 'dist/', files: 1240 }, { folder: 'coverage/', files: 312 }], uncovered: 'Not covered: changes that git does not tell of, in data/ and models/ (too many files to look at).' }) }));
     const listed = await text('.flow-files');
     check('a long list: the files that matter by name, a folder git ignores with its number', /^1,557 changed files/.test(listed) && /price-in-every-currency.*[\s\S]*new/.test(listed) && /old-rates\.json[\s\S]*deleted/.test(listed) && /dist\/\s*1,240 files git ignores, changed/.test(listed) && !(await drawnWell()).length, [listed, await drawnWell()]);
     await shoot('10b-long-list', '.flow-sign > .flow-actions');
+    await width(390);
+    check('… in a narrow panel too', !(await drawnWell()).length, await drawnWell());
+    await width(640);
     const pressed = await press('Show all 1,557 files');
     await paint();
     check('Show all has every one', pressed === 'ok' && (await shown('.flow-all')) && (await app.count('#flow-pane .flow-all li')) === 400 && !(await drawnWell()).length, [pressed, await app.count('#flow-pane .flow-all li'), await drawnWell()]);

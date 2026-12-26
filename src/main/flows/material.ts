@@ -111,7 +111,7 @@ export function openProblems(state: RunState, name: string): { entry?: number; p
 }
 
 /** What a person is told of the changed files, without the rest of what it is taken from */
-export const toldFiles = ({ files, how, folders, more }: FlowFiles): FlowFiles => ({ ...(files ? { files } : {}), ...(how ? { how } : {}), ...(folders ? { folders } : {}), ...(more ? { more } : {}) });
+export const toldFiles = ({ files, how, folders, more, left }: FlowFiles): FlowFiles => ({ ...(files ? { files } : {}), ...(how ? { how } : {}), ...(folders ? { folders } : {}), ...(more ? { more } : {}), ...(left ? { left } : {}) });
 
 /** What a person sees before deciding */
 export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | 'stuck'): Pick<FlowSignoff, 'person' | 'text' | 'why' | 'shows'> {

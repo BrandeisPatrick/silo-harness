@@ -71,6 +71,8 @@ export interface RecordAnswer {
   /** … of these folders, which git ignores, how many, and so many `more` that the page only counted */
   folders?: { folder: string; files: number }[];
   more?: number;
+  /** Folders that were not looked at, when `uncovered` does not name all of them */
+  left?: number;
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
   /** Of the results and changed files that were shown, and of `uncovered` */

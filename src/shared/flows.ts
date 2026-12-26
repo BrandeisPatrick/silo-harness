@@ -136,7 +136,8 @@ export interface FlowStepRun {
 export interface FlowFileChange {
   /** From the run's folder; whole when it lies outside of it */
   name: string;
-  how: 'changed' | 'new' | 'deleted';
+  /** unseen: a folder that was not looked at, so what changed in it is not known (FlowSignoff.uncovered) */
+  how: 'changed' | 'new' | 'deleted' | 'unseen';
   /** Git ignores it */
   ignored?: true;
 }
@@ -151,6 +152,8 @@ export interface FlowFiles {
   folders?: { folder: string; files: number }[];
   /** There are so many more, which are not named here */
   more?: number;
+  /** So many folders were not looked at that not all of them are named (FlowSignoff.uncovered): the whole list has them */
+  left?: number;
 }
 
 /** What a person is asked to sign: the run stands still, on disk, until they do */

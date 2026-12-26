@@ -13,6 +13,7 @@ const FILES_SHOWN = 6;
 const FOLDERS_SHOWN = 4;
 /** Of the whole list: so many lines at once, and the next ones when somebody scrolls there */
 const LINES = 400;
+const HOW = { changed: '', new: 'new', deleted: 'deleted', unseen: 'not looked at' };
 /** After the content changed under the pointer, a click meant for what stood there before is not taken */
 const SETTLE_MS = 700;
 
@@ -41,8 +42,10 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
   const cancel = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
   const form = h('form', { class: 'flow-back field' }, note, h('div', { class: 'flow-actions' }, send, cancel));
   const error = h('p', { class: 'flow-error', role: 'alert' });
-  const el = h('div', { class: 'flow-sign' }, changed, body, form, actions, error);
-  form.hidden = error.hidden = changed.hidden = true;
+  /** Above the buttons: the last thing to read before a signature */
+  const uncovered = h('p', { class: 'flow-uncovered' });
+  const el = h('div', { class: 'flow-sign' }, changed, body, uncovered, form, actions, error);
+  form.hidden = error.hidden = changed.hidden = uncovered.hidden = true;
 
   function sync(): void {
     approve.disabled = back.disabled = busy;
@@ -106,9 +109,9 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
   }
 
   function files(s: FlowSignoff): HTMLElement | null {
-    const { files: named = [], how = {}, folders = [], more = 0 } = s;
+    const { files: named = [], how = {}, folders = [], more = 0, left = 0 } = s;
     const total = named.length + folders.reduce((n, x) => n + x.files, 0) + more;
-    if (!total) return null;
+    if (!total && !left) return null;
     const line = (f: string, ...words: string[]): HTMLElement => {
       const dir = dirname(f).replace(/\/$/, '');
       const said = words.filter(Boolean).join(', ');
@@ -121,18 +124,19 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
       'ul',
       {},
       ...named.slice(0, FILES_SHOWN).map((f) => line(f, how[f] ?? '')),
-      ...some.map((x) => h('li', { title: x.folder, html: `<span class="change-base">${escapeHtml(x.folder)}</span><span class="flow-how">${number(x.files)} files git ignores, changed</span>` })),
+      ...some.map((x) => h('li', { class: 'flow-folder', title: x.folder, html: `<span class="change-base">${escapeHtml(x.folder)}</span><span class="flow-how">${number(x.files)} files git ignores, changed</span>` })),
       ...(rest ? [h('li', { class: 'flow-rest' }, `and ${number(rest)} more`)] : []),
     );
     const link = h('button', { type: 'button', class: 'flow-text-btn', html: `${icon('file-diff', 14)}<span>See the changes</span>` });
     link.onclick = showDiff;
-    const whole = h('button', { type: 'button', class: 'flow-text-btn', 'aria-expanded': 'false' }, `Show all ${number(total)} files`);
-    whole.hidden = !rest && !folders.length;
+    const SHOW = total ? `Show all ${number(total)} files` : 'Show the folders';
+    const whole = h('button', { type: 'button', class: 'flow-text-btn', 'aria-expanded': 'false' }, SHOW);
+    whole.hidden = !rest && !folders.length && !left;
     const all = h('ul', { class: 'flow-all', tabindex: 0, role: 'list', 'aria-label': 'All changed files' });
     all.hidden = true;
     let list: FlowFileChange[] = [];
     const next = (): void => {
-      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, f.how === 'changed' ? '' : f.how, f.ignored ? 'git ignores it' : '')));
+      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, HOW[f.how], f.ignored ? 'git ignores it' : '')));
     };
     all.onscroll = () => {
       if (all.scrollTop + all.clientHeight * 2 > all.scrollHeight) next();
@@ -148,7 +152,7 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
       const open = all.hidden;
       all.hidden = !open;
       ul.hidden = open;
-      whole.textContent = open ? 'Show fewer' : `Show all ${number(total)} files`;
+      whole.textContent = open ? 'Show fewer' : SHOW;
       whole.setAttribute('aria-expanded', String(open));
     };
     return h('section', { class: 'flow-files', 'aria-label': 'Changed files' }, h('h4', {}, `${number(total)} changed file${total === 1 ? '' : 's'}`), ul, all, h('div', { class: 'flow-files-more' }, whole, link));
@@ -181,8 +185,9 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
         ...(next.text.trim() ? [h('div', { class: 'md', html: renderMarkdown(next.text) })] : []),
         ...next.shows.map(result),
         ...(list ? [list] : []),
-        ...(next.uncovered ? [h('p', { class: 'flow-uncovered' }, next.uncovered)] : []),
       );
+      uncovered.textContent = next.uncovered ?? '';
+      uncovered.hidden = !next.uncovered;
       if (!again) sendingBack(false, true);
       sync();
       return true;

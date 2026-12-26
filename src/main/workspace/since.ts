@@ -36,6 +36,8 @@ export interface Since {
   files: Changed[];
   /** Which changes would not be seen, and why, in a sentence or two; not there when all would be */
   uncovered?: string;
+  /** The folders, by their whole path, and files that were not looked at: `uncovered` names only the first of many */
+  left?: string[];
 }
 
 const hashOf = async (file: string): Promise<string> => {
@@ -69,22 +71,37 @@ const lines = (out: string): string[] => out.split('\0').filter(Boolean);
  * The files git says nothing about: all of a folder without git; what it ignores, and repositories inside of this one
  * (`inside`, folders with a / at their end)
  */
-async function listingOf(cwd: string, top: string | null, skip: string[]): Promise<(Listing & { ignored?: string[] }) | undefined> {
+async function listingOf(cwd: string, top: string | null, skip: string[], before?: Listing): Promise<(Listing & { ignored?: string[] }) | undefined> {
   const root = top ?? cwd;
   if (whyNone(root)) return undefined;
-  if (!top) return listFiles(root, null, skip);
+  if (!top) return listFiles(root, null, skip, undefined, before);
   try {
     const ignored = lines(await git(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'], top));
     const inside = lines(await git(['ls-files', '--others', '--exclude-standard', '-z'], top)).filter((f) => f.endsWith('/'));
     const modules = fs.existsSync(path.join(top, '.gitmodules')) ? lines(await git(['ls-files', '--stage', '-z'], top)).filter((l) => l.startsWith('160000 ')).map((l) => `${l.slice(l.indexOf('\t') + 1)}/`) : [];
-    return { ...(await listFiles(root, [...new Set([...ignored, ...inside, ...modules])], skip)), inside: [...inside, ...modules], ignored };
+    return { ...(await listFiles(root, [...ignored, ...inside, ...modules], skip, undefined, before)), inside: [...inside, ...modules], ignored };
   } catch {
     return undefined;
   }
 }
 
-const NAMED = 3;
-const named = (list: string[]): string => (list.length > NAMED ? `${list.slice(0, NAMED - 1).join(', ')} and ${list.length - NAMED + 1} more` : list.join(' and '));
+/** The folders of `uncovered` that are named, at most */
+export const NAMED_LEFT = 10;
+const WHY: Record<Listing['left'][number][1], string> = { many: 'too many files to look at', time: 'looking at it took too long', unread: 'it cannot be read' };
+
+/** "in data/ and old/ (too many files to look at), and in private/ (it cannot be read)" */
+export function inWords(left: Listing['left']): string {
+  const first = left.length > NAMED_LEFT ? left.slice(0, NAMED_LEFT - 1) : left;
+  const rest = left.slice(first.length);
+  const more = rest.length ? `${rest.length} more ${rest.every(([e]) => e.endsWith('/')) ? 'folders' : 'folders or files'}` : '';
+  const list = (all: string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0]);
+  const groups = (Object.keys(WHY) as (keyof typeof WHY)[]).map((why) => ({ why, all: first.filter((l) => l[1] === why).map(([e]) => (e === './' ? 'the top folder itself' : e)) })).filter((g) => g.all.length);
+  // One reason for all of them goes for those that are only counted as well; of several, none is said of those
+  const one = more && left.every((l) => l[1] === left[0][1]);
+  const parts = groups.map(({ why, all }) => `in ${list(one ? [...all, more] : all)} (${WHY[why]})`);
+  if (more && !one) parts.push(`in ${more}`);
+  return parts.map((p, i) => (i && i === parts.length - 1 ? `and ${p}` : p)).join(', ');
+}
 
 /**
  * `listing`: the one taken with the mark. `also`: files known to be changed another way (by the agents' own file tools,
@@ -114,9 +131,11 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
       uncovered = `changes to files. ${now ? 'Git did not say which they are.' : 'The folder is no longer a git repository.'}`;
     }
   }
-  const later = listing && (await listingOf(cwd, mark.top ?? null, skip));
+  const later = listing && (await listingOf(cwd, mark.top ?? null, skip, listing));
+  let left: string[] = [];
   if (listing && later) {
-    const { files: some, left } = touched(listing, later);
+    const { files: some, left: unseen } = touched(listing, later);
+    left = unseen.map(([e]) => path.join(root, e));
     for (const [rel, [, hash]] of Object.entries(listing.files)) held[path.join(root, rel)] = hash;
     const inside = [...(listing.inside ?? []), ...(later.inside ?? [])];
     const folders = new Set(later.ignored?.filter((e) => e.endsWith('/')));
@@ -128,7 +147,7 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
       const folder = steps.find((d) => folders.has(d)) ?? steps[0];
       ignored.set(file, folder ? path.join(root, folder) : '');
     }
-    if (left.length) uncovered ||= `changes to files${left[0] ? ` in ${named(left)}` : ''}. There is too much to look at, or it cannot be read.`;
+    if (left.length) uncovered ||= unseen[0][0] ? `changes${mark.top ? ' that git does not tell of,' : ''} ${inWords(unseen)}.` : 'changes to files. The folder cannot be read.';
   } else uncovered ||= `changes to files${top ? ' that git ignores' : ''}. ${whyNone(root) || 'What they were when the run began is not known.'}`;
   const out: Changed[] = [];
   for (const f of [...files].sort()) {
@@ -138,5 +157,5 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
     const before = f in mark.dirty ? mark.dirty[f] !== GONE : f in held || (was.get(f) ?? !later?.files[path.relative(root, f)]);
     out.push({ path: f, how: hash === GONE ? 'deleted' : before ? 'changed' : 'new', hash, ...(ignored.has(f) ? { ignored: ignored.get(f) } : {}) });
   }
-  return { files: out, ...(uncovered ? { uncovered: `Not covered: ${uncovered}` } : {}) };
+  return { files: out, ...(uncovered ? { uncovered: `Not covered: ${uncovered}` } : {}), ...(left.length ? { left } : {}) };
 }

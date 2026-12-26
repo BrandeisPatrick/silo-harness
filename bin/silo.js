@@ -1157,16 +1157,16 @@ function flowProgress(say, note) {
 const NAMED_FILES = 30;
 /** The changed files of what waits for a signature, those that matter most first; all of them are in a file */
 function changedLines(waits) {
-  const { files = [], how = {}, folders = [], more = 0, all } = waits ?? {};
+  const { files = [], how = {}, folders = [], more = 0, left = 0, all } = waits ?? {};
   const total = files.length + folders.reduce((n, x) => n + x.files, 0) + more;
-  if (!total) return [];
+  if (!total) return left ? [`Every folder that was not looked at: ${all}`] : [];
   const rest = Math.max(0, files.length - NAMED_FILES) + more;
   return [
     `Changed so far, ${some(total, 'file')}:`,
     ...files.slice(0, NAMED_FILES).map((f) => `  ${f}${how[f] ? ` (${how[f]})` : ''}`),
     ...folders.map((x) => `  ${x.folder} (${some(x.files, 'file')} git ignores)`),
     ...(rest ? [`  and ${rest.toLocaleString('en-US')} more`] : []),
-    ...(all && (rest || folders.length) ? [`Every one of them by name: ${all}`] : []),
+    ...(all && (rest || folders.length || left) ? [`Every one of them by name: ${all}`] : []),
   ];
 }
 

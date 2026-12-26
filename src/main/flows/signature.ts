@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FlowFileChange, FlowFiles } from '../../shared/flows';
-import { type Changed, changedSince, contentHash, type Listing, type markProject, type ProjectMark } from '../workspace';
+import { type Changed, changedSince, contentHash, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
 import type { AskWhy } from './journal';
 import { shownFor } from './material';
 import type { RunState } from './state';
@@ -96,13 +96,15 @@ export function noteRecord(dir: string, file: string, text: string): void {
   }
 }
 
+/** From the run's folder; whole when it lies outside */
+function named(cwd: string, p: string): string {
+  const rel = path.relative(cwd, p);
+  return rel.startsWith('..') ? p.replace(/\/$/, '') : rel;
+}
+
 /** As the page tells of them: a name or a number for every one (FlowFiles), those that matter most first */
 function arranged(all: Changed[], cwd: string, edited: Set<string>): { all: Listed[] } & FlowFiles {
-  const named = (p: string): string => {
-    const rel = path.relative(cwd, p);
-    return rel.startsWith('..') ? p : rel;
-  };
-  const found = all.map((c) => ({ name: named(c.path), how: c.how, sum: sum(c.hash).slice(0, 12), ...(c.ignored === undefined ? {} : { ignored: true as const }), of: c.ignored, own: edited.has(c.path) }));
+  const found = all.map((c) => ({ name: named(cwd, c.path), how: c.how, sum: sum(c.hash).slice(0, 12), ...(c.ignored === undefined ? {} : { ignored: true as const }), of: c.ignored, own: edited.has(c.path) }));
   // A file that lies alone says more than one of a thousand in a folder that a build wrote
   const top = (f: { name: string }): string => f.name.slice(0, f.name.indexOf('/') + 1);
   const crowd = new Map<string, number>();
@@ -115,7 +117,7 @@ function arranged(all: Changed[], cwd: string, edited: Set<string>): { all: List
     groups.get(f.of)!.push(f);
   }
   const many = [...groups].filter(([, l]) => l.length > NAMED_IGNORED).sort(([, a], [, b]) => b.length - a.length);
-  const folders = many.slice(0, MAX_FOLDERS).map(([of, l]) => ({ folder: of ? `${named(of)}/` : './', files: l.length }));
+  const folders = many.slice(0, MAX_FOLDERS).map(([of, l]) => ({ folder: of ? `${named(cwd, of) || '.'}/` : './', files: l.length }));
   const counted = new Set(many.flatMap(([, l]) => l));
   const single = found.filter((f) => !counted.has(f));
   const names = single.slice(0, MAX_NAMED);
@@ -133,13 +135,14 @@ function arranged(all: Changed[], cwd: string, edited: Set<string>): { all: List
 /** `dir`: the run's folder; `edited`: the files the steps' own tools changed (git may not know them); `skip`: the app's own folders. `all`: the whole list */
 export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[] }): Promise<{ shown: Shown; all: Listed[] }> {
   const base = state.base ?? { dirty: {} };
-  const { files, uncovered } = await changedSince(state.cwd, base, listingFor(o.dir, base), o.edited, o.skip);
+  const { files, uncovered, left = [] } = await changedSince(state.cwd, base, listingFor(o.dir, base), o.edited, o.skip);
   const records = readJson<Record<string, string>>(path.join(o.dir, WRITTEN)) ?? {};
   const changed = files.filter((f) => records[f.path] !== f.hash);
   const { shows } = shownFor(state, step, why);
-  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(uncovered ? [uncovered] : [])]));
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? left : uncovered ? [uncovered] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
-  return { shown: { hash, ...told, ...(uncovered ? { uncovered } : {}) }, all };
+  const unseen = left.map((f): Listed => ({ name: `${named(state.cwd, f) || '.'}${f.endsWith('/') ? '/' : ''}`, how: 'unseen', sum: '' }));
+  return { shown: { hash, ...told, ...(left.length > NAMED_LEFT ? { left: left.length } : {}), ...(uncovered ? { uncovered } : {}) }, all: [...all, ...unseen] };
 }
 
 /** Before a person is asked: the whole list, for the page and to say later which of them changed. A line for each file, to be read by hand too. */
@@ -161,7 +164,7 @@ export function changedOf(dir: string, hash: string): Listed[] | undefined {
 export function whatChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): string {
   const sums = (l: Listed[]) => new Map(l.map((f) => [f.name, f.sum]));
   const [old, all] = [sums(was ?? []), sums(is)];
-  const names = was ? [...is.filter((f) => old.get(f.name) !== f.sum), ...was.filter((f) => !all.has(f.name))].map((f) => f.name) : [];
+  const names = was ? [...is.filter((f) => old.get(f.name) !== f.sum), ...was.filter((f) => !all.has(f.name))].filter((f) => f.how !== 'unseen').map((f) => f.name) : [];
   if (!names.length) return before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
   return `${names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more files` : names.join(' and ')} changed`;
 }
