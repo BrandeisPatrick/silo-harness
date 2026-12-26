@@ -155,6 +155,16 @@ export interface PluginFacts {
   inWay?: string;
 }
 
+/** A file of yours, or of the project you are in, with the name of a part of the plugin: that name stands for yours */
+export interface PluginInstead {
+  kind: 'flow' | 'agent' | 'skill' | 'case';
+  name: string;
+  file: string;
+  whose: 'user' | 'project';
+  /** … but not for this one: your organisation requires the plugin as it was signed, so the plugin's goes first ("yours:claim" is yours) */
+  behind?: true;
+}
+
 /** An installed plugin */
 export interface PluginInfo extends PluginFacts {
   /** Its files' as they were installed: the same on every machine that has the same copy */
@@ -176,6 +186,8 @@ export interface PluginInfo extends PluginFacts {
   local?: { dir: string; files: string[] };
   /** The files of yours over it or in it that are not used: the organisation allows it only as it was signed */
   unused?: string[];
+  /** Yours with the name of something in it */
+  instead?: PluginInstead[];
   /** The version before, which it can go back to */
   before?: { version: string; commit: string; hash: string; updatedAt: number };
 }

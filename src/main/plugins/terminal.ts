@@ -1,7 +1,7 @@
 // What the silo command prints of plugins: the installed ones, what a fetched one holds before it is installed, and
 // what a check found (bin/silo.js asks the questions). First what runs, in full, then what needs a yes, then the rest.
 
-import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginInstead, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
 
@@ -96,10 +96,26 @@ export function reviewText(r: PluginReview): string {
   return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
 }
 
+/** "the flow claim (~/.silo-harness/flows/claim.md)" */
+const named = (list: PluginInstead[]): string => list.map((i) => `the ${PART_WORDS[i.kind][0]} ${i.name} (${tilde(i.file)})`).join(', ');
+
+/** Files of yours that have the name of a part of it, and which of the two that name stands for */
+export function insteadText(p: Pick<PluginInfo, 'name' | 'instead'>): string[] {
+  const [mine, behind] = [(p.instead ?? []).filter((i) => !i.behind), (p.instead ?? []).filter((i) => i.behind)];
+  const say = (list: PluginInstead[], how: string): string[] => (list.length ? [`${how}: ${named(list)}`] : []);
+  // (a case has no name with its plugin's in it)
+  const its = mine.find((i) => i.kind !== 'case');
+  return [
+    ...say(mine, `Yours instead of its own${its ? ` (its own is ${p.name}:${its.name})` : ''}`),
+    ...say(behind, `Its own goes before yours, as your organisation requires it${behind.length ? ` (yours is ${behind[0].whose === 'user' ? 'yours' : 'project'}:${behind[0].name})` : ''}`),
+  ];
+}
+
 /** What of the user's files is in use over a plugin's, or why it is not */
 function yoursText(p: PluginReport): string[] {
-  if (p.unused) return [`${AS_SIGNED}: ${p.unused.join(', ')}`];
+  if (p.unused) return [`${AS_SIGNED}: ${p.unused.join(', ')}`, ...insteadText(p)];
   return [
+    ...insteadText(p),
     ...(p.local ? [`Yours over its files: ${p.local.files.join(', ')} (${tilde(p.local.dir)})`] : []),
     ...(p.changed?.length ? [`Changed in its own folder${p.signed ? ', so no longer as it was signed' : ''}: ${p.changed.join(', ')}`] : []),
   ];

@@ -97,7 +97,7 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 
 Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text. A mistake in it stands on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar. What you typed is [kept](customize.md) until you save or cancel.
 
-A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
+A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. It is off by its name, whoever's it is: `claim` is `claims-kit:claim` too. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
 
 ## In the sidebar
 
@@ -191,5 +191,5 @@ Whole files, in [skills/create-flow/examples](../skills/create-flow/examples). C
 
 ## Where the files are
 
-- Flows: `.silo-harness/flows/` in the project, `~/.silo-harness/flows/` for all projects, and a plugin's `flows/` folder. The project's wins over yours of the same name, yours over a plugin's, and a plugin's over that of one it needs. They are read again when they change; a run keeps the file it began with. In a project on [another machine](reference.md#another-machine), only yours and the plugins' are there.
+- Flows: `.silo-harness/flows/` in the project, `~/.silo-harness/flows/` for all projects, and a plugin's `flows/` folder. The project's wins over yours of the same name, yours over a plugin's, and a plugin's over that of one it needs. The others stay there by whose they are too: `/flow claims-kit:claim` starts the one of the plugin claims-kit, `yours:claim` yours and `project:claim` the project's, in `silo run --flow` as well. Where yours runs instead of a plugin's, the first line of the run says so ("claim: yours, instead of the one of claims-kit"), and so do Settings and `silo plugin list`. A plugin that your organisation requires [as it was signed](enterprise.md#plugins-we-signed) goes before all of them, with its own agents. They are read again when they change; a run keeps the file it began with. In a project on [another machine](reference.md#another-machine), only yours and the plugins' are there.
 - Runs: `flows/<run>/` in the app's [data folder](reference.md#configuration), with `flow.md` (the file as it was), `journal.jsonl` (everything that happened, a line each) and `results/` (each step's result, each round). `silo run` keeps its own in `runs/flows/`, the newest 50.

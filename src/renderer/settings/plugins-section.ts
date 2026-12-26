@@ -3,7 +3,7 @@
 // version, and Remove.
 
 import type { PluginCatalog, PluginFacts, PluginInfo, PluginPart, PluginPartKind, PluginReview } from '../../shared/plugins';
-import { h } from '../dom.js';
+import { dirname, h } from '../dom.js';
 import { tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
@@ -456,6 +456,12 @@ export function pluginsSection(ctx: Ctx): Section {
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
       ...(p.local && !p.unused ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.instead ?? []).map((i) => {
+        const whose = i.whose === 'user' ? 'yours' : 'project';
+        const mine = i.whose === 'user' ? `Your ${i.kind}` : `The project's ${i.kind}`;
+        const says = i.behind ? `Its ${i.kind} ${i.name} goes before ${i.whose === 'user' ? 'yours' : "the project's"}, as your organisation requires it. The other one is ${whose}:${i.name}.` : `${mine} ${i.name} is used instead of its own${i.kind === 'case' ? '' : `, which is ${p.name}:${i.name}`}.`;
+        return h('div', { class: 'sp-plug-kept' }, h('span', {}, says), revealButton(dirname(i.file).replace(/\/$/, ''), `Reveal ${i.whose === 'user' ? 'your' : "the project's"} ${i.kind} ${i.name}`));
+      }),
       ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files of yours an update replaced: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
       ...sets,
@@ -508,6 +514,11 @@ export function pluginsSection(ctx: Ctx): Section {
     // (there may be plugins, only which ones cannot be told)
     page.list.hidden = !!text && !plugins.length;
   }
+  // (a file of yours with the name of something in one)
+  page.follow(async () => {
+    const list = await ctx.call('plugins.list');
+    if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+  });
   onPush('plugins:changed', (list) => {
     if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
     void sayRecord();

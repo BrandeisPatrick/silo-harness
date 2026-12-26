@@ -2,6 +2,7 @@
 // file, journal.ts keeps what happened in a run, runner.ts decides what comes next, unattended.ts runs one for a command,
 // record.ts is what is kept of one, and outcomes.ts what each step gave, for who holds it against what was expected.
 export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
+export { ownFlows } from './files';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
 export { commandRuns } from './kept';
 export { outcomesOf, type StepOutcome } from './outcomes';

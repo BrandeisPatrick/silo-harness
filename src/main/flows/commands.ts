@@ -4,7 +4,7 @@ import type { FlowAsk } from '../../shared/flows';
 import type { CommandResult } from '../../shared/types';
 import type { Command } from '../app';
 import { problemLines, runLine } from './describe';
-import { cameWith, type FlowFile } from './files';
+import { bareName, cameWith, type FlowFile } from './files';
 import { mayStart } from './parse';
 import type { Flows } from './service';
 
@@ -31,7 +31,7 @@ export function flowCommand(flows: Flows): Command {
     if (!all.length && !runs.length) return { notice: 'No flows here yet. A flow is a Markdown file in .silo-harness/flows/ of the project. Ask the agent to write one, or see docs/flows.md.' };
     const row = ({ info }: FlowFile): string => {
       const bad = info.problems.filter((p) => !p.warning);
-      return `- **${info.name}**: ${info.description || 'no description'}${info.asks.length ? ` Asks for: ${info.asks.map((a) => a.name).join(', ')}.` : ''}${info.source === 'project' ? '' : info.source === 'user' ? ' (yours)' : ' (from a plugin)'}${bad.length ? `\n  - Cannot start. ${problemLines({ ...info, problems: bad.slice(0, 3) }).join('\n  - ')}` : ''}`;
+      return `- **${info.name}**: ${info.description || 'no description'}${info.asks.length ? ` Asks for: ${info.asks.map((a) => a.name).join(', ')}.` : ''}${info.instead ? ` (${info.instead})` : info.source === 'project' ? '' : info.source === 'user' ? ' (yours)' : ` (from the plugin ${info.plugin})`}${bad.length ? `\n  - Cannot start. ${problemLines({ ...info, problems: bad.slice(0, 3) }).join('\n  - ')}` : ''}`;
     };
     return { card: [...(all.length ? ['**Flows**', '', ...all.map(row)] : []), ...(runs.length ? ['', '**Runs**', '', ...runs.map((r) => `- ${runLine(r)}`)] : []), '', '`/flow <name>` starts one, `/flow stop` ends a run.'].join('\n').trim() };
   };
@@ -49,7 +49,7 @@ export function flowCommand(flows: Flows): Command {
     if (rest && !one) return { error: `"${rest}" answers nothing here. ${f.info.asks.length ? `Write ${f.info.asks.map((a) => `${a.name}=…`).join(' ')}.` : `"${f.info.name}" asks for nothing.`}` };
     if (rest && one) answers[one.name] = rest;
     const r = await flows.start({ sessionId, cwd, name: f.info.name, answers, ...(agreed ? { agreed } : {}) });
-    if (r.ok) return { notice: `Started the flow "${f.info.name}". ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}It goes on by itself, and asks when it needs you.` };
+    if (r.ok) return { notice: `Started the flow "${f.info.name}"${f.info.instead ? ` (${f.info.instead})` : ''}. ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}It goes on by itself, and asks when it needs you.` };
     if (r.asks) return { notice: r.asks.map((a) => `${a.question}`).join('\n'), insert: `/flow ${f.info.name}${typed(answers)} ${r.asks[0].name}=` };
     if (!r.consent) return { error: r.error };
     // The user reads what it runs, and agrees by sending the line that is put into the composer
@@ -61,7 +61,7 @@ export function flowCommand(flows: Flows): Command {
 
   function stop(which: string): CommandResult {
     const going = flows.runs.list().filter((r) => r.state !== 'done' && r.state !== 'stopped');
-    const hits = which ? going.filter((r) => r.id === which || r.name.toLowerCase() === which.toLowerCase()) : going;
+    const hits = which ? going.filter((r) => r.id === which || [r.name, bareName(r.name)].some((n) => n.toLowerCase() === which.toLowerCase())) : going;
     if (!hits.length) return { notice: which ? `No run of "${which}" is going.` : 'No flow is running.' };
     if (hits.length > 1) return { card: ['Which one?', '', ...hits.map((r) => `- ${runLine(r)}`), '', `\`/flow stop ${hits[0].id}\` stops the first.`].join('\n') };
     const r = flows.runs.stop(hits[0].id);

@@ -76,6 +76,7 @@
 
 ### Improved
 
+- **Whose flow runs.** A flow, agent or skill of yours with the name of a plugin's is named on the plugin's row, in `silo plugin list` and in the first line of a run; `claims-kit:claim` starts the plugin's own ([details](docs/flows.md#where-the-files-are)).
 - **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
 - **New flow** opens the flow it made and says where the file is.
 - **Settings for a project.** Customize → This project has a form for its model, tools, rules, limits and look, written to the project's `settings.json` ([details](docs/customize.md#this-project)).
@@ -177,6 +178,7 @@
 - **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too, and so are git's own settings and hooks and files it was told not to look at: what matters most first, a build's output as a number, and all of it by name with Show all. What cannot be looked at is named beside the signature, and a log that a program keeps writing can be left out by its name ([details](docs/flows.md#signatures)).
 - **A person signs.** `silo run --approve` and `--send-back` refuse in a command an agent runs; every such command can tell by `SILO_AGENT_SESSION` ([details](docs/flows.md#signatures)).
 - **One customer's files from another's space.** A command that gets there by a variable, by taking a folder above whole or through `silo` itself now asks as one that names the folder does ([details](docs/spaces.md#what-is-apart)).
+- **A flow beside a signed one.** Where your organisation requires a plugin as it was signed, its flows run by their names, with their own agents: a file of the same name no longer takes the signature out of `silo run --flow` ([details](docs/enterprise.md#plugins-we-signed)).
 - **One customer's project from another's space.** A folder a space has worked in is that customer's: in another space, and outside all of them, reading, searching or writing there asks first, and `silo run` refuses it ([details](docs/spaces.md#what-is-apart)).
 - **More ways into another space ask.** `env -C <folder>`, a character class in a name (`[[:alpha:]]paces`) and git told to work there got past the card in Auto and Plan mode, and to files with keys as well. So did what a program is given to read: `xargs cat <<< <path>`, `bash <<< "…"`, `echo "…" | sh` ([details](docs/spaces.md#what-is-apart)).
 - **A customer's key stays in its space.** A key in the `env` block of one space's settings no longer goes along when `silo` is started from there for another space ([details](docs/spaces.md#what-is-apart)).

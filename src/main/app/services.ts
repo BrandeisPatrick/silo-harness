@@ -86,6 +86,8 @@ export interface SubagentsService {
 export interface FlowsService {
   /** The flows of a folder, those with mistakes included */
   list(cwd: string): FlowInfo[];
+  /** The one of this name, or of this plugin ("claims-kit:claim") */
+  named(cwd: string, name: string): FlowInfo | undefined;
   /**
    * Starts one and returns as soon as it runs; onRest says how it went. Nobody is asked here: a flow of the project
    * the user has not agreed to yet is refused (it is started by hand once), as is one with an open question.

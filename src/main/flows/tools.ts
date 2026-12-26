@@ -49,8 +49,9 @@ export function flowTools(app: App, flows: Flows): Tool[] {
         return says(`Not written: ${why(err)}`);
       }
       const { file, old } = place;
-      const takesPlace = old && old.info.source !== 'project' ? `\nIn this project it takes the place of ${old.info.source === 'user' ? 'your own flow' : "a plugin's flow"} of that name.` : '';
-      const changes = old?.info.source === 'project' || fs.existsSync(file);
+      const first = old?.info.source === 'plugin' && old.of?.first;
+      const takesPlace = first ? `\nThe plugin ${old.info.plugin}, which your organisation requires, has a flow of that name, and that one goes first: this one is started as project:${info.name}.` : old && old.info.source !== 'project' ? `\nIn this project it takes the place of ${old.info.source === 'user' ? 'your own flow' : `the flow of the plugin ${old.info.plugin}`} of that name.` : '';
+      const changes = fs.existsSync(file);
       const card = `${changes ? 'Change' : 'Write'} the flow "${info.name}": ${info.description || 'no description'}${takesPlace}\n\n${flows.runsOf(cwd, info).join('\n')}\n\nThe file: ${path.relative(cwd, file)}. This does not start it.`;
       const ok = await ctx.approve('flow_write', card, undefined, { custom: true });
       if (!ok.ok) return says(`Not written: ${ok.message}`);
@@ -62,11 +63,11 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       } catch (err) {
         return says(`Error: ${file} could not be written: ${why(err)}`);
       }
-      const now = flows.find(cwd, info.name);
+      const now = flows.files(cwd).find((f) => f.info.file === file);
       // They have just read what it runs. (In Bypass there was no card: then it is shown before the first start.)
       if (now && now.raw === text && ctx.mode !== 'bypass') agree(app, cwd, now);
       const notes = problemLines(info);
-      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${info.name} or in the Flows panel, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
+      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${now?.info.name ?? info.name} or in the Flows panel, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
     },
   };
 

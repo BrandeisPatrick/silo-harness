@@ -61,7 +61,7 @@ export interface SiloRunOptions {
 
 /** `session`: the id of the sub-session it is about, which a `session` event has named; left out for the run's own */
 export type SiloRunEvent =
-  | { type: 'start'; run: string; folder: string; provider: string; model: string; mode: PermissionMode; agent?: string }
+  | { type: 'start'; run: string; folder: string; provider: string; model: string; mode: PermissionMode; agent?: string; /** Whose the agent is, where a plugin has one of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** One whole message of the agent's: `last` for the answer. What a sub-session writes is not told: its report goes to the agent */
   | { type: 'text'; text: string; last: boolean }
   /** A sub-session begins or ends a turn; `reason`: why it ended */
@@ -125,7 +125,7 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
 }
 
 export type SiloFlowEvent =
-  | { type: 'start'; run: string; flow: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean }
+  | { type: 'start'; run: string; flow: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** A step began, ended, or goes round again */
   | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
@@ -146,6 +146,8 @@ export interface SiloFlowResult {
   /** For --resume */
   run: string;
   flow: string;
+  /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */
+  instead?: string;
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
   waits?: { step: string; person: string; text: string; uncovered?: string; all?: string } & FlowFiles;

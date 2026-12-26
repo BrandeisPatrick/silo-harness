@@ -21,7 +21,7 @@ const WATCH_MS = 2000;
 const RETRY_MS = 5 * 60_000;
 
 export function setupPlugins(app: AppHost): Plugins {
-  const svc = new Plugins({ trash: trashItem, keychain: () => app.config().keychain !== false });
+  const svc = new Plugins({ trash: trashItem, keychain: () => app.config().keychain !== false, cwd: () => app.config().workingDirectory });
   svc.close(); // sweeps what a crash left
   primeKeychain(Object.values(readRecords(svc.dir)).flatMap((r) => Object.values(r.options ?? {})));
   void svc.seed().catch((err: unknown) => console.warn('[plugins] what is installed could not be kept as it was installed:', err));

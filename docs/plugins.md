@@ -96,6 +96,7 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 ## Updating, turning off, removing
 
 - **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **A file of yours with the name of a part of it,** such as a copy of its flow you made to change it, is used instead, and stays as it is when the plugin moves on. Its row names each one, `silo plugin list` too, and a run says it first. The plugin's own is there as `plugin:name`: `/flow claims-kit:claim`, `silo run --flow claims-kit:claim`, `agent: claims-kit:reader`.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.

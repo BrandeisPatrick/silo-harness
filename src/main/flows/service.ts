@@ -6,7 +6,7 @@ import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { isSkillOff } from '../workspace';
 import { whatItRuns } from './describe';
-import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
+import { agree, agreed, bareName, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
@@ -51,8 +51,10 @@ export class Flows implements FlowsService {
     return this.all(cwd).filter((f) => !this.off(cwd, f.info.name));
   }
 
+  /** (one that is off is off whosever it is: "claim" is claims-kit:claim too) */
   off(cwd: string, name: string): boolean {
-    return isSkillOff(name, this.app.configIn(cwd).flowsOff);
+    const { flowsOff } = this.app.configIn(cwd);
+    return isSkillOff(name, flowsOff) || isSkillOff(bareName(name), flowsOff);
   }
 
   list(cwd: string): FlowInfo[] {
@@ -61,6 +63,10 @@ export class Flows implements FlowsService {
 
   find(cwd: string, name: string): FlowFile | undefined {
     return findFlow(this.files(cwd), name);
+  }
+
+  named(cwd: string, name: string): FlowInfo | undefined {
+    return this.find(cwd, name)?.info;
   }
 
   unknown(cwd: string, name: string): string {

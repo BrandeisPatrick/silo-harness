@@ -41,8 +41,8 @@ export function caseFolders(cwd: string): { dir: string; source: CaseInfo['sourc
   return [...project.filter((d) => d !== user).map((dir) => ({ dir, source: 'project' as const })), { dir: user, source: 'user' as const }];
 }
 
-function filesOf(cwd: string): { file: string; source: CaseInfo['source'] }[] {
-  const own = caseFolders(cwd).flatMap(({ dir, source }) => {
+const ownFiles = (cwd: string): { file: string; source: CaseInfo['source'] }[] =>
+  caseFolders(cwd).flatMap(({ dir, source }) => {
     let names: string[] = [];
     try {
       names = fs.readdirSync(dir).filter((n) => /\.md$/i.test(n) && !n.startsWith('.') && !/^readme\.md$/i.test(n)).sort();
@@ -51,7 +51,14 @@ function filesOf(cwd: string): { file: string; source: CaseInfo['source'] }[] {
     }
     return names.map((n) => ({ file: path.join(dir, n), source }));
   });
-  return [...own, ...byNeeds(pluginsOn()).reverse().flatMap((p) => p.pkg.cases.map(({ file }) => ({ file, source: 'plugin' as const })))];
+
+const nameOf = (file: string): string => path.basename(file).replace(/\.md$/i, '');
+
+/** The project's and the user's own, by name */
+export const ownCases = (cwd: string): { name: string; file: string; source: CaseInfo['source'] }[] => ownFiles(cwd).map((c) => ({ ...c, name: nameOf(c.file) }));
+
+function filesOf(cwd: string): { file: string; source: CaseInfo['source'] }[] {
+  return [...ownFiles(cwd), ...byNeeds(pluginsOn()).reverse().flatMap((p) => p.pkg.cases.map(({ file }) => ({ file, source: 'plugin' as const })))];
 }
 
 /** What a file or a folder is, in one value; it need not be read whole */
@@ -88,7 +95,7 @@ export function readCase(file: string, source: CaseInfo['source'], cwd: string):
 export function loadCases(cwd: string): CaseFile[] {
   const byName = new Map<string, CaseFile>();
   for (const { file, source } of filesOf(cwd)) {
-    const key = path.basename(file).replace(/\.md$/i, '').toLowerCase();
+    const key = nameOf(file).toLowerCase();
     const c = byName.has(key) ? null : readCase(file, source, cwd);
     if (c) byName.set(key, c);
   }

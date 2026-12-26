@@ -2,7 +2,7 @@
 // one, files.ts finds them and what the user agreed to, here.ts holds one against the project, runner.ts gives each try a
 // copy and a process of its own (../case-try.ts), where nothing acts outside (outside.ts) and grade.ts says whether it
 // passed. results.ts keeps what came of it; terminal.ts and report.ts show it.
-export { agreed, type CaseFile, loadCases, readCase, withAgreed } from './files';
+export { agreed, type CaseFile, loadCases, ownCases, readCase, withAgreed } from './files';
 export { duration, grade, type MadeCall } from './grade';
 export { OUTCOME, type TryJob, type TryOptions, USUAL_SECONDS } from './job';
 export { nothingOutside, type Outside } from './outside';

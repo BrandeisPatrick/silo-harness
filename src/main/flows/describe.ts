@@ -3,6 +3,7 @@
 import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { modeWords } from '../permissions';
+import { whoseText } from './files';
 import { limitsText } from './limits';
 import { clip } from './material';
 import { allSteps } from './parse';
@@ -44,6 +45,7 @@ export function whatItRuns(flow: FlowInfo, limits: FlowLimits, mode?: Permission
   const commands = steps.some((s) => s.may !== 'look');
   const models = [...new Set(steps.flatMap((s) => (s.kind === 'agent' && (s.model ?? flow.model) ? [s.model ?? flow.model!] : [])))];
   return [
+    ...(whoseText(flow) ? [whoseText(flow)] : []),
     ...stepLines(flow),
     `Stops and asks at: ${limitsText(limits)}`,
     flow.copy ? 'Works in a copy of the project (a git worktree)' : 'Works in this folder',

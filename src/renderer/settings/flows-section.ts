@@ -48,10 +48,10 @@ export function flowsSection(ctx: Ctx): Section {
 
   function flowPart(f: FlowInfo): Part {
     const r = row({ id: `flow-${f.source}-${f.name.replace(/[^\p{L}\p{N}-]+/gu, '_')}`, title: f.name, keywords: `flow ${f.description} ${f.steps.map((s) => s.name).join(' ')}` });
-    listDesc(r, f.description);
+    listDesc(r, [f.instead && `${f.instead[0].toUpperCase()}${f.instead.slice(1)}.`, f.description].filter(Boolean).join(' '));
     r.el.querySelector<HTMLElement>('.sp-row-name')!.title = f.file;
     if (f.problems.length) r.problem(mistakes(f));
-    off.add(f.name, r);
+    off.add(f.name, r, f.name.split(':').pop());
     return { key: f.name, whose: f.source, row: r, opener: opener(r, () => text.toggle({ name: f.name, file: f.file, whose: f.source })) };
   }
 

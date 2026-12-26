@@ -19,7 +19,7 @@ import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, s
 import { agentSession, hideKnown, scrub, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
-import { type AgentFile, agentsOn, findAgent, loadAgents, withFolder } from './workspace';
+import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, withFolder } from './workspace';
 import { callSource, errorLine, errorMessage, inTerminal, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
@@ -437,7 +437,8 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     const notes = file && o.agent !== undefined ? await asAgent(file) : [];
     const at = resolveProvider(app.configFor(id));
     info = { ...info, provider: at.label, model: at.model, ...(session.agent ? { agent: session.agent.name } : {}) };
-    onEvent({ type: 'start', ...info });
+    const instead = file && insteadOf(loadAgents(cwd), file);
+    onEvent({ type: 'start', ...info, ...(instead ? { instead } : {}) });
     for (const text of notes) onEvent({ type: 'notice', text });
     if (o.mcp !== false) {
       await Promise.race([app.mcp?.reload().catch((err: unknown) => onEvent({ type: 'notice', text: `MCP servers: ${errorMessage(err)}` })), halt]);
@@ -643,10 +644,10 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     host?.begin(app);
     const provider = resolveProvider(cfg);
     const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
-    const name = start?.file.info.name ?? flows.runs.nameOf(run);
+    const { name, instead } = start?.file.info ?? { name: flows.runs.nameOf(run) };
     const dropped = was && policy.dropped(was, 'run');
     const begun = () => {
-      onEvent({ type: 'start', flow: name, ...about, resumed: !start });
+      onEvent({ type: 'start', flow: name, ...about, resumed: !start, ...(instead ? { instead } : {}) });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
     const came = await drive({
@@ -683,6 +684,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(cut ? { reason: ended } : {}),
       run,
       flow: now.flow.name,
+      ...(now.flow.instead ? { instead: now.flow.instead } : {}),
       folder: cwd,
       ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),

@@ -68,7 +68,7 @@ export interface TextParts {
 /** The text with another name in its header */
 const renamed = (raw: string, name: string): string => (/^name:.*$/m.test(raw) ? raw.replace(/^name:.*$/m, `name: ${name}`) : raw);
 /** One of the app keeps its name, since yours goes before it; a plugin's loses the plugin's; another gets a new one */
-const copyName = (p: TextPart): string => (p.whose === 'builtin' ? p.name : p.whose === 'plugin' ? p.name.split(':').pop()! : `${p.name}-copy`);
+const copyName = (p: TextPart): string => (p.whose === 'builtin' ? p.name : p.whose === 'plugin' ? p.name.split(':').pop()! : `${p.name.split(':').pop()}-copy`);
 const listed = (files: string[]): string => (files.length > 6 ? `${files.slice(0, 5).join(', ')} and ${files.length - 5} more` : files.join(', '));
 
 export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextParts {

@@ -124,7 +124,7 @@ export function readyCase(app: App, cwd: string, file: CaseFile, cfg: AppConfig)
   if (c.flow) {
     const flows = app.service<FlowsService>('flows');
     const list = flows?.list(cwd) ?? [];
-    const flow = list.find((f) => sameName(f.name, c.flow!));
+    const flow = flows?.named(cwd, c.flow) ?? list.find((f) => sameName(f.name, c.flow!));
     if (!flow) bad(`There is no flow "${c.flow}" here.${didYouMean(c.flow, list.map((f) => f.name)) || (list.length ? ` There are: ${listed(list.map((f) => f.name))}.` : '')}`, 'flow');
     else {
       const given = flowAnswers(flow, c);

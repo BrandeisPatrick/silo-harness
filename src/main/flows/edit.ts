@@ -7,7 +7,7 @@ import type { PartTarget } from '../../shared/part-files';
 import type { App } from '../app';
 import { configDir, onMachine, parseFrontmatter } from '../platform';
 import { saveOwn } from '../workspace';
-import { type FlowFile, findFlow, placeFor, projectFlows, readFlow } from './files';
+import { bareName, type FlowFile, findFlow, placeFor, projectFlows, readFlow } from './files';
 import type { Flows } from './service';
 import { elsewhere } from './tools';
 
@@ -33,13 +33,14 @@ export async function saveFlow(app: App, flows: Flows, cwd: string, raw: string,
   const bad = info.problems.find((p) => !p.warning && /^name:/.test(p.text));
   if (bad) throw new Error(bad.text);
   const all = flows.all(cwd);
-  const other = findFlow(all, info.name);
-  if (other && other.info.file !== old?.info.file) {
-    if (other.info.source === scope) throw new Error(`There is a flow named ${other.info.name} already.`);
-    if (other.info.source === 'project') throw new Error(`This project has a flow named ${other.info.name}, which goes before yours. Choose another name.`);
+  // (one that keeps its name may stand behind another of that name, as it did)
+  if (!old || bareName(old.info.name) !== info.name) {
+    const others = all.filter((f) => bareName(f.info.name).toLowerCase() === info.name.toLowerCase() && f.info.file !== old?.info.file).map((f) => f.info.source);
+    if (others.includes(scope)) throw new Error(`There is a flow named ${info.name} already.`);
+    if (others.includes('project')) throw new Error(`This project has a flow named ${info.name}, which goes before yours. Choose another name.`);
   }
   const file = old ? old.info.file : scope === 'project' ? placeFor(cwd, info.name, all).file : path.join(configDir(), 'flows', `${info.name.toLowerCase()}.md`);
   if (!old && fs.existsSync(file)) throw new Error(`There is a file ${path.basename(file)} already. Choose another name.`);
   await saveOwn(file, text, old ? (to as { was: string }).was : null, scope === 'project' ? path.resolve(file, '../../..') : undefined);
-  return info.name;
+  return flows.all(cwd).find((f) => f.info.file === file)?.info.name ?? info.name;
 }

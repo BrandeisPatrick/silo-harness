@@ -124,18 +124,20 @@ export function aside(r: Row, text: string, title = ''): HTMLElement {
   return el;
 }
 
-/** The switches of a list of names that are off ("skillsOff"): each adds its name to it or takes it out */
-export function offList(ctx: Ctx, field: 'skillsOff' | 'agentsOff' | 'flowsOff', top: Row): { clear(): void; add(name: string, r: Row): void; sync(): void } {
+/** The switches of a list of names that are off ("skillsOff"): each adds its name to it or takes it out. `under`: a name that turns this one off too, whoever's it is */
+export function offList(ctx: Ctx, field: 'skillsOff' | 'agentsOff' | 'flowsOff', top: Row): { clear(): void; add(name: string, r: Row, under?: string): void; sync(): void } {
   const names = (): string[] => ctx.config()[field] ?? [];
-  let all: { name: string; row: Row; input: HTMLInputElement }[] = [];
+  let all: { name: string; under?: string; row: Row; input: HTMLInputElement }[] = [];
   /** They follow the config; one a settings file sets is locked */
   function sync(): void {
     const owner = ctx.ownerOf(field);
     for (const s of all) {
-      s.input.checked = !names().some((n) => same(n, s.name));
+      const by = s.under !== undefined && s.under !== s.name && names().some((n) => same(n, s.under!));
+      s.input.checked = !by && !names().some((n) => same(n, s.name));
       // (one an organisation turned off stays off, whoever's list the others are in)
-      const held = (ctx.managed()?.lists?.[field] ?? []).some((n) => same(n, s.name));
-      s.input.disabled = owner !== null || held;
+      const held = (ctx.managed()?.lists?.[field] ?? []).some((n) => same(n, s.name) || (by && same(n, s.under!)));
+      s.input.disabled = owner !== null || held || by;
+      s.input.title = by && !held ? `Off with ${s.under}` : '';
       s.row.el.classList.toggle('sp-off', !s.input.checked);
       s.row.control.querySelector(':scope > .sp-lock')?.remove();
       if (owner || held) s.input.before(ctx.lock(held ? 'managed' : owner!));
@@ -145,14 +147,14 @@ export function offList(ctx: Ctx, field: 'skillsOff' | 'agentsOff' | 'flowsOff',
   }
   return {
     clear: () => (all = []),
-    add(name, r) {
+    add(name, r, under) {
       const input = switchControl(true, (on) => {
         const rest = names().filter((n) => !same(n, name));
         void ctx.save(r, field, on ? rest : [...rest, name]).then(sync);
       });
       r.control.append(input);
       labelControls(input, r.titleId, r.descEl.id);
-      all.push({ name, row: r, input });
+      all.push({ name, under, row: r, input });
     },
     sync,
   };
