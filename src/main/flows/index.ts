@@ -4,9 +4,11 @@
 export { beganAt } from './about';
 export { signedText, stateLine } from './describe';
 export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
+export { decidesIn } from './change';
 export { ownFlows } from './files';
+export { pluginOf } from './release';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
-export { commandRuns } from './kept';
+export { commandRuns, removePast } from './kept';
 export { limitsText } from './limits';
 export { countRuns, type FlowRunsKept, type RecordsWritten, runsIn, writeRecords } from './listed';
 export { outcomesOf, type StepOutcome, waitsAt } from './outcomes';

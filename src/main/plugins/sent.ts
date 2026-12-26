@@ -6,8 +6,7 @@ import fs from 'node:fs';
 import { isIPv6 } from 'node:net';
 import path from 'node:path';
 import type { PluginPart, PluginSet } from '../../shared/plugins';
-import { optionVar } from '../platform';
-import { plain } from './plain';
+import { optionVar, plain } from '../platform';
 import { type Read, runsOf } from './runs';
 
 const ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s"'`@/]*@)?([^\s"'`/?#<>|;&()]+)/gi;

@@ -4,7 +4,7 @@
 // default) each run of calls is one line with the expected words and the failed and denied counts, an edit or a write
 // stands on its own with its lines, and the turn ends with the card of its files (more in turn-done.js); a line opens and closes with the mouse and the keyboard; while the turn runs the line reads like the call in flight;
 // a waiting approval card stays in the open under the run (never hidden by the turn's fold) and goes once decided,
-// its answer kept in the call's row; a single call is one line too ("Read a file"), which opens straight to its row's
+// its answer kept in the call's row; a single call is one line too, with its name ("Read src/cart.js"), which opens straight to its row's
 // details. Settings → General → Tool activity → Every call shows the rows as they always were (only the three reads
 // fold, as before), and Summary folds them again. Opening the session again folds it the same way, also after a
 // rewind and after /compact. Screenshots: folded (light and dark), one group open, the live line, a waiting card,
@@ -27,7 +27,7 @@ const FILES = {
 
 /** The folded lines on screen: words, the right-hand counts, and how many rows each holds */
 const GROUPS = `[...document.querySelectorAll('#messages > .tool-group')].map((g) => ({
-  words: g.querySelector(':scope > summary > .group-verb').textContent,
+  words: ['.group-verb', '.group-arg'].map((q) => g.querySelector(':scope > summary > ' + q).textContent.trim()).filter(Boolean).join(' '),
   meta: g.querySelector(':scope > summary > .group-meta').textContent.replace(/\\s+/g, ' ').trim(),
   rows: g.querySelectorAll(':scope > .group-body > .tool').length,
   decided: g.querySelectorAll(':scope > .group-body > .tool .tool-decision').length,
@@ -170,7 +170,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     g = await groups();
     const last = g[g.length - 1];
     check('turn 2: the read, the created file, the command', g.length === 5 && (await shape()) === 'ugttgagafugtgaf', { g, shape: await shape() });
-    check('…the denied command says so', last.words === 'Denied a command' && last.rows === 1, last);
+    check('…the denied command says so', /^git commit -am /.test(last.words) && last.meta === 'denied' && last.rows === 1, last);
     check('…and both answers are in the rows, with no line of their own', last.decided === 1 && (await app.count('#messages .tool .tool-decision')) === 2 && !(await app.exists('.approval')), last);
     const head = await app.evaluate(`[...document.querySelectorAll('#messages > .turn-head .turn-head-words')].pop().textContent`);
     check('…and its header names the file, then the denial', head === 'Created CHANGELOG.md +3, 1 command denied, read a file', head);
@@ -184,7 +184,7 @@ const SHAPE = `[...document.querySelectorAll('#messages > *')].filter((e) => e.i
     await app.unfold();
     check('a single call folds to one line', (await shape()) === 'ugttgagafugtgafuga', await shape());
     g = await groups();
-    check('…that says what it did', g[g.length - 1].words === 'Read a file' && g[g.length - 1].rows === 1 && g[g.length - 1].meta === '', g[g.length - 1]);
+    check('…that says what it did', g[g.length - 1].words === 'Read src/cart.js' && g[g.length - 1].rows === 1 && g[g.length - 1].meta === '', g[g.length - 1]);
     // Unfolded, the turn's only group shows its call as the card's row (turn-fold.ts): a click opens it
     await app.evaluate(`[...document.querySelectorAll('#messages > .tool-group')].pop().querySelector(':scope > .group-body > .tool > summary').click()`);
     await sleep(200);

@@ -30,6 +30,8 @@ export interface PartFilesRpc {
   'flows.all': (sessionId: string) => FlowInfo[];
   'flows.text': (name: string, folder?: string) => string;
   'flows.save': (raw: string, to: PartTarget, folder?: string) => string;
+  /** What decides and is different between two texts of a flow, a line each: signatures, what a step may do, commands, limits. None: only words are */
+  'flows.difference': (was: string, now: string) => string[];
   'flows.import': () => Brought | null;
   'agents.import': () => AgentOpened | null;
 }

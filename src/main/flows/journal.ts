@@ -9,9 +9,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowBatch, FlowInfo, FlowLimits, FlowOthers, FlowSigned } from '../../shared/flows';
+import type { FlowBatch, FlowInfo, FlowLimits, FlowMaySign, FlowOthers, FlowRelease, FlowSigned } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
+import type { FileRead } from '../tools';
 import type { Base, Shown } from './signature';
 
 /** What a step handed over */
@@ -47,11 +48,13 @@ export interface KeptUnit {
   with?: DoneBy;
   began: number;
   at: number;
+  /** What it read there, so that the record of this run has it when that one is gone; none: nobody wrote it down */
+  read?: FileRead[];
 }
 
 export type Fact =
-  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `batch`: others were started with it. `after`: it goes on from another run, after its flow was changed, and so many `kept` lines (`parts`) belong to how it began; `baseAt`: when `base`, which is that run's then, had been looked at */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; batch?: FlowBatch; after?: { run: string; startedAt: number; signed: FlowSigned[]; parts: number }; baseAt?: number }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `reads`: the files its steps read are written down (none in a run without it says nothing). `batch`: others were started with it. `after`: it goes on from another run, after its flow was changed, and so many `kept` lines (`parts`) belong to how it began (`plugin`: what that one went by, where this one does not); `baseAt`: when `base`, which is that run's then, had been looked at */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; reads?: true; batch?: FlowBatch; after?: { run: string; startedAt: number; signed: FlowSigned[]; parts: number; plugin?: { name: string } & Partial<FlowRelease> }; baseAt?: number }
   /** Of the run before, right after the start: what this step has of it already. `of`: how many parts it had there */
   | { t: 'kept'; step: string; of: number; units: KeptUnit[] }
   /** copy: the worktree the run works in */
@@ -79,11 +82,13 @@ export type Fact =
   | { t: 'go'; from: string; back?: GoBack }
   /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck. `since`: what changed after they were shown it before */
   | ({ t: 'ask'; step: string; why: AskWhy; since?: string } & Shown)
-  /** `others`: the files that were others' by then, when they are not those that were shown */
-  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone'; others?: FlowOthers[] }
+  /** `others`: the files that were others' by then, when they are not those that were shown. `may`: who might have signed it; 'any': nobody had said (none in a journal from before that was written down) */
+  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' | 'case'; others?: FlowOthers[]; may?: FlowMaySign | 'any' }
   /** Something a step was not allowed to do, and something it did outside this computer or may have (every `run:` command): for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
   | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)
+  /** A file its agent opened, or was given, with what it held at that moment (tools/reads.ts): for the record */
+  | ({ t: 'read'; session: string } & FileRead & UnitId)
   /** A hook of the user's did not let a result pass, and its step had to put that right first */
   | ({ t: 'held'; session: string; why: string } & UnitId)
   /** Nothing runs any more until the user says so. `hand`: it was they who paused it */
@@ -106,6 +111,8 @@ export interface DoneBy {
   model?: string;
   provider?: string;
   mode: PermissionMode;
+  /** The version of the run's plugin that was installed by then, where it is not the one the run goes by: its agents, skills and scripts are of this one */
+  installed?: string;
 }
 
 /** One call of a tool: a line for people, and what it was given (cut at some length) */
@@ -131,9 +138,9 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'kept', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'taken', 'told', 'stop', 'end', 'next'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'kept', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'read', 'held', 'pause', 'resume', 'mode', 'taken', 'told', 'stop', 'end', 'next'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk. (But the end of a wait does: a command that had its yes may have run) */
-const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
+const LIGHT = new Set<Fact['t']>(['spent', 'wait', 'read']);
 
 export const runsFolder = (userData: string): string => path.join(userData, 'flows');
 
@@ -149,6 +156,15 @@ export function runIds(root: string): string[] {
     return fs.readdirSync(root).filter((n) => RUN_ID.test(n)).sort().reverse();
   } catch {
     return [];
+  }
+}
+
+/** The flow's text, as it was when the run began ('' when it cannot be read) */
+export function flowText(dir: string): string {
+  try {
+    return fs.readFileSync(path.join(dir, 'flow.md'), 'utf8');
+  } catch {
+    return '';
   }
 }
 

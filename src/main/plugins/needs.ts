@@ -3,8 +3,8 @@
 
 import { satisfies, valid } from 'semver';
 import type { PluginNeed } from '../../shared/plugins';
+import { plain } from '../platform';
 import type { InstalledPlugin } from '../workspace';
-import { plain } from './plain';
 
 type There = Pick<InstalledPlugin, 'name' | 'record' | 'pkg' | 'refused'>;
 

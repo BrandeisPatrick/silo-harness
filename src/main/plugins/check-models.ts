@@ -5,10 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { listPriced, priced } from '../config';
 import { allSteps, didYouMean, parseFlow } from '../flows';
-import { isRecord, parseFrontmatter } from '../platform';
+import { isRecord, parseFrontmatter, plain } from '../platform';
 import { sameModel } from '../providers';
 import type { InstalledPlugin, PluginPackage } from '../workspace';
-import { plain } from './plain';
 
 export interface Models {
   dir: string;

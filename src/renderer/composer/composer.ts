@@ -58,7 +58,7 @@ export function createInstructionFiles(): InstructionFiles {
   };
 }
 
-// ---------- ⌘↑ / ⌘↓: the messages sent in this session ----------
+// ---------- ↑ and ⌘↑: the messages sent in this session ----------
 
 export interface ComposerHistoryOptions {
   /** #input */
@@ -70,7 +70,7 @@ export interface ComposerHistoryOptions {
 }
 
 export interface ComposerHistory {
-  /** ⌘↑ / ⌘↓ on the composer; true when the key was used (it then prevented the caret move) */
+  /** ↑ ↓ and ⌘↑ ⌘↓ on the composer; true when the key was used (it then prevented the caret move) */
   handleKey(e: KeyboardEvent): boolean;
   /** Forgets the walk (the session changed); the composer keeps whatever it shows */
   reset(): void;
@@ -80,9 +80,12 @@ export interface ComposerHistory {
  * ⌘↑ on the composer's first line (or in an empty composer) shows the previous message sent in the session, newest
  * first; ⌘↓ on the last line walks back towards the newest and then to the draft that was there before. Elsewhere
  * the keys keep moving the caret. Editing a recalled message ends the walk: the edited text is the new draft.
+ *
+ * ↑ alone does the same from an empty composer, and then ↑ and ↓ walk on for as long as the message stands there as it
+ * came, the caret at its end: once that moved, they are the caret's.
  */
 export function createComposerHistory(o: ComposerHistoryOptions): ComposerHistory {
-  let walk: { list: string[]; index: number; draft: string; shown: string } | null = null;
+  let walk: { list: string[]; index: number; draft: string; shown: string; plain: boolean } | null = null;
 
   /** Newest first, without empty messages and without a message repeated right after itself */
   const collect = (): string[] => {
@@ -107,15 +110,17 @@ export function createComposerHistory(o: ComposerHistoryOptions): ComposerHistor
   return {
     handleKey(e: KeyboardEvent): boolean {
       if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false;
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.isComposing) return false;
+      if (e.altKey || e.shiftKey || e.isComposing) return false;
+      const plain = !(e.metaKey || e.ctrlKey);
       const input = o.input;
       const value = input.value;
       // Typed into (or replaced) since it was recalled: not walking any more.
       if (walk && value !== walk.shown) walk = null;
       const start = input.selectionStart ?? 0;
       const end = input.selectionEnd ?? value.length;
+      if (plain && !(walk ? walk.plain && start === value.length : e.key === 'ArrowUp' && !value)) return false;
       if (e.key === 'ArrowUp') {
-        if (value.slice(0, start).includes('\n')) return false;
+        if (!plain && value.slice(0, start).includes('\n')) return false;
         const list = walk?.list ?? collect();
         const next = walk ? walk.index + 1 : 0;
         if (next >= list.length) {
@@ -125,7 +130,7 @@ export function createComposerHistory(o: ComposerHistoryOptions): ComposerHistor
           return true;
         }
         e.preventDefault();
-        walk = { list, index: next, draft: walk?.draft ?? value, shown: list[next] };
+        walk = { list, index: next, draft: walk?.draft ?? value, shown: list[next], plain: walk?.plain ?? plain };
         show(list[next]);
         return true;
       }

@@ -681,6 +681,17 @@
             }
           },
           "description": "Where a run of a flow stops and asks, for what its file leaves out: usd (default 5), minutes of work (default 60) and tokens (default none). Your own settings.json only."
+        },
+        "signers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[^\\s,()]+$"
+            }
+          },
+          "description": "Which accounts of this computer may sign as what in a flow: what its file says after \"person:\", and the names, e.g. { \"finance director\": [\"mriedel\"] }. \"*\" is for everything the list does not name. An organisation's list counts instead of yours. Your own settings.json only."
         }
       }
     },

@@ -8,12 +8,14 @@ import type { FlowBatch, FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { agentSession, shellWord, siloCommand } from '../platform';
+import { changeLines } from './change';
+import { agreed, cameWith, changedSince } from './consent';
 import { problemLines, standingText } from './describe';
-import { agreed, cameWith, type FlowFile, flowAt } from './files';
+import { type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { limitsTyped } from './limits';
 import { FlowError } from './lock';
-import { lastResult } from './material';
+import { clip, lastResult } from './material';
 import { heldLimits } from './models';
 import { startedBy } from './elsewhere';
 import { mayStart, readLimits } from './parse';
@@ -23,13 +25,11 @@ import { answersFor } from './runs';
 import { localUser } from './signature';
 import { replay, runOf } from './state';
 
-/** How many runs of flows are kept */
+/** How many runs of flows are kept, beside those that wait and those somebody signed (kept.ts) */
 export const KEEP_FLOW_RUNS = 50;
 
-/** A name for a new run, with its folder; the oldest that are over go, past `most`, but not `spare`: the new one goes on from that */
-export function newCommandRun(root: string, most = KEEP_FLOW_RUNS, spare?: string): string {
-  const old = runIds(root).slice(most - 1).filter((id) => id !== spare && ((s) => !s || s.over !== undefined)(replay(readJournal(path.join(root, id)))));
-  for (const id of old) fs.rmSync(path.join(root, id), { recursive: true, force: true });
+/** A name for a new run, with its folder */
+export function newCommandRun(root: string): string {
   const id = newRunId(Date.now());
   fs.mkdirSync(path.join(root, id), { recursive: true, mode: 0o700 });
   return id;
@@ -92,7 +92,9 @@ export function commandUser(): string {
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
 export async function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): Promise<string> {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${(await flows.runsOf(cwd, f.info, mode)).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  const { changed, unknown } = changedSince(app, cwd, f);
+  const since = changed ? `, and it changed since you agreed to it.\n${changeLines(changed).map((l) => (l ? `  ${l}` : '')).join('\n')}\n\n` : unknown ? '. It changed since you agreed to it, and what it was then is not there any more. ' : '. ';
+  return `"${f.info.name}" ${cameWith(f)}${since}This is what it runs${changed ? ' now' : ''}:\n${(await flows.runsOf(cwd, f.info, mode)).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {
@@ -159,7 +161,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       if (r.id !== id) return;
       const { state, signoff } = r.run();
       if (!signs || state !== 'waiting' || !signoff) return rest();
-      void runs.sign(id, { step: signoff.step, hash: signoff.hash, approve: true }).then((a) => {
+      void runs.sign(id, { step: signoff.step, hash: signoff.hash, approve: true, via: 'case' }).then((a) => {
         if (a.ok) return;
         // (something else writes into what is signed, and might for ever)
         signs = false;
@@ -231,7 +233,11 @@ async function goOn({ app, flows: { runs }, id, cwd, resume = {}, mode, notice, 
     if (!r.ok) notice(r.error ?? 'Look at it again.');
     return !r.ok;
   }
-  if (before.ask && !raise) return true;
+  if (before.ask && !raise) {
+    // (another version of its plugin may be installed than when it was asked)
+    await runs.look(id);
+    return true;
+  }
   const { state: standing, later } = runs.run(id)!;
   // What was cut off goes on by itself; what stood still before, or waits for its provider, goes on because the user says so
   if (raise || before.paused || later || standing === 'failed' || standing === 'stuck') check(runs.resume(id, raise));
@@ -249,11 +255,19 @@ const leaveOut = ({ signoff }: FlowRun, again: string): string => (signoff?.mayL
 /** What to do next, for a run that is not done */
 export function nextStep(run: FlowRun): string {
   const again = siloCommand(`run --resume ${run.id}`);
-  if (run.signoff?.why === 'stuck') {
-    const them = run.signoff.shows.length > 1;
-    return `${run.reason ?? run.signoff.text}\nTo try ${them ? 'these ' : ''}again: ${again} --again\n… with what ${them ? 'they need' : 'it needs'} to know: ${again} --send-back "…"\nTo go on without ${them ? 'them' : 'it'}: ${again} --approve${leaveOut(run, again)}\nTo end the run: ${again} --end`;
+  const { signoff } = run;
+  if (signoff) {
+    // (the reason a run is stuck is the question itself; what could not be done, and with which entry, is among what is shown)
+    const asks = run.state === 'waiting' ? `${standingText(run)} ${signoff.text}` : run.reason && run.reason !== signoff.text ? `${run.reason} ${signoff.text}` : signoff.text;
+    const why = signoff.why === 'stuck' ? signoff.shows.map((x) => `  ${x.title}: ${clip(x.markdown.replace(/\s+/g, ' ').trim(), 300)}`) : [];
+    const more = [signoff.flowNow, signoff.mayNot, signoff.twice].filter((x) => x !== undefined);
+    const them = signoff.shows.length > 1;
+    const answers =
+      signoff.why === 'stuck'
+        ? [`To try ${them ? 'these ' : ''}again: ${again} --again`, `… with what ${them ? 'they need' : 'it needs'} to know: ${again} --send-back "…"`, `To go on without ${them ? 'them' : 'it'}: ${again} --approve${leaveOut(run, again)}`, `To end the run: ${again} --end`]
+        : [...(signoff.mayNot ? [] : [`To go on: ${again} --approve${leaveOut(run, again)}`]), `To send it back: ${again} --send-back "what is wrong"`];
+    return [asks, ...why, ...more, ...answers].join('\n');
   }
-  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${leaveOut(run, again)}\nTo send it back: ${again} --send-back "what is wrong"`;
   if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.raise ? ` --limits ${shellWord(limitsTyped(run.raise))}` : ''}`;
   if (run.state === 'stopped') return standingText(run);
   return `${standingText(run)}\nTo try again: ${again}`;

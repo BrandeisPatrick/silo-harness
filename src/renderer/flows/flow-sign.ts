@@ -40,6 +40,8 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
   let run = '';
   let changedAt = 0;
   let busy = false;
+  /** Who may sign, as it is said now */
+  let whoKey = '';
   /** The state that was answered: until the run goes on, the form stays as it is, without its buttons' use */
   let answered = '';
 
@@ -127,7 +129,7 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
     // (what there is to sign now may be on the page already, or come in a moment)
     busy = false;
     sync();
-    if (el.contains(document.activeElement) || document.activeElement === document.body) (out.hidden ? approve : takeBack).focus();
+    if (el.contains(document.activeElement) || document.activeElement === document.body) (!out.hidden && !takeBack.hidden ? takeBack : approve.hidden ? back : approve).focus();
   }
   takeBack.onclick = () => void leave([]);
 
@@ -224,6 +226,20 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
     return h('section', { class: 'flow-files', 'aria-label': 'Changed files' }, h('h4', {}, `${number(total)} changed file${total === 1 ? '' : 's'}`), ul, all, h('div', { class: 'flow-files-more' }, whole, link));
   }
 
+  /** Two facts and who signs, a line each; without Approve for whoever may not */
+  function drawWho(s: FlowSignoff): void {
+    const lines = [s.flowNow, s.uncovered, s.twice, s.mayNot].filter((x): x is string => !!x);
+    const key = lines.join('\n');
+    if (key === whoKey) return;
+    whoKey = key;
+    uncovered.replaceChildren(...lines.map((x) => h('span', {}, x)));
+    uncovered.hidden = !lines.length;
+    approve.hidden = !!s.mayNot;
+    // (what is left out is for whoever signs to say)
+    may.hidden = !!s.mayNot || !s.mayLeave;
+    takeBack.hidden = !!s.mayNot;
+  }
+
   function drawOthers(all: FlowSignoff['others'] = []): void {
     const key = JSON.stringify(all);
     if (key === othersKey) return;
@@ -253,6 +269,7 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
     /** The state to sign of the run `of`; the same one again changes nothing (false) */
     show(next: FlowSignoff, of: string): boolean {
       drawOthers(next.others);
+      drawWho(next);
       const other = run !== of;
       if (!other && shown?.hash === next.hash && shown.step === next.step) return false;
       // A new state of what is being read; not one that comes after an answer
@@ -268,7 +285,7 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
       const mayLeave = next.mayLeave ?? [];
       changed.hidden = (!again || own) && !mayLeave.length;
       changed.textContent = changed.hidden ? '' : `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.`;
-      may.hidden = !mayLeave.length;
+      may.hidden = !mayLeave.length || !!next.mayNot;
       may.replaceChildren(
         h('span', {}, `Git ignores ${mayLeave.length === 1 ? 'this file' : 'these files'}. If a program keeps writing there, sign without it:`),
         ...mayLeave.map((f) => {
@@ -291,14 +308,12 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
       through.hidden = !next.through;
       before.textContent = next.before ? beforeText(next.before, Date.now()) : '';
       before.hidden = !next.before;
-      uncovered.textContent = next.uncovered ?? '';
-      uncovered.hidden = !next.uncovered;
       name();
       if (!again) sendingBack(false, true);
       sync();
       return true;
     },
-    focus: () => (form.hidden ? (undone() ? back : approve) : note).focus(),
+    focus: () => (!form.hidden ? note : undone() || approve.hidden ? back : approve).focus(),
     /** Once it is on screen: what is long is folded */
     fold,
     fail(message: string): void {

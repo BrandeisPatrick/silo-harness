@@ -1,5 +1,5 @@
-import { findSkill, folderLines, isSkillOff, rescanSkill, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
-import type { Tool } from '../tools';
+import { folderLines, isSkillOff, rescanSkill, skillFor, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
+import { skillRead, type Tool } from '../tools';
 
 /** A skill's body (with `args` in its placeholders), and where its files are */
 export function skillText(skill: Skill, args = ''): string {
@@ -30,7 +30,7 @@ export const skillTool: Tool = {
   },
   async run(args, ctx) {
     const name = String(args.name ?? '').trim().replace(/^\//, '');
-    let skill = findSkill(ctx.skills, name);
+    let skill = skillFor(ctx.skills, name, ctx.app?.store.get(ctx.sessionId)?.agent?.name);
     // A skill written since the list was read: look again. The run's own list stays as it is, so the system prompt
     // (and the provider's cache of it) does not change until the next message.
     skill ??= rescanSkill(ctx.cwd, name);
@@ -45,6 +45,7 @@ export const skillTool: Tool = {
     }
     if (!skill.body) throw new Error(`Skill "${skill.name}" has no instructions. Problems: ${skill.problems.join('; ')}`);
     ctx.skillLoaded?.(skill);
+    skillRead(ctx.sessionId, skill.path);
     return { content: skillToolResult(skill, String(args.arguments ?? '').trim()) };
   },
 };

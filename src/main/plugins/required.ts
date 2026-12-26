@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { PluginAnswers, PluginFetched, PluginInfo, PluginNeed, PluginReview } from '../../shared/plugins';
 import { gateRequired, policy, type RequiredPlugin } from '../config';
 import { isOffline, offlineWhy, siloCommand, tilde } from '../platform';
-import { gateFirst, installedPlugins, PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
+import { installedPlugins, PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
 import { below, fits, type Missing, needText } from './needs';
 import { NameTaken, Plugins as AnyPlugins, type PluginsOptions } from './service';
 import { parseSource, type PluginSource, showSource } from './source';
@@ -56,7 +56,6 @@ function lacks(r: RequiredPlugin, dir = pluginsDir()): string | null {
 /** Why the organisation's list keeps out what a plugin of a marketplace needs from there, or null */
 const barred = ({ need, gone }: Missing, { source, ref, path: at, pick }: PluginRecord): string | null => (gone && pick ? pluginRefused({ source, ref, path: at, pick: need.name }) : null);
 gateRequired((r) => lacks(r));
-gateFirst((name, record) => required().some((r) => isIt(r, name, record)));
 
 /** The installed plugins, with those an organisation requires kept as it says */
 export class Plugins extends AnyPlugins {

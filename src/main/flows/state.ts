@@ -8,6 +8,7 @@ import type { AskWhy, Entry, GoBack, KeptUnit, Out } from './journal';
 import { raised, spentOf } from './limits';
 import { clip, entriesOf, fill, inputOf, shownFor, throughLines, toldFiles } from './material';
 import { allSteps } from './parse';
+import { pluginOf } from './release';
 import type { Base, Shown } from './signature';
 
 /** Why a unit is done again, for the message it gets */
@@ -39,7 +40,7 @@ export interface Unit {
   /** It was cut off in the middle: its session goes on where it was */
   cut?: true;
   /** `out` is from a run before this one */
-  kept?: Pick<KeptUnit, 'run' | 'session' | 'with' | 'began' | 'at'>;
+  kept?: Pick<KeptUnit, 'run' | 'session' | 'with' | 'began' | 'at' | 'read'>;
 }
 
 export interface StepState {
@@ -341,7 +342,7 @@ function has(state: RunState, s: StepState, unit: Unit): Unit {
   if (!k || k.input !== inputOf(state, s.step, unit.given)) return unit;
   const { out, run, session, began, at } = k;
   s.sessions.push({ id: session, round: s.round, ...(unit.entry === undefined ? {} : { entry: unit.entry, label: unit.label }), state: out.approved === false ? 'refused' : 'done', kept: true });
-  return { ...unit, state: 'done', out, kept: { run, session, ...(k.with ? { with: k.with } : {}), began, at } };
+  return { ...unit, state: 'done', out, kept: { run, session, ...(k.with ? { with: k.with } : {}), began, at, ...(k.read ? { read: k.read } : {}) } };
 }
 
 /** The step is over, whatever a check may have said: a person approved it, or it approved */
@@ -506,7 +507,7 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
 
 type Ask = NonNullable<RunState['ask']>;
 
-const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...toldFiles(e), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.since ? { since: e.since } : {}) });
+const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...toldFiles(e), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.flowNow ? { flowNow: e.flowNow } : {}), ...(e.since ? { since: e.since } : {}) });
 
 function signoffOf(state: RunState, ask: Ask): FlowSignoff {
   const { why, ...told } = askOf(ask);
@@ -563,10 +564,12 @@ export function summaryOf(state: RunState): FlowRunSummary {
   const about = aboutOf(state.flow, state.words);
   const later = laterOf(state);
   const through = [...state.steps.values()].flatMap((s) => s.units.filter((u) => u.through)).length;
+  const plugin = pluginOf(state.flow);
   return {
     id: state.id,
     name: state.flow.name,
     ...(about ? { about } : {}),
+    ...(plugin ? { plugin } : {}),
     state: standing(state).state,
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,

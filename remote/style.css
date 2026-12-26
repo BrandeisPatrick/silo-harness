@@ -27,6 +27,10 @@
   --danger-soft: rgba(181, 51, 51, 0.08);
   --danger-line: rgba(181, 51, 51, 0.3);
   --success: #2f7613;
+  --git-add: #1e9e3c;
+  --git-del: #cd2054;
+  --diff-add: rgba(47, 118, 19, 0.14);
+  --diff-del: rgba(205, 32, 84, 0.12);
   --success-soft: rgba(47, 118, 19, 0.1);
   --success-line: rgba(47, 118, 19, 0.35);
   --warn: #a35200;
@@ -78,6 +82,10 @@
     --danger-soft: rgba(236, 106, 104, 0.12);
     --danger-line: rgba(236, 106, 104, 0.35);
     --success: #58ad31;
+    --git-add: #32d74b;
+    --git-del: #ff2c56;
+    --diff-add: rgba(50, 215, 75, 0.16);
+    --diff-del: rgba(255, 44, 86, 0.16);
     --success-soft: rgba(88, 173, 49, 0.14);
     --success-line: rgba(88, 173, 49, 0.4);
     --warn: #f0a33c;
@@ -249,6 +257,19 @@ h1, h2 { margin: 0; }
 }
 .out.error { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
 .out + .out { margin-top: 8px; }
+/* What a write or an edit does to its file, in a card and in a row */
+.out.diff { padding: 4px 0; white-space: normal; }
+.cl { display: grid; grid-template-columns: 34px 14px minmax(0, 1fr); padding-right: 10px; }
+.cl > span:nth-child(2) { text-align: center; color: var(--text-400); }
+.cl-no { padding-right: 6px; text-align: right; color: var(--text-400); user-select: none; -webkit-user-select: none; }
+.cl-text { min-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl.add { background: var(--diff-add); }
+.cl.del { background: var(--diff-del); }
+.cl.gap { margin: 2px 0; font-family: var(--font); color: var(--text-400); background: var(--bg-200); }
+.git-add { color: var(--git-add); }
+.git-del { color: var(--git-del); }
+.card-path { margin: 0 0 8px; font-size: 13px; line-height: 18px; color: var(--text-400); overflow-wrap: anywhere; }
+.change + .out { margin-top: 8px; }
 .out .label { display: block; margin-bottom: 4px; font: 11px/14px var(--font); color: var(--text-400); }
 
 /* Chat cards under a reply: pull requests, documents and artifacts (a simpler form of the desktop's) */

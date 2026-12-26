@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PermissionMode, PlanInfo, RunEndReason, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, FileChange, MessageOrigin, PermissionMode, PlanInfo, RunEndReason, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
 import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
 import type { SessionCost } from '../providers';
@@ -86,6 +86,8 @@ export interface Session {
   plans?: Record<string, PlanInfo>;
   /** bash calls that ran in the shell sandbox, by call id: how each went (its row's mark) */
   sandboxed?: Record<string, SandboxMark>;
+  /** What a write_file or edit_file call did to its file, by call id: the lines of its row and their counts */
+  fileChanges?: Record<string, FileChange>;
   /** Artifacts the model created with create_artifact (see artifacts.ts) */
   artifacts?: Record<string, ArtifactInfo>;
   /** Images the model showed with show_image, by id (see outputs/images/store.ts) */
@@ -120,9 +122,9 @@ export interface Session {
   dream?: { id: string; waiting?: number };
   /**
    * Set on a session that does a step of a flow: the run, the step, and what it may do at most (agent/flow-wall.ts); not
-   * copied to a fork. For hooks also the flow's name, and the round the step is in.
+   * copied to a fork. For hooks also the flow's name, and the round the step is in; for the audit log the plugin it is from.
    */
-  flow?: { run: string; step: string; may: FlowAccess; name?: string; round?: number };
+  flow?: { run: string; step: string; may: FlowAccess; name?: string; round?: number; plugin?: string };
   /**
    * How long each turn worked, in ms, for the "Worked for 53s" line over its process (the window only; nothing of it
    * reaches a model). Keyed by the place of the turn's user message among the messages the transcript shows as user
@@ -424,7 +426,8 @@ function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], 
           continue;
         }
         const sandbox = s.sandboxed?.[call.id];
-        items.push({ role: 'tool', name: call.function.name, args: call.function.arguments, result, ok, ...(sandbox ? { sandbox } : {}) });
+        const change = s.fileChanges?.[call.id];
+        items.push({ role: 'tool', name: call.function.name, args: call.function.arguments, result, ok, ...(sandbox ? { sandbox } : {}), ...(change ? { change } : {}) });
       }
     }
   });
@@ -667,6 +670,7 @@ export class SessionStore {
       messages: structuredClone(src.messages),
       plans: src.plans ? structuredClone(src.plans) : undefined,
       changes: src.changes ? forked(src.changes) : undefined,
+      fileChanges: src.fileChanges ? { ...src.fileChanges } : undefined,
       compactions: src.compactions?.map((c) => ({ ...structuredClone(c), seeded: c.folded.length })),
       lastPrompt: src.lastPrompt ? { ...src.lastPrompt } : undefined,
       prunedResults: src.prunedResults ? [...src.prunedResults] : undefined,

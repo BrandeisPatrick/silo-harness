@@ -8,9 +8,8 @@ import type { McpServerConfig } from '../../shared/types';
 import { hooksOfPlugin } from '../config';
 import { sentVars } from '../hooks';
 import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
-import { commandLine, isRecord, OPTION_REF, optionValue, type OptionValues, optionVar, VAR_REF } from '../platform';
+import { commandLine, isRecord, OPTION_REF, optionValue, type OptionValues, optionVar, plain, VAR_REF } from '../platform';
 import { type InstalledPlugin, type MarkedPlugin, marksOf, marksOfWords } from '../workspace';
-import { plain } from './plain';
 
 export type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record?: { options?: OptionValues } };
 

@@ -5,7 +5,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { gives, call, textOf } = require('./support/flow-app.js');
+const { gives, call, stuck, textOf } = require('./support/flow-app.js');
 const { tmp, silo, config, data, cwd, env, write, start, run, record, mine, runName, suite } = require('./support/flow-cli.js');
 const { check, same, sleep, waitFor } = require('./support/check.js');
 const { gate } = require('./support/mock-model.js');
@@ -124,6 +124,13 @@ suite(async ({ state, script, settings }) => {
   await waitFor(() => fs.readFileSync(path.join(cwd, 'twice.txt'), 'utf8') === 'x\nx\n', 10000, 'the command again');
   p.child.kill('SIGINT');
   check('the second time it goes on', (await p.ended).code === 130);
+
+  // ---------- A step that could not do some of its entries ----------
+  script.Rules = ({ text }) => (/C-017/.test(text) ? stuck('The appendix with the prices is missing.') : gives('Fine.'));
+  mine('contracts', '## List\n- gives: list of name\nList them.\n\n## Rules\n- each: contract in List, at most 5\n- gets: List\nRead it.');
+  script.List = gives([{ name: 'C-016' }, { name: 'C-017' }]);
+  r = await run('--flow', 'contracts');
+  check('what is stuck is asked once, with the entry it is about and why', r.code === 4 && r.err.split('"Rules" could not be done.').length === 2 && /\n {2}Rules: C-017: The appendix with the prices is missing\.\n/.test(r.err), r);
 
   // ---------- The app and the command keep apart ----------
   check("the app's own runs are elsewhere", !fs.existsSync(path.join(data, 'flows')));

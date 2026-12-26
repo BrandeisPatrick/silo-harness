@@ -4,7 +4,7 @@
 // the network (network.ts) with the check of every connection (reach.ts), and the tries of an organisation's locks
 // (policy-check.ts). The entry takes registerCoreIpc from setup.ts.
 export { type App, type AppHost, type Command, createApp, type Disposer } from './app';
-export { type AuditService, type AutoBlocksService, type ContextService, type FlowsService, type HistoryService, type ImagesService, type ModsService, type PrintService, type RemoteService, type SchedulesService, type SettingsFilesService, type SkillUsageService, type SubagentsService, type WorktreeSetupService } from './services';
+export { type AuditService, type AutoBlocksService, type ContextService, type FlowsService, type GoneRun, type HistoryService, type ImagesService, type ModsService, type PrintService, type RemoteService, type SchedulesService, type SettingsFilesService, type SkillUsageService, type SubagentsService, type WorktreeSetupService } from './services';
 export { createClosing } from './closing';
 export { setupCommit } from './commit';
 export { setupFolders } from './folders';

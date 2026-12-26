@@ -6,7 +6,7 @@
 import type { AppConfig, PermissionMode, SiloHarnessApi } from '../../shared/types';
 import { createContextMeter, normalizeContext } from '../transcript/index.js';
 import { bus } from '../bus.js';
-import { byId, formatCount } from '../dom.js';
+import { byId, composerWords, formatCount } from '../dom.js';
 import { sessionProvider } from './provider-view.js';
 import { elapsedText as elapsed } from '../transcript/index.js';
 
@@ -59,6 +59,8 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
   /** The keys of the card that waits, as they work with the chat bar focused */
   const KEYS = {
     approval: '<kbd>⌘↵</kbd><span>allow</span><kbd>esc</kbd><span>deny</span>',
+    // (what is typed goes to the agent with the no: approvals.ts)
+    words: '<kbd>⌘↵</kbd><span>allow</span><kbd>esc</kbd><span>deny with these words</span>',
     question: '<kbd>tab</kbd><span>choose</span><kbd>⌘↵</kbd><span>answer</span><kbd>esc</kbd><span>skip</span>',
     plan: '<kbd>⌘↵</kbd><span>build</span><kbd>esc</kbd><span>keep planning</span>',
   };
@@ -79,8 +81,10 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
   function syncWaiting(): void {
     const card = waiting && statusState === 'run' ? waiting.card : null;
     statusLine.classList.toggle('waiting', card !== null || statusState === 'plan-wait');
+    const words = card === 'approval' && composerWords();
+    statusHint.classList.toggle('words', words);
     if (card) {
-      statusHint.innerHTML = KEYS[card];
+      statusHint.innerHTML = KEYS[words ? 'words' : card];
       statusText.textContent = WAITING_TEXT;
     }
     // ⌘↵ builds the plan only from an empty chat bar; the other cards' keys work whatever is typed
@@ -350,9 +354,9 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
     /** The compaction in progress, if any */
     compacting: () => compacting,
     state: () => statusState,
-    /** The plan hint under the status line hides while the composer has content */
-    syncPlanHint: () => {
-      if (statusState === 'plan-wait') syncWaiting();
+    /** The keys of the card that waits follow what the chat bar holds: a plan's go, an approval's say what Esc does with it */
+    syncKeys: () => {
+      if (waiting || statusState === 'plan-wait') syncWaiting();
     },
     setStatus,
     setStatusText,

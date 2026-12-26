@@ -10,6 +10,7 @@ import { policy } from '../config';
 import { tally } from '../parts';
 import { folderNamed, onMachine } from '../platform';
 import { pickFile, readPicked } from '../workspace';
+import { decidesIn, onlyWords } from './change';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
 import { flowText, saveFlow } from './edit';
@@ -103,6 +104,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     app.push('flows:changed', null);
     return name;
   });
+  app.rpc.handle('flows.difference', (was, now) => decidesIn(id(was), id(now), 'flow.md').filter((l) => !onlyWords(l)));
   app.rpc.handle('flows.runs', (sessionId) => runs.list(sessionId === undefined ? undefined : id(sessionId)));
   app.rpc.handle('flows.waiting', (sessionId) => flows.waitingBeside(id(sessionId)));
   app.rpc.handle('flows.run', (runId) => {

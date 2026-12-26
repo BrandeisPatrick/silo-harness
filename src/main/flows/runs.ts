@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowAsk, FlowBatch, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
-import type { App } from '../app';
+import type { App, GoneRun } from '../app';
 import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
 import { onMachine, shellWord, siloCommand } from '../platform';
@@ -19,9 +19,11 @@ import { limitsFor } from './limits';
 import { FlowError, lockRun, workedOn } from './lock';
 import { outText } from './material';
 import { allSteps, mayStart } from './parse';
+import { pluginOf } from './release';
 import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
-import { keepBase, localUser, sameBase, toldOf } from './signature';
 import { type Before, type GoOnWith, type Plan, planOf } from './reuse';
+import { keepBase, localUser, sameBase, toldOf } from './signature';
+import { refusal, seenBy } from './signers';
 import { replay, runOf, type RunState, summaryOf } from './state';
 import { CommandRuns } from './taken';
 import { noModelFor, specOf } from './models';
@@ -153,7 +155,7 @@ export class Runs {
     opts: RunsOptions = {},
   ) {
     this.root = opts.root ?? runsFolder(app.userData);
-    this.commands = this.root === runsFolder(app.userData) ? new CommandRuns(app) : null;
+    this.commands = this.root === runsFolder(app.userData) ? new CommandRuns(app, this.who) : null;
     const places = () => opts.places ?? Math.max(1, subagentLimits(app.config()).maxTotal - FREE);
     this.host = {
       app,
@@ -280,8 +282,8 @@ export class Runs {
   }
 
   /** Removes the runs that were over before `time` (retention) */
-  expire(time: number): number {
-    const gone = removeOver(this.root, time);
+  expire(time: number, say?: (run: GoneRun) => void): number {
+    const gone = removeOver(this.root, time, say);
     for (const id of gone) {
       this.past.delete(id);
       this.going.delete(id);
@@ -293,7 +295,8 @@ export class Runs {
   named(id: string): RunNamed | null {
     const state = this.going.get(id)?.now ?? replay(readJournal(this.folderOf(id)));
     const about = state && aboutOf(state.flow, state.words);
-    return state && { name: state.flow.name, ...(about ? { about } : {}), startedAt: state.startedAt };
+    const plugin = state && pluginOf(state.flow);
+    return state && { name: state.flow.name, ...(about ? { about } : {}), ...(plugin ? { plugin } : {}), startedAt: state.startedAt };
   }
 
   run(id: string): FlowRun | null {
@@ -312,7 +315,7 @@ export class Runs {
     if (going) return going.run();
     if (!runIds(this.root).includes(id)) return this.commands?.run(id) ?? null;
     const state = replay(readJournal(this.folderOf(id)));
-    return state && runOf(state);
+    return state && seenBy(this.app, state, this.who());
   }
 
   /** Changes when a run of a command begins to wait for somebody, or no longer does */
@@ -326,7 +329,7 @@ export class Runs {
       const going = this.going.get(id);
       const state = going?.now ?? (this.past.get(id)?.batch?.id === batch ? replay(readJournal(this.folderOf(id))) : null);
       if (state?.batch?.id !== batch) return [];
-      return [{ state, run: going?.run() ?? runOf(state), rest: !going || going.rest() !== null, told: () => going?.told() }];
+      return [{ state, run: going?.run() ?? seenBy(this.app, state, this.who()), rest: !going || going.rest() !== null, told: () => going?.told() }];
     });
   }
 
@@ -545,7 +548,7 @@ export class Runs {
     const journal = Journal.create(this.root, id, raw);
     const base = marked ? keepBase(this.folderOf(id), marked) : old && !flow.copy ? sameBase(this.whereIs(old.id), this.folderOf(id), old.base) : undefined;
     const entries = [journal.add(
-      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), ...(batch ? { batch } : {}), ...(old ? { after: { run: old.id, startedAt: old.startedAt, signed: from1!.plan.signed, parts: from1!.plan.facts.length }, ...(marked ? {} : { baseAt: old.baseAt }) } : {}) },
+      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), reads: true, ...(batch ? { batch } : {}), ...(old ? { after: { run: old.id, startedAt: old.startedAt, signed: from1!.plan.signed, parts: from1!.plan.facts.length, ...(from1!.plan.other && old.flow.plugin ? { plugin: { name: old.flow.plugin, ...old.flow.release } } : {}) }, ...(marked ? {} : { baseAt: old.baseAt }) } : {}) },
       this.host.now(),
       0,
     )];
@@ -574,12 +577,16 @@ export class Runs {
   private gone = (id: string): { ok: false; error: string } => no(runIds(this.root).includes(id) ? 'This run is over.' : 'There is no such run.');
 
   /** Whoever answers a run of a command makes it one of the app. null: it is, or there is none of that name; else why it cannot be */
-  private take(id: string, asked?: { step: string; hash: string }): Answer | null {
+  private take(id: string, asked?: Pick<Signature, 'step' | 'hash' | 'via'> & { approve?: boolean }): Answer | null {
     this.awake();
     if (this.closed || this.going.has(id) || !this.commands || this.commands.folderOf(id) === null) return null;
-    // (an answer to something else leaves it where it is)
-    const now = this.commands.run(id)?.signoff;
-    if (asked && now && (now.step !== asked.step || now.hash !== asked.hash)) return no('This is not what waits for a signature now. Look at it again.');
+    // (an answer to something else leaves it where it is, and so does one of an account that may not sign)
+    const theirs = this.commands.asking(id);
+    if (asked && theirs?.ask) {
+      if (theirs.ask.step !== asked.step || theirs.ask.hash !== asked.hash) return no('This is not what waits for a signature now. Look at it again.');
+      const mayNot = refusal(this.app, theirs, this.who(), asked);
+      if (mayNot) return no(mayNot);
+    }
     try {
       this.commands.take(id, this.root, this.host.now(), this.host.who());
     } catch (err) {

@@ -603,7 +603,9 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       back.setAttribute('aria-label', up);
     }
     text(title, shown ? runName({ name: shown.flow.name, about: shown.about }) : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : (batch?.name ?? ''));
-    if (title.title !== title.textContent) title.title = title.textContent ?? '';
+    const of = shown?.flow ?? flow;
+    const whole = [title.textContent, of?.plugin && [`From ${of.plugin}`, of.release?.version].filter(Boolean).join(' ')].filter(Boolean).join('\n');
+    if (title.title !== whole) title.title = whole;
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
     text(words, shown ? (exported === shown.id ? 'Exported' : runWords({ state: shown.state, later: shown.later })) : working ? `${working} running` : '');
     openFile.hidden = !flow;

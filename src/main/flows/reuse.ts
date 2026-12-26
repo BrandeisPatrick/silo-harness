@@ -12,10 +12,13 @@ import type { App } from '../app';
 import { onMachine, parseArgs } from '../platform';
 import { resolveProvider, withModel } from '../providers';
 import type { Session } from '../sessions';
+import type { FileRead } from '../tools';
 import { contentHash } from '../workspace';
 import { NOT_ORDERS } from './brief';
 import type { DoneBy, Entry, Fact, KeptUnit } from './journal';
 import { fill, inputOf, keptText } from './material';
+import { folderOf, otherRelease, pluginOf } from './release';
+import { named } from './signature';
 import { type RunState, type StepState, wordsOf } from './state';
 import { prepareStep } from './step';
 
@@ -106,19 +109,36 @@ function writtenBy(sessions: Session[]): Map<string, string> {
   return new Map([...last].map(([file, w]) => [file, w.wrote]));
 }
 
+/** What each session of the run read, as it was written down; none: the run is from before that was */
+function readsOf(entries: readonly Entry[]): Map<string, FileRead[]> | undefined {
+  const first = entries[0];
+  if (first?.t !== 'start' || !first.reads) return undefined;
+  const out = new Map<string, FileRead[]>();
+  for (const e of entries) {
+    if (e.t !== 'read') continue;
+    const { t: _t, step: _step, entry: _entry, session, at: _at, ms: _ms, ...r } = e;
+    out.set(session, [...(out.get(session) ?? []), r]);
+  }
+  return out;
+}
+
 /**
- * A file it read that may not be what it was, or ''. A new date, also of the file's own entry on the disk, is enough: a
- * file that was put in its place may be older than it. What the run itself wrote there last is no news.
+ * A file it read that may not be what it was, or ''. A new date, also of the file's own entry on the disk, is looked into:
+ * a file that was put in its place may be older than it. It is no news when the file holds what it held then, where that
+ * was written down (`read`), or what the run itself wrote there last.
  */
-function newSince(s: Session, began: number, cwd: string, written: Map<string, string>): string {
-  for (const name of filesOf(s)) {
-    const file = path.resolve(s.cwd ?? cwd, name);
+function newSince(s: Session, began: number, cwd: string, written: Map<string, string>, read: FileRead[] = []): string {
+  const held = new Map(read.map((r) => [r.file, r.sha256]));
+  // (its agent was compared already, and may be of this app's own)
+  const names = new Set([...filesOf(s).map((name) => path.resolve(s.cwd ?? cwd, name)), ...read.filter((r) => r.as !== 'agent').map((r) => r.file)]);
+  for (const file of names) {
+    const name = named(s.cwd ?? cwd, file);
     if (onMachine(file)) return `whether ${name} changed cannot be told: it is on another computer`;
     const st = fs.statSync(file, { throwIfNoEntry: false });
     if (!st) return `${name} is gone`;
     if (st.isDirectory() || Math.max(st.mtimeMs, st.ctimeMs) <= began) continue;
-    const own = written.get(file);
-    if (own === undefined || contentHash(fs.readFileSync(file)) !== own) return `${name} changed since it was read`;
+    const data = fs.readFileSync(file);
+    if (![held.get(file), written.get(file)].includes(contentHash(data))) return `${name} changed since it was read`;
   }
   return '';
 }
@@ -145,6 +165,9 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
     if (!known.has(id)) known.set(id, before.session(id));
     return known.get(id);
   };
+  const reads = readsOf(entries);
+  const other = otherRelease(old.flow, flow);
+  const plugin = other && folderOf(flow);
   const written = writtenBy([...old.steps.values()].flatMap((s) => s.sessions).flatMap((x) => session(x.id) ?? []));
   const facts: Plan['facts'] = [];
   /** Steps of which only some entries are kept, and which */
@@ -157,6 +180,7 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
   const changed = (step: FlowStep, was: FlowStep): string => {
     if (settingsOf(step) !== settingsOf(was)) return 'its settings changed';
     if (fill(step.brief, words) !== fill(was.brief, old.words)) return step.brief === was.brief ? 'an answer in its text is another' : 'its text changed';
+    if (plugin && [step.brief, step.command, flow.background].some((x) => x?.includes(plugin))) return 'it names a file of its plugin, which has another version now';
     if (step.kind === 'agent' && fill(flow.background, words) !== fill(old.flow.background, old.words)) return 'what every step gets to read first changed';
     return '';
   };
@@ -172,7 +196,7 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
         if (some && !some.has(u.entry!)) return 'what it works from is done anew';
         if (u.state !== 'done' || !u.out || u.out.stuck || u.through) return u.through ? 'it was let through' : 'it was not done';
         if (u.out.approved === false) return 'it did not approve';
-        const at = u.kept ?? { run: old.id, session: u.session!, ...times.get(partOf(m.step.name, u.entry)) };
+        const at = u.kept ?? { run: old.id, session: u.session!, ...times.get(partOf(m.step.name, u.entry)), ...(reads ? { read: reads.get(u.session!) ?? [] } : {}) };
         if (at.at === undefined || at.began === undefined) return 'when it was done is not known';
         const s = session(at.session);
         if (!s) return 'its session is deleted, and what it read with it';
@@ -180,10 +204,12 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
           now ??= await doer(app, m.step, to);
           if (!at.with || at.with.model !== now.model || at.with.provider !== now.provider) return at.with?.model ? `it was done by ${at.with.model}, and would be by ${now.model} now` : 'which model did it is not known';
           if (JSON.stringify(s.agent ?? null) !== now.agent) return `the agent "${m.step.agent}" changed`;
-          const news = newSince(s, at.began, old.cwd, written);
+          const news = newSince(s, at.began, old.cwd, written, at.read);
           if (news) return news;
         }
-        units.push({ ...(u.entry === undefined ? {} : { entry: u.entry }), ...(u.label === undefined ? {} : { label: u.label }), out: u.out, input: inputOf(old, m.step, u.given), run: at.run, session: at.session, ...(at.with ? { with: at.with } : {}), began: at.began, at: at.at });
+        // (the record says at each part which version of the plugin it is of, where that is not the run's)
+        const by = other && old.flow.plugin && old.mode ? { mode: old.mode, ...at.with, installed: at.with?.installed ?? pluginOf(old.flow) } : at.with;
+        units.push({ ...(u.entry === undefined ? {} : { entry: u.entry }), ...(u.label === undefined ? {} : { label: u.label }), out: u.out, input: inputOf(old, m.step, u.given), run: at.run, session: at.session, ...(by ? { with: by } : {}), began: at.began, at: at.at, ...(at.read ? { read: at.read } : {}) });
         return '';
       })().catch((err: unknown) => (err instanceof Error ? err.message : String(err)));
       if (reason) not ??= { why: reason, ...(u.label && m.units.length > 1 ? { entry: u.label } : {}) };
@@ -251,7 +277,7 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
   }
   const people = new Set(flow.steps.filter((s) => s.kind === 'person').map((s) => s.name));
   const again = [...signed.values()].filter((s) => people.has(s.step));
-  const essence = [old.id, kept, anew, first ?? null, again, facts.map((f) => [f.step, f.units.map((u) => [u.entry ?? null, u.input, contentHash(JSON.stringify(u.out))])])];
+  const essence = [old.id, kept, anew, first ?? null, again, other ?? null, facts.map((f) => [f.step, f.units.map((u) => [u.entry ?? null, u.input, contentHash(JSON.stringify(u.out))])])];
   return {
     run: old.id,
     startedAt: old.startedAt,
@@ -259,6 +285,7 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
     kept,
     anew,
     ...(first ? { first } : {}),
+    ...(other ? { other } : {}),
     signed: again,
     answers: to.answers,
     hash: createHash('sha256').update(JSON.stringify(essence)).digest('hex'),
@@ -267,11 +294,12 @@ export async function planOf(app: App, before: Before, to: GoOnWith): Promise<Pl
 }
 
 /** What going on with it comes to, a line each, for who starts it on the command line or allows it on a card */
-export function goOnLines({ run, kept, anew, first, signed, ends }: Omit<Plan, 'facts'>): string[] {
+export function goOnLines({ run, kept, anew, first, signed, other, ends }: Omit<Plan, 'facts'>): string[] {
   return [
     kept.length ? `Kept from the run ${run}: ${keptText(kept)}` : `Nothing is kept from the run ${run}`,
     ...(anew.length ? [`Done anew: ${anew.join(', ')}${first ? ` (${first.step}${first.entry ? `, ${first.entry}` : ''}: ${first.why})` : ''}`] : []),
     ...(signed.length ? [`Asked again, as a signature is never kept: ${quoted(signed.map((s) => s.step))}`] : []),
+    ...(other ? [`The run before went by ${other.was}, and this one goes by ${other.now}`] : []),
     ...(ends ? ['The run before ends with that.'] : []),
   ];
 }

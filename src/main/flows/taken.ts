@@ -11,19 +11,24 @@ import { readNotes, SessionStore } from '../sessions';
 import { Journal, readJournal, runIds, runsFolder } from './journal';
 import { commandRuns } from './kept';
 import { FlowError, lockRun, workedOn } from './lock';
-import { type RunState, replay, runOf, summaryOf } from './state';
+import { seenBy } from './signers';
+import { type RunState, replay, summaryOf } from './state';
 
 export class CommandRuns {
   readonly root: string;
   /** By run, as long as its journal is the same; null: it waits for nobody */
   private readonly seen = new Map<string, { key: string; state: RunState | null }>();
 
-  constructor(private readonly app: App) {
+  /** `who`: the user account the app runs in */
+  constructor(
+    private readonly app: App,
+    private readonly who: () => string,
+  ) {
     this.root = commandRuns(app.userData);
   }
 
   /** As it stands when it waits for a person; null: it does not, or there is none of that name */
-  private asking(id: string): RunState | null {
+  asking(id: string): RunState | null {
     const st = fs.statSync(path.join(this.root, id, 'journal.jsonl'), { throwIfNoEntry: false });
     if (!st) return null;
     const key = `${st.mtimeMs}:${st.size}`;
@@ -66,7 +71,7 @@ export class CommandRuns {
     // (one that no longer waits is still shown to whoever has it open)
     const s = dir && (this.asking(id) ?? replay(readJournal(dir)));
     if (!s) return null;
-    const run = runOf(s);
+    const run = seenBy(this.app, s, this.who());
     return { ...run, command: true, steps: run.steps.map((x) => ({ ...x, sessions: [] })) };
   }
 

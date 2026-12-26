@@ -37,6 +37,11 @@ const toolText = (messages) => messages.filter((m) => m.role === 'tool').map((m)
     check(`${args.join(' ')}: exit 2 or 3, with why, and nothing runs`, [2, 3].includes(r.code) && r.err.startsWith('silo: ') && !r.out, r);
   }
 
+  a.noCases();
+  a.case('many', 'contains:\n  - zebra\n  - yak\n  - xerus\n  - wolf', 'When is the meeting? See notes.txt.');
+  r = await a.cases('many');
+  check('a try that misses several things says the first and how many more', / \(and 3 more\)$/.test(tries(r, 'many')[0]?.why), tries(r, 'many')[0] ?? r);
+
   // ---------- The copy ----------
   a.noCases();
   git(a.cwd, 'init', '-q', '-b', 'main');

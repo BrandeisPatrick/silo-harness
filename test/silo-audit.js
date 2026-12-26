@@ -50,8 +50,21 @@ const calls = (name, args, id) => ({ content: '', toolCalls: [{ id, name, args }
   const copied = text(copy).trim().split('\n').map((l) => JSON.parse(l));
   check('--audit: the same lines in a file of its own', copied.length === 5 && same(copied.map((l) => [l.time, l.event, l.target]), lines.map((l) => [l.time, l.event, l.target])) && copied[0].prev === '', copied);
   check('… no prompt, no answer, no contents', !/private prompt|The answer|what is in/.test(text(copy)));
+  // A rule that came with a plugin is no rule of yours, and nobody finds it without the plugin's name
+  write(path.join(tmp, 'kit', '.claude-plugin/plugin.json'), JSON.stringify({ name: 'claims-kit', version: '1.0.0', description: 'A kit.' }));
+  write(path.join(tmp, 'kit', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(touch kit.txt)'], deny: ['Bash(touch no.txt)'] } }));
+  await silo(['plugin', 'install', path.join(tmp, 'kit'), '--yes']);
+  await silo(['plugin', 'agree', 'claims-kit', 'permissions.allow']);
+  replies.push(calls('bash', { command: 'touch kit.txt' }, 'd'), calls('bash', { command: 'touch no.txt' }, 'e'), { content: 'Done.' });
+  const before = log().length;
+  r = await silo(['run', 'use the kit']);
+  check("a plugin's rule stands with the plugin's name, for what it allowed and what it refused", same(log().slice(before).filter((l) => l.event === 'tool').map((l) => [l.decision, l.by, l.rule]), [['allowed', 'rule', 'Bash(touch kit.txt) of the plugin claims-kit'], ['refused', 'rule', 'Bash(touch no.txt) of the plugin claims-kit']]), [r.err, log().slice(before)]);
+  r = await silo(['audit']);
+  check('… printed so', r.out.includes('bash touch kit.txt: allowed by the rule Bash(touch kit.txt) of the plugin claims-kit'), r.out.split('\n').filter((l) => /kit/.test(l)));
+  await silo(['plugin', 'remove', 'claims-kit']);
+  const linesNow = log().length;
   r = await silo(['run', '--audit', path.join(tmp, 'no', 'such', 'folder.jsonl'), 'hi']);
-  check('… a file that cannot be written is said before anything runs', r.code === 2 && r.err.includes('--audit') && log().length === 5, r);
+  check('… a file that cannot be written is said before anything runs', r.code === 2 && r.err.includes('--audit') && log().length === linesNow, r);
 
   // ---------- Commands that change something ----------
   const from = log().length;

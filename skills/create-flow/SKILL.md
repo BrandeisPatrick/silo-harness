@@ -57,7 +57,8 @@ A `##` heading is a step. Its settings are the lines `- key: value` right under 
 | `gets: Write, Sales` | the results of these steps, whole. A step gets nothing else, so name all it needs |
 | `may: look` | `look` (also when left out), `run commands`, `change files`, `act outside`. The least that does |
 | `if not approved: back to Write, at most 3 times` | makes the step a check. Its problems go to that step by number. After the last time a person decides |
-| `person: head of sales` | a person reads what it `gets` and signs or sends back. The text is the question |
+| `person: head of sales` | a person reads what it `gets` and signs or sends back. The text is the question. `head of sales (mriedel)` when only that account may; name one only when the user gave it |
+| `other than: Finance signs` | with `person`: not whoever signed that earlier step, where two people have to |
 | `run: npm test` | a command, no agent. With `if not approved`, its exit code decides. Add `may: act outside` when it sends or pushes something |
 | `gives: list of id, title` | a list the next step can take one by one. `gives: one of refund, other` gives one word |
 | `each: ticket in Sort, at most 30` | one session for each entry of that list; `{ticket}` in the brief is the entry |

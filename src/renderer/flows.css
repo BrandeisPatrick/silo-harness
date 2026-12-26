@@ -154,6 +154,7 @@
 .flow-others { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .flow-others span { color: var(--text-400); }
 .flow-uncovered, .flow-left-out, .flow-before, .flow-through { color: var(--text-100); overflow-wrap: anywhere; }
+.flow-uncovered span { display: block; }
 .flow-may-leave { display: flex; flex-direction: column; align-items: flex-start; margin-top: -8px; }
 .flow-may-leave .flow-text-btn { max-width: 100%; margin-top: 4px; text-align: left; overflow-wrap: anywhere; }
 .flow-left-out .flow-text-btn { display: inline; margin: 0; line-height: inherit; }
@@ -188,12 +189,30 @@
 
 .flow-start { display: flex; flex-direction: column; gap: 14px; max-width: 672px; padding: 14px 16px 4px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); }
 .flow-start p { margin: 0; }
+/* What is different in a flow that changed (widgets/flow-change.ts): on its page, and on a card in the chat */
+.flow-change-decides, .flow-change-all ul { margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.flow-change-decides { font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
+.flow-change-decides li { position: relative; padding: 1px 0 1px 14px; }
+.flow-change-decides li::before { content: '–'; position: absolute; left: 0; color: var(--text-400); }
+.flow-change-all { font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
+.flow-change-all > summary { width: fit-content; list-style: none; cursor: pointer; color: var(--text-400); }
+.flow-change-all > summary::-webkit-details-marker { display: none; }
+.flow-change-all > summary::before { content: '›'; display: inline-block; width: 14px; transition: transform 0.1s; transform-origin: 3px 55%; }
+.flow-change-all[open] > summary::before { transform: rotate(90deg); }
+.flow-change-all > summary:hover { color: var(--text-100); }
+.flow-change-all[open] > :not(summary) { margin-top: 6px; }
+.flow-change-all ul { padding-left: 14px; }
+.flow-change-all li { padding: 1px 0; }
+.flow-change-all li.in { padding-left: 18px; }
+.flow-part-consent > * + * { margin-top: 10px; }
+.notice.card > .flow-change-all { margin-top: 8px; }
+.flow-part-consent > .flow-consent-runs { margin-top: 8px; }
 /* What a project's or a plugin's flow runs, before the user agrees to it */
 .flow-part-consent:not(:empty) { padding: 12px; border: 1px solid var(--text-100); border-radius: var(--r-card); box-shadow: 0 0 0 1px var(--text-100); color: var(--text-100); }
 .flow-part-consent:focus { outline: none; }
-.flow-part-consent ul { margin: 8px 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
-.flow-part-consent li { padding: 1px 0; overflow-wrap: anywhere; }
-.flow-part-consent li.in { padding-left: 18px; }
+.flow-consent-runs { margin: 8px 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
+.flow-consent-runs li { padding: 1px 0; overflow-wrap: anywhere; }
+.flow-consent-runs li.in { padding-left: 18px; }
 .flow-part-kept:not(:empty) { padding: 12px 0; border: solid var(--border-subtle); border-width: 1px 0; color: var(--text-200); }
 .flow-part-kept dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 8px 0 4px; font-size: var(--fs-small); line-height: var(--lh-small); }
 .flow-part-kept dt { color: var(--text-400); }

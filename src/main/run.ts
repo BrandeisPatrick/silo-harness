@@ -12,14 +12,14 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
-import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, signedText, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
+import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, pluginOf, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, removePast, runsIn, signedText, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { agentSession, hideKnown, scrub, shellWord, siloCommand, tilde } from './platform';
-import { mostRuns } from './records';
+import { mostRuns, sayGone } from './records';
 import { tidyRecords } from './records/setup';
-import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, withFolder } from './workspace';
+import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, loadSkills, unknownCommand, withFolder } from './workspace';
 import { callSource, errorLine, errorMessage, inTerminal, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
@@ -271,6 +271,10 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     throw new SiloRunError(`--schema: ${errorMessage(err)}`, true);
   }
   let cfg = await readyConfig(o, host?.of);
+  // A slip of the keys is not sent to the model; with a space before it, it is text
+  const unknown = unknownCommand(o.prompt, loadSkills(cwd, o.appRoot), [], cfg.skillsOff);
+  if (unknown) throw new SiloRunError(`${unknown} Put a space before it to send it as text.`, true);
+  o = { ...o, prompt: o.prompt.trim() };
   const before = o.resume ? findRun(o) : undefined;
   // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one; what it
   // asked for at the start holds too, since the file may be gone, renamed or another one by now
@@ -591,7 +595,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     },
   });
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd, (id) => !host && inApp(o.dataDir, id)) : newCommandRun(root, mostRuns(cfg, Math.max(KEEP_FLOW_RUNS, o.batch?.of ?? 0)), o.keep);
+    const run = o.resume ? findCommandRun(root, o.resume, cwd, (id) => !host && inApp(o.dataDir, id)) : newCommandRun(root);
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -644,10 +648,13 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     const how = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const dropped = was && policy.dropped(was, 'run');
     const begun = () => {
+      // (only now: this one may go on from the oldest there is. And the runs that were started together stay together)
+      const most = Math.max(KEEP_FLOW_RUNS, o.batch?.of ?? 0);
+      if (!host) removePast(root, mostRuns(cfg, most), sayGone(app!, `past the newest ${most}`));
       const instead = start?.file.info.instead;
-      const { name = '', about } = flows.runs.named(run) ?? {};
+      const { name = '', about, plugin } = flows.runs.named(run) ?? {};
       const limits = flows.runs.peek(run)?.limits;
-      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...how, resumed: !start, ...(limits ? { limits } : {}), ...(instead ? { instead } : {}) });
+      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...(plugin ? { plugin } : {}), ...how, resumed: !start, ...(limits ? { limits } : {}), ...(instead ? { instead } : {}) });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
     const warnings: string[] = [];
@@ -690,10 +697,11 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(cut ? { reason: ended } : {}),
       run,
       flow: now.flow.name,
+      ...(now.flow.plugin ? { plugin: pluginOf(now.flow) } : {}),
       ...(now.about ? { about: now.about } : {}),
       ...(now.flow.instead ? { instead: now.flow.instead } : {}),
       folder: cwd,
-      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.why ? { why: signoff.why } : {}), ...toldFiles(signoff), ...(signoff.before ? { before: signedText(signoff.before) } : {}), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
+      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.why ? { why: signoff.why } : {}), ...toldFiles(signoff), ...(signoff.before ? { before: signedText(signoff.before) } : {}), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(signoff.flowNow ? { flowNow: signoff.flowNow } : {}), ...(signoff.mayNot ? { mayNot: signoff.mayNot } : {}), ...(signoff.twice ? { twice: signoff.twice } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.through ? { through: s.through } : {}) })),
       ...(now.through ? { through: now.through } : {}),
       spent: now.spent,

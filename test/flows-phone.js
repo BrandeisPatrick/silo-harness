@@ -154,6 +154,17 @@ function lists(base) {
   check('… or none: it is only tried again', (await post({ run: twice, step: 'Ask', hash: (await get(`signoff?run=${twice}`)).hash, approve: false })).ok === true);
   await t.until(twice, 'done');
 
+  // ---------- Somebody else has to sign ----------
+  {
+    const id = await t.start('others', '## Sign\n- person: Ada (somebody-else)\nMay this go out?\n\n## Send\nSend it.');
+    await t.until(id, 'waiting');
+    const s = await get(`signoff?run=${id}`);
+    check('the phone says who has to sign: it has the account of the Mac', /^somebody-else has to sign this, as the flow says/.test(s.mayNot ?? ''), s);
+    const r = await post({ run: id, step: s.step, hash: s.hash, approve: true });
+    check('… and an answer from it signs nothing', r.status === 409 && /somebody-else/.test(r.error) && !t.journal(id).some((e) => e.t === 'signed'), r);
+    t.runs.stop(id);
+  }
+
   // ---------- Too long to read on a phone ----------
   const third = Math.ceil(MAX_SIGN / 3) + 5;
   for (const name of ['One', 'Two', 'Three']) t.script[name] = gives(name[0].repeat(third));

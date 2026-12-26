@@ -3,7 +3,7 @@
 // cards themselves are plan.ts and tool-calls' artifacts.ts.
 
 import type { AppConfig, ArtifactInfo, PermissionMode, PlanInfo, SiloHarnessApi } from '../../shared/types';
-import { cardSeen, cleanError, isTextField } from '../dom.js';
+import { cardSeen, chatHasKeys, cleanError, isTextField } from '../dom.js';
 import { createArtifactCard, type ArtifactAction, type ArtifactCard } from '../tool-calls/index.js';
 import { cardShown, isMenuOpen, yesByKey } from '../widgets/index.js';
 import { createPlanCard, type PlanCard, type PlanDecision } from './plan.js';
@@ -173,6 +173,7 @@ export function createCards(deps: CardsDeps) {
       if ((e.metaKey || e.ctrlKey) !== (e.key === 'Enter') || e.altKey || e.shiftKey || e.isComposing) return;
       if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing()) return;
       const t = e.target as HTMLElement;
+      if (!chatHasKeys(t)) return;
       const card = state.activePlan.el;
       // (in the field of a plan the user changes ⌘↵ builds that version)
       if (isTextField(t) && !(t === inputEl && composerEmpty()) && !(e.key === 'Enter' && card.contains(t))) return;

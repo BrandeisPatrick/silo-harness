@@ -23,16 +23,16 @@ silo audit --from 7d
 | Line | What it says |
 | --- | --- |
 | A run starts, ends | The folder, permission mode, model and its host; why it ended, how long it took, calls, tokens and cost. |
-| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. Where [your organisation](enterprise.md) said yes or no, or had you asked, it says so with the key and the entry of its file (`permissions.deny: Bash(curl:*)`). |
+| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text, and the plugin it came with: `Bash(npm test:*) of the plugin acme-kit`), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. Where [your organisation](enterprise.md) said yes or no, or had you asked, it says so with the key and the entry of its file (`permissions.deny: Bash(curl:*)`). |
 | A changed mode, setting or rule | What it was and what it is now. |
 | Trust given to a project's file, MCP server or flow | The folder and what was trusted. |
 | A key added or removed | Its name, never the key. |
-| Plugins and MCP servers | Added, removed, updated, on, off; each value of a plugin's settings you [said yes to](plugins.md#what-needs-your-yes). |
+| Plugins and MCP servers | Added, removed, on, off; updated or rolled back, with both versions (`rolled back from 0.1.2 to 0.1.1`) and the commit; each value of a plugin's settings you [said yes to](plugins.md#what-needs-your-yes). |
 | Remote control | A new link, and each address that connected with it. |
-| A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
+| A flow's signature | The step, the plugin the flow is from with the version the run goes by (`plugin` in JSON and CSV; the start of each step and a run that went have it too), approved, sent back, let through (they went on without [what could not be done](flows.md#what-could-not-be-done), or with what a check refused), or refused when the account [may not sign](flows.md#who-may-sign), and where: in the window, on the phone or on the command line. One that a [case](cases.md) gave in its copy says "approved by the case" (`from`: `case`): nobody signed. |
 | A session deleted, restored, or removed for good | Its id. |
 | A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. Where your organisation keeps the log on, also where the space's own log went and the hash of its last line. |
-| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
+| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. A run of a flow has a line of its own: its name, whether somebody signed in it, let something through or sent it back, and why it went. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo cases`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 
@@ -74,12 +74,12 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 |---|---|---|
 | `sessionsDays` | Sessions nothing was written in, with their sub-sessions, to the trash. They come back from Settings → History | Kept |
 | `trashDays` | What is in the trash, for good; `0` deletes at once. The same setting as `historyTrashDays`, over which it goes | 30 days |
-| `runsDays` | Runs of `silo run`, conversations of `silo acp`, results of [`silo cases`](cases.md#what-is-kept), and runs of flows that are over, for good. With it the days decide, not the number | The newest 50, 200 and 300, and all of the app's flows |
+| `runsDays` | Runs of `silo run`, conversations of `silo acp`, results of [`silo cases`](cases.md#what-is-kept), and runs of flows that are over, for good. With it the days decide, not the number | The newest 50, 200 and 300, and all of the app's flows. Of the runs of `silo run --flow` also every one that waits, or that somebody signed or sent back: such a run never goes because there are many |
 | `auditDays` | Days of the audit log, and the kept log of a removed space once its last day is that old | Kept |
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run`, `silo cases` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
+It is done shortly after the app opens and once a day; `silo run`, `silo cases` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, one for each run of a flow, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
 
 ## Usage
 

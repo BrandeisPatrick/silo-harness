@@ -24,6 +24,7 @@ export interface CommitFormOptions {
   /** Something was committed: the list is read again */
   onCommitted: () => void;
   openLink: (url: string) => void;
+  focusComposer: () => void;
   cleanError: (err: unknown) => string;
 }
 
@@ -36,6 +37,8 @@ export interface CommitForm {
   /** Looks at the repository again */
   refresh(): Promise<void>;
   isOpen(): boolean;
+  /** Opens it, with this message when there is one, once `ready` has brought the pane on screen. False: there is nothing to commit. */
+  start(message: string, ready: () => void): Promise<boolean>;
   close(): void;
   /** Another session: nothing of this one stays */
   reset(): void;
@@ -61,6 +64,8 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
   let shown = 0;
   let open = false;
   let busy = false;
+  /** The form was opened with its button, not from the chat: who leaves it without a commit goes back there */
+  let byButton = false;
   /** Files the user unticked (or, for one that looks like it holds secrets, did not tick) */
   let off = new Set<string>();
   let on = new Set<string>();
@@ -225,24 +230,31 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     if (!typed && info.suggests && chosen().length && !info.unfinished) void suggest();
   }
 
-  function show(): void {
+  function show(message = '', fromButton = false): void {
     if (!info?.files.length) return;
     open = true;
+    byButton = fromButton;
     bar.hidden = true;
-    typed = false;
+    typed = !!message;
+    messageEl.value = message;
     begin();
     el.hidden = false;
     o.onOpen(true);
     messageEl.focus();
   }
 
-  function close(focus = false): void {
+  /** `next`: where whoever was in the form goes on, 'back' where it was opened from; not said, the focus is no matter of ours */
+  function close(next?: 'chat' | 'back'): void {
     if (!open) return;
     open = false;
     asked = 0;
+    // (a commit that took a while: its form was off, and the user may be somewhere else by now)
+    const here = el.contains(document.activeElement) || document.activeElement === document.body;
     el.hidden = true;
     o.onOpen(false);
-    if (focus) button.focus();
+    if (!next || !here) return;
+    if (next === 'back' && byButton) button.focus();
+    else o.focusComposer();
   }
 
   /** `mine`: what was shown when the user asked for it (a commit before it may have taken a while) */
@@ -302,7 +314,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
       return;
     }
     const said = `Committed ${files(r.files)}${r.branch ? ` to ${escapeHtml(r.branch)}` : ''} <span class="commit-hash">${escapeHtml(r.hash)}</span>`;
-    close();
+    close('chat');
     o.onCommitted();
     if (thenPullRequest) {
       say(`${said}. Opening the pull request…`);
@@ -323,10 +335,10 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     const waiting = !n && !!next?.github && next.ahead > 0 && !!next.branch && next.branch !== next.main;
     button.hidden = !n && !waiting;
     button.innerHTML = waiting ? `${icon('git-pull-request', 14)}<span>Open pull request</span>` : `<span>Commit…</span>`;
-    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(session, next!.root)) : show;
+    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(session, next!.root)) : () => show('', true);
     if (!open || busy) return;
     if (n) draw();
-    else close();
+    else close('chat');
   }
 
   el.addEventListener('submit', (e) => {
@@ -338,7 +350,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     typed = false;
     void suggest();
   };
-  $<HTMLButtonElement>('.commit-close').onclick = () => close(true);
+  $<HTMLButtonElement>('.commit-close').onclick = () => close('back');
   $<HTMLButtonElement>('.commit-all').onclick = () => {
     const all = (info?.files ?? []).filter((f) => !f.secret);
     off = all.every(ticked) ? new Set(all.map((f) => f.path)) : new Set();
@@ -372,7 +384,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      if (!busy) close(true);
+      if (!busy) close('back');
     } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       void commit(false);
@@ -385,6 +397,15 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     bar,
     refresh,
     isOpen: () => open,
+    async start(message, ready) {
+      const mine = shown;
+      await refresh();
+      if (mine !== shown || !info?.files.length) return false;
+      ready();
+      if (!open) show(message);
+      else messageEl.focus();
+      return true;
+    },
     close: () => close(),
     reset() {
       shown++;

@@ -5,6 +5,7 @@ import type { FlowConsent, FlowGoOn, FlowInfo, FlowRunSummary, FlowsRpc } from '
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
+import { flowChange } from '../widgets/index.js';
 import { limitsText, markOf, outsideText, runWords } from './flow-model.js';
 import { markHtml } from './flow-graph.js';
 import { began, goOnRows, manyOf, runNames } from './run-names.js';
@@ -157,14 +158,15 @@ export function createStartPage({ start, counted, typed, anew, agree, cancel }: 
   /** What it runs, when the file is not the user's own: a line each, then Start and Cancel */
   function agreement(flow: FlowInfo, c: FlowConsent, again: boolean): Node[] {
     const from = flow.source === 'plugin' ? 'a plugin' : 'the project';
-    const why = again ? 'The flow changed since you looked. This is what it runs now.' : `This flow came with ${from}, so somebody else may have written it. Read what it runs, then start it.`;
+    const news = c.changed && `This flow came with ${from}, and it changed since you agreed to it. Read what is different, then start it.`;
+    const why = again ? `The flow changed since you looked. ${c.changed ? 'This is what is different from the one you agreed to.' : 'This is what it runs now.'}` : (news ?? `This flow came with ${from}, so somebody else may have written it. ${c.unknown ? 'It changed since you agreed to it, and what it was then is not there any more. ' : ''}Read what it runs, then start it.`);
     const go = h('button', { type: 'button', class: 'btn sm flow-approve' }, 'Start');
     const no = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
     go.onclick = () => performance.now() - askedAt >= SETTLE_MS && agree(c.hash);
     no.onclick = cancel;
-    // A step inside a group is set in, as the engine wrote it
+    // A step inside a group is set in, as the engine wrote it (flowChange does the same)
     const lines = c.runs.map((l) => h('li', { class: /^\s/.test(l) ? 'in' : '' }, l.trim().replace(/^- /, '')));
-    return [h('p', { id: 'flow-consent-why' }, why), h('ul', {}, ...lines), h('div', { class: 'flow-actions' }, go, no)];
+    return [h('p', { id: 'flow-consent-why' }, why), ...(c.changed ? flowChange(c.changed, c.runs) : [h('ul', { class: 'flow-consent-runs' }, ...lines)]), h('div', { class: 'flow-actions' }, go, no)];
   }
 
   /** It goes on from a run: what of that is kept, what is not and why, and who is asked again */
@@ -173,7 +175,7 @@ export function createStartPage({ start, counted, typed, anew, agree, cancel }: 
     const b = h('button', { type: 'button', class: 'flow-text-btn' }, 'Start from the beginning instead');
     b.onclick = anew;
     return [
-      h('p', {}, `Goes on from the run of ${began(on.startedAt, now)}${on.ends ? ', which ends with that' : ''}.`),
+      h('p', {}, `Goes on from the run of ${began(on.startedAt, now)}${on.ends ? ', which ends with that' : ''}.${on.other ? ` That one went by ${on.other.was}, and this one goes by ${on.other.now}.` : ''}`),
       h('dl', {}, ...goOnRows(on, now).flatMap((r) => [h('dt', {}, r.name), h('dd', {}, r.text, r.why ? h('span', {}, r.why) : null)])),
       b,
     ];
