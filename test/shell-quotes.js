@@ -327,7 +327,11 @@ each('a function without a name', ['function >/dev/null git push;', 'function 2>
   check('… nor does it sign for a person', ['silo run --resume a --approve$x', 'silo run --resume a --appr$x"ove"'].every((l) => P.signsForPerson(l)));
   check('… an allow rule covers no more for it', !covered('Bash(git status:*)', 'git status$x') && !covered('Bash(npm run build)', 'npm run build$SUFFIX'));
   each('… and no everyday line is one', ['npm run build$SUFFIX', 'npm run "$x"', 'git checkout feature/$x', 'git log $x', 'git add "$f"', 'git commit -m "$x push"', "git log '--grep=push$x'", 'git stash$x', 'docker ps$x', 'cat a$x.json', 'git tag v$V', 'npm install $PKG', 'git "$sub" x', 'git "" push'], (l) => P.guardCommand(l, cwd) === null && !denied('Bash(git push:*)', l));
-  check('… nor a word more that the rule does not have', !denied('Bash(npm install)', 'npm install $PKG') && denied('Bash(npm install)', 'npm install$x') && denied('Bash(npm run build:*)', 'npm run build$SUFFIX'));
+  // ($~x: x as a pattern; $=x: as words; $^x: once for each part; $~ alone: nothing; $12: one variable)
+  each('zsh\'s other ways to put a value in are read as $x is', ['git push$~x', 'git push$=x', 'git push$^=~x', 'git push$~', 'git "push$="', 'git $~"push"', 'git $~ $= push', '$~ git push', '$=x git push', 'git push$12', 'git $12 push', 'git ${=x} push', 'git ${:-push}', 'git ${=x:-push}', 'git ${x:-} ${x:-push}'], (l) => denied('Bash(git push:*)', l) && P.guardCommand(l, cwd) === 'pushes to a remote');
+  each('… with a value of the line, and in a function', ['x=push; git $~x', 'x=push; git "${=x}"', 'x="git push"; $=x', 'x=git; $^x push', 'for x in push; do git $=x; done', 'f() { $~@; }; f git push', 'f() { "$=@"; }; f git push', 'eval "git push$~x"'], (l) => denied('Bash(git push:*)', l) && P.guardCommand(l, cwd) === 'pushes to a remote');
+  each('… and say nothing where there is nothing', ['git status$~x', 'x=status; git $=x', 'git ${:-status}', 'echo "$=x" $^y', 'echo a$~', 'ls ${=FLAGS}'], (l) => P.guardCommand(l, cwd) === null && unread(l) === null);
+  check('… nor a word more that the rule does not have',!denied('Bash(npm install)', 'npm install $PKG') && denied('Bash(npm install)', 'npm install$x') && denied('Bash(npm run build:*)', 'npm run build$SUFFIX'));
 }
 each('… but what stands before it is', ["echo \"git push\" > run.sh\nls *.(js|ts)\nsh run.sh", "[[ $b =~ (a|b) ]]; echo 'git push' | sh", "ls *.(js|ts); echo 'git push (a|b)' | sh"], (l) => denied('Bash(git push:*)', l));
 each('… behind the | in a pattern of zsh too', [

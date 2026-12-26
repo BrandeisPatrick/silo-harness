@@ -106,6 +106,8 @@ const PLAIN: Record<Place, RegExp> = {
 };
 /** What may stand before the = of an =(…) that zsh runs: x==(cmd), ${x:+=(cmd)}. But x+=(a b) is a list */
 const BEFORE_PROCESS = /[\s=;|&({<>:+?-]/;
+/** Other ways zsh puts a value in: $~x as a pattern, $=x as words, $^x once for each part of what stands around it */
+const ANOTHER_WAY = /[~=^]+/y;
 /** What a sticky expression matches at `i`, or '' */
 export function matchAt(re: RegExp, s: string, i: number): string {
   re.lastIndex = i;
@@ -271,9 +273,13 @@ export abstract class QuoteReader {
       this.odd ||= differ;
       if (differ && this.zsh) return this.text(i, 1);
     }
-    const name = matchAt(/[A-Za-z_][A-Za-z0-9_]*|[0-9?#@*!$-]/y, s, i + 1);
-    if (name === '!') this.recall(i + 1);
-    return name ? { kind: 'name', at: i, end: i + 1 + name.length, from: i + 1, to: i + 1 + name.length, inner: null, closed: true } : this.text(i, 1);
+    // (git push$~x and git push$~ are git push to zsh)
+    const from = i + 1 + (this.zsh ? matchAt(ANOTHER_WAY, s, i + 1).length : 0);
+    // ($12 is one variable to zsh, and to the others $1 and a 2)
+    const name = matchAt(this.zsh ? /[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[?#@*!$-]/y : /[A-Za-z_][A-Za-z0-9_]*|[0-9?#@*!$-]/y, s, from);
+    if (name === '!') this.recall(from);
+    const end = from + name.length;
+    return end > i + 1 ? { kind: 'name', at: i, end, from, to: end, inner: null, closed: true } : this.text(i, 1);
   }
 
   /** The arithmetic of a $((…)) or ((…)) at `at`, whose second ( is at `open`; null when it is two brackets: ((a); (b)) */
@@ -375,6 +381,8 @@ export abstract class QuoteReader {
     if (p.kind === 'single') return s.slice(p.from, p.to);
     if (p.kind === 'ansi') return ansiText(s.slice(p.from, p.to));
     if (p.kind === 'double') return this.pieces(p.from, p.to, 'double').map((q) => this.value(q, 'double')).join('');
+    if (p.kind === 'name') return p.to > p.from ? `$${s.slice(p.from, p.to)}` : '';
+    if (p.kind === 'param' && this.zsh) return written.replace(/^\$\{[~=^]+/, '${');
     return written;
   }
 

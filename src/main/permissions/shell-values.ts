@@ -146,7 +146,8 @@ function putIn(text: string, line: LineValues, room: number, budget: Budget): st
   const first = all.find((v) => line.has(v.name) || v.word !== undefined);
   if (!first) return null;
   const { name, word } = first;
-  const at = all.filter((v) => v.name === name && v.start >= first.start);
+  // (each with its own word: git ${x:-} ${x:-push})
+  const at = all.filter((v) => v.name === name && v.word === word && v.start >= first.start);
   const set = line.get(name);
   const unknown = { src: NOT_SHOWN, value: NOT_SHOWN };
   let values = [...(set ? formsOf(set) : []), ...(word === undefined ? [] : formsOf({ src: new Set([word]), sure: true })), ...(set?.sure ? [] : [unknown])];

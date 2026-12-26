@@ -23,8 +23,8 @@ interface Defined {
 /** Commands put together for one line; what has more calls is not followed further */
 const MOST = 500;
 const HEAD = /^[!\s]*(?:function\s+([^\s(){}]+)(?:\s*\(\s*\))?|([^\s(){}=$!][^\s(){}=$]*)\s*\(\s*\))$/;
-/** A word it is given, in a command: $1, "$@", ${1:-x}, ${@:2} */
-const GIVEN = /\$(?:[1-9@*]|\{[1-9@*])/;
+/** A word it is given, in a command: $1, "$@", ${1:-x}, ${@:2}, zsh's $=1 */
+const GIVEN = /\$[~=^]*\{?[~=^]*[1-9@*]/;
 
 /** The functions a line defines, met one command after the other */
 export class Functions {
@@ -79,7 +79,7 @@ function filled(text: string, raw: string[], words: string[]): string {
   let at = 0;
   new ShellReader(text).walk((p, place) => {
     if (p.kind !== 'name' && p.kind !== 'param') return true;
-    const m = /^([1-9]\d*|[@*])(?::(\d+)(?::(\d+))?|:?[-+=?][^]*)?$/.exec(text.slice(p.from, p.to));
+    const m = /^[~=^]*([1-9]\d*|[@*])(?::(\d+)(?::(\d+))?|:?[-+=?][^]*)?$/.exec(text.slice(p.from, p.to));
     if (!m || p.at < at) return true;
     const [, name, from, count] = m;
     const quoted = place !== 'code' && place !== 'brace';

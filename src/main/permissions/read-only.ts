@@ -459,7 +459,8 @@ function plainPiece(s: string, p: Piece, place: Place): boolean {
     case 'escape':
       return written.length === 2;
     case 'name':
-      return s[p.end] !== '[' || !/^\$[A-Za-z_]/.test(written);
+      // ($~x: zsh takes the value for a pattern, and one like *(e:ls:) runs a command)
+      return !/^.[~=^]/.test(written) && (s[p.end] !== '[' || !/^\$[A-Za-z_]/.test(written));
     case 'param':
       return /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(written);
     case 'sum':

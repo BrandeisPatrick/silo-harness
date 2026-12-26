@@ -256,7 +256,8 @@ export function variablesIn(text: string): Variable[] {
   if (!text.includes('$')) return out;
   new ShellReader(text).walk((p, place) => {
     if (p.kind !== 'name' && p.kind !== 'param') return true;
-    const m = /^([A-Za-z_][A-Za-z0-9_]*|\d+)(\[[^\]]*\])?(:?[-=+])?([^]*)$/.exec(text.slice(p.from, p.to));
+    // (${:-x}, which is x, has no name)
+    const m = /^[~=^]*([A-Za-z_][A-Za-z0-9_]*|\d+|(?=:-))(\[[^\]]*\])?(:?[-=+])?([^]*)$/.exec(text.slice(p.from, p.to));
     // (${S%x}, ${S/a/b} and the like: what comes out is not worked out)
     if (!m || (!m[3] && m[4])) return true;
     out.push({ name: m[1], start: p.at, end: p.end, quoted: place !== 'code' && place !== 'brace', ...(m[3] ? { op: m[3], word: m[4] } : {}) });
@@ -454,6 +455,8 @@ export function lex(cmd: string, dialect: Dialect = 'zsh'): Lexed {
     // (the ) that ends a subshell, on its own)
     if (!w && /^\)+$/.test(cmd.slice(start, i))) continue;
     const raw = cmd.slice(start, sum ? i : i - ends);
+    // (git $~ push: to zsh it is no word)
+    if (!w && /^\$[~=^]+$/.test(raw)) continue;
     // ({ ls }: to zsh this } ends the group too)
     if (raw === '}' && r.zsh && out.words.length) continue;
     out.words.push(w);

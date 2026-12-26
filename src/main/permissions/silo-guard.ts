@@ -94,8 +94,13 @@ export const saysSpace = (text: string, others: string[]): boolean =>
 const ANSWERS = /^--(approve|send-back|again|end)(=|$)/;
 /** … or its answer to a sign-off */
 function saysSigns(text: string): boolean {
-  const at = text.search(/\bsilo\b/i);
-  return at >= 0 && /--(approve|send-back)\b|--resume\b.*--(again|end)\b/i.test(text.slice(at));
+  /** What follows the first match, or ''. One look after the other: somebody else wrote this text, and it may be long */
+  const after = (s: string, word: RegExp): string => {
+    const at = s.search(word);
+    return at < 0 ? '' : s.slice(at);
+  };
+  const told = after(text, /\bsilo\b/i);
+  return /--(approve|send-back)\b/i.test(told) || /--(again|end)\b/i.test(after(told, /--resume\b/i));
 }
 
 /**

@@ -40,7 +40,7 @@ module.exports = ({ load, table, seconds, some, refusedLines }) => {
     return (ev) => {
       if (ev.type === 'each') {
         of = ev.starts.length;
-        note(`${some(of, 'run')}, ${ev.parallel === 1 ? 'one after another' : `${ev.parallel} at a time`}`);
+        note(`${some(of, 'run')}${of === 1 ? '' : ev.parallel === 1 ? ', one after another' : `, ${ev.parallel} at a time`}`);
       } else if (ev.type === 'start') {
         if (!told) {
           if (ev.instead) note(`${ev.flow}: ${ev.instead}`);
@@ -85,7 +85,9 @@ module.exports = ({ load, table, seconds, some, refusedLines }) => {
     const has = (...states) => r.runs.some((x) => states.includes(x.state));
     const spent = [some(r.spent.tokens, 'token'), ...(r.spent.usd === undefined ? [] : [money(r.spent.usd)])].join(', ');
     const lines = [`${some(r.runs.length + r.notStarted.length, 'run')}: ${[...count].map(([state, n]) => `${n} ${plural(state, n)}`).join(', ')}. ${spent}`];
-    if (has('waiting', 'stuck')) lines.push(`Look at each one, by its name in the list: ${resume}`, '… then answer it: the same with --approve, or with --send-back "what is wrong"');
+    if (has('waiting', 'stuck')) lines.push(`Look at each one, by its name in the list: ${resume}`);
+    if (has('waiting')) lines.push('… then sign it: the same with --approve, or with --send-back "what is wrong"');
+    if (has('stuck')) lines.push('… or decide what could not be done: with --again, --send-back "what it needs to know", --approve to go on without it, or --end');
     if (has('paused', 'failed', 'running')) lines.push(`To go on with one that is paused or failed: ${resume}`);
     const record = r.runs.find((x) => x.record)?.record;
     if (record) lines.push(`Their records: ${path.dirname(record)}`);

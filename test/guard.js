@@ -440,6 +440,11 @@ for (const cmd of ['cat a.txt', 'cat $HOME/a "${HOME}/b"', 'ls $PWD/src', 'S=src
   check('… and Plan mode refuses it', signs.every((cmd) => decideApproval('bash', cmd, undefined, {}, ctx()).kind === 'refuse'));
   const free = ['silo run --resume last "go on"', 'silo run --resume "$ID" --json', 'silo run --flow weekly --yes', 'silo flow record last', 'git commit -m "docs: silo run --resume x --approve"', 'grep -rn "silo run --approve" docs', 'gh pr review --approve'];
   check('… which going on with a run, or only naming it, is not', free.every((cmd) => guardCommand(cmd, cwd) !== 'signs for a person'), free.filter((cmd) => guardCommand(cmd, cwd) === 'signs for a person'));
+  // (looking for --again anew from each --resume took 15 s here)
+  const from = Date.now();
+  const { signsForPerson } = require(path.join(projectDir, 'dist/main/permissions/silo-guard.js'));
+  const long = signsForPerson(`node -e "silo run ${'--resume x '.repeat(55000)}"`);
+  check('… and a long text is looked through once', !long && Date.now() - from < 5000 && signsForPerson('node -e "silo run --resume x\n--again"'), Date.now() - from);
 }
 
 // Protected paths: every mode but Bypass asks, Allow and Deny only, whatever is allowed
