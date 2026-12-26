@@ -199,6 +199,7 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 | --- | --- |
 | `~/.silo-harness/settings.json` | Yours. Always applied. The command line writes here, and so does Settings → Models → Add provider. |
 | `<project>/.silo-harness/settings.json` | A project's. Applied only once you [trust it](#trusting-a-projects-file); an edit withdraws the approval. Wins over yours. |
+| `.claude/settings.json`, `.claude/settings.local.json` of a project, `~/.claude/settings.json` | Claude Code's. Their ask and deny rules hold; [nothing else of them does](reference.md#claude-codes-files) until you copy it. |
 | a plugin's `settings.json` | [A whole setup](plugins.md#a-whole-setup-in-one-plugin) brings settings under yours. What loosens something or sends your work somewhere waits for your yes to that value. |
 | `/Library/Application Support/Silo Harness/managed-settings.json` | Your organisation's, if there is one (`/etc/silo-harness/` on Linux). Over all the others, and nobody but an administrator can change it. See [For an organisation](enterprise.md). |
 | `~/Library/Application Support/Silo Harness/config.json` | What the window's Settings write. It also keeps the MCP servers' trust (`mcpTrusted`, `mcpTrustedEntries`) and the values typed for a project's servers (`mcpProjectValues`), which only Settings → MCP servers changes. |
@@ -502,7 +503,7 @@ The `permissions` block of your own settings.json holds rules for every project,
 }
 ```
 
-**A project's file may ask and deny, never allow.** `permissions.ask` and `permissions.deny` in `<project>/.silo-harness/settings.json` are added to yours. They only tighten, so they hold at once, before you trust the file; Settings → Permissions lists them under the project, read-only, and a refusal or a card names the file. `allow` is ignored there with a problem line: a repository must not grant itself permissions. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
+**A project's file may ask and deny, never allow.** `permissions.ask` and `permissions.deny` in `<project>/.silo-harness/settings.json` are added to yours. They only tighten, so they hold at once, before you trust the file; Settings → Permissions lists them under the project, read-only, and a refusal or a card names the file. The same two lists in [Claude Code's files](reference.md#claude-codes-files) count as well. `allow` is ignored there with a problem line: a repository must not grant itself permissions. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
 
 A rule that does not parse is ignored and listed with the reason.
 

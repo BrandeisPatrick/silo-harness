@@ -43,7 +43,7 @@ Its keys are in the Keychain under its own name, "Silo Harness (acme)". A key, a
 
 - **`colour`**: `grey`, `red`, `orange`, `yellow`, `green`, `teal`, `blue`, `purple` or `pink`.
 - **`git`**: whose name commits made in the space carry, yours from the Diff pane and the agent's, on another machine too. No repository's config is changed. Without it, what git is set to.
-- **`useMine`**: which of your own the space also reads from outside it: `skills`, `agents`, `instructions` and `mcp` (your MCP servers; you sign in to each again here). None by default, so your own `~/.claude` and `~/.agents` are not read either. The box in **New space…** sets the first three. Your changes to the [system prompt](configure.md#the-system-prompt) are never read here.
+- **`useMine`**: which of your own the space also reads from outside it: `skills`, `agents`, `instructions` and `mcp` (your MCP servers; you sign in to each again here). None by default, so your own `~/.claude` and `~/.agents` are not read either; the rules in `~/.claude/settings.json` never are, as those in your settings.json are not. The box in **New space…** sets the first three. Your changes to the [system prompt](configure.md#the-system-prompt) are never read here.
 
 The agent does not reach from one space into another. What would do so asks you each time ("Belongs to another space"), in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it. `silo run` refuses it. That is:
 

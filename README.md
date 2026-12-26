@@ -51,7 +51,8 @@ The app picks the change up while it runs. Other providers (OpenAI, Anthropic, P
 - **Nothing is lost.** An append-only history log survives crashes, rewinds and compactions; deleted sessions go to a trash.
 - **Word, Excel and PDF.** The agent reads them and writes them. In a Word file its changes are tracked, for you to accept or reject ([details](docs/reference.md#word-excel-and-powerpoint)).
 - **See everything.** Tool rows with diffs, images inline in replies, a Diff pane with undo and comments on its lines, a real Terminal pane, a built-in browser the agent drives, artifacts beside the chat.
-- **Standard extensions.** MCP servers (`.mcp.json`), skills (`SKILL.md`), project instructions (`AGENTS.md` / `CLAUDE.md`), `settings.json`, and [plugins](docs/plugins.md) that bring several of these from one Git link, Claude Code's included.
+- **Your Claude Code setup counts.** Project instructions (`AGENTS.md`, `CLAUDE.md`), skills, commands, agents and `.mcp.json` servers are read where they are. What `.claude/settings.json` forbids or asks for holds here; its allow rules and hooks are yours to copy ([details](docs/reference.md#claude-codes-files)).
+- **Standard extensions.** MCP servers (`.mcp.json`), skills (`SKILL.md`), `settings.json`, and [plugins](docs/plugins.md) that bring several of these from one Git link, Claude Code's included.
 - **Few parts of others.** Electron + TypeScript, ten packages, no bundler, no framework.
 
 ## From source

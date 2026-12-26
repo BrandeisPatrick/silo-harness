@@ -7,12 +7,13 @@
 import type { CliStatus } from '../../shared/providers';
 import type { HistoryStats } from '../../shared/history';
 import type { ModInfo } from '../../shared/mods';
-import type { AppInfo, ManagedInfo, ProjectAddress, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
+import type { AppInfo, ClaudeFileInfo, ManagedInfo, ProjectAddress, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import { fileState } from './model.js';
 import { actions, button, card, cardAction, chip, iconButton, note, pathDesc, row, sectionTitle, type CardEl, type Row } from './ui.js';
 import { tilde } from '../home.js';
+import { claudeFound } from './claude-found.js';
 import type { Ctx, Section } from './ctx.js';
 import { resetRows } from './full-reset.js';
 import { networkCard } from './network-card.js';
@@ -47,6 +48,7 @@ export function developerSection(ctx: Ctx, deps: DeveloperDeps): Section {
 
 function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { card: CardEl; load(): Promise<void> } {
   const c = card('Configuration files');
+  const found = claudeFound(ctx, 'environment');
   const reload = iconButton('refresh', 'Read the files again', async (b) => {
     b.disabled = true;
     b.classList.add('spinning');
@@ -151,6 +153,16 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
     return r.el;
   }
 
+  /** One of Claude Code's: only its ask and deny rules count, and they do so by themselves */
+  function claudeRow(f: ClaudeFileInfo): HTMLElement {
+    const r = row({ id: `file-claude-${f.scope}`, title: f.scope === 'user' ? 'Claude Code, yours' : 'Claude Code, this project', desc: '', keywords: 'claude code .claude settings.json settings.local.json deny ask rules' });
+    pathDesc(r, f.path);
+    if (f.rules) r.descEl.after(h('div', { class: 'sp-row-meta' }, `${f.rules} ask or deny rule${f.rules === 1 ? '' : 's'}, in effect`));
+    if (f.error) r.problem(`This file ${f.error}. Its rules do not hold here.`);
+    else if (f.invalid.length) r.problem(`Skipped: ${f.invalid.map((i) => `${i.key}: ${i.message}`).join('; ')}`);
+    return r.el;
+  }
+
   function addressRow(f: SettingsFileInfo, a: ProjectAddress): Row {
     const r: Row = row(
       { id: `file-address-${a.host.replace(/[^a-z0-9]+/gi, '-')}`, title: `Provider at ${a.host}`, desc: 'Not used: your conversation would go there.', keywords: 'trust allow project provider address conversation' },
@@ -174,6 +186,8 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
       const f = info.files.find((x) => x.scope === scope);
       if (f) c.body.append(...fileRows(f));
     }
+    for (const f of info.claude ?? []) if (f.rules || f.error || f.invalid.length) c.body.append(claudeRow(f));
+    c.body.append(found.el);
     onInfo(info);
     ctx.refreshSearch();
   }
@@ -188,6 +202,7 @@ function filesCard(ctx: Ctx, onInfo: (info: SettingsInfo | null) => void): { car
       try {
         c.hidden = false;
         render(await ctx.call('settings.info'));
+        void found.load();
       } catch (err) {
         onInfo(null);
         if (ctx.isUnknown(err)) c.hidden = true;

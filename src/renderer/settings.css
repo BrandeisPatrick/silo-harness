@@ -320,6 +320,8 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 
 /* ---------- The existing panels inside the page ---------- */
 .sp-embedded { display: flex; flex-direction: column; gap: 12px; }
+#rules-claude, #rules-plugins { display: contents; }
+.sp-claude-found.sp-card { margin-top: 12px; }
 .rules-for { margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-panel-row { padding-top: 12px; }
 .sp-panel-row > .sp-row-text { display: none; }

@@ -26,7 +26,7 @@ In Plan mode the agent ends with a plan on a card: **Build it** (`⌘↵`) build
 
 ## Permission rules
 
-Rules use Claude Code's format, `Tool` or `Tool(specifier)`, in three lists: `allow`, `ask` and `deny`. Settings → Permissions lists them; a project's rules are added and removed there, rules for every project live in your own [settings.json](configure.md#permission-rules), and a project's settings.json may add ask and deny rules.
+Rules use Claude Code's format, `Tool` or `Tool(specifier)`, in three lists: `allow`, `ask` and `deny`. Settings → Permissions lists them; a project's rules are added and removed there, rules for every project live in your own [settings.json](configure.md#permission-rules), and a project's settings.json may add ask and deny rules. The ask and deny rules of [Claude Code's own files](#claude-codes-files) hold here too.
 
 | Rule | Covers |
 | --- | --- |
@@ -34,8 +34,8 @@ Rules use Claude Code's format, `Tool` or `Tool(specifier)`, in three lists: `al
 | `Read(path)` | `read_file`, `grep`, `glob`, `list_directory`, and wherever else a file's text or name would reach the model (below) |
 | `Edit(path)`, `Write(path)` | `write_file`, `edit_file`, `write_document`, `edit_document` |
 | `WebFetch(domain:example.com)`, `WebSearch` | `web_fetch`, `web_search` (ask and deny only: sites are allowed in Settings → Browser) |
-| `mcp__github`, `mcp__github__get_issue` | every tool of a server, or one |
-| `session_spawn`, `browser_navigate` … | any of the app's own tools by name (ask and deny only) |
+| `mcp__github`, `mcp__github__get_issue` | every tool of a server, or one. In ask and deny also a pattern: `mcp__github__delete_*`, `mcp__*` |
+| `session_spawn`, `browser_navigate` … | any of the app's own tools by name (ask and deny only). `session_spawn(reviewer)` is one agent's sub-sessions, `skill(deploy)` one skill |
 
 Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home folder, `/path` and `path` from the session's folder; a name with no `/` matches at any depth. A path is matched as the tool names it and at its real location (a symlink): allow needs both to match, ask and deny either. `Read` and `Edit` rules apply to the file tools, not to commands (`cat .env`): use a `Bash` rule for those. A `Read` deny rule also refuses writing that path.
 
@@ -52,9 +52,30 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 - An edit outside the project and the session's [other folders](#more-than-one-folder) needs a path rule anchored at `//`, `~/` or `/` with a literal first folder (`Edit(~/notes/**)`). Reading a secret file needs a `Read` rule with no wildcard (`Read(~/.aws/config)`).
 - Auto mode: a matching allow rule skips the check, but not for an interpreter (`python`, `node`, `sh` …), bare `Bash`, or a rule that starts with `*`.
 
-**Where rules live.** Your settings.json (`permissions`), for every project; your organisation's [managed settings](enterprise.md), which nobody here can change and which may leave out every other allow rule; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A project's `.silo-harness/settings.json` may add `ask` and `deny`, which hold before you trust the file since they only tighten, and never `allow`; a refusal names the file. Writing your settings.json, a project's or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
+**Where rules live.** Your settings.json (`permissions`), for every project; your organisation's [managed settings](enterprise.md), which nobody here can change and which may leave out every other allow rule; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A project's `.silo-harness/settings.json` may add `ask` and `deny`, which hold before you trust the file since they only tighten, and never `allow`; a refusal names the file. [Claude Code's files](#claude-codes-files) count the same way. Writing your settings.json, a project's, one of Claude Code's or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
 
 **Limits.** `Read` and `Edit` rules apply to the file tools, not to what a shell command reads (`cat .env`, `grep -r`). A line with more than 5,000 commands, or some more than four inside each other, is not run in any mode: nobody could hold it to the rules. Bash deny rules and the protection of the rule files read the command's text, so an interpreter (`python -c`, `node -e`) can get past them: deny the interpreter, or keep Auto mode's check on. In Bypass, so can a write to a path held in a variable (`> $D/settings.json`). An allowed program runs in whatever folder an allowed `cd` moved to: with `Bash(cd:*)` and `Bash(make:*)`, `cd .. && make` runs, whatever `make` writes there.
+
+### Claude Code's files
+
+`permissions.deny` and `permissions.ask` of these files hold here as those of `.silo-harness/settings.json` do, in every mode and everywhere: `silo run`, sub-sessions, flows, worktrees, the phone. They only make things stricter, so nobody has to agree first.
+
+- `<project>/.claude/settings.json` and `<project>/.claude/settings.local.json`, of the session's folder. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
+- `~/.claude/settings.json`, for every project. Not in a [space](spaces.md), and not with `SILO_HARNESS_CONFIG_DIR`, as your other files of `~/.claude` are not.
+
+Settings → Permissions lists them under their file, read-only. A refusal and a card name the file. Claude Code's names for its tools are read as the tools here: `Task(x)` and `Agent(x)` as `session_spawn(x)`, `Skill(x)` as `skill(x)`, `Grep` and `Glob` as those tools (with a path: as `Read`), `NotebookEdit` as `Edit`. **A rule Silo cannot read is named**, never dropped in silence: in Settings, in `silo doctor`, and before the first step of a `silo run`.
+
+**What loosens or runs something is not taken by itself.** One line on its page says what is there, "Found in .claude: 2 allow rules", and Copy shows each thing in full and where it goes:
+
+| In Claude Code's file | Page | Copy puts it |
+| --- | --- | --- |
+| `permissions.allow` | Permissions | with this project's saved rules; yours into your settings.json |
+| `permissions.defaultMode` | Permissions | into the project's settings.json, but `auto` and `bypassPermissions`, which a project may not set; yours as your default mode |
+| `hooks` | Hooks | into the project's settings.json, which you agree to by copying; yours into your settings.json |
+| `env` | Developer | the same, but keys, proxies and what is in `settings.local.json` |
+| `permissions.additionalDirectories` | Permissions | nowhere: `/add-dir` adds a folder to a session |
+
+What stays there is listed with the reason. Everything else in those files (`model`, `statusLine`, `sandbox`, `enabledPlugins` and so on) is not read, nor are Claude Code's managed settings.
 
 ## Auto mode
 
@@ -612,7 +633,7 @@ On disk:
 - Config folder `~/.silo-harness/` (or `SILO_HARNESS_CONFIG_DIR`): `settings.json`, `skills/`, `mods/`, `plugins/`, `SILOHARNESS.md`.
 - In a [space](spaces.md) both are in its own folder, `~/.silo-harness/spaces/<name>/`, the data folder as `data/`.
 - Before the app was renamed these were `~/Library/Application Support/Open Harness/`, `~/.open-harness/` (with `OPEN_HARNESS_CONFIG_DIR` and `OPENHARNESS.md`) and a project's `.open-harness/`. The first launch moves the two folders in your home and leaves a link at `~/.open-harness`; the old names in a project, the old file names and the old variables are still read when the new ones are absent.
-- In a project: `.silo-harness/settings.json`, `.silo-harness/skills/`, `.silo-harness/mods/`, `.mcp.json`, and an instructions file (`SILOHARNESS.md`, `AGENTS.md` or `CLAUDE.md`).
+- In a project: `.silo-harness/settings.json`, `.silo-harness/skills/`, `.silo-harness/mods/`, `.mcp.json`, and an instructions file (`SILOHARNESS.md`, `AGENTS.md` or `CLAUDE.md`). `CLAUDE.md` in `~/.claude` is read for every project, before your own.
 
 A project's `.mcp.json` servers, its mods and its `settings.json` all stay off until you turn them on (a look of a project's applies only once you use it and approve it).
 

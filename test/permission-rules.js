@@ -46,7 +46,10 @@ const err = (t, list) => parse(t, list).error;
     check(`grammar: ${t} parses as ask and deny`, ok(t, 'ask') && ok(t, 'deny'), err(t, 'deny'));
   for (const t of ['WebFetch(domain:example.com)', 'WebSearch', 'session_spawn'])
     check(`grammar: ${t} is refused as an allow rule, with the reason`, !ok(t, 'allow') && /ask|deny/.test(err(t, 'allow')), err(t, 'allow'));
-  const bad = ['', '   ', 'bash(ls)', 'Bash()', 'Bash(:*)', 'Bash(ls', 'Foo(bar)', 'Read(!secret)', 'Read(../x)', 'Edit(~bob/x)', 'Edit(src/[ab)', 'WebFetch(example.com)', 'WebSearch(x)', 'mcp__s(x)', 'mcp__*', 'mcp__s__get_*', 'session_spawn(x)', 42];
+  // (what only tightens may take more: a server or a tool by a pattern, an agent or a skill by name)
+  for (const t of ['mcp__*', 'mcp__s__get_*', 'session_spawn(reviewer)', 'skill(deploy)', 'skill(deploy *)'])
+    check(`grammar: ${t} parses as ask and deny, and never as an allow rule`, ok(t, 'ask') && ok(t, 'deny') && !ok(t, 'allow'), [err(t, 'deny'), err(t, 'allow')]);
+  const bad = ['', '   ', 'bash(ls)', 'Bash()', 'Bash(:*)', 'Bash(ls', 'Foo(bar)', 'Read(!secret)', 'Read(../x)', 'Edit(~bob/x)', 'Edit(src/[ab)', 'WebFetch(example.com)', 'WebSearch(x)', 'mcp__s(x)', 'browser_navigate(x)', 42];
   for (const t of bad) check(`grammar: ${JSON.stringify(t)} is refused with a reason`, typeof err(t, 'deny') === 'string' && err(t, 'deny').length > 0, parse(t, 'deny'));
   // A bad rule never becomes a broader rule: in a set, it is ignored and listed
   const withBad = R.compileRules({ allow: ['Bash(ls', 'Bash(git:*)'], deny: ['Bash()'] });

@@ -86,6 +86,8 @@ export interface PermissionLists {
 export interface FileRules extends PermissionLists {
   /** From the project's own settings.json: ask and deny only, which hold before the file is trusted. Never stored. */
   project?: { file: string; ask: string[]; deny: string[] };
+  /** From Claude Code's own settings files, the project's and yours (config/claude-settings.ts): ask and deny only. Never stored. */
+  claude?: { file: string; ask: string[]; deny: string[] }[];
   /** From the settings.json of your plugins, by plugin; of allow those you agreed to. Never stored. */
   plugins?: { name: string; file: string; allow: string[]; ask: string[]; deny: string[] }[];
   /** An organisation's (docs/enterprise.md). `only`: no other allow rule and no lasting yes counts beside them. Never stored. */
@@ -132,6 +134,8 @@ export interface ProjectRules {
   reasons: string[];
   /** From the project's own settings.json, when it has any: read-only here too */
   file?: { file: string; ask: RuleEntry[]; deny: RuleEntry[] };
+  /** From Claude Code's own settings files, one by one, with the rules of them that cannot be read: read-only here too */
+  claude?: { file: string; yours: boolean; ask: RuleEntry[]; deny: RuleEntry[] }[];
   /** An organisation's, when it has any; `only`: why no other allow rule counts */
   managed?: { files: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] }[]; only?: string };
   /** From the settings.json of each plugin that brings some: read-only here (Settings → Plugins) */

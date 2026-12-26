@@ -30,6 +30,8 @@ export interface ConfirmOptions {
   checkbox?: { label: string; checked: boolean };
   /** Something to know, not to decide: no Cancel */
   notice?: boolean;
+  /** It runs something or is long: it is read before it is agreed to, so Return does not say yes */
+  read?: boolean;
 }
 
 export interface ChangesPaneOptions {

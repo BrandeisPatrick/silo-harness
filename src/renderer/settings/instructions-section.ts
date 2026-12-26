@@ -109,9 +109,8 @@ export function instructionsSection(ctx: Ctx): Section {
     const all = info.files.reduce((n, f) => n + f.size, 0);
     intro.textContent = `Read at the start of every session, from the top. The last has the last word.${all > info.budget ? ` Together they are ${formatBytes(all)}, and ${formatBytes(info.budget)} are sent: shorten one.` : ''}`;
     // In the order they are read: a plugin's, yours, then the project's, also the ones that are not there yet
-    const of = (plugins: boolean) => info.files.filter((f) => (f.scope === 'plugin') === plugins);
-    const missing = (scope: string) => info.open.filter((f) => f.scope === scope);
-    redraw(listEl, () => listEl.replaceChildren(card(null, ...[...of(true), ...missing('user'), ...of(false), ...missing('project')].flatMap(fileRows))));
+    const of = (scope: InstructionFileInfo['scope']) => [...info.files, ...info.open].filter((f) => f.scope === scope);
+    redraw(listEl, () => listEl.replaceChildren(card(null, ...[...of('plugin'), ...of('user'), ...of('project')].flatMap(fileRows))));
     ctx.refreshSearch();
   }
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { InstructionFileInfo, InstructionsInfo } from '../../shared/instructions';
 import { diskOf } from '../machines';
 import { onMachine, readOnlyHere, textLike, textOf } from '../platform';
-import { INSTRUCTION_FILES, type InstructionFile, INSTRUCTIONS_BUDGET, loadInstructions, readInstructionsThere, userInstructionsFile } from './instructions';
+import { claudeInstructionsFile, INSTRUCTION_FILES, type InstructionFile, INSTRUCTIONS_BUDGET, loadInstructions, readInstructionsThere, userInstructionsFile } from './instructions';
 import { refuseLinkOut } from './own-file';
 
 /** Bigger than any instructions; the budget cuts them long before */
@@ -28,7 +28,8 @@ export async function instructionFiles(cwd: string, folders?: string[]): Promise
     return { path: f.path, label: f.label, scope, ...(f.plugin ? { plugin: f.plugin } : {}), ...(scope === 'user' && readOnlyHere(f.path) ? { shared: true } : {}), size: f.text.length, ...(f.folder ? { folder: f.folder } : {}), ...(cut ? { cut } : {}) };
   });
   const open: InstructionFileInfo[] = [];
-  if (!files.some((f) => f.scope === 'user' && !f.shared)) open.push({ ...mine, scope: 'user', size: 0 });
+  // (Claude Code's file is yours too, but not the one for what you say to this app)
+  if (!files.some((f) => f.scope === 'user' && !f.shared && f.path !== claudeInstructionsFile().path)) open.push({ ...mine, scope: 'user', size: 0 });
   if (!files.some((f) => f.scope === 'project' && !f.folder)) {
     const { disk, at } = diskOf(cwd);
     open.push({ path: disk.full(path.join(at, INSTRUCTION_FILES[0])), label: INSTRUCTION_FILES[0], scope: 'project', size: 0 });

@@ -17,7 +17,7 @@ import { indexThere, searchFiles } from '../workspace';
 import { fileToOpen } from '../machines';
 import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
-import { policy, settingsLayer } from '../config';
+import { claudeRows, policy, settingsLayer } from '../config';
 import { contextLimit } from '../providers';
 import { filesBack, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
@@ -337,6 +337,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
       deny: entries('deny', l.deny),
       reasons: l.reasons,
       ...(own ? { file: { file: own.file, ask: entries('ask', own.ask), deny: entries('deny', own.deny) } } : {}),
+      ...(settingsLayer.claudeFound().length ? { claude: claudeRows(settingsLayer.claudeFound()) } : {}),
       ...(global.managed ? { managed: { files: global.managed.files.map((m) => ({ file: m.file, allow: entries('allow', m.allow), ask: entries('ask', m.ask), deny: entries('deny', m.deny) })), ...(global.managed.only ? { only: "Only your organisation's allow rules count here." } : {}) } } : {}),
       ...(global.plugins?.length ? { plugins: global.plugins.map((p) => ({ name: p.name, allow: entries('allow', p.allow), ask: entries('ask', p.ask), deny: entries('deny', p.deny) })) } : {}),
       global: { file: settingsLayer.userFile(), allow: entries('allow', global.allow ?? []), ask: entries('ask', global.ask ?? []), deny: entries('deny', global.deny ?? []) },

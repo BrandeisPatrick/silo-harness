@@ -66,7 +66,7 @@ export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterC
     ok.className = `btn ${opts.danger ? 'danger' : 'primary'}`;
     hideBrowser();
     confirmDialog.showModal();
-    (opts.danger ? cancel : ok).focus();
+    (opts.danger || opts.read ? cancel : ok).focus();
     return new Promise((resolve) => {
       const finish = (value: boolean) => {
         ok.onclick = null;

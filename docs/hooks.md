@@ -1,6 +1,6 @@
 # Hooks
 
-Hooks run a shell command, call an HTTP endpoint or ask a mod at fixed points of the agent's work: before a tool call (and block it), after one, when you send a message, when a run ends, around a compaction, when a session starts and ends. They are written under `"hooks"` in `settings.json`, in the same format as [Claude Code's hooks](https://code.claude.com/docs/en/hooks), so the hooks you already have work as they are.
+Hooks run a shell command, call an HTTP endpoint or ask a mod at fixed points of the agent's work: before a tool call (and block it), after one, when you send a message, when a run ends, around a compaction, when a session starts and ends. They are written under `"hooks"` in `settings.json`, in the same format as [Claude Code's hooks](https://code.claude.com/docs/en/hooks), so the hooks you already have fit. Those in Claude Code's own files (`.claude/settings.json`, `~/.claude/settings.json`) do not run here by themselves: Settings → Hooks says how many it found, and Copy shows each command and [puts it where it runs](reference.md#claude-codes-files).
 
 ```json
 {

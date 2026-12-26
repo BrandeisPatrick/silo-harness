@@ -4,6 +4,7 @@
 //   Bash(npm run test:*)   Bash(git * main)   Bash(npm test)   Bash
 //   Read(~/notes/**)  Edit(//tmp/scratch.txt)  Edit(src/**)  Write
 //   WebFetch(domain:example.com)  WebSearch  mcp__github  mcp__github__get_issue  session_spawn (ask and deny only)
+//   session_spawn(Explore)  skill(deploy)  mcp__github__delete_*  (ask and deny only)
 //
 // Deny and ask settle a call before anything else (agent.ts prepareTool, ruleVerdict below): deny refuses in every
 // mode, ask shows a card in every mode. Allow rules only widen what permissions.ts decideApproval already lets run:
@@ -13,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { homes, realPlace, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
+import { fromClaude } from './claude-rules';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand, readsUnknown } from './read-only';
 import { allSimpleCommands, lineCommands, readsWhole } from './shell-line';
@@ -43,14 +45,14 @@ interface PathPattern {
   anchoredLiteral: boolean;
 }
 
-/** `file`: where a rule that is not yours is from: the project's own settings.json or an organisation's managed settings, or "the plugin <name>", with that name in `plugin` */
+/** `file`: where a rule that is not yours is from: the project's own settings.json, one of Claude Code's or an organisation's managed settings, or "the plugin <name>", with that name in `plugin` */
 export type Rule = { text: string; list: RuleListName; file?: string; plugin?: string } & (
   | { kind: 'bash'; spec: BashSpec }
   | { kind: 'path'; tool: 'Read' | 'Edit'; pattern: PathPattern | null }
   | { kind: 'webfetch'; domain: string | null }
   | { kind: 'websearch' }
-  | { kind: 'mcp'; server: string; tool: string | null }
-  | { kind: 'tool'; name: string }
+  | { kind: 'mcp'; server: string; tool: string | null; like?: (name: string) => boolean }
+  | { kind: 'tool'; name: string; only?: (given: string) => boolean }
 );
 
 export type PathRule = Rule & { kind: 'path' };
@@ -59,6 +61,9 @@ export const BASH_TOOLS: ReadonlySet<string> = new Set(['bash', 'terminal_run'])
 export const READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'grep', 'glob', 'list_directory']);
 /** (all of them name the file they write as `path`) */
 export const EDIT_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file', 'write_document', 'edit_document']);
+
+/** The tools whose rule may name what they start: the argument that says which */
+const STARTS: Record<string, string> = { session_spawn: 'agent', skill: 'name' };
 
 const DOCS = 'see docs/reference.md#permission-rules';
 
@@ -162,6 +167,9 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   return { anchor, rest, re, wild, floating, anchoredLiteral };
 }
 
+/** A skill's or an agent's name as a rule compares it */
+const named = (s: string): string => s.trim().replace(/^\//, '').toLowerCase();
+
 function parseDomain(spec: string): { domain: string } | { error: string } {
   const m = /^\s*domain\s*:\s*(\S+)\s*$/.exec(spec);
   if (!m) return { error: 'write WebFetch(domain:example.com)' };
@@ -185,6 +193,9 @@ export function parseRule(raw: unknown, list: RuleListName): { rule: Rule } | { 
   if (tool.startsWith('mcp__')) {
     if (spec !== undefined) return { error: 'an MCP rule takes no (…): write mcp__server or mcp__server__tool' };
     const mm = /^mcp__(.+?)(?:__(.+))?$/.exec(tool);
+    // One that forbids or asks may say several at once (mcp__*, mcp__github__delete_*); one that allows names its server
+    const several = mm && (mm[1].includes('*') || (mm[2] !== '*' && mm[2]?.includes('*')));
+    if (several && list !== 'allow') return { rule: { ...base, kind: 'mcp', server: mm[1], tool: mm[2] ?? null, like: wildcard((mm[2] || tool.endsWith('*') ? tool : `${tool}__*`).split('*')) } };
     if (!mm || !mm[1] || mm[1].includes('*')) return { error: 'write mcp__server or mcp__server__tool' };
     const t = mm[2] === '*' ? null : mm[2] ?? null;
     if (t?.includes('*')) return { error: 'only mcp__server__* takes a wildcard' };
@@ -219,10 +230,22 @@ export function parseRule(raw: unknown, list: RuleListName): { rule: Rule } | { 
   }
   if (/^[a-z][a-z0-9_]*$/.test(tool)) {
     if (list === 'allow') return { error: 'allow rules take Bash, Read, Edit, Write or mcp__…; a tool name may ask or deny' };
-    if (spec !== undefined) return { error: `${tool} takes no (…)` };
-    return { rule: { ...base, kind: 'tool', name: tool } };
+    if (spec === undefined) return { rule: { ...base, kind: 'tool', name: tool } };
+    if (!STARTS[tool]) return { error: `${tool} takes no (…)` };
+    // What it is given to work on is no part of the name: skill(deploy *) is every use of deploy
+    const name = named(spec).replace(/\s*:?\*$/, (end) => (/^[\s:]/.test(end) ? '' : end));
+    if (!name || /\s/.test(name)) return { error: `write ${tool}(name)` };
+    return { rule: { ...base, kind: 'tool', name: tool, only: name.includes('*') ? wildcard(name.split('*')) : (given) => given === name } };
   }
   return { error: `unknown tool ${tool}; ${DOCS}` };
+}
+
+/** A rule of one of Claude Code's own files: read by what its tool is called here, and named as the file has it */
+export function parseClaudeRule(raw: unknown, list: RuleListName): ReturnType<typeof parseRule> {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  const here = text ? fromClaude(text) : { text };
+  const r = 'error' in here ? here : parseRule(typeof raw === 'string' ? here.text : raw, list);
+  return 'rule' in r ? { rule: { ...r.rule, text } } : r;
 }
 
 // ---------- The rule sets ----------
@@ -232,7 +255,7 @@ export interface InvalidRule {
   list: RuleListName;
   text: string;
   error: string;
-  /** project: what you saved for it; global: your settings.json; file: the project's own settings.json; managed: an organisation's */
+  /** project: what you saved for it; global: your settings.json; file: the project's own settings.json, or one of Claude Code's; managed: an organisation's */
   source: 'project' | 'global' | 'file' | 'managed';
 }
 
@@ -297,9 +320,9 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   if (hit) return hit;
   const out: CompiledRules = { allow: [], ask: [], deny: [], reasons: [], invalid: [] };
   const lists = storedLists(stored);
-  const add = (list: RuleListName, texts: string[], source: InvalidRule['source'], from: Pick<Rule, 'file' | 'plugin'> = {}) => {
+  const add = (list: RuleListName, texts: string[], source: InvalidRule['source'], from: Pick<Rule, 'file' | 'plugin'> = {}, parse = parseRule) => {
     for (const t of texts) {
-      const r = parseRule(t, list);
+      const r = parse(t, list);
       if ('rule' in r) out[list].push({ ...r.rule, ...from });
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
@@ -317,6 +340,7 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   if (global) for (const list of mine) add(list, strings(global[list]), 'global');
   const own = global?.project;
   if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', { file: own.file });
+  for (const c of global?.claude ?? []) for (const list of ['deny', 'ask'] as const) add(list, c[list], 'file', { file: c.file }, parseClaudeRule);
   for (const p of global?.plugins ?? []) for (const list of mine) add(list, p[list], 'global', { file: `the plugin ${p.name}`, plugin: p.name });
   for (const m of theirs) add('allow', m.allow, 'managed', { file: m.file });
   let inner = cache.get(a);
@@ -512,6 +536,7 @@ export function pathAllow(tool: 'Read' | 'Edit', target: string, cwd: string, ru
 
 /** An MCP rule against a tool name (mcp__server__tool) and the server it belongs to. */
 export function mcpRuleMatches(rule: Rule & { kind: 'mcp' }, name: string, server?: string): boolean {
+  if (rule.like) return rule.like(name);
   if (rule.tool !== null) return name === `mcp__${rule.server}__${rule.tool}`;
   return name.startsWith(`mcp__${rule.server}__`) || (!!server && server === rule.server);
 }
@@ -553,7 +578,7 @@ function hostOf(url: string | undefined): string | null {
 function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, server?: string): boolean {
   switch (rule.kind) {
     case 'tool':
-      return rule.name === name;
+      return rule.name === name && (!rule.only || rule.only(named(argString(args, STARTS[name]) ?? '')));
     case 'websearch':
       return name === 'web_search';
     case 'webfetch': {
@@ -650,15 +675,15 @@ const FILE_RULE_LENGTH = 300;
 const FILE_WILDCARDS = 4;
 
 /**
- * The ask or deny list of a project's own settings.json: the rules to use, and a line on each one left out. The file is
+ * The ask or deny list of a project's own settings.json (or, with parseClaudeRule, of its .claude/settings.json): the rules to use, and a line on each one left out. The file is
  * someone else's text and holds before you trust it: a rule stays on one line, since the agent reads it in a refusal,
  * and is short, with few wildcards for a path, so that no rule takes long to match.
  */
-export function fileRules(list: 'ask' | 'deny', given: unknown[]): { rules: string[]; problems: { at: number; message: string }[] } {
+export function fileRules(list: 'ask' | 'deny', given: unknown[], parse = parseRule): { rules: string[]; problems: { at: number; message: string }[] } {
   const rules: string[] = [];
   const problems: { at: number; message: string }[] = [];
   given.forEach((g, at) => {
-    const r = parseRule(g, list);
+    const r = parse(g, list);
     let message = 'error' in r ? r.error : null;
     if ('rule' in r) {
       const { rule } = r;

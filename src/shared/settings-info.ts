@@ -82,8 +82,37 @@ export interface SettingsFileInfo {
   invalid: { key: string; message: string }[];
 }
 
+/** One of Claude Code's settings files, as far as it counts here: its ask and deny rules */
+export interface ClaudeFileInfo {
+  path: string;
+  /** project: .claude/settings.json; local: .claude/settings.local.json; user: ~/.claude/settings.json */
+  scope: 'project' | 'local' | 'user';
+  /** How many of its ask and deny rules hold */
+  rules: number;
+  /** It could not be read at all */
+  error?: string;
+  /** The rules that could not be read, and why */
+  invalid: { key: string; message: string }[];
+}
+
+/** What Claude Code's settings files hold that would loosen something here or run it: it counts only once it is copied */
+export interface ClaudeFound {
+  /** The page of Settings it belongs to */
+  page: 'permissions' | 'hooks' | 'environment';
+  /** "2 allow rules, 1 mode" */
+  text: string;
+  /** What a copy writes, by where it goes, each thing in full */
+  copies: { to: string; items: string[] }[];
+  /** What a copy leaves, and why */
+  leaves: string[];
+  /** Names what is described here: a copy takes no other */
+  stamp: string;
+}
+
 export interface SettingsInfo {
   files: SettingsFileInfo[];
+  /** Claude Code's settings files, where there are any */
+  claude?: ClaudeFileInfo[];
   /** Field path → the file that sets it. The Settings page shows these fields as read-only. */
   owned: Record<string, SettingOwner>;
   /** Field path → the plugin whose settings.json sets it. You can still change it; `yours`: you did, and yours is used. */
@@ -178,6 +207,10 @@ export interface SettingsRpc {
   'settings.saveProject': (values: Record<string, unknown>, folder: string) => { applied: boolean };
   /** Uses a plugin's value again for a setting you had changed (SettingsInfo.plugins) */
   'settings.usePlugin': (path: string) => SettingsInfo;
+  /** What Claude Code's settings files hold for the project on screen that is not in use here */
+  'settings.claudeFound': () => ClaudeFound[];
+  /** Copies one page's of it, as it was shown (ClaudeFound.stamp). `applied`: it counts now; false: the project's settings.json waits for your approval. */
+  'settings.copyClaude': (page: ClaudeFound['page'], stamp: string, folder?: string) => { found: ClaudeFound[]; applied: boolean };
   /** Reads the files again */
   'settings.reload': () => SettingsInfo;
   /** Opens the file in the default editor, creating it with {} when it does not exist */
