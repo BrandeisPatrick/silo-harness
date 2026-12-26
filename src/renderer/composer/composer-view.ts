@@ -473,7 +473,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }).observe(inputEl);
   }
 
-  /** ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
+  /** ↑ in an empty bar, ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
   const composerHistory = createComposerHistory({
     input: inputEl,
     entries: () => [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not(.session-msg)')].map((el) => transcript.userText(el) ?? ''),
@@ -515,7 +515,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   inputEl.addEventListener('keydown', (e) => {
     // ↑ ↓ ↵ Tab Esc go to the @ picker while it shows rows; otherwise Enter sends as usual.
     if (mentionPicker.handleKey(e)) return;
-    // ⌘↑ / ⌘↓ on the first / last line walk the sent messages (also while the slash menu shows)
+    // ↑ in an empty bar, and ⌘↑ / ⌘↓ on the first / last line, walk the sent messages (also while the slash menu shows)
     if (composerHistory.handleKey(e)) return;
     if (!slashMenu.hidden) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

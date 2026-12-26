@@ -68,6 +68,7 @@ export const ACTIONS: Action[] = [
   { label: 'On a question: pick an answer', keys: ['1'], alt: ['4'] },
   { label: 'Go back a page', keys: ['⌘', '['] },
   { label: 'New line in the chat bar', keys: ['⇧', '↵'] },
+  { label: 'In an empty chat bar: the last message you sent', keys: ['↑'] },
   { label: 'Previous or next message you sent', keys: ['⌘', '↑'], alt: ['⌘', '↓'] },
   { label: 'Mention a file', keys: ['@'] },
   { label: "Add to the project's instructions", keys: ['#'] },
