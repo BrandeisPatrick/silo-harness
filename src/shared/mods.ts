@@ -294,6 +294,8 @@ export interface OutputItem {
 /** The settings a mod may read. Never contains keys or other secrets. */
 export interface PublicConfig {
   provider: string;
+  /** What the app calls it: "Ollama", "Portkey", the label its entry has */
+  providerLabel: string;
   model: string;
   /** The folder of the session on screen */
   workingDirectory: string;

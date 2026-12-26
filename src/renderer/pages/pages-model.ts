@@ -334,7 +334,7 @@ export function runState(run: ScheduleRun, latestOfSession: boolean, session?: {
 export const MODE_WORDS: Record<DreamMode, string> = { auto: 'Auto', approve: 'Approve', plan: 'Plan' };
 
 export const MODE_LINES: Record<DreamMode, string> = {
-  auto: 'Suggestions apply right away; you can revert them.',
+  auto: 'Suggestions apply right away; you can undo them.',
   approve: 'Each suggestion waits for you to apply or dismiss.',
   plan: 'Suggestions become one plan for you to approve.',
 };

@@ -58,7 +58,7 @@ const root = path.join(__dirname, '..', '..');
     await app.evaluate(`document.querySelector('#mode-btn').click()`);
     await app.settle();
     const items = await app.evaluate(`[...document.querySelectorAll('.mode-menu .pop-item')].map((b) => [b.querySelector('.pop-title').textContent, b.disabled, b.querySelector('.pop-desc').textContent])`);
-    check('the mode menu: what is not allowed is grey, with the reason', items.length === 5 && items.filter((i) => i[1]).map((i) => i[0]).join() === 'Auto,Bypass permissions' && items.filter((i) => i[1]).every((i) => /Your organisation does not allow/.test(i[2])), items);
+    check('the mode menu: what is not allowed is grey, with the reason', items.length === 5 && items.filter((i) => i[1]).map((i) => i[0]).join() === 'Auto,Bypass' && items.filter((i) => i[1]).every((i) => /Your organisation does not allow/.test(i[2])), items);
     await app.screenshotThemes(path.join(shots, 'mode-menu'));
     await app.evaluate(`document.querySelector('.mode-menu .pop-item:not(:disabled)').click()`);
     await app.settle();

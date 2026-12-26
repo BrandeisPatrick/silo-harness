@@ -10,7 +10,7 @@ function fromBlocks(config: AppConfig, name: string): ProviderView {
     return { name, type: 'ollama', label: 'Ollama', builtIn: true, baseURL: o?.baseURL ?? '', model: o?.model ?? '', models: [], contextWindow: Number(o?.numCtx) || 0, key: 'none', keySource: '', headers: [] };
   }
   const p = config.portkey;
-  return { name: 'portkey', type: 'portkey', label: /portkey\.ai/.test(p?.baseURL ?? '') ? 'Portkey' : 'Gateway', builtIn: true, baseURL: p?.baseURL ?? '', model: p?.model ?? '', models: [], contextWindow: Number(p?.contextWindow) || 0, key: p?.apiKey ? 'set' : 'missing', keySource: 'PORTKEY_API_KEY', headers: [] };
+  return { name: 'portkey', type: 'portkey', label: /portkey\.ai/.test(p?.baseURL || 'portkey.ai') ? 'Portkey' : 'Gateway', builtIn: true, baseURL: p?.baseURL ?? '', model: p?.model ?? '', models: [], contextWindow: Number(p?.contextWindow) || 0, key: p?.apiKey ? 'set' : 'missing', keySource: 'PORTKEY_API_KEY', headers: [] };
 }
 
 /** The app's provider, what new sessions start with (Settings → Models). */

@@ -1,7 +1,7 @@
 // Live check of Dreaming in the real window. A profile seeded with past sessions in which the user twice asks for the
 // same multi-step chore and states a preference; the mock model is scripted to call the proposal tools. A dream in
 // each mode: the sidebar row and its dot, the Dreaming page (its banner, settings, Run a dream, the project's page and
-// Suggestions), the cards, Apply, Dismiss and Revert against the files on disk, the plan approval, the sidebar rule for
+// Suggestions), the cards, Apply, Dismiss and Undo against the files on disk, the plan approval, the sidebar rule for
 // dream sessions, and that a dream session offers no shell or edit tool. Then one dream with the real API on the same seed (when a key is set): it ends without an error, every
 // proposal cites sessions that exist, and nothing is written in Approve mode before Apply.
 // Run: npm run build && node test/live/dreaming.js [shots-dir]

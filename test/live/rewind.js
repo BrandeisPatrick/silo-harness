@@ -1,5 +1,5 @@
-// Live check of Rewind and Revert next to somebody else's work: a file the agent changed and the user changed after it
-// is listed before the rewind and stays, or goes back with a tick, what it held then in the Trash; Revert says the same.
+// Live check of Rewind and Undo of a file next to somebody else's work: a file the agent changed and the user changed after it
+// is listed before the rewind and stays, or goes back with a tick, what it held then in the Trash; Undo says the same.
 // Then a crash in the middle of a run: at the next start the run's changes are in the Diff pane and can be rewound.
 // Always the mock model.
 // Run: npm run build && node test/live/rewind.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
@@ -56,7 +56,7 @@ const args = (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean);
     await app.waitFor(`!document.querySelector('dialog[open]') && [...document.querySelectorAll('.msg.system')].some((e) => /1 file removed/.test(e.innerText))`, 10_000, 'the notice');
     check('ticked: the new file goes, what I wrote is in the Trash', read('made.md') === null && inTrash().includes('rewritten by me\n'), inTrash());
 
-    // ---- Revert ----
+    // ---- Undo of a file, in the Diff pane ----
     await app.fill('#input', '');
     fs.writeFileSync(at('app.js'), 'one\ntwo\n');
     await app.callTool('read_file', { path: 'app.js' });
@@ -65,12 +65,12 @@ const args = (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean);
     await app.key('d', { meta: true, shift: true });
     await app.waitFor(`[...document.querySelectorAll('#change-list *')].some((e) => /app\\.js/.test(e.textContent))`, 10_000, 'the changed file');
     await ev(`[...document.querySelectorAll('#change-list [role=option], #change-list button, #change-list .change-row')].find((e) => /app\\.js/.test(e.textContent))?.click()`);
-    await app.waitFor(`Boolean(document.querySelector('#change-revert'))`, 5000, 'Revert');
+    await app.waitFor(`Boolean(document.querySelector('#change-revert'))`, 5000, 'Undo');
     await ev(`document.querySelector('#change-revert').click()`);
     await app.waitFor(`Boolean(document.querySelector('#confirm-ok')?.offsetParent)`, 5000, 'the question');
     await app.settle();
     text = await dialog();
-    check('Revert says where the file as it is goes, and that it may hold other work', /The file as it is now goes to the Trash/.test(text) && /may hold later changes by you, another session or a command/.test(text), text);
+    check('Undo says where the file as it is goes, and that it may hold other work', /Undo the changes to app\.js\?/.test(text) && /The file as it is now goes to the Trash/.test(text) && /may hold later changes by you, another session or a command/.test(text), text);
     await app.screenshotThemes(path.join(shots, 'revert-others'));
     await app.click('#confirm-ok');
     await app.waitFor(`!document.querySelector('dialog[open]')`, 5000, 'the answer');

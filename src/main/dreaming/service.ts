@@ -531,7 +531,7 @@ export class Dreaming {
     if (!dream) throw new DreamError('only a dream can withdraw its proposals.');
     const p = dream.proposals.find((x) => x.id === proposalId.trim());
     if (!p) throw new DreamError(`no proposal "${proposalId}" in this dream.`);
-    if (p.state === 'applied') throw new DreamError(`${p.id} was applied already; the user can revert it from its card.`);
+    if (p.state === 'applied') throw new DreamError(`${p.id} was applied already; the user can undo it from its card.`);
     if (!OPEN.includes(p.state) && p.state !== 'failed') throw new DreamError(`${p.id} was ${p.state} already.`);
     p.state = 'withdrawn';
     p.decidedAt = this.now();
@@ -590,9 +590,9 @@ export class Dreaming {
 
   revert(proposalId: string): Dream {
     const { dream, p } = this.find(proposalId);
-    if (p.state !== 'applied') throw new DreamError('only an applied proposal can be reverted.');
+    if (p.state !== 'applied') throw new DreamError('only an applied proposal can be undone.');
     const rep = this.data.replaced[p.id];
-    if (!rep) throw new DreamError('what it replaced was not kept, so it cannot be reverted here.');
+    if (!rep) throw new DreamError('what it replaced was not kept, so it cannot be undone here.');
     revertProposal(p, rep, this.roots(dream.cwd));
     p.state = 'reverted';
     p.decidedAt = this.now();

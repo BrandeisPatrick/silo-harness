@@ -5,7 +5,7 @@
 import type { ProjectFormId } from '../../shared/parts';
 import type { ProjectForm } from '../../shared/settings-info';
 import type { AppConfig, PermissionMode } from '../../shared/types';
-import { allProviders, MODES } from '../bars/index.js';
+import { allProviders, MODE_ORDER, MODES } from '../bars/index.js';
 import { h } from '../dom.js';
 import { projectName, tilde } from '../home.js';
 import { rpc } from '../rpc.js';
@@ -128,9 +128,8 @@ const FORMS: Record<ProjectFormId, Form> = {
     };
   },
   permissions(_f, at, yours) {
-    const order: PermissionMode[] = ['plan', 'ask', 'acceptEdits'];
     const own = yours('permissionMode') as PermissionMode;
-    const mode = select('mode', [{ value: '', label: yoursOf(MODES[own]?.label ?? 'Ask') }, ...order.map((m) => ({ value: m, label: MODES[m].label }))], at('permissionMode'));
+    const mode = select('mode', [{ value: '', label: yoursOf(MODES[own]?.label ?? 'Ask') }, ...MODE_ORDER.filter((m) => m !== 'auto' && m !== 'bypass').map((m) => ({ value: m, label: MODES[m].label }))], at('permissionMode'));
     const [ask, deny] = [area('ask', at('permissions.ask'), 'Bash(npm publish:*)'), area('deny', at('permissions.deny'), 'Read(./secrets/**)')];
     return {
       fields: [

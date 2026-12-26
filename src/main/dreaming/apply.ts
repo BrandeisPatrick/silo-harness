@@ -390,7 +390,7 @@ export function revertProposal(p: Proposal, rep: Replaced, r: Roots): void {
   if (!allowedTarget(rep.path, r)) throw new DreamError(`${rep.path} is not a place a dream may write.`);
   if (rep.kind === 'folder') {
     const now = readFolder(rep.path);
-    if (!sameFiles(now, rep.wrote)) throw new DreamError(`${rep.path} changed since it was applied; revert it by hand.`);
+    if (!sameFiles(now, rep.wrote)) throw new DreamError(`${rep.path} changed since it was applied; undo it by hand.`);
     if (rep.before) writeFolder(rep.path, rep.before);
     else fs.rmSync(rep.path, { recursive: true, force: true });
     return;
@@ -410,7 +410,7 @@ export function revertProposal(p: Proposal, rep: Replaced, r: Roots): void {
     } else writeOver(rep.path, rep.before);
     return;
   }
-  if (p.kind !== 'memory') throw new DreamError(`${rep.path} changed since it was applied; revert it by hand.`);
+  if (p.kind !== 'memory') throw new DreamError(`${rep.path} changed since it was applied; undo it by hand.`);
   if (now === null) throw new DreamError(`${rep.path} was removed since it was applied.`);
   const added = new Set(p.add.map(lineKey));
   let text = now

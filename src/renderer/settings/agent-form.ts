@@ -4,7 +4,7 @@
 
 import type { AgentDraft, AgentOpened, AgentTarget } from '../../shared/agents';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
-import { allProviders, MODES } from '../bars/index.js';
+import { allProviders, MODE_ORDER, MODES } from '../bars/index.js';
 import { h } from '../dom.js';
 import { projectName, tilde } from '../home.js';
 import type { AgentModelLists } from './agent-models.js';
@@ -14,8 +14,6 @@ import { cutId, fileModelChoices, modelForScope } from './models-model.js';
 import { picker, type Picker } from './picker.js';
 import { button, note, selectControl, switchControl, textControl } from './ui.js';
 
-/** From the tightest to the loosest, as main's permissions/modes.ts has them */
-export const MODE_ORDER: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
 /** The tools that look and change nothing, in the words files use */
 const READING = 'Read, Grep, Glob, WebFetch, WebSearch';
 

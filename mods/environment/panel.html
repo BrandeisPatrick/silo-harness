@@ -63,7 +63,6 @@
     check: svg('<path d="M3.25 8.25l3 3 6.5-6.5"/>'),
   };
   ICON.agent = svg('<path d="M4 2.5v5.25c0 1.1.9 2 2 2h6.5M10 7.25l2.5 2.5-2.5 2.5"/>');
-  const PROVIDERS = { ollama: 'Ollama', portkey: 'Portkey', openai: 'OpenAI', anthropic: 'Anthropic' };
 
   let config = null;
   /** The custom agent the session on screen runs as, or '' */
@@ -141,7 +140,7 @@
     $('branch').hidden = !branch;
     if (branch) info($('branch'), ICON.branch, branch, '', `Branch: ${branch}`);
 
-    const provider = PROVIDERS[config.provider] || config.provider || '';
+    const provider = config.providerLabel || config.provider || '';
     info($('model'), ICON.model, [provider, config.model].filter(Boolean).join(' · ') || 'No model', '', `Provider: ${provider || '—'}\nModel: ${config.model || '—'}`);
 
     $('agent').hidden = !agent;
@@ -218,7 +217,7 @@
   harness.on('remote.changed', (r) => { if (r) { remote = r; remoteError = ''; render(); } });
   harness.ready.then(async () => {
     const [c, r] = await Promise.all([harness.config.get().catch(() => null), harness.remote.status().catch(() => null), loadAgent()]);
-    config = c || { workingDirectory: '', provider: '', model: '', permissionMode: 'ask' };
+    config = c || { workingDirectory: '', provider: '', providerLabel: '', model: '', permissionMode: 'ask' };
     remote = r;
     render();
     loadGit(true);

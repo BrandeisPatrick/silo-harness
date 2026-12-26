@@ -69,6 +69,7 @@
 - **A spending limit in Settings.** General has the model calls, dollars and tokens a request may take, side by side; a search for "budget" or "cost" finds them ([details](docs/reference.md#a-spending-limit)).
 - **What a setting does is never cut.** Its words wrap, and a cut line in the lists of agents and skills shows the whole description when you point at it.
 - **A hook can be changed** in Settings → Hooks, not only deleted and made again, and the list says when it runs in the words of the form ([details](docs/hooks.md)).
+- **One word for one thing.** The permission modes have the same names in the same order everywhere (Ask, Accept edits, Auto, Plan, Bypass), a file in the Diff pane and a dream's suggestion have Undo, not Revert, and the panel beside the chat calls a provider what the rest of the app does.
 - **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
 - **Sessions that wait for you.** They have an amber dot, also while they run or sit in a folded session, and a group of their own on top of the sidebar ([details](docs/reference.md#sessions)).
 - **One sign that a card waits.** The line over the chat bar says so with the card's keys, nothing spins, and the turn's time leaves out your own ([details](docs/reference.md#approval-cards)).

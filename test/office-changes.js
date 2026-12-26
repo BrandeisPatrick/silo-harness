@@ -48,7 +48,7 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   check('1: the diff of a Word file is of its text', !d.binary && d.inside === true && d.original.includes('1. Pack the goods\n') && d.current.includes('1. Pack every unit\n') && !d.current.includes('PK\u0003'), d);
   d = await diffOf(session, project, at('openpyxl.xlsx'));
   check('1: … of a workbook a line for each cell, of a formula not its result', d.original.includes('\nC2: 12\n') && d.current.includes('\nC2: 15\n') && d.current.includes('\nA5: West\n') && d.current.includes('\nE2: =C2*D2\n'), d.current);
-  check('1: one change of it cannot be undone alone', /revert the whole file/.test(await undoChangePart(session, project, at('pandoc.docx'), { oldStart: 1, newStart: 1, oldLines: [], newLines: [] }).then(() => '', (e) => e.message)));
+  check('1: one change of it cannot be undone alone', /undo the whole file/.test(await undoChangePart(session, project, at('pandoc.docx'), { oldStart: 1, newStart: 1, oldLines: [], newLines: [] }).then(() => '', (e) => e.message)));
   check('1: the count without the texts is the same', changedFileCount(session, project) === 3);
 
   // ---- 2. Revert and Rewind ----

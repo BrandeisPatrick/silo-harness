@@ -4,11 +4,11 @@
 
 import type { AgentOpened } from '../../shared/agents';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
-import { allProviders, MODES } from '../bars/index.js';
+import { allProviders, MODE_ORDER, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
 import { projectName } from '../home.js';
 import { icon } from '../icons.js';
-import { type AgentForm, agentForm, type AgentFormOptions, type AgentTyped, MODE_ORDER } from './agent-form.js';
+import { type AgentForm, agentForm, type AgentFormOptions, type AgentTyped } from './agent-form.js';
 import { agentModelLists } from './agent-models.js';
 import type { Ctx, Section } from './ctx.js';
 import { kept } from './form.js';

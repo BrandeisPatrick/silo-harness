@@ -4,14 +4,13 @@
 import os from 'node:os';
 import type { AppConfig } from '../../shared/types';
 import type { ModInfo, PublicConfig, PublicConfigPatch } from '../../shared/mods';
-import { contextLimit } from '../providers';
-import { activeModel } from '../providers';
+import { activeModel, contextLimit, resolveProvider } from '../providers';
 
 const THEMES = ['system', 'light', 'dark'] as const;
 const KEEP_AWAKE = ['off', 'running', 'always'] as const;
 const PATCH_KEYS = ['theme', 'autoCompact', 'compactThreshold', 'keepAwake', 'notifications', 'background'] as const;
 
-/** A model name without anything that looks like credentials (a Portkey model id is just a name, but be strict) */
+/** A model's or a provider's name without anything that looks like credentials (a Portkey model id is just a name, but be strict) */
 function modelName(s: unknown): string {
   return typeof s === 'string' ? s.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]*/gi, '').slice(0, 200) : '';
 }
@@ -22,6 +21,7 @@ export function publicConfig(cfg: AppConfig, on?: { cwd?: string; folders?: stri
   const background = layout?.background ? String(layout.background) : layout?.backgroundImage ? 'image' : null;
   return {
     provider: String(cfg.provider || 'ollama'),
+    providerLabel: modelName(resolveProvider(cfg).label),
     model: modelName(activeModel(cfg)),
     workingDirectory: String(on?.cwd || cfg.workingDirectory || ''),
     folders: [...(on?.folders ?? [])],

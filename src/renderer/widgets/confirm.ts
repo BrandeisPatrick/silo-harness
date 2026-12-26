@@ -1,4 +1,4 @@
-// The in-app confirmation dialog (Rewind, Revert, "Add to the project's instructions", …): one question at a time,
+// The in-app confirmation dialog (Rewind, Undo, "Add to the project's instructions", …): one question at a time,
 // answered with a promise.
 
 import type { ConfirmOptions } from '../side-pane/index.js';
