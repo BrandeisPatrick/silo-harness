@@ -25,8 +25,8 @@ export interface Placed {
 }
 
 /** They give what they read on, as it is */
-const PASS_ON = new Set(['cat', 'tee', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'sort', 'uniq', 'tr', 'cut', 'nl', 'fold', 'fmt', 'column', 'rev', 'tac', 'pbcopy']);
-const PRINT = new Set(['echo', 'printf', 'print']);
+export const PASS_ON = new Set(['cat', 'tee', 'head', 'tail', 'grep', 'egrep', 'fgrep', 'wc', 'sort', 'uniq', 'tr', 'cut', 'nl', 'fold', 'fmt', 'column', 'rev', 'tac', 'pbcopy']);
+export const PRINT = new Set(['echo', 'printf', 'print']);
 /** What reads a program of its own language, or a list of what to do, on its standard input */
 const READS_CODE = /^(?:python[\d.]*|pypy3?|node|deno|bun|ruby|perl|php|lua|R|Rscript|osascript|swift|psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|mongosh?|redis-cli|kubectl|jq|bc|dc|gnuplot|awk|gawk|sed)$/;
 /** True for a program whose words may be code of a language */

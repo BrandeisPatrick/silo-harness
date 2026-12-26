@@ -4,7 +4,7 @@
 // out once (spelledLine), with one budget: the app does nothing else meanwhile.
 
 import os from 'node:os';
-import { kept, type Line, readLine, readNew, type Simple } from './shell-line';
+import { kept, type Line, printedText, readLine, readNew, type Simple } from './shell-line';
 import { ASSIGNMENT, LEADERS, lex, WRAPPERS } from './shell-words';
 
 /** What a line may put into one variable */
@@ -68,7 +68,10 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
     for (let j = i + 1; j < words.length; j++) set(raw[j]);
   } else if (FILLERS.has(words[i])) {
     const names = words[i] === 'printf' ? (words[i + 1] === '-v' ? [words[i + 2]] : []) : words.slice(i + 1);
-    for (const name of names) if (NAME.test(name ?? '')) sets.push({ name, src: [NOT_SHOWN], adds: false });
+    // read P <<< "a b": the whole text, or a word of it
+    const texts = words[i] === 'printf' ? [printedText(['printf', ...words.slice(i + 3)])] : simple.lexed.strings.flatMap((t) => [t, ...t.split(/\s+/)]);
+    const src = texts.length && !words.some((w) => w.startsWith('IFS=')) ? [...new Set(texts)].map((t) => `"${t.replace(/["\\`]/g, '\\$&')}"`) : [...texts, NOT_SHOWN];
+    for (const name of names) if (NAME.test(name ?? '')) sets.push({ name, src, adds: false });
   }
   // ${S:=x} sets it too
   for (const m of simple.text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?=([^{}]*)\}/g)) sets.push({ name: m[1], src: [m[2]], adds: false });

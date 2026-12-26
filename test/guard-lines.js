@@ -158,5 +158,18 @@ asks('… but not what is read, run or listed there', [
   './copy --space globex audit', './x --space globex', 'mysilo --space globex audit', 'npm run silo -- --space globex audit', 'silo space show globex', 'npx silo-harness space remove globex', 'silo space open $X', 'timeout 9 silo --space=globex usage', 'script -q /dev/null silo --space globex audit',
 ], there);
 
+// ---------- What a program is given to read ----------
+const A = '~/.silo-harness/spaces/globex/a';
+asks('a path in a here-string or a list on standard input is a path', [
+  `xargs cat <<< ${A}`, `xargs cat <<< "$HOME/.silo-harness/spaces/globex/a"`, `xargs -n1 cat <<< "x.txt ${A}"`, `xargs -I{} cat {}/a <<< ${G}`, `xargs -I % head -5 %/a <<< ${G}`, `P=${G}; xargs cat <<< "$P/a"`, `cat <<< ${A} | xargs cat`, `xargs cat <<EOF\n${A}\nEOF`, `xargs cat <<EOF\n$HOME/.silo-harness/spaces/globex/a\nEOF`, `printf '%s\\n' ${A} | xargs cat`, `echo ${A} | tr a a | xargs cat`, `echo ${A} | cat | xargs cat`,
+  `read P <<< ${G}; cat $P/a`, `read -r P Q <<< "x ${G}"; cat "$Q/a"`, `while read f; do cat $f; done <<< ${A}`, `cpio -o <<< ${A}`, `tar cf x.tar -T - <<< ${A}`, `IFS=/ read -r x <<< ${A}; cat $x`, `mapfile -t L <<< ${A}; cat $L`,
+  `bash <<< "cat ${A}"`, `bash -s <<< 'cd ~/.silo-harness; cat spaces/globex/a'`, `echo 'cd ~/.silo-harness; cat spaces/globex/a' | sh`, `echo 'cat ~/.silo-harness/spa*/globex/a' > r.sh; . ./r.sh`, "make -f - <<< $'all:\\n\\tcat ~/.silo-harness/spaces/globex/a'", `ls ~/.silo-harness | xargs -I{} sh -c 'cat ~/.silo-harness/{}/*/a'`, `ls ~/.silo-harness | xargs -I{} cat ~/.silo-harness/{}/globex/a`, `python3 <<< "print(open('/x/.silo-harness/spaces/globex/a').read())"`,
+], there);
+asks('… a secret too', ['xargs cat <<< ~/.aws/credentials', 'xargs -I{} cat {}/credentials <<< ~/.aws', "bash <<< 'cat ~/.aws/credentials'", "echo 'cat ~/.aws/credentials' | sh", 'read P <<< ~/.aws; cat $P/credentials', 'while read f; do cat $f; done <<< ~/.aws/credentials'], 'reads secrets');
+asks('… and what a shell is given is run', ['bash <<< "rm -rf ~"', "echo 'rm -rf ~' | sh", "printf 'cd /tmp\\nrm -rf ~\\n' | cat | bash -s", "echo 'rm -rf ~' | zsh -f"]);
+check('… for the rules as well', ruleVerdict(deny, 'bash', { command: "echo 'rm x' | sh" }, cwd)?.list === 'deny' && ruleVerdict(deny, 'bash', { command: 'bash <<< "rm x"' }, cwd)?.list === 'deny');
+quiet('… one that is only shown is words, and a list nobody can tell is as it was', [`cat <<< "see ${A}"`, `grep -c x <<< "in ${A}"`, `git commit -F - <<< "see ${A}"`, 'xargs cat < list', 'cat list | xargs cat', 'xargs -a list cat', 'xargs cat <<< a.txt', 'read -r x <<< "a b"; echo $x', 'wc -w <<< "$TEXT"', 'jq .a <<< "$JSON"', 'bash script.sh <<< yes', "echo y | sh install.sh", "ls ~/work | xargs -I{} cat ~/work/{}/README.md", "echo 'rm -rf ~' | cat"]);
+check('… such a list goes to the check in Auto mode, not past it', ['xargs cat < list', 'cat list | xargs cat', 'xargs -a list cat'].every((c) => modes(c) === 'classify refuse'));
+
 fs.rmSync(tmp, { recursive: true, force: true });
 done();

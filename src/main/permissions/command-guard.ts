@@ -9,7 +9,7 @@ import { isAwsRead } from './aws';
 import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { oneLook } from './disk';
 import { followsToSecret } from './links';
-import { namingWords } from './only-text';
+import { givenWords, namingWords } from './only-text';
 import { isReadOnlyCommand } from './read-only';
 import { codeOf, MAX_DEPTH, readLine, type Simple, sudoInner } from './shell-line';
 import { isLoose, spelledLine } from './shell-values';
@@ -174,7 +174,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     }
     // redirections: > path, 2> path, &> path, >| path (not 2>&1, >&2, /dev/null)
     if (pathArgsOutsideCwd(lexed.writes, cwd, more).length || writesOutside(lexed.writes, folders, cwd, more)) return 'writes outside the working directory';
-    if (lexed.reads.some((t) => secretAt(t, folders))) return 'reads secrets';
+    if ([...lexed.reads, ...givenWords(simple)].some((t) => secretAt(t, folders))) return 'reads secrets';
     if (!prog) continue;
 
     // What sudo runs is read too: its own reason comes first ("uses sudo" saved as allowed must not wave through

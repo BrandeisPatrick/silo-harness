@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { isAwsRead } from './aws';
 import { gitWords, leadingCd, lineFolders, searchWalk } from './paths';
-import { readLine, type Simple, splitCommands } from './shell-line';
+import { kept, readLine, type Simple, splitCommands } from './shell-line';
 import { spelledLine } from './shell-values';
 import { argvOf, lex, NULL_DEVICES, substitutions } from './shell-words';
 
@@ -317,13 +317,22 @@ const PATTERN_FIRST = new Set(['grep', 'rg', 'ag', 'fd', 'sed', 'awk', 'jq', 'yq
  * loop's too, is read with its values. `part`: only that command of the line.
  */
 export function readsUnknown(line: string, part?: string): boolean {
+  const found = unknownReads(line);
+  return part === undefined ? found.size > 0 : found.has(part);
+}
+
+/** The commands of a line, by their text, that read a file nobody can tell */
+const unknownReads = kept((line: string): Set<string> => {
   const lost = lineFolders(line, '/').unknown;
   const { ways } = spelledLine(line);
-  return readLine(line).all.filter((s) => part === undefined || s.text === part).some((s) => {
+  const found = new Set<string>();
+  for (const s of readLine(line).all) {
+    if (found.has(s.text)) continue;
     const put = (ways.get(s.text) ?? []).flatMap((w) => w.parts);
-    return (put.length ? put : [s]).some((way) => opensUnknown(way, lost));
-  });
-}
+    if ((put.length ? put : [s]).some((way) => opensUnknown(way, lost))) found.add(s.text);
+  }
+  return found;
+});
 
 /** `lost`: the line may be in a folder nobody can tell */
 function opensUnknown({ text, argv, prog, lexed }: Simple, lost: boolean): boolean {

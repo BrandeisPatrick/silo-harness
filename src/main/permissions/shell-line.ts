@@ -3,7 +3,7 @@
 // each call, so the last few lines are kept as they were read.
 
 import path from 'node:path';
-import { DocUse, type Placed, type Use } from './doc-use';
+import { DocUse, PASS_ON, type Placed, PRINT, type Use } from './doc-use';
 import { docCommands, type HereDoc, takeDocs } from './here-docs';
 import { argvOf, ASSIGNMENT, type Lexed, splitParts, substitutions, unmarked } from './shell-words';
 
@@ -19,6 +19,8 @@ export interface Simple {
   lexed: Lexed;
   /** What it prints is only shown or filed away: nothing in the line runs it, or takes it for a name */
   kept: boolean;
+  /** The texts it is given to read (<<< "x") that are more than words: a list of files, a program */
+  given: string[];
 }
 
 export interface Line {
@@ -43,8 +45,40 @@ function joinWords(w: string[]): string {
   return w.map((x) => (/^[\w@%+=:,./~-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`)).join(' ');
 }
 
-/** The commands a simple command runs from its arguments: sh -c and eval strings, xargs and find -exec programs, timeout's command. */
-function nestedCommands(argv: string[], piped: Simple | null): string[] {
+/** What echo or printf prints, as far as its words show */
+export function printedText(argv: string[]): string {
+  let words = argv.slice(1);
+  while (/^-[a-zA-Z]+$/.test(words[0] ?? '')) words = words.slice(1);
+  let out = '';
+  if (path.basename(argv[0] ?? '') === 'printf' && /%[^%]/.test(words[0] ?? '')) {
+    const [form, ...rest] = words;
+    do out += form.replace(/%%|%[-+ #0-9.]*[a-zA-Z]/g, (m) => (m === '%%' ? '%' : (rest.shift() ?? ''))); while (rest.length && out.length < 100_000);
+  } else out = words.join(' ');
+  return out.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+}
+
+/** The texts a command is given on its standard input, as far as the line shows them: <<< "x", echo x | */
+function givenTo(node: Node): string[] {
+  if (node.lexed.strings.length) return node.lexed.strings.map(unmarked);
+  const before = node.op === '|' ? node.among.list[node.at - 1] : null;
+  if (!before) return [];
+  if (PRINT.has(before.prog)) return [printedText(before.argv)];
+  return PASS_ON.has(before.prog) ? givenTo(before) : [];
+}
+
+/** True for a shell that is given no script to run: it runs what it reads */
+function readsScript(args: string[]): boolean {
+  let i = 0;
+  while (/^[-+]./.test(args[i] ?? '')) i += /^[-+][a-zA-Z]*[oO]$/.test(args[i]) ? 2 : 1;
+  return i >= args.length || args.slice(0, i).some((a) => /^-[a-zA-Z]*s/.test(a)) || ['-', '/dev/stdin'].includes(args[i]);
+}
+
+/** The most commands xargs is taken to run with -I, one for each line it reads */
+const LINES_READ = 50;
+
+/** The commands a simple command runs from its arguments: sh -c and eval strings, what a shell reads, xargs and find -exec programs, timeout's command. */
+function nestedCommands(node: Node, bodies: string[]): string[] {
+  const { argv } = node;
   const prog = path.basename(argv[0] ?? '');
   const args = argv.slice(1);
   if (SHELLS.has(prog)) {
@@ -53,7 +87,7 @@ function nestedCommands(argv: string[], piped: Simple | null): string[] {
       const script = args.slice(c + 1).find((a) => !a.startsWith('-'));
       return script !== undefined ? [script] : [];
     }
-    return [];
+    return readsScript(args) ? givenTo(node) : [];
   }
   if (prog === 'eval') return [args.join(' ')];
   if (prog === 'timeout' || prog === 'gtimeout') {
@@ -66,12 +100,13 @@ function nestedCommands(argv: string[], piped: Simple | null): string[] {
     while (i < args.length && args[i].startsWith('-')) i += XARGS_VALUE_FLAGS.has(args[i]) ? 2 : 1;
     const run = args.slice(i);
     if (!run.length) run.push('echo');
-    // `echo ~ | xargs rm -rf`: the words echo or printf feeds it are its arguments
-    if (piped) {
-      const p = piped.argv;
-      if (p[0] === 'echo' || p[0] === 'printf') run.push(...p.slice(1).filter((a) => !a.startsWith('-')));
-    }
-    return [joinWords(run)];
+    // `echo ~ | xargs rm -rf`: the words it reads are its arguments, or stand where -I says
+    const read = [...givenTo(node), ...bodies];
+    const at = args.slice(0, i).findIndex((a) => /^(?:-[IiJ]|--replace(?=$|=))/.test(a));
+    if (at < 0) return [joinWords([...run, ...read.flatMap((t) => t.split(/\s+/)).filter(Boolean)])];
+    const mark = /^(?:-[IiJ]|--replace=)(.+)$/.exec(args[at])?.[1] ?? (/^-[IJ]$/.test(args[at]) ? args[at + 1] : '{}');
+    const lines = read.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter(Boolean).slice(0, LINES_READ);
+    return lines.length && mark ? lines.map((l) => joinWords(run.map((w) => w.split(mark).join(l)))) : [joinWords(run)];
   }
   if (prog === 'find') {
     const out: string[] = [];
@@ -172,13 +207,12 @@ export function readNew(line: string): Line {
       const { argv, assigns, lexed, into } = argvOf(p.cmd);
       const clean = p.cmd.includes('\ue000') ? (list: string[]) => list.map(unmarked) : (list: string[]) => list;
       const node: Node = {
-        marked: p.cmd, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: path.basename(argv[0] ?? ''), into: clean(into), assigns, writes: lexed.writes, kept: false,
+        marked: p.cmd, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: path.basename(argv[0] ?? ''), into: clean(into), assigns, writes: lexed.writes, kept: false, given: [],
         lexed: { ...lexed, words: clean(lexed.words), raw: clean(lexed.raw) }, order: every.length, at: among.list.length, among, inside: [], inner: sudoInner(argv),
       };
-      const before = p.op === '|' ? among.list[among.list.length - 1] : null;
       among.list.push(node);
       every.push(node);
-      const nested = [...substitutions(p.cmd).inner.map((t) => [t, 'words'] as const), ...nestedCommands(argv, before).map((t) => [t, 'run'] as const)];
+      const nested = [...substitutions(p.cmd).inner.map((t) => [t, 'words'] as const), ...nestedCommands(node, lexed.docs.map((n) => taken[n].body)).map((t) => [t, 'run'] as const)];
       if (nested.length && depth >= MAX_DEPTH) whole = false;
       else for (const [t, how] of nested) node.inside.push(build(t, depth + 1, node, how));
     }
@@ -188,9 +222,15 @@ export function readNew(line: string): Line {
 
   const uses = new DocUse(every, line);
   const becomes = new Map<number, Use>();
+  const strings: string[] = [];
   for (const node of every) {
     // (printf -v and print -z put it elsewhere)
-    if (['echo', 'printf', 'print'].includes(node.prog)) node.kept = !(node.prog !== 'echo' && /^-\w*[vzsSu]/.test(node.argv[1] ?? '')) && uses.printed(node) === 'kept';
+    if (PRINT.has(node.prog)) node.kept = !(node.prog !== 'echo' && /^-\w*[vzsSu]/.test(node.argv[1] ?? '')) && uses.printed(node) === 'kept';
+    if (node.lexed.strings.length) {
+      const use = uses.read(node);
+      if (use !== 'kept') node.given = node.lexed.strings;
+      if (use === 'code') strings.push(...node.lexed.strings);
+    }
     for (const n of node.lexed.docs) {
       const use = sure && taken[n].closed ? uses.read(node) : 'commands';
       if (becomes.get(n) !== 'commands') becomes.set(n, use);
@@ -219,7 +259,7 @@ export function readNew(line: string): Line {
     }
   };
   add(top, 0, 0, true);
-  out.docs = taken.map((d, n) => ({ at: d.at, end: d.end, body: d.body, use: becomes.get(n) ?? 'commands' }));
+  out.docs = [...taken.map((d, n) => ({ at: d.at, end: d.end, body: d.body, use: becomes.get(n) ?? 'commands' })), ...strings.map((body) => ({ at: -1, end: -1, body, use: 'code' as const }))];
   out.whole = whole;
   return out;
 }

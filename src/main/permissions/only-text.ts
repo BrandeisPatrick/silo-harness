@@ -2,6 +2,7 @@
 // what echo shows. They may tell of a space's folder or of `silo run --approve` and do neither. What is run of them, or
 // taken for a name later in the line, is no such text (doc-use.ts).
 
+import { PRINT } from './doc-use';
 import { gitWords, operands, searchOperands } from './paths';
 import { awkTextReadOnly, sedScriptReadOnly } from './read-only';
 import type { Simple } from './shell-line';
@@ -37,7 +38,7 @@ function patternAt(prog: string, args: string[]): number[] {
 /** The places in `args` that are only text */
 function textAt({ prog, argv, kept }: Simple, raw: string[]): number[] {
   const args = argv.slice(1);
-  if (['echo', 'printf', 'print'].includes(prog)) {
+  if (PRINT.has(prog)) {
     // (a wildcard outside quotes lists names)
     return kept ? args.flatMap((_, i) => (/^(?:"(?:\\[\s\S]|[^"\\])*"|'[^']*')$/.test(raw[i] ?? '') || !/[*?[(]/.test(raw[i] ?? '') ? [i] : [])) : [];
   }
@@ -60,6 +61,10 @@ function textAt({ prog, argv, kept }: Simple, raw: string[]): number[] {
   }
   return [];
 }
+
+/** The words of the texts a command is given to read, and of what it prints for another to read: each may be a path */
+export const givenWords = (c: Simple): string[] => [...c.given, ...(PRINT.has(c.prog) && !c.kept ? c.argv.slice(1).filter((a) => /\s/.test(a)) : [])].flatMap((t) => t.split(/\s+/)).filter(Boolean).slice(0, MOST_GIVEN);
+const MOST_GIVEN = 500;
 
 /** The words of a command that name something: all but those that are only text to it. `args`: those after its program */
 export function namingWords(c: Simple): { words: string[]; args: string[] } {

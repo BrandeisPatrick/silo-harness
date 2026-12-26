@@ -6,12 +6,12 @@
 import path from 'node:path';
 import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, otherSpaces, spaceName, SPACES_DIR_NAME } from '../platform';
 import { onceEach } from './disk';
-import { namingWords } from './only-text';
+import { givenWords, namingWords } from './only-text';
 import { runsCode } from './doc-use';
 import { depthOf, emptied, expandHome, filesNamed, gitWords, leadingCd, lineFolders, type LineFolders, operands, placements, quotedIn, reachesSpace, realish, searchWalk } from './paths';
 import { codeOf } from './shell-line';
 import { saysSpace, siloReaches } from './silo-guard';
-import { spelledLine } from './shell-values';
+import { isLoose, spelledLine } from './shell-values';
 
 /** Programs that take a folder's name without what is in it, or fail on a folder */
 const NOT_WHOLE = new Set([
@@ -141,8 +141,9 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     const end = e.search(/[$`]/);
     const text = e.toLowerCase();
     if ((end >= 0 || at.unknown) && (last?.test(text) || new RegExp(folder.join('|')).test(text.slice(Math.max(end, 0))))) return true;
-    // (with nothing for what nobody can tell, and with any text where it is a part of a name: .silo$X)
-    const guesses = [emptied(p, '', at), /(?:^|\/)\$(?:\w+|\{\w+\})(?=\/|$)/.test(e) ? [] : emptied(p, '*', at)];
+    // (with nothing for what nobody can tell, and with any text where it is a part of a name: .silo$X. The values there
+    // was no room for were looked at above)
+    const guesses = isLoose(p) ? [] : [emptied(p, '', at), /(?:^|\/)\$(?:\w+|\{\w+\})(?=\/|$)/.test(e) ? [] : emptied(p, '*', at)];
     if (guesses.some((g) => g.flatMap(filesNamed).some((f) => reachesSpace(f)))) return true;
     const slash = end < 0 ? -1 : e.lastIndexOf('/', end);
     if (slash < 0) return false;
@@ -163,9 +164,10 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     const args = argv.slice(1);
     const told = [...toldTo(args), ...(prog === 'git' ? trees : [])].flatMap((d) => placements(d, folders) ?? []);
     const at: LineFolders = told.length ? { dirs: [...folders.dirs, ...told], unknown: folders.unknown } : folders;
-    for (const word of [...namingWords(c).words, ...lexed.reads, ...lexed.writes]) {
+    for (const word of [...namingWords(c).words, ...lexed.reads, ...lexed.writes, ...givenWords(c), ...c.given]) {
       if (said.some((re) => re.test(word.toLowerCase()))) return true;
-      for (const p of pathsOf(word)) {
+      // (xargs and find put a name where {} is)
+      for (const p of pathsOf(word).flatMap((w) => (w !== '{}' && w.includes('{}') ? [w, w.replaceAll('{}', '*')] : [w]))) {
         const places = placements(p, at);
         if (!places ? leadsThere(p, at) : places.flatMap(filesNamed).some((f) => reachesSpace(f) || ((/^[A-Za-z_]\w*=/.test(word) ? word.startsWith('GIT_WORK_TREE=') : !NOT_WHOLE.has(prog)) && holdsSpaces(f)))) return true;
       }
