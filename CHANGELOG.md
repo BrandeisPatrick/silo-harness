@@ -14,6 +14,12 @@
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
 - **The record of a flow.** Export in the Flow tab, or `silo flow record`, writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
 - **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake. They run in a copy, where tools and commands that would change the project or reach somebody are switched off, and the result says which ([details](docs/cases.md)).
+- **Runs you can tell apart.** A run is called by its flow and what you started it with, "claim · 1042", in the sidebar, its search, the Flow tab, notifications, on your phone, in the record and the audit log ([details](docs/flows.md#in-the-sidebar)).
+- **You sign for what this run changed.** What another run or session wrote in the same folder meanwhile stands apart by name and no longer holds up the signature; what nobody can be named for is signed for ([details](docs/flows.md#signatures)).
+- **Pause a flow.** The button of a running flow holds it and Go on takes it up where it was. End run, which asks once, ends one that stands still, on your phone too, and Start again keeps the answers ([details](docs/flows.md#how-it-runs)).
+- **A limit that cannot hold says so first.** Without a price for the model, a flow's limit in dollars stops nobody: the start page, `silo run --flow` and `silo plugin check` say it before the money is spent ([details](docs/flows.md#limits)).
+- **Mistakes in a flow file, found sooner.** A step's model that its provider does not list is one, and an example in a question, "such as 1042", is no longer taken for the answer ([details](docs/flows.md#the-file)).
+- **Commands you can paste.** What Silo prints to go on with does the same in zsh and bash, names a limit above what is spent, and has `--space` in it from within a space ([details](docs/flows.md#without-the-window)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
 - **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.
@@ -77,6 +83,7 @@
 ### Improved
 
 - **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
+- **What an agent hears of its flow** is one quiet line in the chat, "Flow claim · 1042 waits for you: Sign", whose name shows the run, not a bubble with the text written for the agent ([details](docs/flows.md#how-it-runs)).
 - **New flow** opens the flow it made and says where the file is.
 - **Settings for a project.** Customize → This project has a form for its model, tools, rules, limits and look, written to the project's `settings.json` ([details](docs/customize.md#this-project)).
 - **A spending limit in Settings.** General has the model calls, dollars and tokens a request may take, side by side; a search for "budget" or "cost" finds them ([details](docs/reference.md#a-spending-limit)).
@@ -104,6 +111,7 @@
 
 ### Fixed
 
+- **A question about a whole group.** When steps side by side are stuck, or do not approve, what you decide stands in their box, not in one of them ([details](docs/reference.md#flow-tab)).
 - **Forms in Settings keep your text.** An agent, a skill, a flow, a hook or an instructions file you are writing is there again after a reload or a quit; Escape asks before it goes, and dragging a selection past the edge no longer closes Settings.
 - **The right project.** A form left open for one project is saved there, or refused with its name, when another project is on screen by then ([details](docs/agents.md#settings--agents)).
 - **Your files stay yours.** Adding a hook, a key or a server changes only those lines of `settings.json` and `.mcp.json`; an instructions or agent file keeps its encoding and line ends ([details](docs/customize.md#instructions)).

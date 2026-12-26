@@ -3,15 +3,17 @@
 // anywhere goes on from its journal. Nothing here asks a model what to do.
 
 import path from 'node:path';
-import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowRun } from '../../shared/flows';
+import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowOthers, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
 import { limitIsTheirs } from '../agent';
 import { type App, type AuditService, makeWorktree } from '../app';
 import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
+import { beganAt, titleIn, titleOf } from './about';
 import { WorkClock } from './clock';
 import { type AskWhy, type Fact, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
+import type { Others } from './meanwhile';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
 import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
@@ -33,18 +35,29 @@ export interface Signature {
 /** All the files that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
 export type LeaveOut = Pick<Signature, 'step' | 'hash' | 'via'> & { files: string[] };
 
+/** What a run is called, and when it began */
+export interface RunNamed {
+  name: string;
+  about?: string;
+  startedAt: number;
+}
+
 export interface RunnerHost {
   app: App;
   root: string;
   now(): number;
   /** The user account the app runs in */
   who(): string;
+  /** What another run is called */
+  named(run: string): RunNamed | null;
   /** Whether one more session may start */
   mayStart(): boolean;
   changed(run: Runner): void;
 }
 
 const no = (error: string): Answer => ({ ok: false, error });
+/** What waits is looked at again this often at most */
+const LOOK_MS = 3000;
 const MEANWHILE = 'Something changed while you answered. Look at it again.';
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -67,6 +80,9 @@ export class Runner {
   private broken = '';
   /** A limit was reached in the middle of a step, which may still hand over what it has */
   private atLimit = false;
+  /** What others changed by now, for what waits with this hash (look) */
+  private beside: { hash: string; others?: FlowOthers[] } | null = null;
+  private lookedAt = 0;
 
   constructor(
     private readonly host: RunnerHost,
@@ -99,6 +115,7 @@ export class Runner {
   run(): FlowRun {
     const run = runOf(this.state);
     const minutes = Math.round(this.clock.ms() / 600) / 100;
+    if (run.signoff && this.beside?.hash === run.signoff.hash) run.signoff.others = this.beside.others;
     return { ...run, spent: { ...run.spent, minutes }, ...(this.broken && !this.over ? { state: 'paused' as const, reason: this.broken } : {}) };
   }
 
@@ -189,7 +206,7 @@ export class Runner {
     const move: Move | null = nextMove(state, this.clock.ms());
     if (!move) return false;
     if ('write' in move) {
-      if (move.write.t === 'pause') this.pause(move.write.reason, move.write.reached);
+      if (move.write.t === 'pause') this.pause(move.write.reason, { reached: move.write.reached });
       else this.write(move.write);
       return true;
     }
@@ -292,9 +309,9 @@ export class Runner {
       dear: (over) => {
         const theirs = over && limitIsTheirs(over.key, over.of);
         const spent = over?.text.replace(/^Stopped at the spending limit/, '') ?? '.';
-        this.pause(`"${step.step.name}" stopped at your ${theirs ? "organisation's " : ''}spending limit${spent} Go on, and it may use that much again; ${theirs ? `if that is too little, ask ${WHO} to raise it` : 'raise "limits" in settings.json first if that is too little'}; or stop the run.`);
+        this.pause(`"${step.step.name}" stopped at your ${theirs ? "organisation's " : ''}spending limit${spent} Go on, and it may use that much again; ${theirs ? `if that is too little, ask ${WHO} to raise it` : 'raise "limits" in settings.json first if that is too little'}; or end the run.`);
       },
-      stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or stop the run.`),
+      stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or end the run.`, { hand: true }),
       mayGoOn: () => {
         if (!limitReached(this.state, this.clock.ms())) return true;
         this.pauseAtLimit();
@@ -324,7 +341,19 @@ export class Runner {
   }
 
   private shown(step: string, why: AskWhy, out = this.state.steps.get(step)?.leftOut): Promise<{ shown: Shown; all: Listed[] }> {
-    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out });
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: this.others });
+  }
+
+  /** Who else works in the project */
+  private get others(): Others {
+    const { store } = this.host.app;
+    const mine = titleIn(this.state);
+    const titled = (run: string): string => {
+      const r = this.host.named(run);
+      const title = r ? titleOf(r) : '';
+      return r && (!r.about || title === mine) ? `${title} · ${beganAt(r.startedAt)}` : title;
+    };
+    return { get: (id) => store.get(id), all: () => store.all(), titleOf: titled };
   }
 
   private ask(step: string, why: AskWhy, { shown, all }: { shown: Shown; all: Listed[] }, since?: string): void {
@@ -336,6 +365,24 @@ export class Runner {
   changed(): FlowFileChange[] | null {
     const { ask } = this.state;
     return (ask && changedOf(this.dir, ask.hash)?.map(({ sum: _, ...f }) => f)) ?? null;
+  }
+
+  /**
+   * Somebody has what waits for a signature before them: what others changed since they were asked is named beside it.
+   * What there is to sign stays as it was shown; whether that is still so is looked at when they sign.
+   */
+  async look(): Promise<void> {
+    const { epoch } = this;
+    const { ask } = this.state;
+    if (!ask || this.broken || this.host.now() - this.lookedAt < LOOK_MS) return;
+    this.lookedAt = this.host.now();
+    const now = await this.shown(ask.step, ask.why);
+    if (epoch !== this.epoch || this.state.ask !== ask || now.shown.hash !== ask.hash) return;
+    const before = this.beside?.hash === ask.hash ? this.beside.others : ask.others;
+    if (JSON.stringify(before) === JSON.stringify(now.shown.others)) return;
+    this.beside = { hash: ask.hash, others: now.shown.others };
+    keepChanged(this.dir, now.shown, now.all);
+    this.host.changed(this);
   }
 
   /** Files the steps' own tools changed, whether git knows them or not */
@@ -375,15 +422,31 @@ export class Runner {
 
   private pauseAtLimit(): void {
     const limit = limitReached(this.state, this.clock.ms());
-    if (limit) this.pause(limit.reason, limit.reached);
+    if (limit) this.pause(limit.reason, { reached: limit.reached });
   }
 
-  private pause(reason: string, reached?: keyof FlowLimits): void {
+  /** `hand`: the user did it, so nobody has to tell them */
+  private pause(reason: string, { reached, hand }: { reached?: keyof FlowLimits; hand?: true } = {}): void {
     if (this.over || this.state.paused || this.closed) return;
     // Written before the sessions end: what they did up to now is cut off, not failed
-    this.tryWrite({ t: 'pause', reason, ...(reached ? { reached } : {}) });
+    this.tryWrite({ t: 'pause', reason, ...(reached ? { reached } : {}), ...(hand ? { hand, ...this.by() } : {}) });
     this.letGo(true);
     this.host.changed(this);
+  }
+
+  /** The user holds what is at work, to go on with it later */
+  hold(): Answer {
+    if (this.over) return no('This run is over already.');
+    if (this.broken) return no(this.broken);
+    if (this.state.paused) return { ok: true };
+    const now = standing(this.state).state;
+    if (now !== 'running') return no(now === 'waiting' ? 'Nothing is at work: it waits for you.' : 'Nothing is at work in this run.');
+    const steps = [...new Set([...this.live.values()].map((s) => s.step.step))];
+    const of = (kind: 'agent' | 'command'): string => steps.filter((s) => (s.kind === 'command') === (kind === 'command')).map((s) => `"${s.name}"`).join(' and ');
+    const [agents, commands] = [of('agent'), of('command')];
+    const next = [...(agents ? [agents.includes(' and ') ? `${agents} take up where they were` : `${agents} takes up where it was`] : []), ...(commands ? [`the command of ${commands} runs again`] : [])].join(', and ');
+    this.pause(`You paused it. ${next ? `Go on, and ${next}.` : 'Go on when you like.'}`, { hand: true });
+    return this.broken ? no(this.broken) : { ok: true };
   }
 
   stop(): Answer {
@@ -470,9 +533,11 @@ export class Runner {
       const may = mayLeave(was, now.all);
       return this.askAgain(ask, { ...now, shown: { ...now.shown, ...(may.length ? { mayLeave: may } : {}) } }, whatChanged(ask, was, now.shown, now.all));
     }
-    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) }));
+    // (what stood apart may be more by now: nobody signs for it, and the record is to say so)
+    const others = JSON.stringify(now.shown.others) === JSON.stringify(ask.others) ? undefined : (now.shown.others ?? []);
+    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}) }));
     if (failed) return failed;
-    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
+    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
     this.pump();
     return { ok: true };
   }
@@ -536,7 +601,7 @@ export class Runner {
     try {
       if (risky) {
         const { step } = risky.step;
-        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or stop the run.` });
+        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or end the run.` });
         return;
       }
       for (const { step, unit } of cut) this.write({ t: 'cut', step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) });

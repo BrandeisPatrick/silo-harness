@@ -11,6 +11,9 @@ import { renderMarkdown } from '../markdown.js';
 const FOLD = 240;
 const FILES_SHOWN = 6;
 const FOLDERS_SHOWN = 4;
+/** Of what others changed: so many of them, and so many names each */
+const OTHERS_SHOWN = 3;
+const THEIRS_SHOWN = 4;
 /** Of the whole list: so many lines at once, and the next ones when somebody scrolls there */
 const LINES = 400;
 const HOW = { changed: '', new: 'new', deleted: 'deleted', unseen: 'not looked at' };
@@ -51,8 +54,11 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
   const outWords = h('span', {});
   const takeBack = h('button', { type: 'button', class: 'flow-text-btn' }, 'Sign with it after all');
   const out = h('p', { class: 'flow-left-out' }, outWords, ' ', takeBack);
-  const el = h('div', { class: 'flow-sign' }, changed, may, body, out, uncovered, form, actions, error);
-  form.hidden = error.hidden = changed.hidden = may.hidden = out.hidden = uncovered.hidden = true;
+  /** What others changed meanwhile. It may grow while one reads, and is nothing they sign for */
+  const others = h('div', { class: 'flow-others' });
+  let othersKey = '';
+  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, uncovered, form, actions, error);
+  form.hidden = error.hidden = changed.hidden = may.hidden = others.hidden = out.hidden = uncovered.hidden = true;
 
   function sync(): void {
     for (const b of [approve, back, takeBack, ...may.querySelectorAll('button')]) b.disabled = busy;
@@ -160,7 +166,7 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
     all.hidden = true;
     let list: FlowFileChange[] = [];
     const next = (): void => {
-      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, HOW[f.how], f.out ? 'left out' : f.ignored ? 'git ignores it' : '')));
+      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, HOW[f.how], f.out ? 'left out' : f.by ? `by ${f.by}` : f.ignored ? 'git ignores it' : '')));
     };
     all.onscroll = () => {
       if (all.scrollTop + all.clientHeight * 2 > all.scrollHeight) next();
@@ -182,6 +188,22 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
     return h('section', { class: 'flow-files', 'aria-label': 'Changed files' }, h('h4', {}, `${number(total)} changed file${total === 1 ? '' : 's'}`), ul, all, h('div', { class: 'flow-files-more' }, whole, link));
   }
 
+  function drawOthers(all: FlowSignoff['others'] = []): void {
+    const key = JSON.stringify(all);
+    if (key === othersKey) return;
+    othersKey = key;
+    others.hidden = !all.length;
+    const rest = all.length - OTHERS_SHOWN;
+    others.replaceChildren(
+      ...all.slice(0, OTHERS_SHOWN).map(({ by, files: theirs, more = 0 }) => {
+        const left = theirs.length - THEIRS_SHOWN + more;
+        const names = `${theirs.slice(0, THEIRS_SHOWN).join(', ')}${left > 0 ? ` and ${left.toLocaleString('en-US')} more` : ''}`;
+        return h('p', { title: theirs.join('\n') }, h('span', {}, `Changed meanwhile by ${by}: `), names);
+      }),
+      ...(all.length ? [h('p', {}, h('span', {}, `${rest > 0 ? `${rest} other${rest === 1 ? '' : 's'} changed files too. ` : ''}You don't sign for these.`))] : []),
+    );
+  }
+
   function fold(): void {
     for (const box of body.querySelectorAll<HTMLElement>('.flow-result')) {
       const long = box.querySelector<HTMLElement>('.md')!.scrollHeight > FOLD;
@@ -194,6 +216,7 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
     el,
     /** The state to sign; the same one again changes nothing (false) */
     show(next: FlowSignoff): boolean {
+      drawOthers(next.others);
       if (shown?.hash === next.hash && shown.step === next.step) return false;
       // A new state of what is being read; not one that comes after an answer
       const again = shown?.step === next.step && answered !== shown.hash;

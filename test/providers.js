@@ -74,6 +74,10 @@ const headersOf = (client) => {
     check('a missing key is an error that names the variable to set', /GROQ_API_KEY/.test(missing.error || '') && /needs a key/.test(missing.error), missing.error);
     const noModel = P.resolveProvider(cfgWith({ provider: 'g', providers: { g: { type: 'groq' } } }), undefined, { GROQ_API_KEY: 'gsk-0123456789' });
     check('no model is an error that says where to choose one, and in a terminal how', noModel.error === 'No model set for Groq. Choose one in Settings → Models.' && P.inTerminal(noModel) === `${noModel.error} Or run: silo provider use g --model <id>`, [noModel.error, P.inTerminal?.(noModel)]);
+    process.env.SILO_SPACE = 'acme';
+    const inSpace = P.inTerminal(noModel);
+    delete process.env.SILO_SPACE;
+    check('… from within a space with the space in it', inSpace.endsWith('Or run: silo --space acme provider use g --model <id>'), inSpace);
     check('… any other error is the same in both', P.inTerminal(missing) === missing.error);
     {
       const { providerError } = dist('providers/errors.js');

@@ -172,7 +172,7 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
   --leave-out <file>  with --approve: sign without a file git ignores, because a program keeps writing it (repeatable;
                       the record says so)
-  --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
+  --limits "<what>"   with --resume, for a run that reached a limit: '$10, 2 h' (in single quotes, for the $)
   --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
                       later: silo flow record <run>
 
@@ -661,8 +661,8 @@ async function providerCmd(sub, pos, flags) {
       const row = providerRows(cfg, info).find((r) => r.name === name);
       const notes = [];
       if (row && row.key === 'missing') notes.push(row.error);
-      if (row && !row.model) notes.push(`No model yet: silo provider use ${name} --model <id>`);
-      if (!flags.use && cfg.provider !== name) notes.push(`To use it: silo provider use ${name}`);
+      if (row && !row.model) notes.push(`No model yet: ${load('platform/index.js').siloCommand(`provider use ${name} --model <id>`)}`);
+      if (!flags.use && cfg.provider !== name) notes.push(`To use it: ${load('platform/index.js').siloCommand(`provider use ${name}`)}`);
       if (flags.use && cfg.provider !== name) notes.push(`A project's settings.json chooses "${cfg.provider}", which wins over yours in that folder.`);
       emit(`${existing !== undefined ? 'Replaced' : 'Added'} provider "${name}" (${row ? row.label : entry.type}) in ${file}.${flags.use ? ' It is now the provider in use.' : ''}${notes.length ? '\n' + notes.join('\n') : ''}`, { file, provider: row, replaced: existing !== undefined, notes });
       return;
@@ -1122,7 +1122,7 @@ function refusedLines(refused) {
   return [
     `${some(refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${refused.length === 1 ? 'it' : 'them'}:`,
     ...refused.map((x) => `  ${x.action}${x.reason ? ` (${x.reason})` : ''}`),
-    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`] : []),
+    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow ${load('platform/index.js').shellWord(x)}`).join(' ')}`] : []),
   ];
 }
 
@@ -1155,7 +1155,7 @@ function flowOptions(words, flags, given) {
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
 function flowProgress(say, note) {
   return (ev) => {
-    if (ev.type === 'start') note(`${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
+    if (ev.type === 'start') note(`${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}${ev.about ? ` · ${ev.about}` : ''}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
     else if (ev.type === 'step') note(`  ${(FLOW_STATES[ev.state] ?? ev.state).padEnd(12)} ${ev.step}${ev.round > 1 ? `, round ${ev.round}` : ''}${ev.state !== 'running' && ev.seconds ? `  (${seconds(ev.seconds)})` : ''}${ev.note ? `  ${ev.note}` : ''}`);
     else if (ev.type === 'refused') note(`  refused      ${ev.step ? `${ev.step}: ` : ''}${ev.action}`);
     else if (ev.type === 'notice') say(ev.text);
@@ -1185,6 +1185,7 @@ function flowSummary(r) {
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...changedLines(r.waits),
+    ...(r.waits?.others ?? []).map((x) => `Changed meanwhile by ${x.by}, so not signed for: ${x.files.join(', ')}${x.more ? ` and ${x.more.toLocaleString('en-US')} more` : ''}`),
     ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),

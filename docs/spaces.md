@@ -12,7 +12,7 @@ silo --space acme                     # opens its window
 silo --space acme run "fix the test"  # any command, in the space
 ```
 
-A name has letters, digits, `-` and `_`. In a terminal the space's window opened, `silo` is in the space by itself (`SILO_SPACE`).
+A name has letters, digits, `-` and `_`. In a terminal the space's window opened, `silo` is in the space by itself (`SILO_SPACE`). A command Silo prints there for you to paste has the `--space` in it, so it works in any terminal.
 
 A new space is empty. Set up a provider and a key in it, as at the first launch, and open the customer's project; until then it works in a folder of its own.
 

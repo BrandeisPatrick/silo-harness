@@ -55,7 +55,7 @@ export class Api {
   async handle(route: string, url: URL, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const method = req.method ?? 'GET';
     const get = ['state', 'transcript', 'signoff', 'changed'];
-    const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'leave-out', 'new'];
+    const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'leave-out', 'end-run', 'new'];
     if (!get.includes(route) && !post.includes(route)) return false;
     const wanted = get.includes(route) ? 'GET' : 'POST';
     if (method !== wanted) {
@@ -63,7 +63,11 @@ export class Api {
       return true;
     }
     if (route === 'state') return json(res, 200, this.state()), true;
-    if (route === 'signoff') return json(res, 200, this.signoff(url.searchParams.get('run') ?? '')), true;
+    if (route === 'signoff') {
+      const run = url.searchParams.get('run') ?? '';
+      await this.flows()?.opened(run);
+      return json(res, 200, this.signoff(run)), true;
+    }
     if (route === 'changed') return json(res, 200, this.changed(url.searchParams.get('run') ?? '')), true;
     if (route === 'transcript') return json(res, 200, this.transcript(url.searchParams.get('session') ?? '')), true;
 
@@ -132,6 +136,13 @@ export class Api {
         const files = Array.isArray(body.files) ? body.files.slice(0, MAX_LEFT_OUT) : [];
         const r = await this.flows()!.leaveOut(run, { step: str(body, 'step'), hash: str(body, 'hash'), files: namedOnPage(files, this.waitsIn(run).signoff!), via: 'phone' });
         json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be left out.' });
+        break;
+      }
+      case 'end-run': {
+        // For good. Only one that waits here: the page has no other
+        const run = this.waitsIn(str(body, 'run'));
+        const r = this.flows()!.stop(run.id);
+        json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be ended.' });
         break;
       }
       case 'new': {

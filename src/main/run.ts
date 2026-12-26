@@ -16,7 +16,7 @@ import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, Fl
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
-import { agentSession, hideKnown, scrub, tilde } from './platform';
+import { agentSession, hideKnown, scrub, siloCommand, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, agentsOn, findAgent, loadAgents, withFolder } from './workspace';
@@ -82,7 +82,7 @@ export function runConfig(o: Omit<SiloRunOptions, 'prompt'>, of?: CopyOf): AppCo
   const cfg = asSet(onModel(settingsLayer.recompute({ ...layered, workingDirectory: o.cwd }), o), o);
   const provider = resolveProvider(cfg);
   if (provider.refused) throw refusedBy(provider.refused);
-  if (provider.error) throw new SiloRunError(`${inTerminal(provider)} "silo doctor" shows what is set up.`);
+  if (provider.error) throw new SiloRunError(`${inTerminal(provider)} "${siloCommand('doctor')}" shows what is set up.`);
   if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
   return asAsked(cfg, o, of);
 }
@@ -617,7 +617,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       const file = flowNamed(app, flows, cwd, o.flow ?? '');
       const no = flows.runs.notAllowed(file.info, cwd);
       if (no) throw refusedBy(no);
-      const ask = o.agree ? '' : toAgree(app, flows, cwd, file, mode);
+      const ask = o.agree ? '' : await toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
       start = { file, answers: o.answers ?? {} };
     }
@@ -642,13 +642,14 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     if (ended) throw new SiloRunError('Stopped before it began.');
     host?.begin(app);
     const provider = resolveProvider(cfg);
-    const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
-    const name = start?.file.info.name ?? flows.runs.nameOf(run);
+    const how = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const dropped = was && policy.dropped(was, 'run');
     const begun = () => {
-      onEvent({ type: 'start', flow: name, ...about, resumed: !start });
+      const { name = '', about } = flows.runs.named(run) ?? {};
+      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...how, resumed: !start });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
+    const warnings: string[] = [];
     const came = await drive({
       app,
       flows,
@@ -660,6 +661,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       begun,
       step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),
       notice: (text) => onEvent({ type: 'notice', text }),
+      warn: (text) => (warnings.push(text), onEvent({ type: 'notice', text, warn: true })),
       halt,
     });
     const now = came.run;
@@ -673,8 +675,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
         unwritten = errorMessage(err);
       }
     }
-    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: silo run --resume ${run}` : nextStep(now);
-    const error = [why, unwritten && `${unwritten} The run is kept: silo flow record ${run} <file>`].filter(Boolean).join('\n');
+    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
+    const error = [why, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
     const result: SiloFlowResult = shown({
       ok: !error,
       result: came.text,
@@ -683,6 +685,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(cut ? { reason: ended } : {}),
       run,
       flow: now.flow.name,
+      ...(now.about ? { about: now.about } : {}),
       folder: cwd,
       ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),
@@ -691,6 +694,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       refused,
       results: path.join(dir, 'results'),
       ...(o.record && !unwritten ? { record: o.record } : {}),
+      ...(warnings.length ? { warnings } : {}),
     });
     onEvent({ type: 'end', ...result });
     return result;

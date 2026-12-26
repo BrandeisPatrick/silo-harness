@@ -1,7 +1,7 @@
 ---
 name: release-notes
 description: Writes the notes of a release and has them signed
-limits: $2, 20 min
+limits: $2, 20 min, 500k tokens
 asks:
   since: Since which tag? (the last one)
 ---

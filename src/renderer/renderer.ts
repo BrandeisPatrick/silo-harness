@@ -318,7 +318,7 @@ const turnFold = createTurnFold({
 });
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
-const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), addUserRow: transcript.addUserRow });
+const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), openRun: (id) => pane.showRun(id), addUserRow: transcript.addUserRow });
 
 // Tool rows, and the runs of them that fold into one line (tool-groups.ts)
 const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow });
@@ -453,10 +453,8 @@ function renderTranscript(items: TranscriptItem[]): void {
         addSystemMessage(notice, 'notice');
         return;
       }
-      let el: HTMLElement;
-      if (item.origin === 'session') el = sessionMessages.addReceived(item.text ?? '', item.from, item.turn);
-      else if (item.origin === 'goal') el = sessionMessages.addGoal(item.text ?? '', item.turn);
-      else {
+      let el = sessionMessages.addLine(item.origin, item.text ?? '', item.from, item.turn);
+      if (!el) {
         const images = Array.isArray(item.images) ? item.images.filter((src): src is string => typeof src === 'string' && Boolean(src)) : [];
         const shown = unframe(item.origin, item.text ?? '');
         el = addUserMessage(shown.text, images.map((src) => ({ src })), Array.isArray(item.mentions) ? item.mentions : null, { turn: item.turn, originLabel: item.origin ? originLabel(item.origin, item.from, shown.note) : undefined, markdown: writtenByModel(item.origin), folded: item.origin === 'dream' });
@@ -652,22 +650,16 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setRunning(true);
       break;
     case 'user_message': {
-      if (ev.origin === 'session' || ev.origin === 'goal') {
+      const starts = () => {
         finishThinking();
         endAssistant();
         turnFold.turnStarted();
-        if (ev.origin === 'goal') sessionMessages.addGoal(String(ev.text ?? ''), ev.turn);
-        else sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
-        break;
-      }
+      };
+      if (sessionMessages.addLine(ev.origin, String(ev.text ?? ''), ev.from, ev.turn, starts)) break;
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
       if (notice !== null) {
-        if (ev.origin === 'terminal') {
-          // It starts a turn, or is read in one
-          finishThinking();
-          endAssistant();
-          turnFold.turnStarted();
-        }
+        // It starts a turn, or is read in one
+        if (ev.origin === 'terminal') starts();
         addSystemMessage(notice, 'notice');
         break;
       }
@@ -675,9 +667,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       const shown = unframe(ev.origin, String(ev.text ?? ''));
       const label = originLabel(ev.origin, ev.from, shown.note);
       if (!label) break;
-      finishThinking();
-      endAssistant();
-      turnFold.turnStarted();
+      starts();
       addUserMessage(shown.text, [], null, { turn: ev.turn, originLabel: label, markdown: writtenByModel(ev.origin), folded: ev.origin === 'dream' });
       break;
     }

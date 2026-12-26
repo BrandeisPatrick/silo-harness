@@ -150,7 +150,7 @@ function auditRun(moment, { now = 1_000_000_000, ids = [], session = 'main' } = 
     limits: { ...audit.limits },
   };
   if (moment === 'signing') run.signoff = signoff();
-  if (moment === 'paused') Object.assign(run, { reached: 'usd', reason: 'It has used the $8 it may cost.', spent: { ...run.spent, usd: 8.12 } });
+  if (moment === 'paused') Object.assign(run, { reached: 'usd', raise: { usd: 14 }, reason: 'It has used the $8 it may cost.', spent: { ...run.spent, usd: 8.12 } });
   if (moment === 'stuck') {
     run.reason = '"Pull request" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.';
     run.signoff = { step: 'Pull request', person: 'you', text: run.reason, shows: [{ title: 'Pull request', markdown: 'GitHub refuses the push: the branch `main` is protected, and only an **owner** of the repository may change that.' }], hash: 'x1' };

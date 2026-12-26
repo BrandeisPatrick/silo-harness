@@ -191,10 +191,12 @@ export async function listFiles(root: string, entries: string[] | null, skip: st
   return { files, left: left.sort(([a], [b]) => (a < b ? -1 : 1)) };
 }
 
+/** Whether a file, or a folder, is among what an entry of `left` stands for */
+export const isIn = (rel: string, e: string): boolean => e === '' || (e === './' ? !rel.includes('/') : e.endsWith('/') ? rel.startsWith(e) : rel === e);
+
 /** What may have changed between two listings of a folder, by its path from the root, and what neither can say anything of */
 export function touched(before: Listing, now: Listing): { files: string[]; left: Listing['left'] } {
   const all = [...new Map([...now.left, ...before.left])].sort(([a], [b]) => (a < b ? -1 : 1));
-  const isIn = (rel: string, e: string): boolean => e === '' || (e === './' ? !rel.includes('/') : e.endsWith('/') ? rel.startsWith(e) : rel === e);
   const left = all.filter(([e]) => !all.some(([o]) => o !== e && isIn(e, o)));
   const same = (was: string, is: string): boolean => was !== '' && (is === was || is.startsWith(`${was} `));
   const files = Object.keys(now.files).filter((rel) => !before.files[rel] || !same(before.files[rel][0], now.files[rel][0]));

@@ -15,7 +15,9 @@ import { bus } from '../bus.js';
 import { activeProvider } from '../bars/index.js';
 import { onPush, rpc } from '../rpc.js';
 import type { FoundText } from '../transcript/index.js';
-import { isRunRow, sessionOfRun, type SideMeta, withRuns } from './run-rows.js';
+import { runNames } from '../flows/index.js';
+import { runMenu } from './run-menu.js';
+import { isRunRow, sessionOfRun, type SideMeta, withoutSteps, withRuns } from './run-rows.js';
 import { ancestorsOf, groupOf, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Row, type SearchResult } from './sidebar-model.js';
 import { describeRows, groupEl, highlight, sessionEl } from './sidebar-rows.js';
 import { createRuns } from './sidebar-runs.js';
@@ -175,7 +177,9 @@ export function createSidebar(d: SidebarDeps): SidebarView {
   const runs = createRuns({ currentId: () => d.currentId(), changed: () => render() });
   const work = createWorkLines({ list, status: statusOf });
   /** The sessions with a row for each run of a flow, its steps under it. A run's row has its own status. */
-  const tree = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: runs.unseen, status: statusOf });
+  const tree = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: runs.unseen, status: statusOf, names: runNames });
+  /** Every run that is known, those without a row too: what a search looks through */
+  const allRuns = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: () => true, names: runNames }).filter((m) => m.run);
   const rowStatus = (id: string): SessionStatus | undefined => (isRunRow(id) ? undefined : statusOf(id));
 
   /** What the menus and the search can offer (search: null until the first query has been tried) */
@@ -245,7 +249,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
   function renderResults(): void {
     const q = query();
     const all = metas();
-    results = shapeResults(q, all, hits && hits.query === q ? hits.hits : null);
+    results = withoutSteps(shapeResults(q, [...all, ...allRuns()], hits && hits.query === q ? hits.hits : null), all);
     const currentId = d.currentId();
     const frag = document.createDocumentFragment();
     for (const r of results) {
@@ -396,31 +400,21 @@ export function createSidebar(d: SidebarDeps): SidebarView {
   /** A session on screen; a run's row brings up its session, and the run in the Flow tab */
   async function openRow(id: string): Promise<void> {
     if (!isRunRow(id)) return void (await d.open(id));
-    const m = metaOf(id);
+    const m = metaOf(id) ?? allRuns().find((r) => r.id === id);
     if (!m) return;
     const session = sessionOfRun(m, (s) => statusOf(s).running);
-    if (session && session !== d.currentId()) await d.open(session);
+    if (session && session !== d.currentId() && metas().some((x) => x.id === session)) await d.open(session);
     d.showRun(m.run!.id);
   }
 
-  async function deleteSteps(m: SideMeta): Promise<void> {
-    const { steps, name } = m.run!;
-    const n = `${steps.length} session${steps.length === 1 ? '' : 's'}`;
-    const ok = await d.confirm({ title: `Delete the ${n} of "${name}"?`, description: 'The conversations of its steps go. The record of the run stays, and so does what it changed in the project.', confirmLabel: 'Delete', icon: 'trash' });
-    if (ok) await d.removeAll(steps);
-  }
-
-  function runMenu(m: SideMeta): MenuSection[] {
-    const { id, state, steps } = m.run!;
-    const sections: MenuSection[] = [{ items: [{ label: 'Show in the Flow tab', icon: 'flow', onSelect: () => void openRow(m.id) }] }];
-    const stop = async () => {
-      const r = await rpc('flows.stop', id).catch((err: unknown) => ({ ok: false, error: d.cleanError(err) }));
-      if (!r.ok) d.showError(rowFor(m.id) ?? list, `Couldn't stop it: ${r.error ?? 'try again.'}`);
-    };
-    if (state && state !== 'done' && state !== 'stopped') sections[0].items.push({ label: 'Stop', icon: 'square', onSelect: () => void stop() });
-    if (steps.length) sections.push({ items: [{ label: 'Delete its sessions', icon: 'trash', danger: true, disabled: m.status?.running || steps.some((s) => statusOf(s).running), onSelect: () => void deleteSteps(m) }] });
-    return sections;
-  }
+  const runDeps = {
+    open: (m: SideMeta) => openRow(m.id),
+    running: (id: string) => statusOf(id).running,
+    confirm: d.confirm,
+    removeAll: d.removeAll,
+    fail: (m: SideMeta, message: string) => d.showError(rowFor(m.id) ?? list, message),
+    cleanError: d.cleanError,
+  };
 
   function openRowMenu(m: SideMeta, anchor: HTMLElement | { x: number; y: number }): void {
     const all = metas();
@@ -437,7 +431,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
           rowFor(m.id)?.classList.remove('menu-open');
         },
       });
-    if (m.run) return void open(runMenu(m));
+    if (m.run) return void open(runMenu(m, runDeps));
     // A running session is not forked, merged or deleted (stop it first); any other one can be, whatever else runs.
     const busy = statusOf(m.id).running;
     const parent = parentMeta(meta, all);
@@ -664,6 +658,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
 
   function openResult(id: string): Promise<unknown> | void {
     if (!id) return;
+    if (isRunRow(id)) return openRow(id);
     const quoted = results.find((r) => r.id === id)?.snippet;
     return d.open(id, quoted ? { query: query(), ...quoted } : undefined);
   }

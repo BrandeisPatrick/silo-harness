@@ -2,3 +2,4 @@
 // steps, src/shared/flows.ts), a flow before it starts, or the sub-sessions of the session on screen.
 
 export { createFlowPane } from './flow-panel.js';
+export { endQuestion, runNames } from './run-names.js';

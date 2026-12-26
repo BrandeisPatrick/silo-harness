@@ -17,7 +17,7 @@ import { refusedHere } from './retry';
 import type { AppConfig, EffortInfo, EffortLevel, ErrorHelp, ModelCapabilities, NamedProviderConfig, OllamaConfig, ProviderType, ProvidersView, ProviderView } from '../../shared/types';
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
-import { netFetch, networkCause, networkMessage, remember, scrub, shownProxy } from '../platform';
+import { netFetch, networkCause, networkMessage, remember, scrub, shownProxy, siloCommand } from '../platform';
 import { costUnknown, modelsRefused, mustAllow, notAllowed } from './allowed';
 import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
@@ -109,7 +109,7 @@ const withoutModel = (label: string): Pick<ResolvedProvider, 'error' | 'noModel'
 export class NoModel extends Error {}
 
 /** Why a provider cannot be used, for someone at a terminal */
-export const inTerminal = (r: Pick<ResolvedProvider, 'name' | 'error' | 'noModel'>): string | undefined => (r.noModel ? `${r.error} Or run: silo provider use ${r.name} --model <id>` : r.error);
+export const inTerminal = (r: Pick<ResolvedProvider, 'name' | 'error' | 'noModel'>): string | undefined => (r.noModel ? `${r.error} Or run: ${siloCommand(`provider use ${r.name} --model <id>`)}` : r.error);
 
 function resolveOllamaBlock(cfg: AppConfig): ResolvedProvider {
   const o = cfg.ollama;

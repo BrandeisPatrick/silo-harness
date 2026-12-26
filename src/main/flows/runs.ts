@@ -11,13 +11,15 @@ import { narrower } from '../permissions';
 import { onMachine } from '../platform';
 import { providerNames, resolveProvider, withModel } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
+import { aboutOf } from './about';
 import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
-import { type Answer, type LeaveOut, Runner, type RunnerHost, type Signature } from './runner';
+import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
 import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
+import { noModelFor, specOf } from './models';
 import { modelOfSpec, prepareStep } from './step';
 
 /** Places that stay free for what the user does beside the flows */
@@ -44,7 +46,8 @@ export interface StartInput {
   id?: string;
 }
 
-export type Started = { ok: true; runId: string; notes: string[] } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
+/** `unheld`: its limit in dollars cannot hold, and why */
+export type Started = { ok: true; runId: string; notes: string[]; unheld?: string } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
 
 export interface RunsOptions {
   now?: () => number;
@@ -74,7 +77,7 @@ export function answersFor(flow: FlowInfo, given: Record<string, unknown> = {}):
     if (text) answers[a.name] = text;
     else missing.push(a);
   }
-  return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name})`).join('; ')}.`, missing } : { answers };
+  return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name}${a.example ? `: ${a.example}` : ''})`).join('; ')}.`, missing } : { answers };
 }
 
 /** What is wrong with the file itself, its first mistake; '': it can start */
@@ -111,6 +114,7 @@ export class Runs {
       root: this.root,
       now: opts.now ?? Date.now,
       who: opts.who ?? localUser,
+      named: (id) => this.named(id),
       mayStart: () => app.runtime.running().length < places(),
       changed: (run) => {
         for (const cb of [...this.listeners]) cb(run);
@@ -231,14 +235,21 @@ export class Runs {
     return gone.length;
   }
 
-  /** The name of the flow a run is of, without opening anything */
-  nameOf(id: string): string {
-    return replay(readJournal(this.folderOf(id)))?.flow.name ?? '';
+  /** The flow a run is of and what the run is about (FlowRun), without opening anything */
+  named(id: string): RunNamed | null {
+    const state = this.going.get(id)?.now ?? replay(readJournal(this.folderOf(id)));
+    const about = state && aboutOf(state.flow, state.words);
+    return state && { name: state.flow.name, ...(about ? { about } : {}), startedAt: state.startedAt };
   }
 
   run(id: string): FlowRun | null {
     this.awake();
     return this.peek(id);
+  }
+
+  /** Somebody looks at it now (Runner.look) */
+  async look(id: string): Promise<void> {
+    await this.find(id)?.look().catch((err: unknown) => console.warn('[flows] could not look at what waits:', err));
   }
 
   /** The same without opening the runs: what the journal says of one that sleeps still */
@@ -271,7 +282,7 @@ export class Runs {
     const providers = providerNames(cfg);
     for (const s of allSteps(flow.steps)) {
       // (an agent with a model of its own is looked up when it starts, and gets another where that is not allowed)
-      const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
+      const spec = specOf(flow, s);
       if (s.kind !== 'agent' || (!spec && s.agent)) continue;
       const own = spec && modelOfSpec(spec);
       if (own && !providers.includes(own.provider)) continue;
@@ -294,14 +305,7 @@ export class Runs {
     const cfg = this.app.configIn(cwd);
     if (mode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };
     const steps = allSteps(flow.steps);
-    const providers = providerNames(cfg);
-    for (const s of steps) {
-      const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
-      if (!spec) continue;
-      const { provider } = modelOfSpec(spec);
-      if (!providers.includes(provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${provider}" here. They are: ${providers.join(', ')}.` };
-    }
-    const no = this.notAllowed(flow, cwd, sessionId);
+    const no = this.notAllowed(flow, cwd, sessionId) ?? (await noModelFor(cfg, flow));
     if (no) return { error: no };
     if (flow.copy) {
       const why = await whyNoWorktree(cwd);
@@ -368,6 +372,10 @@ export class Runs {
   }
 
   private gone = (id: string): { ok: false; error: string } => no(runIds(this.root).includes(id) ? 'This run is over.' : 'There is no such run.');
+
+  pause(id: string): Answer {
+    return this.find(id)?.hold() ?? this.gone(id);
+  }
 
   stop(id: string): Answer {
     return this.find(id)?.stop() ?? this.gone(id);

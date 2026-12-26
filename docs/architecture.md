@@ -142,9 +142,9 @@ dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
-               over with (finish.ts), signatures (signature.ts), limits.ts and clock.ts, the files and consent to them (files.ts),
+               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts),
                the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
-               message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts), what is kept of one
+               message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), what is kept of one
                (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.
                What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
@@ -154,7 +154,7 @@ plugins/       installing them (docs/plugins.md): what a link means (source.ts),
                holds; runs.ts: what its hooks and servers run; sent.ts: who is handed a secret), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
                install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too, one
                process after the other: lock.ts), what that prints (terminal.ts), and for the one who makes a plugin a folder to
-               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, json-lines.ts);
+               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, check-models.ts, json-lines.ts);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
