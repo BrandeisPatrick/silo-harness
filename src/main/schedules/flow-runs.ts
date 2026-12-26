@@ -24,7 +24,7 @@ export function howItStands(run: FlowRun): Pick<ScheduleRun, 'status' | 'note'> 
   const note = (text: string | undefined) => (text ? { note: clip(oneLine(text), MAX_NOTE) } : {});
   switch (run.state) {
     case 'running':
-      return { status: 'running' };
+      return { status: 'running', ...note(run.later && `It waits for the provider and tries again at ${new Date(run.later.until).toTimeString().slice(0, 5)}.`) };
     case 'waiting':
       return run.signoff ? { status: 'needs_you', ...note(`"${run.signoff.step}" waits for ${run.signoff.person === 'you' ? 'your signature' : `the signature of ${run.signoff.person}`}.`) } : { status: 'needs_you', ...note('A step waits for your answer in its session.') };
     case 'stuck': {

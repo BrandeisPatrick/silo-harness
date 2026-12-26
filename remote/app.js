@@ -1786,7 +1786,14 @@
     sign.ending = ending;
     $('sign-note').hidden = what !== 'back';
     $('sign-cancel').hidden = $('sign-send').hidden = !what;
-    $('sign-send').textContent = sign.ending ? 'End run' : 'Send back';
+    // What could not be done is not signed: the same two answers, by what they do here
+    const undone = !!sign.shown && sign.shown.why === 'stuck';
+    const them = undone && sign.shown.shows.length > 1;
+    $('sign-back').textContent = undone ? `Try ${them ? 'these ' : ''}again…` : 'Send back…';
+    $('sign-approve').textContent = undone ? `Go on without ${them ? 'them' : 'it'}` : 'Approve';
+    $('sign-note').placeholder = undone ? `What ${them ? 'they need' : 'it needs'} to know, if anything` : 'What should be different?';
+    $('sign-note').setAttribute('aria-label', $('sign-note').placeholder);
+    $('sign-send').textContent = sign.ending ? 'End run' : undone ? 'Try again' : 'Send back';
     $('sign-back').hidden = $('sign-end').hidden = !!what || !live;
     $('sign-approve').hidden = !!what || !live || !!sign.shown.cut;
     signSync();
@@ -1794,7 +1801,7 @@
 
   function signSync() {
     for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), $('sign-end'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
-    $('sign-send').disabled = sign.busy || (!sign.ending && !$('sign-note').value.trim());
+    $('sign-send').disabled = sign.busy || (!sign.ending && sign.shown?.why !== 'stuck' && !$('sign-note').value.trim());
     $('sign-note').readOnly = sign.busy;
   }
 

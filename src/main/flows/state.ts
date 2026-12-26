@@ -1,7 +1,7 @@
 // How a run stands, worked out from its journal and nothing else: replay() for the runner, runOf() for the window.
 // Pure, and the only place that knows what a line of the journal means.
 
-import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowInfo, FlowLater, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { aboutOf } from './about';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
@@ -31,6 +31,8 @@ export interface Unit {
   out?: Out;
   /** Why it failed */
   why?: string;
+  /** … and that is its own trouble: the others go on */
+  own?: true;
   again?: Again;
   /** It was cut off in the middle: its session goes on where it was */
   cut?: true;
@@ -52,6 +54,8 @@ export interface StepState {
   signed?: string;
   /** …and by whom */
   signedBy?: string;
+  /** Its provider did not answer, `nth` times in a row. `until`: when it tries again; none: it does now */
+  later?: { nth: number; why: string; until?: number };
   /** What was left out when it was asked for last: it stays so when it is asked for again */
   leftOut?: FlowLeftOut[];
   startedAt?: number;
@@ -163,6 +167,7 @@ export function apply(state: RunState, e: Entry): void {
     case 'begin':
       if (!unit) break;
       Object.assign(unit, { state: 'running', session: e.session, waits: undefined });
+      if (step!.later) step!.later = { nth: step!.later.nth, why: step!.later.why };
       {
         const known = step!.sessions.find((s) => s.id === e.session);
         if (known) Object.assign(known, { round: step!.round, state: 'running' });
@@ -175,19 +180,29 @@ export function apply(state: RunState, e: Entry): void {
       mark(unit, e.on ? 'waiting' : 'running');
       break;
     case 'spent':
+      // (it answers again, so the next time it does not is a first one)
+      if (e.tokens > (state.spent.get(e.session)?.tokens ?? 0)) for (const s of state.steps.values()) if (s.later && s.later.until === undefined && s.sessions.some((x) => x.id === e.session)) s.later = undefined;
       state.spent.set(e.session, { tokens: e.tokens, ...(e.usd === undefined ? {} : { usd: e.usd }) });
       break;
     case 'done':
       if (!unit) break;
-      Object.assign(unit, { state: e.out.stuck ? 'stuck' : 'done', out: e.out, waits: undefined, again: undefined, cut: undefined, why: undefined });
+      Object.assign(unit, { state: e.out.stuck ? 'stuck' : 'done', out: e.out, waits: undefined, again: undefined, cut: undefined, why: undefined, own: undefined });
       step!.endedAt = e.at;
       mark(unit, e.out.stuck ? 'stuck' : e.out.approved === false ? 'refused' : 'done');
       break;
     case 'fail':
       if (!unit) break;
-      Object.assign(unit, { state: 'failed', why: e.why, waits: undefined });
+      Object.assign(unit, { state: 'failed', why: e.why, own: e.own, waits: undefined });
       step!.endedAt = e.at;
+      if (!e.own) step!.later = undefined;
       mark(unit, 'failed');
+      break;
+    case 'later':
+      if (!unit) break;
+      cut(step!, unit);
+      // (its session has the error in it: it is not told that it was interrupted)
+      Object.assign(unit, { cut: undefined, again: unit.again ?? { why: 'failed' } });
+      step!.later = { nth: e.nth, why: e.why, until: e.until };
       break;
     case 'cut':
       if (unit?.state === 'running') cut(step!, unit);
@@ -195,14 +210,15 @@ export function apply(state: RunState, e: Entry): void {
     case 'again':
       for (const s of family(state, step!))
         for (const u of s.units)
-          if (u.state === 'stuck' || u.state === 'failed') Object.assign(u, { state: 'todo', again: { ...(u.again ?? {}), why: u.again?.why === 'back' ? 'back' : u.state === 'stuck' ? 'stuck' : 'failed', ...(e.note ? { note: e.note } : {}) } });
+          if (e.halted ? u.state === 'failed' && !u.own : unmade(u)) Object.assign(u, { state: 'todo', own: undefined, again: { ...(u.again ?? {}), why: u.again?.why === 'back' ? 'back' : u.state === 'stuck' ? 'stuck' : 'failed', ...(e.note ? { note: e.note } : {}) } });
       state.verdict = undefined;
       break;
     case 'accept':
       for (const s of family(state, step!))
         for (const u of s.units) {
-          if (u.state !== 'stuck') continue;
-          u.state = 'done';
+          if (!unmade(u)) continue;
+          if (u.state === 'failed') u.out = { text: `It ended in an error: ${u.why}`, stuck: true };
+          Object.assign(u, { state: 'done', why: undefined, own: undefined });
           if (u.out?.approved === false) u.out = { ...u.out, approved: true };
         }
       state.verdict = undefined;
@@ -232,6 +248,8 @@ export function apply(state: RunState, e: Entry): void {
       break;
     case 'resume':
       state.paused = undefined;
+      // (whoever says so does not want to wait any longer)
+      for (const s of state.steps.values()) s.later = undefined;
       if (e.limits) state.limits = { ...state.limits, ...e.limits };
       break;
     case 'mode':
@@ -249,6 +267,9 @@ export function apply(state: RunState, e: Entry): void {
   }
 }
 
+/** It ran and gave nothing: a person decides whether the run goes on without it */
+export const unmade = (u: Unit): boolean => u.state === 'stuck' || u.state === 'failed';
+
 /** A step and the steps under it */
 const family = (state: RunState, s: StepState): StepState[] => [s, ...(s.step.steps ?? []).map((k) => state.steps.get(k.name)!)];
 
@@ -259,7 +280,7 @@ function cut(s: StepState, u: Unit): void {
 }
 
 function open(state: RunState, s: StepState, at: number): void {
-  Object.assign(s, { phase: 'open', round: s.round + 1, startedAt: at, endedAt: undefined, why: undefined, signed: undefined });
+  Object.assign(s, { phase: 'open', round: s.round + 1, startedAt: at, endedAt: undefined, why: undefined, signed: undefined, later: undefined });
   if (s.step.kind === 'group' || s.step.kind === 'person') return;
   if (!s.step.each) {
     s.units = [s.units[0] ?? { state: 'todo' }];
@@ -319,12 +340,14 @@ function unitsState(state: RunState, units: Unit[]): FlowStepState {
   const running = units.filter((u) => u.state === 'running');
   if (state.over === 'stopped') return 'stopped';
   if (running.length) return running.every((u) => u.waits) ? 'waiting' : 'running';
-  if (units.some((u) => u.state === 'failed')) return 'failed';
-  if (units.some((u) => u.state === 'stuck')) return 'stuck';
+  if (units.some((u) => u.state === 'failed' && !u.own)) return 'failed';
+  // (the others go on first; then a person is asked about all of them at once)
+  if (units.some((u) => u.state === 'stuck') && !units.some((u) => u.state === 'todo')) return 'stuck';
+  if (units.some(unmade) && !units.some((u) => u.state === 'todo')) return 'failed';
   if (units.every((u) => u.state === 'done')) return units.some((u) => u.out?.approved === false) ? 'refused' : 'done';
   // Cut off, and it goes on when the user says so
   if (state.paused && units.some((u) => u.cut)) return 'waiting';
-  return units.some((u) => u.state === 'done') ? 'running' : 'todo';
+  return units.some((u) => u.state === 'done' || unmade(u)) ? 'running' : 'todo';
 }
 
 function stepState(state: RunState, s: StepState): FlowStepState {
@@ -333,7 +356,8 @@ function stepState(state: RunState, s: StepState): FlowStepState {
   if (state.ask?.step === s.step.name) return state.ask.why === 'sign' ? 'waiting' : 'stuck';
   if (s.step.kind === 'person') return state.over === 'stopped' ? 'stopped' : state.verdict && !state.verdict.approve ? (s.step.back ? 'refused' : 'stuck') : 'todo';
   if (s.step.kind === 'group') return unitsState(state, s.step.steps!.map((k) => state.steps.get(k.name)!).flatMap((k) => (k.units.length || k.phase === 'over' || k.phase === 'skipped' ? k.units : [{ state: 'todo' as const }])));
-  return unitsState(state, s.units);
+  const now = unitsState(state, s.units);
+  return now === 'todo' && s.later?.until !== undefined ? 'running' : now;
 }
 
 const count = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -342,8 +366,10 @@ function noteOf(state: RunState, s: StepState, shown: FlowStepState): string | u
   if (shown === 'skipped') return s.why;
   if (s.step.kind === 'person') return shown === 'done' ? `signed${s.signedBy ? ` by ${s.signedBy}` : ''}` : undefined;
   const units = family(state, s).flatMap((x) => x.units);
-  const failed = units.find((u) => u.state === 'failed');
-  if (failed && shown === 'failed') return clip(failed.why ?? '', 200);
+  const open = units.filter(unmade).length;
+  if (open > 1 && (shown === 'failed' || shown === 'stuck')) return `${open} of ${units.length} could not be done`;
+  const failed = units.find((u) => u.state === 'failed' && (shown === 'failed' || shown === 'stuck'));
+  if (failed) return clip(failed.why ?? '', 200);
   const out = s.step.kind === 'command' ? s.units[0]?.out : undefined;
   if (out?.exit !== undefined && shown !== 'running') return out.exit === 0 ? lastLine(out.text) : `ended with exit code ${out.exit}`;
   const stuck = units.find((u) => u.state === 'stuck');
@@ -373,10 +399,25 @@ function stepRun(state: RunState, s: StepState): FlowStepRun {
     ...(s.endedAt === undefined || shown === 'running' || shown === 'waiting' ? {} : { endedAt: s.endedAt }),
     ...(spent.length ? { tokens: spent.reduce((n, x) => n + x.tokens, 0) } : {}),
     ...(spent.length && spent.every((x) => x.usd !== undefined) ? { usd: spent.reduce((n, x) => n + x.usd!, 0) } : {}),
-    ...(s.step.each && s.phase !== 'todo' && s.phase !== 'skipped' ? { progress: { done: s.units.filter((u) => u.state === 'done').length, of: s.units.length } } : {}),
+    ...(s.step.each && s.phase !== 'todo' && s.phase !== 'skipped' ? { progress: progressOf(s) } : {}),
+    ...(s.later?.until === undefined || shown !== 'running' ? {} : { later: s.later.until }),
     sessions: s.sessions.map((x) => ({ ...x })),
     ...(waits ? { waits } : {}),
   };
+}
+
+function progressOf(s: StepState): NonNullable<FlowStepRun['progress']> {
+  const open = s.units.filter(unmade).length;
+  return { done: s.units.filter((u) => u.state === 'done').length, of: s.units.length, ...(open ? { open } : {}) };
+}
+
+/** Nothing is at work, and what comes next waits for the provider: the first of its steps that tries again */
+function laterOf(state: RunState): FlowLater | undefined {
+  if (state.over || state.paused || state.ask) return undefined;
+  const steps = [...state.steps.values()].filter((s) => s.phase === 'open');
+  if (steps.some((s) => s.units.some((u) => u.state === 'running' || (u.state === 'failed' && !u.own)))) return undefined;
+  const next = steps.flatMap((s) => (s.later?.until === undefined ? [] : [{ until: s.later.until, why: s.later.why }])).sort((a, b) => a.until - b.until);
+  return next[0];
 }
 
 /** The run's own state and why it is so */
@@ -392,7 +433,7 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
   const units = [...state.steps.values()].filter((s) => s.top === state.at).flatMap((s) => s.units.map((u) => ({ s, u })));
   const running = units.filter(({ u }) => u.state === 'running');
   if (running.length) return { state: running.every(({ u }) => u.waits) ? 'waiting' : 'running' };
-  const failed = units.find(({ u }) => u.state === 'failed');
+  const failed = units.find(({ u }) => u.state === 'failed' && !u.own);
   if (failed) return { state: 'failed', reason: `"${failed.s.step.name}" ended in an error: ${failed.u.why}` };
   return { state: 'running' };
 }
@@ -411,12 +452,14 @@ export function runOf(state: RunState): FlowRun {
   const { usd, tokens } = spentOf(state);
   const raise = raised(state);
   const about = aboutOf(state.flow, state.words);
+  const later = laterOf(state);
   const loops = [...state.steps.values()].flatMap(({ step }) => (step.back ? [{ from: step.name, to: step.back.to, used: state.used.get(step.name) ?? 0, ...(step.back.max === undefined ? {} : { max: step.back.max }) }] : []));
   return {
     id: state.id,
     flow: state.flow,
     ...(about ? { about } : {}),
     ...standing(state),
+    ...(later ? { later } : {}),
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,
     ...(state.mode ? { mode: state.mode } : {}),
@@ -436,6 +479,7 @@ export function runOf(state: RunState): FlowRun {
 export function summaryOf(state: RunState): FlowRunSummary {
   const at = state.over === 'done' ? undefined : state.flow.steps[state.at]?.name;
   const about = aboutOf(state.flow, state.words);
+  const later = laterOf(state);
   return {
     id: state.id,
     name: state.flow.name,
@@ -446,6 +490,7 @@ export function summaryOf(state: RunState): FlowRunSummary {
     startedAt: state.startedAt,
     ...(state.endedAt === undefined ? {} : { endedAt: state.endedAt }),
     ...(at ? { at } : {}),
+    ...(later ? { later } : {}),
   };
 }
 

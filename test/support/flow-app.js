@@ -52,8 +52,8 @@ class Replies extends Array {
   splice(at, n, ...more) {
     if (!this[at]?.script) return super.splice(at, n, ...more);
     const reply = this.next();
-    // (a call that fails is tried once more without streaming: that one fails too)
-    if (reply.status) super.push({ nonStream: true, status: reply.status, error: reply.error });
+    // (a call that fails is tried once more without streaming: that one fails too. One that passes is tried again as it was)
+    if (reply.status && !reply.passes) super.push({ nonStream: true, status: reply.status, error: reply.error });
     return [reply];
   }
   /** One reply, asked for before the script */

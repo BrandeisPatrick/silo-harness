@@ -5,7 +5,7 @@ import type { FlowConsent, FlowInfo, FlowRunSummary, FlowsRpc } from '../../shar
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
-import { limitsText, markOf, outsideText, RUN_WORDS } from './flow-model.js';
+import { limitsText, markOf, outsideText, runWords } from './flow-model.js';
 import { markHtml } from './flow-graph.js';
 import { runNames } from './run-names.js';
 
@@ -41,7 +41,7 @@ export function createFlowList({ openFlow, openRun, openTree }: ListDeps) {
     return b;
   }
   const runRow = (r: FlowRunSummary, name: string, now: number): HTMLElement =>
-    row('', markHtml(markOf(r.state)), name, r.at && r.state !== 'done' ? `${RUN_WORDS[r.state]} at ${r.at}` : RUN_WORDS[r.state], relativeTime(r.startedAt, now), false, () => openRun(r.id));
+    row('', markHtml(markOf(r.state)), name, r.later ? `${runWords(r)}${r.at ? `: ${r.at}` : ''}` : r.at && r.state !== 'done' ? `${runWords(r)} at ${r.at}` : runWords(r), relativeTime(r.startedAt, now), false, () => openRun(r.id));
 
   return {
     el,
@@ -53,7 +53,7 @@ export function createFlowList({ openFlow, openRun, openTree }: ListDeps) {
         ...(subSessions ? [() => row('', icon('sub-session', 16), 'Sub-sessions', '', String(subSessions), false, openTree)] : []),
         ...runs.map((r) => () => runRow(r, name(r), now)),
       ];
-      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, name(r), r.state, r.at, relativeTime(r.startedAt, now)]);
+      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, name(r), r.state, r.later?.until, r.at, relativeTime(r.startedAt, now)]);
       const when = facts(runs);
       part('beside', beside.length ? JSON.stringify(facts(beside)) : '', () => (beside.length ? [h('h3', {}, `Waiting for you in ${beside.length > 1 ? 'other sessions' : 'another session'}`), ...beside.map((r) => runRow(r, name(r), now))] : []));
       part('session', JSON.stringify([subSessions, when]), () => (rows.length ? [h('h3', {}, 'In this session'), ...rows.map((make) => make())] : []));

@@ -564,7 +564,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
   // (looked at before a project's env block is in force)
   const who = host?.signs ?? commandUser();
-  if (o.sign && agentSession()) throw new SiloRunError('A person signs. Run this in a terminal of your own.', true);
+  if ((o.sign || o.end) && agentSession()) throw new SiloRunError(`${o.end ? 'A person ends a run' : 'A person signs'}. Run this in a terminal of your own.`, true);
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
   // Known before the work is done, not after it
@@ -608,7 +608,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       unattended: refusals.note,
     });
     app.events.on((sid, ev) => refusals.heard(sid, ev));
-    const flows = setupFlows(app, { root, who: () => who });
+    const flows = setupFlows(app, { root, who: () => who, patient: !host });
     if (host) host.ready(app);
     else tidyRecords(app);
     let start: Parameters<typeof drive>[0]['start'];
@@ -658,7 +658,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       mode,
       start,
       ...(host?.signs ? { signs: true } : {}),
-      ...(o.resume ? { resume: { sign: o.sign, limits: o.limits } } : {}),
+      ...(o.resume ? { resume: { sign: o.sign, limits: o.limits, end: o.end } } : {}),
       begun,
       step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),
       notice: (text) => onEvent({ type: 'notice', text }),
@@ -676,7 +676,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
         unwritten = errorMessage(err);
       }
     }
-    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
+    const why = now.state === 'done' || (o.end && now.state === 'stopped') ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
     const error = [why, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
     const result: SiloFlowResult = shown({
       ok: !error,
@@ -689,7 +689,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(now.about ? { about: now.about } : {}),
       ...(now.flow.instead ? { instead: now.flow.instead } : {}),
       folder: cwd,
-      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
+      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.why ? { why: signoff.why } : {}), ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),
       spent: now.spent,
       ...(now.worktree ? { worktree: now.worktree } : {}),

@@ -48,13 +48,15 @@ export type Fact =
   /** All a session has cost so far: the last one of a session counts */
   | { t: 'spent'; session: string; tokens: number; usd?: number }
   | ({ t: 'done'; out: Out } & UnitId)
-  /** It ended in an error */
-  | ({ t: 'fail'; why: string } & UnitId)
+  /** It ended in an error. `own`: one of this entry alone, so the others go on without it */
+  | ({ t: 'fail'; why: string; own?: true } & UnitId)
+  /** The provider did not answer. The step tries again at `until`; `nth`: for the how manyth time in a row */
+  | ({ t: 'later'; why: string; until: number; nth: number } & UnitId)
   /** It was cut off (the app was closed): it starts again in its session */
   | ({ t: 'cut' } & UnitId)
-  /** What is stuck or failed starts again, with what the user says to it */
-  | { t: 'again'; step: string; note?: string }
-  /** The user lets a stuck step count as done */
+  /** What is stuck or failed starts again, with what the user says to it. `halted`: only what kept the others from starting */
+  | { t: 'again'; step: string; note?: string; halted?: true }
+  /** The user goes on without what is stuck or failed */
   | { t: 'accept'; step: string }
   /** The step is over and the run goes on, or back to an earlier step with what is wrong */
   | { t: 'go'; from: string; back?: GoBack }
@@ -108,7 +110,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 

@@ -90,7 +90,27 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 - **Steps wait for a free place** when many sessions run. A flow is never the reason that you cannot start one yourself.
 - **Your [organisation](enterprise.md) may close things**: flows as a whole, a mode, a model. Then a flow does not start or stands still, and says why.
 - **You can pause it.** **Pause** in the Flow tab, or in the menu of its row, stops the step at work, as **Stop** in the chat of that step does. The run stands still, and **Go on** takes the step up where it was; a command runs again from the start. A run that is paused, stuck or waits for you has **End run**, which asks once: it cannot go on after that, but what its steps gave stays. **Start again** opens the flow's page with the answers of that run.
+- **One bad entry does not stop the others.** With `each`, the other entries go on to their end. What could not be done is collected, and there is [one question at the end of the step](#what-could-not-be-done).
 - **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got.
+
+### What could not be done
+
+A step can say that it cannot do its work, or end in an error. The run then asks, "3 of 60 could not be done", with the name and the reason of each:
+
+- **Try these again**, with a note if there is something they need to know. Each goes on in its own session; what is done stays done.
+- **Go on without them.** The steps that get the results are told what is missing and why.
+- **End run.**
+
+For a step without `each` it is the same question about the one step.
+
+### When the provider does not answer
+
+No network, too many requests (429), an overloaded service (5xx): each request is tried six times within a minute or so. Then the step waits, and tries again after 1, 10 and 30 minutes and after that every hour, about twelve hours in all: a night. When the service says how long to wait, that counts, up to twelve hours. Steps that run beside it go on. Every place that shows the run says it: "Waits for the provider, tries again at 02:10". **Try now** does not wait for the time. Only after the last try does the run ask you.
+
+- **Waiting is not work**: it does not count for the limit of minutes. `silo run --timeout` counts it.
+- **What trying again cannot cure asks at once**: a refused key, a model that is not there, an account without credit. The other entries of the step do not start, since they would end the same.
+- **A Mac that sleeps** tries nothing. While a run waits for its provider, Silo keeps it awake as it does while a session works ([Keep awake](reference.md#keep-awake)); a closed lid or an empty battery wins. Awake again, a run whose time has passed tries within seconds. The sleep uses up no try, since the tries are counted and not the hours.
+- **Closed and opened again**, the run waits until the same time, or tries at once when that has passed.
 
 `/flow` lists your flows and runs, `/flow pause` holds one that is at work, `/flow end` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you. The chat shows that as one quiet line, "Flow claim · 1042 waits for you: Sign ›": the name shows the run in the Flow tab (on your phone, what there is to sign), the arrow the whole text. It hears nothing of a pause of yours.
 
@@ -104,7 +124,7 @@ A flow that is turned off is not in the `/` menu, and neither you, the agent nor
 
 A run is one row, called by its flow and what you started it with: "claim · 1042". Those few words, the first answers on one short line, stand wherever a run is named: here, in the Flow tab, in a notification, on your phone, in the [record](#the-record-of-a-run) and the audit log. An answer whose name says that it is a password, a key or a token is never among them. Two runs that would be called the same say when they began too. The search finds a run by its answers.
 
-Under the name stands how it goes: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu pauses the run or ends it, or deletes the sessions of its steps.
+Under the name stands how it goes: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, "Tries again at 02:10: Read" when the [provider does not answer](#when-the-provider-does-not-answer), then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu pauses the run or ends it, or deletes the sessions of its steps.
 
 A run that waits, is stuck or paused has the amber dot, and so has the session that started it: both are on top of the list, under **Waiting for you**, unless one of them is on screen. The Flow tab of every other session of the project has the dot too, and lists the run first, so you can open and sign it from there.
 
@@ -140,9 +160,9 @@ You sign what you were shown. If one of those files changes before you sign, you
 
 **What git keeps to itself.** Git does not tell of everything, so Silo looks itself. A file marked with `git update-index --skip-worktree` or `--assume-unchanged` is listed when it changed. So are `.git/config` and the hooks in `.git/hooks`, by their path. Without git, and for files git ignores, a changed file mode counts as a change. Branches and tags that are new, moved or gone are named in the line above the buttons; what is on them is not looked at. In a project on another machine Silo cannot look at the settings and hooks, and says so.
 
-You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
+You decide in the same way when a check still says no after its last round. When a step [could not be done](#what-could-not-be-done), the answers are its own.
 
-**A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
+**A person signs, not an agent.** `--approve`, `--send-back`, `--again` and `--end` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.
 
 **From your phone.** The page of [Remote control](reference.md#remote-control) says which flows wait and shows the same text, with Approve, Send back and End run. What changes meanwhile is shown anew, and an answer to the old text signs nothing. A text too long to show whole there is approved on your Mac. The record says that a signature came from the phone. The page asks nobody's name, so whoever has its link can sign.
 
@@ -163,7 +183,7 @@ silo run --resume <run> --send-back "The second table is last month's."
 silo run --resume <run> --approve --leave-out dev.log
 ```
 
-At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits '$10'`, in single quotes, since between others the shell takes the `$` away. The command prints the line to paste, with a limit above what is spent. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started. Each knows of itself alone, so at a signature [what others changed meanwhile](#signatures) does not stand apart: it is among the changed files, and signed for.
+At a signature the command prints what there is to sign and ends with exit code 4. Where something [could not be done](#what-could-not-be-done) it does the same, with a command for each answer: `--resume <run> --again`, or `--send-back` with what they need to know, `--approve` to go on without them, `--end` to end the run. While the [provider does not answer](#when-the-provider-does-not-answer) it waits and says until when; after Ctrl-C, `--resume` tries at once. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits '$10'`, in single quotes, since between others the shell takes the `$` away. The command prints the line to paste, with a limit above what is spent. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started. Each knows of itself alone, so at a signature [what others changed meanwhile](#signatures) does not stand apart: it is among the changed files, and signed for.
 
 ## The record of a run
 

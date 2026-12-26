@@ -131,8 +131,10 @@ export interface FlowStepRun {
   tokens?: number;
   /** Not there when a price is unknown */
   usd?: number;
-  /** each: entries done, and how many there are */
-  progress?: { done: number; of: number };
+  /** each: entries done, and how many there are. open: could not be done so far; a person is asked once the others are through */
+  progress?: { done: number; of: number; open?: number };
+  /** Its provider does not answer: when the step tries again (ms) */
+  later?: number;
   /** Newest last; none for a person */
   sessions: FlowSession[];
   /** state waiting: for a signature, for an answer to a card, or for an answer to a question (in the step's last session) */
@@ -193,13 +195,21 @@ export interface FlowFiles {
   others?: FlowOthers[];
 }
 
+/** The provider does not answer, and the run tries again by itself */
+export interface FlowLater {
+  /** When, in ms */
+  until: number;
+  /** What the provider said, or why it could not be reached */
+  why: string;
+}
+
 /** What a person is asked to sign: the run stands still, on disk, until they do */
 export interface FlowSignoff extends FlowFiles {
   step: string;
   person: string;
   /** The question, from the step's text */
   text: string;
-  /** Not for a signature: a check that still does not approve after its last round (loop), or a step that cannot go on (stuck) */
+  /** Not for a signature: a check that still does not approve after its last round (loop), or a step, or some entries of its `each`, that could not be done (stuck) */
   why?: 'loop' | 'stuck';
   /** What is signed: the results the step gets, as Markdown, and all the files that changed */
   shows: { title: string; markdown: string }[];
@@ -212,7 +222,7 @@ export interface FlowSignoff extends FlowFiles {
 }
 
 /**
- * running; waiting: for a person; paused: a limit was reached (the run's own, or in a step the user's limit for each
+ * running (also while it waits for the provider: FlowRun.later); waiting: for a person; paused: a limit was reached (the run's own, or in a step the user's limit for each
  * request), or the app was closed in the middle of a step that acts outside: it goes on when the user says so; done; stuck: a loop ran out or a step could not go on; failed; stopped
  */
 export type FlowRunState = 'running' | 'waiting' | 'paused' | 'done' | 'stuck' | 'failed' | 'stopped';
@@ -226,6 +236,8 @@ export interface FlowRun {
   state: FlowRunState;
   /** Why it is paused, stuck or failed, in a sentence */
   reason?: string;
+  /** state running, and nothing is at work: it waits for the provider */
+  later?: FlowLater;
   /** The session it was started from (a schedule's run has one of its own); none: from a script */
   sessionId?: string;
   cwd: string;
@@ -263,6 +275,8 @@ export interface FlowRunSummary {
   endedAt?: number;
   /** The step it is at */
   at?: string;
+  /** As FlowRun.later */
+  later?: FlowLater;
 }
 
 /** What the flow file of a project or a plugin runs, for the user to agree to: before its first start, and after each change of it */
@@ -297,7 +311,7 @@ export interface FlowsRpc {
   'flows.answers': (runId: string) => Record<string, string> | null;
   /** Ends the run: it cannot go on */
   'flows.stop': (runId: string) => { ok: boolean; error?: string };
-  /** Goes on after a pause; `limits` are the new limits for the ones named (not what is added), the others stay */
+  /** Goes on after a pause, or at once where it waits for the provider; `limits` are the new limits for the ones named (not what is added), the others stay */
   'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };
   /**
    * Signs, or sends back with a note. `hash` is the one that was shown: refused when something changed since. `entries`:

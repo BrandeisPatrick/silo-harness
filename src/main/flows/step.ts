@@ -29,14 +29,22 @@ export interface StepHost {
   hand(out: Out): void;
   /** It was refused something, or did something outside this computer */
   did(fact: Noted): void;
-  /** Its session is done with it. `why`: it ended in an error */
-  over(end: { why?: string }): void;
+  /** Its session is done with it */
+  over(end: Ending): void;
   /** The user stopped it, in its session */
   stopped(): void;
   /** It used up what the user lets a request cost (`limits` in settings.json). `spent`: how much that was */
   dear(over: OverLimit | null): void;
   /** Whether it may go on: at a limit it is not reminded */
   mayGoOn(): boolean;
+}
+
+/** `why`: it ended in an error, `at` one that passes, or that stops every other step as well, or of its own request alone */
+export interface Ending {
+  why?: string;
+  at?: 'passing' | 'setup' | 'own';
+  /** passing: the service asked to wait this long (ms) */
+  wait?: number;
 }
 
 /** For the record of the run */
@@ -123,7 +131,7 @@ export class StepAtWork {
   /** It has handed over; its session is still ending */
   handed = false;
   private reminded = 0;
-  private error = '';
+  private error: Ending = {};
   private dropped = false;
   private takeBack: Disposer | null = null;
   private sentBack = 0;
@@ -226,13 +234,13 @@ export class StepAtWork {
   onEvent(ev: AgentEvent): void {
     if (this.dropped) return;
     this.note(ev);
-    if (ev.type === 'error' && ev.kind !== 'notice') this.error = errorLine(ev);
-    if (ev.type === 'run_start') this.error = '';
+    if (ev.type === 'error' && ev.kind !== 'notice') this.error = { why: errorLine(ev), at: ev.trouble ?? 'own', ...(ev.wait === undefined ? {} : { wait: ev.wait }) };
+    if (ev.type === 'run_start') this.error = {};
     if (ev.type !== 'run_end' || ev.continued) return;
     if (this.step.step.kind === 'command') return this.commandOver(ev.reason);
     if (this.handed) return this.over({});
     if (ev.reason === 'aborted') return this.host.stopped();
-    if (ev.reason === 'error') return this.over({ why: this.error || 'It gave no reason.' });
+    if (ev.reason === 'error') return this.over({ why: 'It gave no reason.', ...this.error });
     // (a reminder would be stopped at once, and a new request would have as much again: that is for the user to say)
     if (ev.reason === 'max_spend') return this.host.dear(overLimit(this.app.store.get(this.session)!, this.app.configIn(this.state.cwd)));
     // (nor does a reminder go around a hook of the user's)
@@ -291,7 +299,7 @@ export class StepAtWork {
     const text = typeof said === 'string' ? said : '';
     const code = this.exit ?? exitOf(text);
     if (reason === 'aborted' || code?.startsWith('stopped')) return this.host.stopped();
-    if (reason === 'error' && code === undefined) return this.over({ why: this.error || 'It gave no reason.' });
+    if (reason === 'error' && code === undefined) return this.over({ why: this.error.why ?? 'It gave no reason.' });
     // Not allowed, or it is a sign-in that waits for the user: nothing was tried, so nothing goes back to be put right
     if (code === undefined) return this.giveUp(`\`${command}\` did not run. ${text}`.trim());
     // (one that ran out of time has a word there, not a number)
@@ -313,7 +321,7 @@ export class StepAtWork {
     this.over({});
   }
 
-  private over(end: { why?: string }): void {
+  private over(end: Ending): void {
     this.leave();
     this.host.over(end);
   }

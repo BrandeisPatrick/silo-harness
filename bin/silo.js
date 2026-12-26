@@ -170,7 +170,8 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
                       and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
   --yes               agree to what a flow runs that is not in your own flows folder; without it, that is shown and nothing starts
-  --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
+  --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person.
+                      Where something could not be done: --again, --approve (go on without it) or --end (the run is over)
   --leave-out <file>  with --approve: sign without a file git ignores, because a program keeps writing it (repeatable;
                       the record says so)
   --limits "<what>"   with --resume, for a run that reached a limit: '$10, 2 h' (in single quotes, for the $)
@@ -339,10 +340,10 @@ function helpFor(topic) {
 
 /** What only `silo run` takes, and what it takes of the others */
 const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent'];
-const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
+const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'again', 'end', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
-const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'leave-out', 'limits', 'record', 'yes'];
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'again', 'end', 'leave-out', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo cases` takes */
 const CASES_FLAGS = new Set(['tries', 'parallel', 'model', 'against', 'report', 'mode', 'allow', 'deny', 'provider', 'cwd', 'no-mcp', 'no-secrets', 'sandbox', 'quiet', 'yes']);
@@ -1147,11 +1148,12 @@ function flowOptions(words, flags, given) {
   const not = NOT_A_FLOW.find(given);
   if (not) fail(`--${not} does not go with a flow: its file says ${not.startsWith('max-') ? 'where it stops (limits:)' : 'what is done'}`, 2);
   if (words.length) fail(`a flow takes no prompt ("${words.join(' ')}"): what it asks for goes in --answer name="…"`, 2);
-  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --leave-out, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
-  const sign = given('approve') || given('send-back');
-  if (given('approve') && given('send-back')) fail('--approve and --send-back do not go together', 2);
+  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --again, --end, --leave-out, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
+  const said = ['approve', 'send-back', 'again', 'end'].filter(given);
+  const sign = said.length > 0 && said[0] !== 'end';
+  if (said.length > 1) fail(`--${said[0]} and --${said[1]} do not go together`, 2);
   if (given('leave-out') && !given('approve')) fail('--leave-out goes with --approve: sign without that file', 2);
-  if (given('flow') && (sign || given('limits'))) fail(`--${given('limits') ? 'limits' : given('approve') ? 'approve' : 'send-back'} is for a run that waits: silo run --resume <run>`, 2);
+  if (given('flow') && (said.length || given('limits'))) fail(`--${given('limits') ? 'limits' : said[0]} is for a run that waits: silo run --resume <run>`, 2);
   if (given('resume') && (given('answer') || given('yes'))) fail(`--${given('yes') ? 'yes' : 'answer'} is for the start of a flow: silo run --flow <name>`, 2);
   const answers = {};
   for (const a of flags.answer) {
@@ -1159,7 +1161,7 @@ function flowOptions(words, flags, given) {
     if (at < 1) fail(`--answer: expected name=value, got "${a}"`, 2);
     answers[a.slice(0, at).trim()] = a.slice(at + 1);
   }
-  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}), ...(given('leave-out') ? { leaveOut: flags['leave-out'] } : {}) } } : {}) };
+  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('end') ? { end: true } : {}), ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}), ...(given('leave-out') ? { leaveOut: flags['leave-out'] } : {}) } } : {}) };
 }
 
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */

@@ -16,6 +16,8 @@ export interface RunRow {
   state: FlowRunState | null;
   /** The step it is at */
   at?: string;
+  /** Nothing of it runs: it waits for the provider, and tries again then */
+  later?: number;
   /** The session it was started from, listed or not */
   starter?: string;
   /** The sessions of its steps that are in the list, oldest first */
@@ -43,8 +45,8 @@ export function runWord(state: FlowRunState): string {
   return { running: 'Working', waiting: 'Waits for you', paused: 'Paused', done: 'Done', stuck: 'Stuck', failed: 'Failed', stopped: 'Stopped' }[state];
 }
 
-/** The second line of a run that goes or wants the user: its state, and the step it is at. "Waits for you: Send" */
-export const runLine = (run: Pick<RunRow, 'state' | 'at'>): string | null => (run.state && (run.state === 'running' || wantsYou(run.state)) ? `${runWord(run.state)}${run.at ? `: ${run.at}` : ''}` : null);
+/** The second line of a run that goes or wants the user: its state, and the step it is at. "Waits for you: Send", "Tries again at 02:10: Read" */
+export const runLine = (run: Pick<RunRow, 'state' | 'at' | 'later'>): string | null => (run.state && (run.state === 'running' || wantsYou(run.state)) ? `${run.later && run.state === 'running' ? `Tries again at ${new Date(run.later).toTimeString().slice(0, 5)}` : runWord(run.state)}${run.at ? `: ${run.at}` : ''}` : null);
 
 /** A step's title without the name of its run, which the row above it says: "claim · 1042: Check (round 3)" */
 function stepTitle(m: SessionMeta, flow: string): string {
@@ -97,8 +99,8 @@ export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen 
       messageCount: 0,
       origin: 'flow',
       ...(starter && listed.has(starter) ? { parentId: starter } : {}),
-      status: { running: state === 'running', ...(waits ? { attention: 'approval' as const } : {}), ...(unread ? { unread: true } : {}) },
-      run: { id, name, ...(r?.about ? { about: r.about } : {}), state, ...(r?.at ? { at: r.at } : {}), ...(starter ? { starter } : {}), steps: own.map((m) => m.id) },
+      status: { running: state === 'running' && !r?.later, ...(waits ? { attention: 'approval' as const } : {}), ...(unread ? { unread: true } : {}) },
+      run: { id, name, ...(r?.about ? { about: r.about } : {}), state, ...(r?.at ? { at: r.at } : {}), ...(r?.later ? { later: r.later.until } : {}), ...(starter ? { starter } : {}), steps: own.map((m) => m.id) },
     });
   }
   const called = names([...rows.values()].map(({ run, createdAt }) => ({ id: run!.id, name: run!.name, about: run!.about, startedAt: createdAt })));

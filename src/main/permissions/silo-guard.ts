@@ -90,15 +90,17 @@ export function siloReaches(c: Simple, others: string[]): boolean {
 export const saysSpace = (text: string, others: string[]): boolean =>
   [...text.toLowerCase().matchAll(/(?:--space|silo_space)\W{1,8}([a-z0-9][\w-]*)/g)].some((m) => others.includes(m[1]));
 
+/** What answers for a person: it signs, tries again what could not be done, or ends the run */
+const ANSWERS = /^--(approve|send-back|again|end)(=|$)/;
 /** … or its answer to a sign-off */
 function saysSigns(text: string): boolean {
   const at = text.search(/\bsilo\b/i);
-  return at >= 0 && /--(approve|send-back)\b/i.test(text.slice(at));
+  return at >= 0 && /--(approve|send-back)\b|--resume\b.*--(again|end)\b/i.test(text.slice(at));
 }
 
 /**
- * True when a command answers the sign-off a run of a flow waits with (`silo run --resume <run> --approve`, or
- * --send-back): what is signed there carries the user's name, and an agent has none to sign with.
+ * True when a command answers what a run of a flow waits with (`silo run --resume <run> --approve`, --send-back,
+ * --again or --end): what is signed there carries the user's name, and an agent has none to sign with.
  */
 export function signsForPerson(command: string): boolean {
   if (codeOf(command).some(saysSigns)) return true;
@@ -106,12 +108,12 @@ export function signsForPerson(command: string): boolean {
     const { words, args: named } = namingWords(c);
     const args = siloArgs(c.prog, c.argv, named);
     if (args) {
-      if (args.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
+      if (args.some((a) => ANSWERS.test(a))) return true;
       // (a word that may be one of them: not the value of an option)
       if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
     }
     // The command under a name of its own, a copy or an alias, is known by what it is told
-    if (named.includes('run') && named.some((a) => /^--resume(=|$)/.test(a)) && named.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
+    if (named.includes('run') && named.some((a) => /^--resume(=|$)/.test(a)) && named.some((a) => ANSWERS.test(a))) return true;
     return [...words, ...c.given].some(saysSigns);
   });
 }

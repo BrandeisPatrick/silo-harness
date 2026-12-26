@@ -185,7 +185,7 @@ export class Flows implements FlowsService {
     const last = new Map<string, string>();
     return this.runs.onChange((r) => {
       const run = r.run();
-      const now = JSON.stringify([run.state, run.reason, run.signoff?.hash]);
+      const now = JSON.stringify([run.state, run.reason, run.signoff?.hash, run.later?.until]);
       if (last.get(run.id) === now) return;
       if (r.over) last.delete(run.id);
       else last.set(run.id, now);

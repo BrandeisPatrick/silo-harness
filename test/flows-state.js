@@ -37,7 +37,7 @@ class Play {
   /** Goes on until a person is needed, it is over, or `until` says stop */
   go(script = {}, until = () => false) {
     for (let i = 0; i < 500; i++) {
-      const move = nextMove(this.state, this.ms);
+      const move = nextMove(this.state, this.ms, this.wall);
       if (!move || until(this)) return this.run();
       if (move.write) this.add(move.write);
       else if (move.ask) {
@@ -55,7 +55,8 @@ class Play {
           const id = { step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) };
           const s = script[step.step.name];
           const out = typeof s === 'function' ? s({ entry: unit.entry, round: step.round, unit }) : s;
-          if (out && out.fail) this.add({ t: 'fail', ...id, why: out.fail });
+          if (out && out.fail) this.add({ t: 'fail', ...id, why: out.fail, ...(out.own ? { own: true } : {}) });
+          else if (out && out.later) this.add({ t: 'later', ...id, why: out.why, until: out.later, nth: out.nth });
           else this.add({ t: 'done', ...id, out: out ?? { text: `${step.step.name} ${step.round}` } });
         }
       }
@@ -200,8 +201,9 @@ const list = (n) => ({ text: 'list', value: Array.from({ length: n }, (_, i) => 
   const run = p.go({ Sort: list(0) });
   check('an empty list is no fault: the step is over, and says so', run.state === 'waiting' && same(p.step('Answer').progress, { done: 0, of: 0 }) && /the list was empty/.test(run.signoff.shows[0].markdown), run.signoff?.shows);
   const q = new Play(each);
-  const stuck = q.go({ Sort: list(5), Answer: ({ entry }) => (entry === 0 ? { text: 'no page for it', stuck: true } : { text: 'ok' }) });
-  check('one entry that is stuck: what runs beside it ends, nothing new starts, and a person decides', stuck.state === 'stuck' && q.began.filter((b) => b.step === 'Answer').length === 3 && stuck.signoff.shows[0].markdown === 'no page for it', stuck);
+  let during;
+  const stuck = q.go({ Sort: list(5), Answer: ({ entry }) => (entry === 4 && (during = q.run()), entry === 0 ? { text: 'no page for it', stuck: true } : { text: 'ok' }) });
+  check('one entry that is stuck: the others go on to their end, and then a person decides', stuck.state === 'stuck' && q.began.filter((b) => b.step === 'Answer').length === 5 && stuck.signoff.shows[0].markdown === 'no page for it' && during.state === 'running' && during.steps[1].state === 'running' && same(during.steps[1].progress, { done: 3, of: 5, open: 1 }), [stuck.signoff, during.steps[1]]);
   q.sign(true);
   check('let go as it is, the others are done and it says so', /\(Not done: no page for it\)/.test(q.go({ Check: yes }).signoff.shows[0].markdown), q.run().signoff?.shows);
 }
@@ -210,6 +212,66 @@ const list = (n) => ({ text: 'list', value: Array.from({ length: n }, (_, i) => 
   let most = 0;
   p.go({ Sort: list(3), Write: () => ((most = Math.max(most, p.state.steps.get('Write').units.filter((u) => u.state === 'running').length)), { text: 'x' }) });
   check('entries that change files run one after the other', most === 1);
+}
+
+// ---------- What could not be done, and the others ----------
+{
+  const p = new Play(each);
+  const bad = { 1: { text: 'It is a scan.', stuck: true }, 3: { fail: 'HTTP 400: too long', own: true } };
+  let run = p.go({ Sort: list(5), Answer: ({ entry }) => bad[entry] ?? { text: `answer ${entry + 1}` } });
+  check('stuck or ended in an error: one question at the end, with each by its name and why', run.state === 'stuck' && run.reason.startsWith('2 of 5 in "Answer" could not be done.') && same(run.signoff.shows, [{ title: 'Answer: 2, t2', markdown: 'It is a scan.' }, { title: 'Answer: 4, t4', markdown: 'It ended in an error: HTTP 400: too long' }]) && p.step('Answer').note === '2 of 5 could not be done' && same(p.step('Answer').progress, { done: 3, of: 5, open: 2 }), [run.reason, run.signoff.shows, p.step('Answer')]);
+  p.sign(false);
+  run = p.go({ Answer: ({ entry }) => (entry === 3 ? bad[3] : { text: 'read it' }) });
+  check('tried again: only those, each in its session, and what is left is asked about', same(p.began.slice(-2).map((b) => [b.entry, b.fresh, b.again.why]), [[1, false, 'stuck'], [3, false, 'failed']]) && run.state === 'stuck' && run.signoff.shows.length === 1 && /^1 of 5 .* Try again, .* go on without it\.$/.test(run.reason), [p.began.slice(-2), run.reason]);
+  p.sign(true);
+  run = p.go({ Check: yes });
+  check('gone on without it, the next steps read that it was not done', run.state === 'waiting' && /### 4\. 4, t4\n\(Not done: It ended in an error: HTTP 400: too long\)/.test(run.signoff.shows[0].markdown), run.signoff?.shows);
+}
+{
+  // The key is refused: every other entry would end the same
+  const p = new Play(each);
+  let run = p.go({ Sort: list(5), Answer: ({ entry }) => (entry === 0 ? { text: 'x', stuck: true } : entry === 1 ? { fail: 'the key was refused' } : { text: 'ok' }) });
+  check('an error that stops them all: nothing new starts, and it says so at once', run.state === 'failed' && /the key was refused/.test(run.reason) && p.began.filter((b) => b.step === 'Answer').length === 3, [run.state, run.reason]);
+  p.add({ t: 'again', step: 'Answer', halted: true });
+  run = p.go();
+  check('put right, that one and the rest go on; what was stuck before is asked about at the end', same(p.began.slice(4).map((b) => b.entry), [1, 3, 4]) && run.state === 'stuck' && run.signoff.shows.length === 1 && run.signoff.shows[0].markdown === 'x', [p.beganSteps(), run.reason]);
+}
+{
+  // As it was written before: no line says that the error was one entry's own, so the run stands still, as it did
+  const p = new Play(each);
+  for (const f of [{ t: 'open', step: 'Sort' }, { t: 'begin', step: 'Sort', session: 's1' }, { t: 'done', step: 'Sort', out: list(5) }, { t: 'go', from: 'Sort' }, { t: 'open', step: 'Answer' }, { t: 'begin', step: 'Answer', entry: 0, session: 's2' }, { t: 'fail', step: 'Answer', entry: 0, why: 'HTTP 500' }]) p.add(f);
+  check('a run of before that stood at an error stands there still', p.go().state === 'failed' && !p.began.length);
+  p.add({ t: 'again', step: 'Answer' });
+  check('and goes on when the user says so', p.go({ Check: yes }).state === 'waiting' && p.began.filter((b) => b.step === 'Answer').length === 5);
+}
+
+// ---------- The provider does not answer ----------
+{
+  const p = new Play(each);
+  p.wall = 1000;
+  let run = p.go({ Sort: list(5), Answer: ({ entry }) => (entry < 2 ? { later: 5000, nth: 1, why: 'HTTP 500' } : { text: 'ok' }) });
+  check('it waits, and nothing of the step starts before its time; what ran beside it is done', run.state === 'running' && same(run.later, { until: 5000, why: 'HTTP 500' }) && same(summaryOf(p.state).later, run.later) && p.step('Answer').state === 'running' && p.step('Answer').later === 5000 && p.began.length === 4 && same(p.step('Answer').progress, { done: 1, of: 5 }), [run.later, p.step('Answer'), p.beganSteps()]);
+  p.wall = 5000;
+  run = p.go({ Answer: ({ entry }) => (entry === 0 ? { later: 9000, nth: 2, why: 'HTTP 502' } : { text: 'ok' }) });
+  check('then all of them go on, in their sessions', same(p.began.slice(4).map((b) => [b.entry, b.fresh]), [[0, false], [1, false], [3, true]]) && run.later.until === 9000, p.began.slice(4));
+  p.add({ t: 'resume' });
+  run = p.go({ Check: yes });
+  check('and at once when the user says so', run.state === 'waiting' && !run.later && !p.step('Answer').later);
+}
+{
+  const p = new Play('## A\nx\n');
+  p.wall = 1000;
+  p.go({ A: { later: 5000, nth: 1, why: 'x' } });
+  p.wall = 6000;
+  p.go({ A: () => (p.add({ t: 'spent', session: 's1', tokens: 10 }), { later: 7000, nth: 1, why: 'x' }) });
+  const { nth } = p.state.steps.get('A').later;
+  p.add({ t: 'pause', reason: 'x', hand: true });
+  check('paused, it waits for nothing but the user', p.run().state === 'paused' && !p.run().later);
+  p.wall = 8000;
+  p.add({ t: 'resume' });
+  p.add({ t: 'begin', step: 'A', session: 's1' });
+  p.add({ t: 'spent', session: 's1', tokens: 20 });
+  check('an answer in between makes the next failure a first one', nth === 1 && p.state.steps.get('A').later === undefined);
 }
 
 // ---------- A signature ----------
@@ -327,7 +389,7 @@ check('limits are numbers above 0', badLimits({ usd: 3 }) === null && badLimits(
   again.add({ t: 'stop' }, 5, 5);
   again.close();
   check('after a half line the next one is on a line of its own', before === lines.length - 1 && readJournal(dir).length === before + 1 && runOf(replay(readJournal(dir))).state === 'stopped');
-  fs.writeFileSync(file, `${lines[0]}\n{"t":"later","at":1,"ms":1}\n${lines[1]}\n`);
+  fs.writeFileSync(file, `${lines[0]}\n{"t":"tomorrow","at":1,"ms":1}\n${lines[1]}\n`);
   check('a line from a newer version is passed over', readJournal(dir).length === 2);
   fs.writeFileSync(file, whole.slice(0, 20));
   check('a journal that does not say how the run began is no run', replay(readJournal(dir)) === null && replay([]) === null);

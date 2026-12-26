@@ -147,6 +147,12 @@ function lists(base) {
   const which = await get(`signoff?run=${ask}`);
   check('and a step that is stuck gets its answer', which.why === 'stuck' && (await post({ run: ask, step: 'Ask', hash: which.hash, approve: false, note: 'This one.' })).ok === true, which);
   await t.until(ask, 'done');
+  let looked = 0;
+  t.script.Ask = () => (looked++ ? gives('Found.') : stuck('No page.'));
+  const twice = await t.start('ask', '## Ask\nFind out.');
+  await t.until(twice, 'stuck');
+  check('… or none: it is only tried again', (await post({ run: twice, step: 'Ask', hash: (await get(`signoff?run=${twice}`)).hash, approve: false })).ok === true);
+  await t.until(twice, 'done');
 
   // ---------- Too long to read on a phone ----------
   const third = Math.ceil(MAX_SIGN / 3) + 5;

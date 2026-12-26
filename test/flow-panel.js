@@ -53,6 +53,21 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   };
   const laneX = (l) => Number(/Q(-?[\d.]+) /.exec(l.d)[1]);
 
+  // ---------- While nobody looks ----------
+  {
+    const at = new Date(2026, 11, 26, 1, 40).getTime();
+    const later = lettersRun({ moment: 'later', now: at });
+    const c = card(M.pictureOf(letters, later, at), 'Read each letter');
+    check('a step whose provider does not answer: not at work, and until when', c.mark === 'paused' && c.note === '7 of 30, tries again at 02:10' && !c.bad, c);
+    check('… the run says it in its head, with the reason', M.runWords(later) === 'Tries again at 02:10' && M.laterWords(later.later) === 'Waits for the provider, tries again at 02:10. Acme is overloaded. (HTTP 529)');
+    check('… and its time stands', M.meters(later, at, at + 600_000)[0].text === '4 of 30 min', M.meters(later, at, at + 600_000));
+    const undone = lettersRun({ moment: 'undone', now: at });
+    const u = card(M.pictureOf(letters, undone, at), 'Read each letter');
+    check('three of thirty could not be done: the question stands in the card', u.signs && u.note === 'stuck' && u.bad, u);
+    undone.steps[1].state = 'running';
+    check('while the others go on, both numbers', card(M.pictureOf(letters, { ...undone, state: 'running', signoff: undefined }, at), 'Read each letter').note === '27 of 30, 3 could not be done');
+  }
+
   // ---------- Words ----------
   let pic = M.pictureOf(audit, auditRun('refixing', { now: NOW }), NOW);
   let c = card(pic, 'Fix');

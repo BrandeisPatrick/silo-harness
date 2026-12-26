@@ -242,6 +242,9 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         }
         break;
       }
+      case 'later':
+        happened(e, `"${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1},`} got no answer from its provider, and was to try again at ${stamp(e.until)}: ${e.why}`);
+        break;
       case 'cut':
         happened(e, `The app was closed in the middle of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1}`}. It went on in its session.`);
         break;
@@ -249,7 +252,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         happened(e, `"${e.step}" was tried again${e.note ? `, with the note: ${e.note}` : '.'}`);
         break;
       case 'accept':
-        happened(e, `"${e.step}" was let through as it was.`);
+        happened(e, `The run went on without what "${e.step}" could not do.`);
         break;
       case 'go':
         if (e.back) steps.get(e.from)?.back.push({ at: stamp(e.at), to: e.back.to, round: state.steps.get(e.from)?.round ?? 0, problems: e.back.problems.flat(), ...(e.back.note ? { note: e.back.note } : {}) });

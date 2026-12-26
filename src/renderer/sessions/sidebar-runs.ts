@@ -62,8 +62,8 @@ export function createRuns({ currentId, changed }: RunsDeps) {
   onPush('flows:run', (run: FlowRun) => {
     const at = runs.find((r) => r.id === run.id);
     const step = (run.steps.find((s) => s.state === 'waiting' || s.state === 'running') ?? run.steps.find((s) => s.state === 'stuck' || s.state === 'failed'))?.step ?? at?.at;
-    if (at && at.state === run.state && at.at === step && at.endedAt === run.endedAt) return;
-    const next: FlowRunSummary = { id: run.id, name: run.flow.name, about: run.about, state: run.state, sessionId: run.sessionId, cwd: run.cwd, startedAt: run.startedAt, endedAt: run.endedAt, at: step };
+    if (at && at.state === run.state && at.at === step && at.endedAt === run.endedAt && at.later?.until === run.later?.until) return;
+    const next: FlowRunSummary = { id: run.id, name: run.flow.name, about: run.about, state: run.state, sessionId: run.sessionId, cwd: run.cwd, startedAt: run.startedAt, endedAt: run.endedAt, at: step, ...(run.later ? { later: run.later } : {}) };
     runs = at ? runs.map((r) => (r === at ? next : r)) : [next, ...runs];
     look();
     changed();

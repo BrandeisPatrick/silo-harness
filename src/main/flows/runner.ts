@@ -11,14 +11,15 @@ import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
 import { beganAt, titleIn, titleOf } from './about';
 import { WorkClock } from './clock';
-import { type AskWhy, type Fact, Journal, readJournal } from './journal';
+import { type AskWhy, type Fact, Journal, readJournal, type UnitId } from './journal';
 import { badLimits, limitReached } from './limits';
 import type { Others } from './meanwhile';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
+import { patience, triesAgainAt } from './patience';
 import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
-import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
+import { doneBy, type Ending, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
 export type Answer = { ok: boolean; error?: string };
 export interface Signature {
@@ -52,6 +53,8 @@ export interface RunnerHost {
   named(run: string): RunNamed | null;
   /** Whether one more session may start */
   mayStart(): boolean;
+  /** It waits for a provider that does not answer, however long that takes */
+  patient: boolean;
   changed(run: Runner): void;
 }
 
@@ -74,6 +77,8 @@ export class Runner {
   /** Counts what makes work begun before it void: a pause, a stop, the end of the app */
   private epoch = 0;
   private closed = false;
+  /** Until a step tries its provider again */
+  private later: NodeJS.Timeout | null = null;
   /** Something could start and has no place, or its session is busy */
   private waiting = false;
   /** Why the journal cannot be written; nothing goes on until it can */
@@ -186,7 +191,20 @@ export class Runner {
       } while (this.again);
       this.pumping = false;
       if (this.over) this.shut();
+      this.waitForProvider();
     })();
+  }
+
+  /** Looks again when a step that waits for its provider is due */
+  private waitForProvider(): void {
+    if (this.later) clearTimeout(this.later);
+    this.later = null;
+    if (this.closed || this.over || this.broken || this.state.paused || this.state.ask) return;
+    const due = [...this.state.steps.values()].flatMap((s) => (s.phase === 'open' && s.later?.until !== undefined ? [s.later.until] : []));
+    if (!due.length) return;
+    const left = Math.min(...due) - this.host.now();
+    // (due, and it did not start: something else has the place)
+    this.later = setTimeout(() => this.pump(), left > 0 ? Math.max(20, Math.min(patience.lookMs, left)) : 1000);
   }
 
   /** A mistake of ours must not leave a run that looks as if it worked */
@@ -203,7 +221,7 @@ export class Runner {
     // A step that handed over is over when its session is: what it still does must not run beside the next one
     if ([...this.live.values()].some((s) => s.handed)) return false;
     if (state.flow.copy && !state.worktree && !state.over && !state.paused) return this.makeCopy();
-    const move: Move | null = nextMove(state, this.clock.ms());
+    const move: Move | null = nextMove(state, this.clock.ms(), this.host.now());
     if (!move) return false;
     if ('write' in move) {
       if (move.write.t === 'pause') this.pause(move.write.reason, { reached: move.write.reached });
@@ -299,11 +317,11 @@ export class Runner {
         this.journal?.result(step.step.name, number, step.round, unit.entry, outText(out));
       },
       did: (fact) => void (this.broken || this.tryWrite({ ...fact, session, ...id })),
-      over: ({ why }) => {
+      over: (end) => {
         this.live.delete(session);
         this.clock.run(this.works());
         this.atLimit = false;
-        if (why !== undefined) this.tryWrite({ t: 'fail', ...id, why });
+        if (end.why !== undefined) this.tryWrite(this.ended(step, id, end.why, end));
         this.pump();
       },
       dear: (over) => {
@@ -319,6 +337,22 @@ export class Runner {
       },
     });
     return at;
+  }
+
+  /** What comes of a step that ended in an error: it tries again later, the others go on without it, or everything stops */
+  private ended(step: StepState, id: UnitId, why: string, { at, wait }: Ending): Fact {
+    if (at === 'passing') {
+      const now = this.host.now();
+      const { later } = step;
+      // (what ran beside the first one fails of the same thing)
+      if (later?.until !== undefined && later.until > now) return { t: 'later', ...id, why, until: later.until, nth: later.nth };
+      const nth = (later?.nth ?? 0) + 1;
+      const until = this.host.patient ? triesAgainAt(nth, now, wait) : null;
+      if (until !== null) return { t: 'later', ...id, why, until, nth };
+      return { t: 'fail', ...id, why: nth > 1 ? `${why} It was tried again ${nth - 1} times.` : why };
+    }
+    const beside = step.step.each !== undefined || this.state.flow.steps[step.top].name !== step.step.name;
+    return { t: 'fail', ...id, why, ...(at === 'own' && beside ? { own: true } : {}) };
   }
 
   private by(): { by?: string } {
@@ -472,14 +506,15 @@ export class Runner {
     const next = { ...state, limits: { ...state.limits, ...limits } };
     const still = limitReached(next, this.clock.ms());
     if (still && (state.paused || limits)) return no(state.paused?.reached && !limits ? still.reason : `That is not enough. ${still.reason}`);
-    const failed = [...state.steps.values()].filter((s) => s.units.some((u) => u.state === 'failed'));
+    const failed = [...state.steps.values()].filter((s) => s.units.some((u) => u.state === 'failed' && !u.own));
+    const later = [...state.steps.values()].some((s) => s.later?.until !== undefined);
     const nowhere = state.verdict && !state.verdict.approve ? state.verdict.step : undefined;
     try {
-      if (state.paused || limits) this.write({ t: 'resume', ...raised, ...this.by() });
+      if (state.paused || limits || later) this.write({ t: 'resume', ...raised, ...this.by() });
       else if (state.ask) return no(`"${state.ask.step}" waits for an answer: approve it, or send it back with a note.`);
       else if (!failed.length && !nowhere) return no('This run is not paused.');
       else if (this.live.size) return no('Its other sessions are still at work. Go on when they are done.');
-      if (!this.live.size) for (const step of [...failed.map((s) => s.step.name), ...(nowhere ? [nowhere] : [])]) this.write({ t: 'again', step });
+      if (!this.live.size) for (const step of [...failed.map((s) => s.step.name), ...(nowhere ? [nowhere] : [])]) this.write({ t: 'again', step, halted: true });
     } catch (err) {
       if (err instanceof NotWritten) return no(this.broken);
       throw err;
@@ -615,6 +650,7 @@ export class Runner {
   /** The app ends, and its sessions with it. Nothing is written: the journal says what was going on. */
   close(): void {
     this.closed = true;
+    if (this.later) clearTimeout(this.later);
     this.letGo(false);
     this.shut();
   }

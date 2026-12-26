@@ -15,6 +15,7 @@ import { limitsTyped } from './limits';
 import { lastResult } from './material';
 import { heldLimits } from './models';
 import { mayStart, readLimits } from './parse';
+import { laterText } from './patience';
 import type { Flows } from './service';
 import { answersFor } from './runs';
 import { localUser } from './signature';
@@ -134,7 +135,7 @@ export interface Drive {
   start?: { file: FlowFile; answers: Record<string, string> };
   /** What a person has to sign is approved as it comes, and the run goes on: a case that says so (docs/cases.md) */
   signs?: boolean;
-  resume?: { sign?: { approve: boolean; note?: string; leaveOut?: string[] }; limits?: string };
+  resume?: { sign?: { approve: boolean; note?: string; leaveOut?: string[] }; limits?: string; end?: boolean };
   /** The permission mode of the run; one that is resumed goes on in it */
   mode: PermissionMode;
   /** It starts, after everything that could keep it from it was looked at */
@@ -158,6 +159,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
   // What a step was like when it was last told of; what was cut off is told of again
   const seen = new Map((stood ? runOf(stood).steps : []).filter((s) => s.state !== 'running' && s.state !== 'todo').map((s) => [s.step, `${s.state} ${s.round}`]));
   let begun = false;
+  let later = 0;
   let { signs } = d;
   let unheld = '';
   const begin = (): void => {
@@ -180,6 +182,8 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
         seen.set(s.step, key);
         if (s.state !== 'todo') d.step(s);
       }
+      if (run.later && run.later.until !== later) d.notice(`${sentence(laterText(run.later))}. ${run.later.why}`);
+      later = run.later?.until ?? 0;
     }),
     runs.onRest((r) => {
       if (r.id !== id) return;
@@ -222,7 +226,12 @@ async function goOn({ app, flows: { runs }, id, cwd, resume = {}, mode, notice, 
   const { limits, bad } = readLimits(resume.limits ?? '');
   if (bad.length || resume.limits?.trim() === '') throw new FlowError(`--limits: "${bad[0] ?? ''}" does not do. Write '$10, 2 h' or '500k tokens', in single quotes: between others a shell takes the $ away.`);
   const before = replay(readJournal(runs.folderOf(id)))!;
-  if (resume.sign && !before.ask) throw new FlowError('Nothing in this run waits for an answer. Go on with it without --approve or --send-back.');
+  if (resume.sign && !before.ask) throw new FlowError('Nothing in this run waits for an answer. Go on with it without --approve, --send-back or --again.');
+  if (resume.end) {
+    runs.open(id);
+    check(runs.stop(id));
+    return true;
+  }
   runs.changeMode(id, mode);
   runs.open(id);
   const raise = Object.keys(limits).length ? limits : undefined;
@@ -242,9 +251,9 @@ async function goOn({ app, flows: { runs }, id, cwd, resume = {}, mode, notice, 
     return !r.ok;
   }
   if (before.ask && !raise) return true;
-  const standing = runs.run(id)!.state;
-  // What was cut off goes on by itself; what stood still before goes on because the user says so
-  if (raise || before.paused || standing === 'failed' || standing === 'stuck') check(runs.resume(id, raise));
+  const { state: standing, later } = runs.run(id)!;
+  // What was cut off goes on by itself; what stood still before, or waits for its provider, goes on because the user says so
+  if (raise || before.paused || later || standing === 'failed' || standing === 'stuck') check(runs.resume(id, raise));
   return before.ask !== undefined || runs.run(id)!.state === 'paused';
 }
 
@@ -252,10 +261,18 @@ function check(r: { ok: boolean; error?: string }): void {
   if (!r.ok) throw new FlowError(r.error ?? 'It cannot go on.', false);
 }
 
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+const leaveOut = ({ signoff }: FlowRun, again: string): string => (signoff?.mayLeave ? `\nTo sign without what a program keeps writing: ${again} --approve ${signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}` : '');
+
 /** What to do next, for a run that is not done */
 export function nextStep(run: FlowRun): string {
   const again = siloCommand(`run --resume ${run.id}`);
-  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${run.signoff.mayLeave ? `\nTo sign without what a program keeps writing: ${again} --approve ${run.signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}` : ''}\nTo send it back: ${again} --send-back "what is wrong"`;
+  if (run.signoff?.why === 'stuck') {
+    const them = run.signoff.shows.length > 1;
+    return `${run.reason ?? run.signoff.text}\nTo try ${them ? 'these ' : ''}again: ${again} --again\n… with what ${them ? 'they need' : 'it needs'} to know: ${again} --send-back "…"\nTo go on without ${them ? 'them' : 'it'}: ${again} --approve${leaveOut(run, again)}\nTo end the run: ${again} --end`;
+  }
+  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${leaveOut(run, again)}\nTo send it back: ${again} --send-back "what is wrong"`;
   if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.raise ? ` --limits ${shellWord(limitsTyped(run.raise))}` : ''}`;
   if (run.state === 'stopped') return standingText(run);
   return `${standingText(run)}\nTo try again: ${again}`;

@@ -57,6 +57,8 @@ export interface RunsOptions {
   root?: string;
   /** How many sessions may run at once, the user's included */
   places?: number;
+  /** false: a provider that does not answer ends the run (a case is to say so, not to wait a night) */
+  patient?: boolean;
 }
 
 const no = (error: string) => ({ ok: false as const, error });
@@ -115,6 +117,7 @@ export class Runs {
       now: opts.now ?? Date.now,
       who: opts.who ?? localUser,
       named: (id) => this.named(id),
+      patient: opts.patient ?? true,
       mayStart: () => app.runtime.running().length < places(),
       changed: (run) => {
         for (const cb of [...this.listeners]) cb(run);

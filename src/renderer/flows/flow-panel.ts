@@ -11,7 +11,7 @@ import { renderMarkdown } from '../markdown.js';
 import { rpc } from '../rpc.js';
 import { openMenu } from '../widgets/index.js';
 import { createGraph, markHtml } from './flow-graph.js';
-import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, signCard, stepFacts, treeOf } from './flow-model.js';
+import { allSteps, type Card, type Entry, goOn, isOver, laterWords, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, runWords, signCard, stepFacts, treeOf } from './flow-model.js';
 import { createSignForm } from './flow-sign.js';
 import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
 import { createFlowList, createStartPage, type Held, mistakesOf } from './flow-start.js';
@@ -119,6 +119,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   const sign = createSignForm({
     showDiff,
+    end: () => void endRun(),
     changed: () => source.changed(run!.id).catch(() => null),
     answer: (a) => give(a.hash, (id) => source.sign(id, a)),
     leaveOut: (a) => give(a.hash, (id) => source.leaveOut(id, a)),
@@ -522,7 +523,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     text(title, shown ? runName({ name: shown.flow.name, about: shown.about }) : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
     if (title.title !== title.textContent) title.title = title.textContent ?? '';
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
-    text(words, shown ? (exported === shown.id ? 'Exported' : RUN_WORDS[shown.state]) : working ? `${working} running` : '');
+    text(words, shown ? (exported === shown.id ? 'Exported' : runWords(shown)) : working ? `${working} running` : '');
     openFile.hidden = !flow;
     newFlow.hidden = at !== 'list' || !flows || nothing || !!off;
     emptyNew.hidden = !!off;
@@ -530,7 +531,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     // It stands still and has nothing to sign: what it goes on with is under its name
     const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
     pause.hidden = shown?.state !== 'running';
-    end.hidden = !shown || over || !pause.hidden;
+    // (where something could not be done, to end it is one of the answers)
+    end.hidden = !shown || over || !pause.hidden || shown.signoff?.why === 'stuck';
     again.hidden = exportBtn.hidden = !over;
     startBtn.hidden = !flow || !!consent;
     startBtn.disabled = busy || !!off || !flow || mistakesOf(flow) > 0;
@@ -539,12 +541,13 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
     drawMeters(shown, now);
     // (what is to be signed says it itself)
-    const reason = !shown ? (at === 'tree' || nothing ? '' : off || said) : shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
+    const later = shown?.state === 'running' ? shown.later : undefined;
+    const reason = later ? laterWords(later) : !shown ? (at === 'tree' || nothing ? '' : off || said) : shown.state === 'running' || shown.state === 'waiting' || shown.signoff ? '' : (shown.reason ?? (still ? 'It waits for you to go on.' : ''));
     notice.hidden = !reason;
     text(noticeText, reason);
     notice.classList.toggle('bad', shown?.state === 'failed' || shown?.state === 'stuck');
-    (resume.parentElement as HTMLElement).hidden = !still;
-    if (still) text(resume, goOn(shown).label);
+    (resume.parentElement as HTMLElement).hidden = !still && !later;
+    if (still || later) text(resume, later ? 'Try now' : goOn(shown!).label);
     failed.hidden = !error;
     text(failed, error);
 

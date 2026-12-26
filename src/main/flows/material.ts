@@ -124,12 +124,15 @@ export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | '
     };
   }
   if (why === 'stuck') {
-    const stuck = membersOf(state, name).flatMap((m) => m.units.filter((u) => u.state === 'stuck').map((u) => ({ title: u.label ? `${m.step.name}: ${u.label}` : m.step.name, markdown: outText(u.out) })));
+    const units = membersOf(state, name).flatMap((m) => m.units.map((u) => ({ m, u })));
+    const open = units.filter(({ u }) => u.state === 'stuck' || u.state === 'failed');
+    const what = units.length > 1 ? `${open.length} of ${units.length} in "${name}" could not be done.` : s.step.kind === 'command' ? `"${name}" did not end well.` : `"${name}" could not be done.`;
+    const next = s.step.kind === 'command' ? 'Put it right and try again: it runs once more. Or go on as it is.' : open.length > 1 ? 'Try these again, with a note if there is something they need to know. Or go on without them.' : 'Try again, with a note if there is something it needs to know. Or go on without it.';
     return {
       person: 'you',
       why,
-      text: s.step.kind === 'command' ? `"${name}" did not end well. Put it right and send it back: it runs again. Or approve it as it is, and the flow goes on.` : `"${name}" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.`,
-      shows: stuck,
+      text: `${what} ${next}`,
+      shows: open.map(({ m, u }) => ({ title: u.label ? `${m.step.name}: ${u.label}` : m.step.name, markdown: u.state === 'failed' ? `It ended in an error: ${u.why}` : outText(u.out) })),
     };
   }
   const back = s.step.back!;
