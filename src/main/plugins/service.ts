@@ -17,7 +17,7 @@ import { type Market, type MarketPlugin, readMarket } from './market';
 import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
-import { newlySent, sentKey } from './runs';
+import { newlySent, sentKey } from './sent';
 import { otherKey, signerOf } from './signature';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 

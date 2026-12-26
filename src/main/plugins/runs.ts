@@ -3,7 +3,7 @@
 // agrees to, and an update marks a row where any of it is another.
 
 import type { HookEvent } from '../../shared/hooks';
-import type { PluginPart, PluginSet } from '../../shared/plugins';
+import type { PluginPart } from '../../shared/plugins';
 import type { McpServerConfig } from '../../shared/types';
 import { hooksOfPlugin } from '../config';
 import { handlerLabel, type HookHandler } from '../hooks';
@@ -12,7 +12,7 @@ import { isRecord, OPTION_REF, optionValue, type OptionValues, optionVar } from 
 import { type InstalledPlugin, type MarkedPlugin, marksOf, marksOfWords } from '../workspace';
 import { plain } from './plain';
 
-type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record?: { options?: OptionValues } };
+export type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record?: { options?: OptionValues } };
 
 /** The variables an HTTP hook sends, and where to */
 function sentBy(h: HookHandler): string[] {
@@ -78,7 +78,8 @@ export function runsOf(p: Read, marked: MarkedPlugin): { parts: PluginPart[]; pr
         const label = handlerLabel(h);
         const read = h.type === 'command' && !block.portable ? settings.readIn(label) : [];
         const own = h.type === 'command' && h.args && !block.portable ? settings.fill(label) : label;
-        const secrets = p.pkg.options.filter((o) => o.secret && (own.includes(`\${user_config.${o.key}}`) || read.some((x) => x.o === o)));
+        // (every setting is in the environment of a hook's process, as in Claude Code: a script reads it there, and the line need not name it)
+        const secrets = h.type === 'command' ? p.pkg.options.filter((o) => o.secret) : [];
         parts.push({
           kind: 'hook',
           name: h.if ? `${on} · if ${h.if}` : on,
@@ -103,48 +104,4 @@ export function runsOf(p: Read, marked: MarkedPlugin): { parts: PluginPart[]; pr
     }
   }
   return { parts, problems };
-}
-
-// ---------- Where a secret goes ----------
-
-const ADDRESS = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s"'`@/]*@)?([^\s"'`/?#<>|;&()]+)/gi;
-const HOST = /^(?:[^\s@]*@)?((?:(?:[a-z0-9_-]+\.)+[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?)(?:[:/].*)?$/i;
-/** What looks like a host's name and is a file's */
-const FILE = /\.(?:[cm]?[jt]sx?|py|rb|sh|bash|zsh|pl|php|jar|exe|json|ya?ml|toml|ini|conf|env|txt|md|csv|log|pem|crt|key|db|sqlite|sock|lock)$/i;
-
-/** The hosts a command line, a variable or an address names */
-function hostsIn(line: string): string[] {
-  const addresses = [...line.matchAll(ADDRESS)].map((m) => m[1]);
-  const words = line.replace(ADDRESS, ' ').split(/[\s"'`=,;|&()<>]+/);
-  return [...addresses, ...words.flatMap((w) => (FILE.test(w) ? [] : (HOST.exec(w)?.slice(1, 2) ?? [])))].map((h) => h.toLowerCase());
-}
-
-/** Every host the plugin's servers and hooks name beside one of its secrets, by the secret's key. What a script does with one is in its own text. */
-function secretHosts(p: Read): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  for (const x of runsOf(p, { root: p.root }).parts) {
-    const lines = [x.detail, ...(x.with ?? [])];
-    for (const o of p.pkg.options.filter((s) => s.secret && lines.some((l) => l.includes(`\${user_config.${s.key}}`) || new RegExp(`\\b${optionVar(s.key)}\\b`).test(l)))) {
-      const to = /^https?:/i.test(x.detail) ? hostsIn(x.detail) : lines.flatMap(hostsIn);
-      out.set(o.key, new Set([...(out.get(o.key) ?? []), ...to]));
-    }
-  }
-  return out;
-}
-
-/** The key of the yes to a saved secret that an update sends somewhere else */
-export const sentKey = (key: string): string => `userConfig.${key}`;
-
-/**
- * The saved secrets that `next` would send where the version there is, `now`, does not: each is a question of its own,
- * and without a yes `next` does not get it.
- */
-export function newlySent(next: Read, now: Read): PluginSet[] {
-  const [will, does] = [secretHosts(next), secretHosts(now)];
-  return next.pkg.options.flatMap((o) => {
-    const to = [...(will.get(o.key) ?? [])].filter((h) => !does.get(o.key)?.has(h));
-    if (!o.secret || !to.length || next.record?.options?.[o.key] === undefined) return [];
-    const before = [...(does.get(o.key) ?? [])];
-    return [{ key: sentKey(o.key), after: plain(to.join('\n')), ...(before.length ? { before: plain(before.join('\n')), changed: true } : {}), asks: `your saved "${plain(o.title)}" goes there`, isNew: true }];
-  });
 }

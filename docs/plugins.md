@@ -26,9 +26,9 @@ Only `https` and SSH links are fetched, with your own `git`. A private repositor
 
 A plugin can ask for an address, a token, a folder or a choice. The fields are on the card before you install it; those marked Required must be filled in. Change them later on its row in Settings → Plugins.
 
-- They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
+- They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to. A hook's program has them all, whether or not its line names one, so its row lists every secret of the plugin.
 - **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are kept [in your Keychain](configure.md#keys-in-the-keychain), as your providers' keys are; without one, in `.installed.json`, which only your account can read.
-- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. One that would send a saved secret to another address, or to a first one, asks for a yes to that; without it the new version does not get the secret until you type it again. Another plugin of the same name gets none of your values.
+- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. One that would hand a saved secret to another address, to another package or image that a server is started from, or to a hook that is new or starts something else, asks for a yes to that; without it the new version does not get the secret until you type it again. What a script of the plugin does with a secret is not told from outside: the review shows how its text changed. Another plugin of the same name gets none of your values.
 
 ### Plugins that need others
 
@@ -150,7 +150,7 @@ prompts/finish.md              a part of the system prompt in your words (this a
 }
 ```
 
-`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has `CLAUDE_PLUGIN_OPTION_API_TOKEN` in its environment, and must use that in a shell line, where a value filled in would be read as code.
+`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has every setting in its environment, as `CLAUDE_PLUGIN_OPTION_API_TOKEN`, and must use that in a shell line, where a value filled in would be read as code. When you change a hook's line, those who saved a secret are asked before the new one has it.
 
 Before you publish, run `silo plugin check` and install it from its folder on your Mac.
 
