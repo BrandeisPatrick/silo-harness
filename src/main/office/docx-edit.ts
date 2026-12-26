@@ -3,10 +3,11 @@
 // words to be found go across; what is put in looks like what stood there.
 
 import { firstOther, type Own, type Said, sameThings, whatItSays } from './docx-check';
+import { boxesOf, leftNote } from './docx-copies';
 import { rubyOf, SIGNS } from './docx-read';
 import { Fields, fieldWords, lockedIn } from './docx-fields';
 import type { Package } from './package';
-import { attr, below, type El, els, first, isEl, parse, textIn, write } from './xml';
+import { attr, below, copy, type El, els, first, isEl, parse, textIn, write } from './xml';
 import { OfficeError } from './zip';
 
 export interface TextEdit {
@@ -22,8 +23,6 @@ export interface Tracker {
   /** The next number of a change; each has its own in a document */
   id: number;
 }
-
-const copy = (el: El): El => ({ ...el, attrs: el.attrs.map(([k, v]) => [k, v]), kids: el.kids.map((k) => (isEl(k) ? copy(k) : k)) });
 
 /** A new element that is written like its neighbours, whatever prefix they have */
 function like(el: El, name: string, attrs: [string, string][] = [], kids: El['kids'] = []): El {
@@ -462,9 +461,12 @@ export function editDocument(file: Package, main: string, edits: TextEdit[], tra
   const start = by?.id ?? 0;
   const own = (): Own => ({ from: start, to: by?.id ?? 0 });
   const fields = new Fields(file, main, roots);
+  const copyBoxes = boxesOf(roots);
 
   const places = edits.reduce((n, e) => n + editText(roots, e, by), 0);
   const notes = fields.settle(own, Boolean(by), (field, text) => fillField(roots, field, text, by));
+
+  copyBoxes();
 
   const now = whatItSays(roots, own());
   const written = roots.map((r) => parse(write(r)));
@@ -475,6 +477,7 @@ export function editDocument(file: Package, main: string, edits: TextEdit[], tra
   check(now.words, whatItSays(written, own()));
   if (by) check(before.words, whatItSays(written, own(), true));
   parts.forEach((p, i) => write(roots[i]) !== was[i] && file.put(p, roots[i]));
+  notes.push(...edits.filter((e) => e.all).map((e) => leftNote(file, parts, e.old_text, e.new_text, own())).filter(Boolean));
   return { places, notes };
 }
 

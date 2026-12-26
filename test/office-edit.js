@@ -185,6 +185,42 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   check('4: a newer box is ticked, also in what it keeps', same(on.bytes && paragraphsOf(on.bytes), ['☒ Yes']) && /<w14:checked w14:val="1"\/>/.test(Zip.read(on.bytes).text('word/document.xml')), on.error);
 }
 
+// ---- 4. Words that stand in a document twice ----
+{
+  const spaces = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+  const box = (old) => `<w:r><mc:AlternateContent><mc:Choice Requires="wps"><w:drawing><wp:inline><wp:docPr id="1" name="Box" descr="Seal of ACME"/><a:graphic><a:graphicData><wps:wsp><wps:txbx><w:txbxContent>${para(run('Client: Acme'))}</w:txbxContent></wps:txbx></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></mc:Choice><mc:Fallback>${old}</mc:Fallback></mc:AlternateContent></w:r>`;
+  const twice = para(box(`<w:pict><v:shape><v:textbox><w:txbxContent>${para(run('Client: Acme'))}</w:txbxContent></v:textbox></v:shape></w:pict>`));
+  const drawn = para(box('<w:pict><v:shape alt="Client: Acme"/></w:pict>'));
+  const all = [{ old_text: 'Acme', new_text: 'The client', all: true }];
+  for (const track of [true, false]) {
+    const [a, b] = [twice, drawn].map((body) => Zip.read(edit(docx(body, { ns: spaces }), all, track).bytes).text('word/document.xml'));
+    const old = /<mc:Fallback>.*<\/mc:Fallback>/.exec(a)?.[0] ?? '';
+    check(`4: a text box says the same in the form for older programs${track ? ', tracked' : ''}`, /The client/.test(old) && />Acme</.test(old) === track && /<w:pict><v:shape><v:textbox>/.test(old) && !/Fallback/.test(b), old);
+  }
+
+  const inner = new Zip();
+  inner.set('xl/sharedStrings.xml', '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><r><t>Ac</t></r><r><t>me</t></r></si></sst>');
+  const parts = {
+    'word/header1.xml': `<w:hdr xmlns:w="${W}">${para(run('Acme letter'))}</w:hdr>`,
+    'word/header2.xml': `<w:hdr xmlns:w="${W}">${para(run('ACME, page 2'))}</w:hdr>`,
+    'word/comments.xml': `<w:comments xmlns:w="${W}"><w:comment w:id="1" w:author="Ann (Acme)">${para(run('Ask Ac') + run('me'))}</w:comment></w:comments>`,
+    'word/embeddings/Sheet1.xlsx': inner.bytes(),
+    'word/embeddings/ole1.bin': Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), Buffer.from('for Acme', 'utf16le')]),
+    'word/media/image1.png': 'x',
+    'docProps/core.xml': '<cp:coreProperties xmlns:cp="urn:x" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Offer to Acme</dc:title></cp:coreProperties>',
+  };
+  const rels = `<Relationship Id="rId1" Type="${R}/header" Target="header1.xml"/><Relationship Id="rId2" Type="${R}/header" Target="header2.xml"/><Relationship Id="rId3" Type="${R}/hyperlink" Target="https://acme.example/" TargetMode="External"/>`;
+  const body = `${twice}${para(`${run('Acme pays Acme')}<w:del w:id="1" w:author="Ben"><w:r><w:delText>Acme Ltd</w:delText></w:r></w:del><w:r><w:instrText> REF Acme </w:instrText></w:r>`)}`;
+  const letter = docx(body, { ns: spaces, parts, rels });
+  let out = edit(letter, all, false);
+  const places = ['the text, with other capital letters', 'the description of a picture or shape', 'text that somebody deleted as a tracked change', 'the code of a field', 'a comment', 'the name at a comment or a tracked change', 'the file inside of it, Sheet1.xlsx', 'the file inside of it, ole1.bin', 'the properties of the document (title)', 'the address of a link'];
+  check('4: after a change of every place it is said where the old words still are', out.places === 4 && out.notes.length === 1 && out.notes[0].startsWith('"Acme" is still in the file') && !places.filter((x) => !out.notes[0].includes(x)).length && out.notes[0].split('; ').length === places.length && /What a picture shows is not looked at/.test(out.notes[0]), { places: out.places, missing: places.filter((x) => !out.notes?.[0]?.includes(x)), notes: out.notes });
+  out = edit(letter, all);
+  check('4: … a tracked change keeps them too', out.notes[0].includes('the tracked change itself, until somebody accepts it') && out.notes[0].split('; ').length === places.length + 1, out.notes);
+  const plain = docx(para(run('Acme pays Acme')));
+  check('4: … and nothing is said when they are nowhere, or one place was changed', same([edit(plain, all, false).notes, edit(plain, [{ old_text: 'Acme pays', new_text: 'He pays' }]).notes, edit(plain, [{ old_text: 'Acme', new_text: 'Acme Ltd', all: true }], false).notes], [[], [], []]));
+}
+
 // ---- 5. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
