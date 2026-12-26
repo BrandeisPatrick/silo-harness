@@ -112,6 +112,7 @@ const PLACES = {
   'workspace/agent-edit.ts': ['config silo', 'writes the space\'s own; yours only outside every space'],
   'workspace/agents.ts': ['home outer silo tool user', 'the space\'s own; yours, ~/.claude/agents too, only when space.json shares them'],
   'workspace/folders.ts': ['home', TILDE],
+  'workspace/git-own.ts': ['tmp', GONE],
   'workspace/instructions.ts': ['config home outer silo tool', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
   'workspace/plugins.ts': ['config', 'the space\'s own plugins, with their settings and data'],
   'workspace/since.ts': ['home', 'the home folder is no project whose files are listed: the same in a space'],
