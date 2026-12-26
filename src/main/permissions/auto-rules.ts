@@ -5,7 +5,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { lineFolders } from './paths';
-import { commandArgv, lineCommands } from './shell-words';
+import { readLine } from './shell-line';
 import { tilde } from '../platform';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
@@ -79,9 +79,8 @@ export function criticalTarget(target: string, cwd: string, base = cwd): boolean
 export function alwaysAskReason(command: string, cwd: string): string | null {
   const folders = lineFolders(command, cwd);
   let sudo = false;
-  for (const simple of lineCommands(command)) {
-    const argv = commandArgv(simple);
-    const prog = path.basename(argv[0] ?? '');
+  for (const { argv: own, spread, prog } of readLine(command).all) {
+    const argv = spread ?? own;
     if (prog === 'sudo' || prog === 'doas') sudo = true;
     if (prog === 'rm' || prog === 'rmdir') {
       const args = argv.slice(1);

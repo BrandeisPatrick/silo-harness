@@ -1,7 +1,9 @@
-import path from 'node:path';
 import { isAwsRead } from './aws';
 import { gitWords, leadingCd } from './paths';
-import { argvOf, NULL_DEVICES, splitCommands, substitutions } from './shell-words';
+import { ShellReader } from './shell-commands';
+import { readLine } from './shell-line';
+import { type Piece, type Place, trimmed } from './shell-quotes';
+import { NULL_DEVICES, substitutions } from './shell-words';
 
 const READ_ONLY_PROGRAMS = new Set([
   'ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'ag', 'find', 'fd', 'pwd', 'which', 'whereis', 'type', 'echo', 'printf', 'tree', 'du', 'df', 'stat', 'file',
@@ -232,7 +234,7 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
  * The whole line, the cd included, has to be plain for the shell first.
  */
 export function isReadOnlyCommand(command: string): boolean {
-  const raw = command.trim();
+  const raw = trimmed(command);
   if (!raw) return false;
   if (!plainForShell(raw)) return false;
   const cd = leadingCd(raw);
@@ -254,11 +256,9 @@ export function isReadOnlyCall(name: string, command: string): boolean {
 function readOnlyLine(raw: string): boolean {
   if (!plainForShell(raw)) return false;
   if (substitutions(raw).found) return false;
-  for (const simple of splitCommands(raw)) {
-    const { argv, assigns, lexed } = argvOf(simple);
+  for (const { text: simple, argv, assigns, lexed, prog } of readLine(raw).parts) {
     if (assigns) return false;
     if (lexed.writes.some((t) => !NULL_DEVICES.has(t))) return false;
-    const prog = path.basename(argv[0] ?? '');
     if (!prog) continue;
     if (prog === 'aws') {
       if (!isAwsRead(simple)) return false;
@@ -288,69 +288,46 @@ function readOnlyLine(raw: string): boolean {
  * False too for an unclosed quote and a trailing backslash.
  */
 export function plainForShell(s: string): boolean {
-  let dq = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    const code = s.charCodeAt(i);
-    if ((code < 0x20 && c !== '\t' && c !== '\n') || code === 0x7f) return false;
-    if (c === '\\') {
-      if (i + 1 >= s.length) return false;
-      i++;
-      continue;
-    }
-    if (c === "'" && !dq) {
-      const end = s.indexOf("'", i + 1);
-      if (end < 0) return false;
-      i = end;
-      continue;
-    }
-    if (c === '"') {
-      dq = !dq;
-      continue;
-    }
-    if (c === '`') return false;
-    if (c === '$') {
-      const rest = s.slice(i + 1);
-      const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest);
-      if (name) {
-        if (rest[name[0].length] === '[') return false;
-        i += name[0].length;
-        continue;
-      }
-      const braced = /^\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(rest);
-      if (braced) {
-        i += braced[0].length;
-        continue;
-      }
-      if (/^[0-9?$#@*!-]/.test(rest)) {
-        i++;
-        continue;
-      }
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(s)) return false;
+  let plain = true;
+  new ShellReader(s).walk((p, place) => {
+    plain &&= p.closed && plainPiece(s, p, place);
+    return plain;
+  });
+  return plain;
+}
+
+/** The longest {word} that is looked at */
+const LONG_BRACE = 200;
+
+function plainPiece(s: string, p: Piece, place: Place): boolean {
+  const written = s.slice(p.at, p.end);
+  switch (p.kind) {
+    case 'single':
+      return true;
+    case 'double':
+      return written[0] === '"';
+    case 'escape':
+      return written.length === 2;
+    case 'name':
+      return s[p.end] !== '[' || !/^\$[A-Za-z_]/.test(written);
+    case 'param':
+      return /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(written);
+    case 'sum':
       // Arithmetic on numbers alone ($((1 + 2))): no name in it, so nothing is looked up or evaluated twice
-      const sum = /^\(\([0-9\s+*/%()-]*\)\)/.exec(rest);
-      if (sum) {
-        i += sum[0].length;
-        continue;
-      }
-      // What is left either starts an expansion this does not read, or is a $ that stands for itself ("a$|b")
-      if (/^[([{'~=^+]/.test(rest) || (!dq && rest[0] === '"')) return false;
-      continue;
-    }
-    if (dq) continue;
-    if (c === '(' || c === ')' || c === '}') return false;
-    if (c === '{') {
-      const literal = /^\{[A-Za-z0-9_^~./-]*\}/.exec(s.slice(i));
-      if (!literal || literal[0].includes('..')) return false;
-      i += literal[0].length - 1;
-      continue;
-    }
-    if (c === '#' && (i === 0 || /[\s;|&]/.test(s[i - 1]))) return false;
-    if (c === '<' && s[i + 1] === '<') {
-      if (s[i + 2] !== '<') return false;
-      i += 2;
-    }
+      return /^\$\(\([0-9\s+*/%()-]*\)\)$/.test(written);
+    case 'text':
+      // A $ starts an expansion this does not read, or stands for itself ("a$|b")
+      if (written === '$') return !/['~=^+]/.test(s[p.end] ?? '');
+      if (place !== 'code') return true;
+      if (/[()]/.test(written)) return false;
+      if (written === '{') return /^\{(?![^}]*\.\.)[A-Za-z0-9_^~./-]*\}/.test(s.slice(p.at, p.at + LONG_BRACE));
+      if (written === '}') return /\{[A-Za-z0-9_^~./-]*$/.test(s.slice(Math.max(0, p.at - LONG_BRACE), p.at));
+      if (written === '#') return p.at > 0 && !/[\s;|&]/.test(s[p.at - 1]);
+      return !(written === '<' && s[p.end] === '<' && s[p.end + 1] !== '<' && s[p.at - 1] !== '<');
+    default:
+      return false;
   }
-  return !dq;
 }
 
 /** Programs no file name can turn against the user: none of their options writes a file or runs a program */
@@ -366,49 +343,24 @@ const HONOURS_DASH_DASH = new Set(['sort', 'sed', 'rg', 'git', 'diff', 'awk']);
  */
 function writtenWords(simple: string): { text: string; glob: boolean; prefix: string }[] {
   const out: { text: string; glob: boolean; prefix: string }[] = [];
-  let i = 0;
-  while (i < simple.length) {
-    if (/\s/.test(simple[i])) {
-      i++;
+  const r = new ShellReader(simple);
+  let word: (typeof out)[number] | null = null;
+  const add = (w: (typeof out)[number], p: Piece, place: Place): void => {
+    if (p.kind === 'double') for (const q of r.pieces(p.from, p.to, 'double')) add(w, q, 'double');
+    else if (['text', 'escape', 'single', 'ansi'].includes(p.kind)) {
+      const wild = p.kind === 'text' && place === 'code' ? simple.slice(p.at, p.end).search(/[*?[]/) : -1;
+      if (!w.glob) w.prefix += wild < 0 ? r.value(p, place) : simple.slice(p.at, p.at + wild);
+      w.glob ||= wild >= 0;
+    }
+  };
+  for (const p of r.pieces(0, simple.length, 'code')) {
+    if (p.kind === 'text' && /\s/.test(simple[p.at])) {
+      word = null;
       continue;
     }
-    const start = i;
-    let glob = false;
-    let prefix = '';
-    let quote: string | null = null;
-    for (; i < simple.length; i++) {
-      const c = simple[i];
-      if (quote === "'") {
-        if (c === "'") quote = null;
-        else if (!glob) prefix += c;
-        continue;
-      }
-      if (c === '\\' && i + 1 < simple.length) {
-        if (!glob) prefix += simple[i + 1];
-        i++;
-        continue;
-      }
-      if (c === '$') {
-        const name = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/.exec(simple.slice(i));
-        if (name) {
-          i += name[0].length - 1;
-          continue;
-        }
-      }
-      if (quote === '"') {
-        if (c === '"') quote = null;
-        else if (!glob) prefix += c;
-        continue;
-      }
-      if (c === '"' || c === "'") {
-        quote = c;
-        continue;
-      }
-      if (/\s/.test(c)) break;
-      if (c === '*' || c === '?' || c === '[') glob = true;
-      else if (!glob) prefix += c;
-    }
-    out.push({ text: simple.slice(start, i), glob, prefix });
+    if (!word) out.push((word = { text: '', glob: false, prefix: '' }));
+    word.text += simple.slice(p.at, p.end);
+    add(word, p, 'code');
   }
   return out;
 }

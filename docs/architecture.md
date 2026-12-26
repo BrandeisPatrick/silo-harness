@@ -19,8 +19,11 @@ platform/      a leaf: where data lives (paths.ts), environment overrides (env.t
                validated with (checks.ts), frontmatter, the Trash, git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), which project a folder in a git worktree belongs to (worktree-path.ts); it
                imports nothing else in src/main
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over here-docs.ts, shell-words.ts, paths.ts, read-only.ts and aws.ts), rules.ts (permission rules),
-               sandbox.ts and sandbox-profile.ts (the shell sandbox)
+               (command-guard.ts over paths.ts, read-only.ts and aws.ts), rules.ts (permission rules), sandbox.ts and
+               sandbox-profile.ts (the shell sandbox). All of them read a command the same way: shell-quotes.ts is the one
+               place that knows where a quote, a $(…) or a ${…} ends in zsh and in bash, shell-commands.ts splits a text into
+               commands and here-documents with it, shell-words.ts a command into words, and shell-line.ts reads a whole
+               line with what runs inside it, or says why it must not run
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts), the shell (shell.ts), long output saved to a file (saved-output.ts),
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them

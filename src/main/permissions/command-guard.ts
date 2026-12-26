@@ -8,15 +8,16 @@ import path from 'node:path';
 import { isAwsRead } from './aws';
 import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { isReadOnlyCommand } from './read-only';
-import { allSimpleCommands, argvOf, lineCommands, MAX_DEPTH, NULL_DEVICES, sudoInner, type Lexed } from './shell-words';
+import { MAX_DEPTH, readLine, sudoInner } from './shell-line';
+import { trimmed } from './shell-quotes';
+import { type Lexed, NULL_DEVICES } from './shell-words';
 
 /** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
 export function commandWritesRuleFile(command: string, cwd: string): boolean {
-  const raw = command.trim();
+  const raw = trimmed(command);
   const folders = lineFolders(raw, cwd);
-  for (const simple of lineCommands(raw)) {
-    const { argv, lexed } = argvOf(simple);
-    const prog = path.basename(argv[0] ?? '');
+  for (const { argv: own, spread, lexed, prog } of readLine(raw).all) {
+    const argv = spread ?? own;
     for (const p of writtenOrLinked(prog, argv.slice(1), lexed)) {
       if (!p || NULL_DEVICES.has(p)) continue;
       if ((placements(p, folders) ?? []).some((abs) => writesRuleFile(abs, cwd))) return true;
@@ -100,7 +101,7 @@ const WRITE_PROGRAMS = new Set(['cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'rsync
  * Looks at every simple command, those inside substitutions, sh -c and eval strings and xargs / find -exec too.
  */
 export function guardCommand(command: string, cwd: string): string | null {
-  const raw = command.trim();
+  const raw = trimmed(command);
   if (!raw) return null;
   return guardLine(raw, cwd, lineFolders(raw, cwd), 0);
 }
@@ -110,8 +111,7 @@ export function guardCommand(command: string, cwd: string): string | null {
  * one of them ("inside" is always the session's folder); a write it cannot place counts as outside.
  */
 function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number): string | null {
-  if (/\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(sh|bash|zsh|ksh|dash|python3?|node|perl|ruby)\b/.test(raw)) return 'pipes a download into a shell';
-  if (/\b(sh|bash|zsh)\s+-c\s+["']?\$\(\s*(curl|wget)\b/.test(raw)) return 'pipes a download into a shell';
+  if (readLine(raw).all.some((c) => c.runsLoaded)) return 'pipes a download into a shell';
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(raw)) return 'fork bomb';
 
   // A walk of the home folder or a privacy prompt (screen, camera, clipboard): kept until the whole line is read, so
@@ -119,9 +119,9 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
   let soft: string | null = null;
   // Where a walk with no folder named starts: it follows a `cd` earlier in the line (cd ~ && find . -name x)
   let walkCwd = cwd;
-  for (const simple of allSimpleCommands(raw)) {
-    const { argv, lexed } = argvOf(simple);
-    const prog = path.basename(argv[0] ?? '');
+  for (const { text: simple, argv: own, spread, lexed, prog } of readLine(raw).commands) {
+    // (rm -rf {~,x} deletes both)
+    const argv = spread ?? own;
     const args = argv.slice(1);
     const flags = args.filter((a) => a.startsWith('-'));
     const targets = args.filter((a) => !a.startsWith('-'));

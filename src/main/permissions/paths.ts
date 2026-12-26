@@ -3,7 +3,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { configDir } from '../platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
-import { argvOf, lineCommands, NULL_DEVICES, splitParts } from './shell-words';
+import { readCommands } from './shell-commands';
+import { readLine } from './shell-line';
+import { trimmed } from './shell-quotes';
+import { NULL_DEVICES } from './shell-words';
 
 export function expandHome(p: string): string {
   return p.replace(/^~(?=$|\/)/, os.homedir()).replace(/^\$\{?HOME\}?(?=$|\/)/, os.homedir());
@@ -46,9 +49,7 @@ export function lineFolders(command: string, cwd: string): LineFolders {
     if (out.dirs.length >= MAX_FOLDERS) out.unknown = true;
     else out.dirs.push(d);
   };
-  for (const simple of lineCommands(command)) {
-    const argv = argvOf(simple).argv;
-    const prog = path.basename(argv[0] ?? '');
+  for (const { argv, prog } of readLine(command).all) {
     if (!CD_PROGRAMS.has(prog)) continue;
     const args = argv.slice(1);
     const dash = args.indexOf('--');
@@ -147,8 +148,10 @@ function plainCdTarget(simple: string): string | null {
  * command may run in the folder the line started in, when a cd failed). The shell runs the rest in the last folder.
  */
 export function leadingCd(command: string): { dirs: string[]; rest: string } | null {
-  const raw = command.trim();
-  const parts = splitParts(raw);
+  const raw = trimmed(command);
+  if (!/^(?:cd|pushd)[ \t]/.test(raw)) return null;
+  const { commands: parts, closed } = readCommands(raw);
+  if (!closed) return null;
   const dirs: string[] = [];
   let k = 0;
   while (k < parts.length && (k === 0 || parts[k].op === '&&')) {
@@ -159,7 +162,7 @@ export function leadingCd(command: string): { dirs: string[]; rest: string } | n
   }
   if (!dirs.length || k >= parts.length || parts[k].op !== '&&') return null;
   if (parts.slice(k + 1).some((p) => p.op !== '&&' && p.op !== '|')) return null;
-  const rest = raw.slice(parts[k].at).trim();
+  const rest = trimmed(raw.slice(parts[k].at));
   return rest ? { dirs, rest } : null;
 }
 
@@ -176,7 +179,7 @@ export function shellStart(folder: unknown, cwd: string): string {
  */
 export function commandIn(command: string, start: string, cwd: string): string {
   if (path.resolve(start) === path.resolve(cwd)) return command;
-  return `cd '${start.replace(/'/g, `'\\''`)}' && ${command.trim()}`;
+  return `cd '${start.replace(/'/g, `'\\''`)}' && ${trimmed(command)}`;
 }
 
 /** The command line the rules judge for a bash or terminal_run call's arguments (bash's path folded in by commandIn), or null without a command. */
@@ -191,7 +194,7 @@ export const BROAD_TARGETS = new Set(['/', '~', '$HOME', '*', './*', '..', '../'
 /** Git's global options before the subcommand that take a value as the next word */
 const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--exec-path', '--config-env', '--super-prefix']);
 
-export function gitWords(w: string[]): { sub: string; rest: string[]; globals: string[] } {
+export function gitWords(w: string[]): { sub: string; rest: string[]; globals: string[]; before: number } {
   // skip global options such as -C <dir> or --no-pager
   let i = 1;
   const globals: string[] = [];
@@ -200,7 +203,7 @@ export function gitWords(w: string[]): { sub: string; rest: string[]; globals: s
     if (GIT_VALUE_OPTIONS.has(w[i])) i++;
     i++;
   }
-  return { sub: w[i] ?? '', rest: w.slice(i + 1), globals };
+  return { sub: w[i] ?? '', rest: w.slice(i + 1), globals, before: i - 1 };
 }
 
 /**
