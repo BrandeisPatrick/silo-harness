@@ -91,7 +91,7 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
 
   function field(ask: FlowInfo['asks'][number], at: number): HTMLElement {
     const id = `flow-ask-${at}`;
-    const input = h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', 'data-ask': ask.name, 'aria-describedby': `${id}-hint` });
+    const input = h('input', { id, type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: ask.example ?? '', 'data-ask': ask.name, 'aria-describedby': `${id}-hint` });
     input.value = answers[ask.name] ?? ask.default ?? '';
     input.oninput = () => {
       answers[ask.name] = input.value;

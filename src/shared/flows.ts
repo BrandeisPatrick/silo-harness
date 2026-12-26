@@ -55,6 +55,8 @@ export interface FlowAsk {
   question: string;
   default?: string;
 }
+  /** What one looks like, for the empty field ("a number, such as 1042"): never the answer */
+  example?: string;
 
 /** Where a run stops and asks. Whatever a file leaves out is the app's own limit (settings: flows.limits), never "none". */
 export interface FlowLimits {

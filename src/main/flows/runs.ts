@@ -75,7 +75,7 @@ export function answersFor(flow: FlowInfo, given: Record<string, unknown> = {}):
     if (text) answers[a.name] = text;
     else missing.push(a);
   }
-  return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name})`).join('; ')}.`, missing } : { answers };
+  return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name}${a.example ? `: ${a.example}` : ''})`).join('; ')}.`, missing } : { answers };
 }
 
 /** What is wrong with the file itself, its first mistake; '': it can start */

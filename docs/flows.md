@@ -55,7 +55,7 @@ At the top, between the `---` lines:
 | `name` | one word with dashes; `/flow <name>` starts it |
 | `description` | a sentence for the list |
 | `limits` | `$4, 40 min`, `500k tokens`: [where it stops and asks](#limits) |
-| `asks` | what you fill in at the start: `week: Which week? (the last full week)`. The brackets hold the default. `{week}` in a text is the answer, `{today}` the date |
+| `asks` | what you fill in at the start: `week: Which week? (the last full week)`. The brackets hold the default, or an example that is no answer: `(a number, such as 1042)`, `(e.g. 1042)`. `{week}` in a text is the answer, `{today}` the date |
 | `copy: yes` | the run works in a [git worktree](reference.md#git-worktrees) of its own, which stays for you at the end |
 | `model` | `provider:model` for every step; else your session's |
 

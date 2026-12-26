@@ -129,6 +129,9 @@ function cut(lines: string[], from: number, bad: (line: number, text: string) =>
 
 const textOf = (body: Part['body']): string => body.map((l) => l.text).join('\n').trim();
 
+/** "(a number, such as 1042)" shows what an answer looks like; it is none */
+const EXAMPLE = /\b(?:such as|for example|for instance|e\.\s?g\b|example:)|^(?:like|eg)\s/i;
+
 /** The front matter: name, description, limits, asks, copy, model */
 function readTop(data: Record<string, FmValue>, lineOf: (key: string, under?: string) => number, bad: (line: number, text: string, warning?: boolean) => void, file: string): Pick<FlowInfo, 'name' | 'description' | 'limits' | 'copy' | 'asks' | 'model'> {
   const own = (file.split('/').pop() ?? '').replace(/\.md$/i, '');
@@ -157,7 +160,8 @@ function readTop(data: Record<string, FmValue>, lineOf: (key: string, under?: st
       if (!/^[\w-]+$/.test(key)) bad(line, `asks: "${key}" does not do as a name. Use letters, digits and dashes: the text says {${key.replace(/[^\w-]+/g, '-')}} where the answer goes.`);
       else if (KNOWN_WORDS.includes(key)) bad(line, `asks: {${key}} is filled in by the app. Take another name.`);
       else if (!m?.[1]) bad(line, `asks: "${key}" has no question.`);
-      asks.push({ name: key, question: m?.[1] || key, ...(m?.[2] ? { default: m[2].trim() } : {}) });
+      const inside = m?.[2]?.trim();
+      asks.push({ name: key, question: m?.[1] || key, ...(inside ? { [EXAMPLE.test(inside) ? 'example' : 'default']: inside } : {}) });
     }
   return { name, description: str('description'), limits, copy, asks, ...(model ? { model } : {}) };
 }
