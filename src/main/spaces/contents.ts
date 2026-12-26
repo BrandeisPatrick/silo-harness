@@ -105,12 +105,14 @@ export interface Removing {
   at: string;
   keys: string[];
   signIns: string[];
+  /** Where its audit log was put (records/kept-logs.ts) */
+  log?: string;
 }
 export const removingFile = (name: string): string => path.join(spaceDataDir(name), 'removing.json');
 export function readRemoving(name: string): Removing | null {
   const r = json(removingFile(name));
   const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
-  return isRecord(r) && typeof r.at === 'string' ? { at: r.at, keys: names(r.keys), signIns: names(r.signIns) } : null;
+  return isRecord(r) && typeof r.at === 'string' ? { at: r.at, keys: names(r.keys), signIns: names(r.signIns), ...(typeof r.log === 'string' ? { log: r.log } : {}) } : null;
 }
 
 /** Those of a removal that was cut off that are there no more */

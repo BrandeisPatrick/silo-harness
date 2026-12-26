@@ -34,7 +34,7 @@ const MOVES = 'the space\'s own';
 
 /** file: what it asks for, and what a space does with it */
 const PLACES = {
-  'bin/silo.js': ['config data home', 'settings.json and config.json are the space\'s, after --space or SILO_SPACE; the rest is a ~'],
+  'bin/silo.js': ['config data home outer', 'settings.json and config.json are the space\'s, after --space or SILO_SPACE; the log of a space that is removed goes beside yours; the rest is a ~'],
   'agent/agent.ts': ['temp', 'long output and copies: in <space>/tmp'],
   'agent/check-test.ts': ['silo tmp', GONE],
   'agent/prompt-changes.ts': ['config home', 'the space\'s own prompts/; yours are never read in it. The rest is a ~'],

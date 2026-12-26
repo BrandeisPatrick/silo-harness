@@ -31,7 +31,7 @@ silo audit --from 7d
 | Remote control | A new link, and each address that connected with it. |
 | A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
 | A session deleted, restored, or removed for good | Its id. |
-| A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. |
+| A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. Where your organisation keeps the log on, also where the space's own log went and the hash of its last line. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
@@ -54,6 +54,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 | --- | --- |
 | `silo audit --from 2026-12-01 --to 2026-12-07` | Some days. A time (`2026-12-01T09:00`) or how long ago (`7d`, `12h`) works too. |
 | `silo audit --session 6ee70714` | One session and all it started, and what those started. |
+| `silo audit --removed acme` | The log of a [removed space](spaces.md#removing-one), where your organisation keeps the log on. The logs kept so are in `audit/spaces/`; `silo audit` names them and checks them too, their end as well. |
 | `silo audit --csv > audit.csv` | For a spreadsheet. |
 | `silo audit --json` | For a program. |
 
@@ -74,7 +75,7 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 | `sessionsDays` | Sessions nothing was written in, with their sub-sessions, to the trash. They come back from Settings → History | Kept |
 | `trashDays` | What is in the trash, for good; `0` deletes at once. The same setting as `historyTrashDays`, over which it goes | 30 days |
 | `runsDays` | Runs of `silo run`, conversations of `silo acp`, and runs of flows that are over, for good. With it the days decide, not the number | The newest 50 and 200, and all of the app's flows |
-| `auditDays` | Days of the audit log | Kept |
+| `auditDays` | Days of the audit log, and the kept log of a removed space once its last day is that old | Kept |
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 

@@ -24,14 +24,22 @@ export interface Receipt {
   size: string;
   sessions: number;
   runs: number;
-  /** Days of its audit log and of its usage totals, which went with the folder */
+  /** Days of its audit log and of its usage totals, which went with the folder (but for `auditLog`) */
   auditDays: number;
   usageDays: number;
   settings: string[];
   deleted: { keys: string[]; signIns: string[] };
+  /** Its audit log, where an organisation keeps that: not in the Trash, but here. `lastLine`: the SHA-256 of its last line */
+  auditLog?: KeptAs;
   /** Where the folder is: 'the Trash', or the folder the app takes it from */
   movedTo: string;
   notes: string[];
+}
+
+export interface KeptAs {
+  days: number;
+  movedTo: string;
+  lastLine: string;
 }
 
 /** Why the space cannot be removed now, or null: a window or a run has it open */
@@ -63,18 +71,30 @@ const both = (a: readonly string[], b: readonly string[]): string[] => [...new S
 /**
  * Throws a SpaceError, and leaves the space where it is, when something secret of it could not be deleted. What it had
  * deleted by then is written down in the space, for the receipt of the try that finishes.
+ *
+ * `keepLog`: puts the audit log where it stays, for an organisation that keeps it. It is given where an earlier try put
+ * it, and called before anything is deleted: when it throws, nothing is.
  */
-export async function removeSpace(name: string, was: SpaceContents = spaceContents(name)): Promise<Receipt> {
+export async function removeSpace(name: string, was: SpaceContents = spaceContents(name), keepLog?: (before?: string) => KeptAs | null): Promise<Receipt> {
   const problem = removeProblem(name);
   if (problem) throw new SpaceError(problem);
+  const nothing = (what: string, err: unknown): never => {
+    throw new SpaceError(`${what}: ${err instanceof Error ? err.message : String(err)}. Nothing was removed.`);
+  };
   const first = readRemoving(name);
+  let log: KeptAs | null = null;
+  try {
+    log = keepLog?.(first?.log) ?? null;
+  } catch (err) {
+    nothing('Your organisation keeps the audit log, and the one of this space could not be moved to yours', err);
+  }
   const gone = first && [...(was.gone?.keys ?? []), ...(was.gone?.signIns ?? [])];
   const deleted = { keys: both(first?.keys ?? [], was.keys), signIns: both(first?.signIns ?? [], was.signIns) };
-  const list = (names: { keys: string[]; signIns: string[] }): void => writeJsonAtomic(removingFile(name), { at: first?.at ?? new Date().toISOString(), ...names }, { mode: 0o600 });
+  const list = (names: { keys: string[]; signIns: string[] }): void => writeJsonAtomic(removingFile(name), { at: first?.at ?? new Date().toISOString(), ...names, ...(log ? { log: log.movedTo } : {}) }, { mode: 0o600 });
   try {
     list(deleted);
   } catch (err) {
-    throw new SpaceError(`What is deleted could not be written down: ${err instanceof Error ? err.message : String(err)}. Nothing was removed.`);
+    nothing('What is deleted could not be written down', err);
   }
   /** Ends the try. On the list stays only what is gone: the rest may be deleted by hand, or used again, before the next */
   const stop = (keys: string[], why: string): never => {
@@ -93,7 +113,8 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
   const aside = path.join(spacesDir(), REMOVED_SPACES, `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   fs.mkdirSync(path.dirname(aside), { recursive: true, mode: 0o700 });
   fs.renameSync(spaceFolder(name), aside);
-  fs.rmSync(path.join(aside, 'data', path.basename(removingFile(name))), { force: true });
+  // (a log that is kept is not in the Trash as well)
+  for (const f of [path.basename(removingFile(name)), ...(log ? ['audit'] : [])]) fs.rmSync(path.join(aside, 'data', f), { recursive: true, force: true });
 
   let movedTo = 'the Trash';
   if (trashStandIn()) await trashItem(aside);
@@ -111,10 +132,12 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
     usageDays: was.usageDays,
     settings: was.settings,
     deleted,
+    ...(log ? { auditLog: log } : {}),
     movedTo,
     notes: [
       'What is in the Trash is gone for good once the Trash is emptied.',
-      ...(was.auditDays || was.usageDays ? ['Its audit log and usage totals went to the Trash with its folder.'] : []),
+      ...(log ? [`Your organisation keeps the audit log: the one of this space was moved to ${log.movedTo}. Read it with: silo audit --removed ${name}`] : []),
+      ...(log ? (was.usageDays ? ['Its usage totals went to the Trash with its folder.'] : []) : was.auditDays || was.usageDays ? ['Its audit log and usage totals went to the Trash with its folder.'] : []),
       ...(gone?.length ? [`A first try, on ${first!.at.slice(0, 10)}, had already deleted ${gone.join(', ')}.`] : []),
       ...(was.keysInFiles ? [`${was.keysInFiles} ${was.keysInFiles === 1 ? 'key was' : 'keys were'} in its files, not in the Keychain, and went to the Trash with them.`] : []),
       'Projects in other folders of this computer were not touched, nor what model providers and other services keep.',

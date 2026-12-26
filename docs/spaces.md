@@ -75,7 +75,7 @@ silo space remove acme --receipt acme-removed.json
 
 It lists what the space holds (sessions, keys and sign-ins by name, settings, size, days of its records) and asks. Then its keys and sign-ins are deleted, those of its Browser pane too, and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
 
-**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. To keep them, write them out first:
+**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. Where [your organisation](enterprise.md) keeps the audit log on, the log stays: before anything is deleted it is moved to `audit/spaces/acme-2026-12-26/` in the [data folder](reference.md#configuration) outside every space, by the space's name and the day. The list and the receipt say so, `silo audit --removed acme` prints it, and `silo audit` checks it with your own. If it cannot be moved, nothing is removed. Else, to keep them, write them out first:
 
 ```sh
 silo --space acme audit --json > acme-audit.json

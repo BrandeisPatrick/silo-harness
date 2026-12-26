@@ -7,6 +7,7 @@ export { auditOn } from './audit-on';
 export { auditCsv, auditLines, type AuditQuery, auditText } from './audit-print';
 export { type CommandAudit, watchCommand } from './command';
 export { csvRow } from './csv';
+export { KEPT, keepLog, type KeptLog, keptLog, keptLogs, LOG_KEPT } from './kept-logs';
 export { mostRuns } from './retention';
 export { firstDay, usageTotals } from './usage';
 export { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageDir } from './usage-file';

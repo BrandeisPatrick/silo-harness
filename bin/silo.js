@@ -288,7 +288,7 @@ folder of its own. Nothing of yours is read in it unless you say so.
   silo --space <name> run "..."   any command, in the space (SILO_SPACE=<name> does the same)
 
 remove shows what goes, asks, deletes the space's keys and sign-ins, and puts its folder in the Trash. A space whose
-window is open is not removed.
+window is open is not removed. Where your organisation keeps the audit log on, the space's log stays, beside yours.
 See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/spaces.md`,
   audit: `Usage: silo audit [options]
 
@@ -301,6 +301,7 @@ plugin. Oldest first, times where you are. It holds no prompts and no file conte
   --from <when>     a day (2026-12-01), a time (2026-12-01T09:00) or how long ago (7d, 12h); without it, from the start
   --to <when>       up to then; a day counts to its end
   --session <id>    one session and those it started: its id, or the first characters of it
+  --removed <space> the log of a space that was removed, where your organisation keeps the log on
   --csv             rows for a spreadsheet
   --json            the lines as they are
 
@@ -357,12 +358,12 @@ const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
 /** What `silo audit` takes */
-const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
+const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv', 'removed']);
 /** … and `silo usage` */
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -1619,13 +1620,19 @@ function momentFlag(name, flags, end) {
 
 function auditCmd(words, flags) {
   onlyFlags('audit', words, flags, AUDIT_FLAGS);
-  const { auditCsv, auditLines, auditOn, auditText } = load('records/index.js');
-  const { lines, broken } = auditLines(path.dirname(configJsonFile()), { from: momentFlag('from', flags), to: momentFlag('to', flags, true), session: flags.session });
+  const { auditCsv, auditLines, auditOn, auditText, keptLog, keptLogs } = load('records/index.js');
+  const dataDir = path.dirname(configJsonFile());
+  const removed = keptLogs(dataDir);
+  const kept = flags.removed === undefined ? undefined : keptLog(dataDir, flags.removed);
+  if (flags.removed !== undefined && !kept) fail(`--removed: no log of a removed space "${flags.removed}" is kept here. ${removed.length ? `There is ${removed.map((k) => path.basename(k.folder)).join(', ')}.` : 'There is none.'}`, 2);
+  const { lines, broken } = auditLines(dataDir, { kept: kept?.folder, from: momentFlag('from', flags), to: momentFlag('to', flags, true), session: flags.session });
   const none = `Nothing in the audit log${flags.from || flags.to || flags.session ? ' for that' : ''}.${auditOn(effective().cfg) ? '' : ' It is off ("audit": { "off": true } in your settings.json).'}`;
   // (the reader of a long log goes away: silo audit | head)
   process.stdout.on('error', () => process.exit(1));
   if (flags.csv && !JSON_OUT) process.stdout.write(`${auditCsv(lines)}\n`);
-  else emit(lines.length ? auditText(lines) : none, { lines, broken });
+  else emit(lines.length ? auditText(lines) : none, { lines, broken, ...(!kept && removed.length ? { removed } : {}) });
+  // (beside the lines, not among them: they may go into a file)
+  if (!kept && !JSON_OUT && removed.length) process.stderr.write(`silo: also kept here, the logs of removed spaces: ${removed.map((k) => `${k.space} (${k.removed}, ${k.days} ${k.days === 1 ? 'day' : 'days'})`).join(', ')}. Read one: silo audit --removed ${removed.at(-1).space}\n`);
   for (const b of broken) if (!JSON_OUT) process.stderr.write(`silo: ${b.file} line ${b.line}: ${b.why}\n`);
   if (broken.length) process.exitCode = 1;
 }
@@ -1731,7 +1738,7 @@ function gitIdentity(text) {
   return { name: m[1], email: m[2] };
 }
 
-function contentsLines(c) {
+function contentsLines(c, movesTo) {
   const { formatBytes } = load('tools/index.js');
   const some = (list) => (list.length ? list.join(', ') : 'none');
   const { git, useMine, name } = c.space;
@@ -1746,7 +1753,8 @@ function contentsLines(c) {
     `settings        ${some(c.settings)}`,
     ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
     `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
-    ...(c.auditDays ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
+    ...(c.auditDays && !movesTo ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
+    ...(c.auditDays && movesTo ? [`                your organisation keeps the log: it moves to ${movesTo}`] : []),
     ...(c.gone ? [`deleted already ${[...c.gone.keys, ...c.gone.signIns].join(', ')} (a removal on ${c.gone.at.slice(0, 10)} that was not finished)`] : []),
   ];
 }
@@ -1787,7 +1795,11 @@ async function spaceRemove(name, flags) {
   const problem = removeProblem(space);
   if (problem) fail(problem);
   const contents = spaceContents(space);
-  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents).map((l) => `  ${l}`), '', 'Its keys and sign-ins are deleted; its folder goes to the Trash, with its audit log and usage totals.'].join('\n')}\n\n`);
+  // An organisation keeps the audit log on: it does not go with its space
+  const { auditDir, keepLog, KEPT, LOG_KEPT } = load('records/index.js');
+  const { outerDataDir, spaceDataDir } = load('platform/index.js');
+  const keeps = load('config/index.js').keepsLog() && contents.auditDays ? path.join(auditDir(outerDataDir()), KEPT) : null;
+  if (!JSON_OUT) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted; its folder goes to the Trash, with its ${keeps ? 'usage totals. Its audit log stays' : 'audit log and usage totals'}.`].join('\n')}\n\n`);
   const canAsk = process.stdin.isTTY && process.stdout.isTTY && !JSON_OUT;
   if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
     if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
@@ -1796,7 +1808,11 @@ async function spaceRemove(name, flags) {
   const receipt = flags.receipt === undefined ? null : openReceipt(flags.receipt, contents.folder);
   let done;
   try {
-    done = await removeSpace(space, contents);
+    done = await removeSpace(space, contents, (before) => {
+      const log = keeps && keepLog(space, spaceDataDir(space), outerDataDir(), before);
+      if (log) noteOutside({ event: 'space', target: space, change: LOG_KEPT, folder: path.basename(log.movedTo), value: log.lastLine, count: { days: log.days } });
+      return log;
+    });
   } catch (err) {
     if (receipt) fs.closeSync(receipt.fd);
     if (receipt) fs.rmSync(receipt.file, { force: true });
@@ -1808,7 +1824,7 @@ async function spaceRemove(name, flags) {
   }
   // (what the space's own log said went with it)
   noteOutside({ event: 'space', target: space, change: 'removed', ...(receipt ? { value: load('records/index.js').hashOf(receiptText(done)) } : {}) });
-  emit(`Removed "${space}". Its folder is in ${done.movedTo}.${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
+  emit(`Removed "${space}". Its folder is in ${done.movedTo}.${done.auditLog ? ` Its audit log is in ${done.auditLog.movedTo}, since your organisation keeps it.` : ''}${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
 }
 
 function spaceCmd(sub, rest, flags) {

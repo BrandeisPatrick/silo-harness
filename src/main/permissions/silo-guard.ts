@@ -74,8 +74,10 @@ export function siloReaches(c: Simple, others: string[]): boolean {
   const copy = (argv[0] ?? '').includes('/') || open(argv[0] ?? '') || STARTS_SCRIPT.has(prog);
   if (valuesOf(args ?? named, '--space').some(({ value, next }) => (args ? foreign(value) : others.includes(value.toLowerCase()) && (copy || DOES.has(next))))) return true;
   if (args) {
+    // (the audit log of a space that was removed)
+    if (args.some((a) => a === '--removed' || a.startsWith('--removed='))) return true;
     if (args.some(open) && args.some((a) => others.includes(a.toLowerCase()))) return true;
-    const pos = args.filter((a, i) => !a.startsWith('-') && !['--space', '--receipt'].includes(args[i - 1]));
+    const pos = args.filter((a, i) => !a.startsWith('-') && !['--space', '--receipt', '--removed'].includes(args[i - 1]));
     // (the names of the spaces alone say nothing of what is in them)
     if (/^spaces?$/.test(pos[0] ?? '') && !['new', 'list', undefined].includes(pos[1]) && pos.slice(2).some(foreign)) return true;
   }

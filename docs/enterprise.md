@@ -91,7 +91,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 
 With `flows` off, none starts from anywhere. One that is at work stands still before its next step, and nobody signs what waits, on the Mac or a phone, until they are on again.
 
-**The audit log is yours to decide, all of it.** Where this file keeps it on, nobody turns it off or shortens it: not in their settings, a space's or a project's, not with `silo config set`, and a full reset leaves it. How long it is kept is what this file says, or for ever. **For sessions, the trash and runs your number is the most**: who writes a shorter one in their own `settings.json` has it, a longer one does not count.
+**The audit log is yours to decide, all of it.** Where this file keeps it on, nobody turns it off or shortens it: not in their settings, a space's or a project's, not with `silo config set`, and a full reset leaves it. The log of a [space that is removed](spaces.md#removing-one) stays too, beside the person's own. How long it is kept is what this file says, or for ever. **For sessions, the trash and runs your number is the most**: who writes a shorter one in their own `settings.json` has it, a longer one does not count.
 
 With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
 

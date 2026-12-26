@@ -163,6 +163,19 @@ const runName = (days, n = 0) => `${new Date(ago(days)).toISOString().slice(0, 1
   applyRetention({ userData: path.join(tmp, 'lone'), config: () => ({ retention: { auditDays: 1 } }), service: () => undefined });
   check('… the newest day stays, whatever its age: the next line carries its hash', dayFiles(lone).length === 1);
 
+  // The logs of removed spaces that an organisation keeps: each whole, when its last day is that old
+  const { keepLog, auditLines } = dist('records/index.js');
+  const keeper = path.join(tmp, 'keeper');
+  for (const [space, ages] of [['acme', [90, 80]], ['globex', [90, 5]]]) {
+    for (const days of ages) appendToLog(path.join(tmp, space, 'audit'), [{ event: 'mode' }], new Date(ago(days)));
+    const log = keepLog(space, path.join(tmp, space), keeper);
+    appendToLog(path.join(keeper, 'audit'), [{ event: 'space', target: space, change: 'log kept', folder: path.basename(log.movedTo), value: log.lastLine }]);
+  }
+  const keeps = () => fs.readdirSync(path.join(keeper, 'audit/spaces'));
+  const noteIn = (n) => appendToLog(path.join(keeper, 'audit'), [n]);
+  const applied = applyRetention({ userData: keeper, config: () => ({ retention: { auditDays: 30 } }), service: (n) => (n === 'audit' ? { note: noteIn, noteNow: noteIn } : undefined) });
+  check('the log of a removed space goes whole, once its last day is too old, and a line says so', applied.days === 2 && same(keeps().map((n) => n.split('-')[0]), ['globex']) && !auditLines(keeper, {}).broken.length && auditLines(keeper, {}).lines.at(-1).target === 'acme', [applied, keeps(), auditLines(keeper, {})]);
+
   // ---------- 7. The settings ----------
   const { checkSetting, SettingsLayer } = dist('config/index.js');
   check('days are whole and at least one; the trash may be 0', checkSetting('retention.sessionsDays', 90) === null && checkSetting('retention.trashDays', 0) === null && [0, 1.5, '30', -1].every((v) => checkSetting('retention.runsDays', v) !== null) && checkSetting('retention.logDays', 1) === 'unknown');

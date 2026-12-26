@@ -8,6 +8,7 @@ import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { App, AuditService, FlowsService, HistoryService } from '../app';
 import { auditDir, dayFiles, endOf } from './audit-file';
+import { keptLogs } from './kept-logs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The window, the flows and the MCP servers come first */
@@ -62,6 +63,19 @@ function removeDays(app: App, before: number): number {
   return old.length;
 }
 
+/** The logs of removed spaces (kept-logs.ts) whose last day is older than that, each whole */
+function removeKept(app: App, before: number): number {
+  const first = new Date(before).toISOString().slice(0, 10);
+  let gone = 0;
+  for (const { space, folder, days } of keptLogs(app.userData)) {
+    if ((dayFiles(folder).at(-1) ?? '') >= first) continue;
+    if (!app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', target: space, folder: path.basename(folder), count: { days } })) continue;
+    fs.rmSync(folder, { recursive: true, force: true });
+    gone += days;
+  }
+  return gone;
+}
+
 /** The sessions it deletes have one line together, not one each */
 let atWork = false;
 export const retentionAtWork = (): boolean => atWork;
@@ -98,7 +112,7 @@ export function applyRetention(app: App, now = Date.now()): Record<string, numbe
   }
   if (Object.keys(count).length) app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', count: { ...count } });
   // (this has a line of its own: removeDays)
-  if (auditDays) step('the audit log', () => add('days', removeDays(app, ago(auditDays))));
+  if (auditDays) step('the audit log', () => add('days', removeDays(app, ago(auditDays)) + removeKept(app, ago(auditDays))));
   return count;
 }
 

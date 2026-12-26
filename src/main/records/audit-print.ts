@@ -3,6 +3,7 @@
 import type { AuditLine } from '../../shared/records';
 import { auditDir, type Broken, readLog } from './audit-file';
 import { csvRow } from './csv';
+import { checkKept, LOG_KEPT } from './kept-logs';
 import { localDay } from './when';
 
 export interface AuditQuery {
@@ -10,12 +11,15 @@ export interface AuditQuery {
   to?: Date;
   /** A session's id, or how it starts: that one and all it started, at every depth */
   session?: string;
+  /** The folder of the log of a removed space (kept-logs.ts), to read that one */
+  kept?: string;
 }
 
-/** The lines asked for, oldest first. All of the log is read: whether it is whole can only be told by all of it. */
+/** The lines asked for, oldest first. All of the log is read, those of removed spaces too: whether it is whole can only be told by all of it. */
 export function auditLines(dataDir: string, q: AuditQuery): { lines: AuditLine[]; broken: Broken[] } {
   const all: AuditLine[] = [];
-  const broken = readLog(auditDir(dataDir), (l) => all.push(l as unknown as AuditLine));
+  const broken = readLog(q.kept ?? auditDir(dataDir), (l) => all.push(l as unknown as AuditLine));
+  if (!q.kept) broken.push(...checkKept(dataDir, all));
   const family = q.session ? familyOf(all, q.session) : null;
   const lines = all.filter((line) => {
     const at = Date.parse(line.time);
@@ -75,7 +79,7 @@ function said(l: AuditLine): [string, string] {
     case 'tool':
       return [`${l.tool}${target ? ` ${target}` : ''}`, decided(l)];
     case 'retention':
-      return ['removed as too old', counted(l.count)];
+      return ['removed as too old', [counted(l.count), l.target && `the log of the space ${l.target}`].filter(Boolean).join(', ')];
     case 'mode':
       return ['mode', `now ${l.value}`];
     case 'rule':
@@ -95,7 +99,7 @@ function said(l: AuditLine): [string, string] {
     case 'flow.sign':
       return [`flow ${target}`, `${l.change} by a person${l.from ? ` ${PLACE[l.from]}` : ''}`];
     case 'space':
-      return [`space ${target}`, [l.change, l.value && `receipt ${l.value}`].filter(Boolean).join(', ')];
+      return [`space ${target}`, [l.change, l.value && `${l.change === LOG_KEPT ? 'its last line' : 'receipt'} ${l.value}`].filter(Boolean).join(', ')];
     case 'session.delete':
       return ['session', l.change ?? 'deleted'];
     default:

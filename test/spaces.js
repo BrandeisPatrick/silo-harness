@@ -263,6 +263,15 @@ const silo = (args, { env = {}, input } = {}) => {
     const loud = run(() => of(quiet).filter((c) => guardCommand(c, project) === SPACE_REASON));
     check(`${where}: … and what stays out of them has not`, !loud.length, loud);
   }
+  // What an organisation keeps of a space that was removed is that customer's too
+  const keptLogs = path.join(P.outerDataDir(), 'audit/spaces');
+  const keptDay = write(path.join(keptLogs, 'gone-2026-12-01', '2026-12-01.jsonl'), '{}\n');
+  await new Promise((r) => setTimeout(r, 1100));
+  for (const [where, run] of [['acme', (fn) => inSpace('acme', fn)], ['outside', (fn) => fn()]]) {
+    const free = run(() => [`cat ${keptDay}`, `ls ${keptLogs}`, `grep -r x ${P.outerDataDir()}/audit`, 'silo audit --removed gone', 'silo audit --removed=gone --json'].filter((c) => guardCommand(c, project) !== SPACE_REASON));
+    check(`${where}: the audit log of a removed space is reached as a space is`, !free.length && run(() => guardCommand('silo audit --from 7d', project)) === null && run(() => sandboxGuardPaths(project)).secretPaths.some((p) => keptDay.startsWith(p)), free);
+  }
+  fs.rmSync(keptLogs, { recursive: true });
   const deep = inSpace('acme', () => ['grep', 'glob'].flatMap((tool) => ['ask', 'plan', 'acceptEdits', 'auto'].map((m) => decideApproval(tool, at('.silo-harness'), at('.silo-harness'), {}, { mode: m, auto: 'check', cwd: project, rules: { reasons: ['reads secrets'] }, mcp: () => undefined, allowed: { mcp: () => true, reason: () => true, program: () => true, custom: () => true } }))));
   check('a search below the folder above them has it too, whatever was allowed', deep.every((d) => d.kind === 'ask' && d.custom && d.reason === SPACE_REASON), deep);
   const { glob, grep, listDirectory, readFile, writeFile } = dist('tools/index.js');

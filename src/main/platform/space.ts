@@ -227,7 +227,7 @@ export function readOnlyHere(file: string): boolean {
 export function forASecond(fn: () => string[]): () => string[] {
   let was = { key: '', at: 0, list: [] as string[] };
   return () => {
-    const key = [process.env.HOME, process.env.SILO_SPACE, envVar('CONFIG_DIR'), envVar('USER_DATA'), homes().length].join('\n');
+    const key = [process.env.HOME, process.env.SILO_SPACE, envVar('CONFIG_DIR'), envVar('USER_DATA'), process.env.XDG_DATA_HOME, homes().length].join('\n');
     if (key !== was.key || Date.now() - was.at > 1000) was = { key, at: Date.now(), list: fn() };
     return was.list;
   };
@@ -242,8 +242,11 @@ function both(p: string): string[] {
   }
 }
 
-/** The folders that hold spaces: here, and in the home folders of the machines connected to */
-const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...homes().flatMap((h) => [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => path.join(h, d, SPACES_DIR_NAME)))].flatMap(both))]);
+/** Where the audit logs of removed spaces are, when an organisation keeps them (records/kept-logs.ts): what is in them is that customer's */
+const keptLogsDir = (): string => path.join(outerDataDir(), 'audit', SPACES_DIR_NAME);
+
+/** The folders that hold spaces: here, and in the home folders of the machines connected to; and what is kept of removed ones */
+const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...both(keptLogsDir()), ...homes().flatMap((h) => [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => path.join(h, d, SPACES_DIR_NAME)))].flatMap(both))]);
 
 /**
  * True for a path (absolute) in a space that is not this process's own, for the folder that holds them all, and for the one
@@ -288,9 +291,10 @@ export function otherSpaces(): { root: string; names: string[] }[] {
 /** The folders of the other spaces that are there now, for the shell sandbox, whose profile names each */
 export function otherSpaceFolders(): string[] {
   const own = spaceName();
+  const kept = fs.existsSync(keptLogsDir()) ? [keptLogsDir()] : [];
   try {
-    return fs.readdirSync(spacesDir()).filter((n) => n !== own).map(spaceFolder);
+    return [...fs.readdirSync(spacesDir()).filter((n) => n !== own).map(spaceFolder), ...kept];
   } catch {
-    return [];
+    return kept;
   }
 }
