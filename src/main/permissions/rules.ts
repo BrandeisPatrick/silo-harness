@@ -433,7 +433,7 @@ export interface BashAllow {
  * but one that only reads, which runs without asking on its own too when the guard has nothing to say about it, and a
  * `cd` within the folders the session works in (`at`). The guard gives one reason for a whole line,
  * so `git push; cat ~/.ssh/id_rsa` reads as a push: `reads` is for judging those parts alone. A command the parser cannot see
- * through is covered by the session's programs alone, as before rules had patterns.
+ * through is covered by what was allowed for the session alone, as before rules had patterns.
  */
 export function bashAllow(command: string, rules: CompiledRules, sessionAllows: (p: string) => boolean, at?: { cwd: string; folders?: readonly string[] }): BashAllow {
   const none: BashAllow = { covered: false, strong: false, named: false, exact: false, broad: false, reads: '' };
@@ -441,7 +441,8 @@ export function bashAllow(command: string, rules: CompiledRules, sessionAllows: 
   const line = readLine(raw);
   const simples = line.commands;
   if (!simples.length) return none;
-  const allows = rules.allow.filter((r): r is Rule & { kind: 'bash' } => r.kind === 'bash');
+  const opaque = opaqueCommand(raw);
+  const allows = opaque ? [] : rules.allow.filter((r): r is Rule & { kind: 'bash' } => r.kind === 'bash');
   const stays = !!at && /\bcd\b/.test(raw) && cdStays(raw, at.cwd, at.folders);
   const other = turned(line);
   const offered = (simple: Simple): string | null => {
@@ -449,10 +450,6 @@ export function bashAllow(command: string, rules: CompiledRules, sessionAllows: 
     return o && offerKey(o);
   };
   const bySession = (key: string | null, program: string) => sessionAllows(program) || (key !== null && key !== program && sessionAllows(key));
-  if (opaqueCommand(raw)) {
-    const parts = simples.map((s) => ({ s, program: path.basename(s.argv[0] ?? '') })).filter((x) => x.program && !(stays && x.program === 'cd'));
-    return { ...none, covered: parts.length > 0 && parts.every((x) => bySession(offered(x.s), x.program)) };
-  }
   let strong = true;
   let named = true;
   let exact = true;
@@ -505,6 +502,7 @@ export function bashAllow(command: string, rules: CompiledRules, sessionAllows: 
   }
   // (a line that only reads is no rule's: the caller lets it run, or asks what it reads)
   if (readOnly === simples.length) return none;
+  if (opaque) return { ...none, covered: true, reads: reads.join(' && ') };
   return { covered: true, strong, named, exact: exact && strong, broad, reads: readOnly ? reads.join(' && ') : '' };
 }
 

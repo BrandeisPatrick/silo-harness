@@ -146,6 +146,18 @@ check('… where only whole programs are allowed each command of it still has to
 const fed = (l) => runs(l, { allowed: { mcp: () => false, reason: () => false, program: (p) => ['npm test', 'xargs', 'touch'].includes(p) } });
 check('what xargs reads are words too: shown they are read, else only what takes any words is covered', fed('echo a | xargs npm test') && !fed('echo --prefix ../other | xargs npm test') && !fed('cat list | xargs npm test') && !fed('cat list | xargs -I{} npm test {}') && fed('cat list | xargs touch') && says('cat list | xargs npm test') === null && says('cat list | xargs -I% npm %') === null);
 
+// Every line of a long list of everyday ones: the answer its card gives covers that very line, and a line with $(…) or a
+// here-document for the session
+{
+  const { bashAllow, compileRules, opaqueCommand } = dist('permissions/rules.js');
+  const lines = fs.readFileSync(path.join(__dirname, 'fixtures/everyday-commands.txt'), 'utf8').split('\n').filter((l) => l && !l.startsWith('#')).map((l) => l.replace(/⏎/g, '\n'));
+  const none = compileRules(undefined);
+  const had = lines.filter((l) => offers(l));
+  const lost = had.filter((l) => !bashAllow(l, none, session(l).allowed.program, { cwd }).covered || (!opaqueCommand(l) && !bashAllow(l, compileRules(saved(l).rules), () => false, { cwd }).covered));
+  check('what an answer is given for it covers, in 600 everyday lines', had.length > 450 && !lost.length, [lines.length, had.length, ...lost]);
+  check('a message in a here-document: what reads needs no answer in such a line either', runs(`git commit -m "$(cat <<'EOF'\nit's "done"\nEOF\n)"`, session('git commit')) && !runs(`git commit -m "$(cat <<'EOF'\nit's\nEOF\n)"; rm x`, session('git commit')) && kind('git commit -m "$(cat ~/.ssh/id_rsa)"', session('git commit')).kind === 'ask');
+}
+
 // ---------- 4. One click opens no more than the card said ----------
 const reason = (line, o) => kind(line, o).reason;
 check('git push: the kind, as before; saved by hand it covers a force push, by a card nothing does', reason('git push', saved('git commit')) === 'pushes to a remote' && reason('git push --force', { rules: { programs: ['git push'] } }) === 'force-pushes to a remote' && runs('git push --force', { rules: { allow: ['Bash(git push:*)'] } }));
