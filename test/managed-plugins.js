@@ -100,7 +100,7 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   await get();
   repo('acme/tools', { 'settings.json': { permissions: { allow: ['Bash(acme3:*)'] }, autoMode: { allow: ['Anything'] } } });
   let review = await svc.check('tools');
-  check('an update of it asks for no yes they gave', review.sets.filter((s) => s.asks && !s.agreed).map((s) => s.key).join() === 'autoMode.allow' && review.sets.some((s) => s.key === 'permissions.allow' && s.agreed), review.sets);
+  check('an update of it asks for no yes they gave, but for the rest: also for a limit it no longer sets', review.sets.filter((s) => s.asks && !s.agreed).map((s) => s.key).join() === 'autoMode.allow,maxTurns' && review.sets.some((s) => s.key === 'permissions.allow' && s.agreed), review.sets);
   await svc.install(review.token);
   check('… and has it', /acme3/.test(readRecords().tools.agreed['permissions.allow'].join()) && !readRecords().tools.agreed['autoMode.allow'], readRecords().tools.agreed);
   org.clear();

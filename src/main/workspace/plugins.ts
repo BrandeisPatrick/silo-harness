@@ -38,12 +38,14 @@ export interface PluginRecord {
   setAt?: number;
   /** What the user said yes to of its settings.json: by field, each value as text (config/plugin-settings.ts) */
   agreed?: Record<string, string[]>;
+  /** What the version before it had in force of what may cost more: this one goes above that only with a yes (limitsOf in config/plugin-settings.ts) */
+  held?: Record<string, unknown>;
   /** The version before this one, to go back to: its files are in .versions (plugin-local.ts) */
   before?: PluginVersion;
 }
 
 /** What a record says of one version of a plugin */
-export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'signed' | 'agreed' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
+export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'signed' | 'agreed' | 'held' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
 
 export type PluginRecords = Record<string, PluginRecord>;
 
@@ -192,6 +194,7 @@ function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
     ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}), ...(typeof r.signed.withdrawn === 'string' ? { withdrawn: r.signed.withdrawn } : {}) } } : {}),
     updatedAt: Number(r.updatedAt) || 0,
     ...(isRecord(r.agreed) ? { agreed: Object.fromEntries(Object.entries(r.agreed).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((v) => typeof v === 'string'))) } : {}),
+    ...(isRecord(r.held) ? { held: r.held } : {}),
   };
 }
 

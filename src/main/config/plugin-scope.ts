@@ -22,10 +22,10 @@ const spends = 'a request may use more, which you pay for';
 const network = 'everything you send goes through it';
 
 /** Asks for a number above what holds without the plugin (`usual`: when nothing is set) */
-const above = (path: string, usual = Infinity, asks = spends): PluginRule => ({ asks, when: (v, below) => (v as number) > ((getPath(below, path) as number | undefined) ?? usual) });
+const above = (path: string, usual = Infinity, asks = spends): PluginRule => ({ asks, when: (v, below) => ((v as number | null | undefined) ?? usual) > ((getPath(below, path) as number | null | undefined) ?? usual) });
 const isNot = (asks: string, ...fine: unknown[]): PluginRule => ({ asks, when: (v) => !fine.includes(v) });
 /** Asks for a step up from what holds without the plugin, `steps` from the least to the most */
-const more = (path: string, steps: readonly unknown[], asks = spends): PluginRule => ({ asks, when: (v, below) => steps.indexOf(v) > steps.indexOf(getPath(below, path) ?? steps[0]) });
+const more = (path: string, steps: readonly unknown[], asks = spends): PluginRule => ({ asks, when: (v, below) => steps.indexOf(v ?? steps[0]) > steps.indexOf(getPath(below, path) ?? steps[0]) });
 
 /** What a run of a flow may spend when nothing is set (flows/limits) */
 const FLOW_LIMITS = { usd: 5, minutes: 60, tokens: Infinity };
@@ -175,6 +175,9 @@ export function pluginRule(path: string): PluginRule | undefined {
 export function asksFor(rule: PluginRule, value: unknown, below: AppConfig): string | null {
   return typeof rule === 'object' && 'asks' in rule && (!rule.when || rule.when(value, below)) ? rule.asks : null;
 }
+
+/** Whether such a value is held against what holds already: a number, a step (`asks` with a `when`) */
+export const isLimit = (rule: PluginRule | undefined): boolean => typeof rule === 'object' && 'asks' in rule && !!rule.when;
 
 /** Why a plugin's env block may not set the variable, or null: what a project's may not, a plugin's may not either */
 export function pluginEnvProblem(name: string): string | null {

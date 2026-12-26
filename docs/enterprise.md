@@ -118,7 +118,8 @@ An `allow` list for websites also closes `localhost`, the search service and the
 }
 ```
 
-`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md); `signedBy` who must have [signed it](#plugins-we-signed). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. 
+`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md); `signedBy` who must have [signed it](#plugins-we-signed). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place.
+
 It needs no entry in `policy.use.plugin`: it is let in by its place and its `name`, also where its marketplace points to a repository of somebody else's, and nothing else from there is. An entry in `deny` still keeps it out. With such a list, what it needs has to be required or allowed as well.
 
 - **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.

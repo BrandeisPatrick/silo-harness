@@ -309,6 +309,42 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   await svc.remove('again');
   await svc.remove('less');
 
+  // ---------- 6. A limit the plugin set itself ----------
+  const SPEND = { limits: { usd: 3, tokens: 1000 }, maxTurns: 20, flows: { limits: { usd: 1 } }, tools: { off: ['web_search'] } };
+  const now6 = () => [load().limits?.usd, load().limits?.tokens, load().maxTurns, load().flows.limits?.usd];
+  await install(version('spend', '1.0.0', {}, { 'settings.json': SPEND }));
+  check('6: a lower limit goes with the plugin', same(now6(), [3, 1000, 20, 1]) && of('spend').sets.every((s) => !s.asks), of('spend').sets);
+  version('spend', '2.0.0', {}, { 'settings.json': { limits: { usd: 500 }, maxTurns: 35, flows: { limits: { usd: 4 } } } });
+  const up = await svc.check('spend');
+  const asks6 = (sets) => sets.filter((s) => s.asks && !s.agreed).map((s) => `${s.key} ${s.before} > ${s.after}`).sort();
+  check('6: an update that raises or drops one asks, though it is within what holds without it', same(asks6(up.sets), ['flows.limits usd: 1 > usd: 4', 'limits.tokens 1000 > not set', 'limits.usd 3 > 500', 'maxTurns 20 > 35']), up.sets);
+  check('6: … and the card names what it sets no longer', up.gone.includes('tools.off web_search'), up.gone);
+  await svc.install(up.token, {}, { agree: { spend: ['maxTurns'] } });
+  check('6: without a yes the lower one stays, and waits for it on the row', same(now6(), [3, 1000, 35, 1]) && same(asks6(of('spend').sets), ['flows.limits usd: 1 > usd: 4', 'limits.tokens 1000 > not set', 'limits.usd 3 > 500']), [now6(), of('spend').sets]);
+  await svc.agree('spend', 'limits.usd', true);
+  await svc.agree('spend', 'limits.tokens', true);
+  check('6: with it they change', same(now6(), [500, undefined, 35, 1]), now6());
+  await svc.agree('spend', 'limits.usd', false);
+  check('6: … and the yes taken back, the lower one holds again', load().limits?.usd === 3, now6());
+  version('spend', '3.0.0', {}, { 'settings.json': { limits: { usd: 400 }, maxTurns: 30, flows: { limits: { usd: 0.5 } } } });
+  const third = await update('spend');
+  check('6: the next version is held against what holds, not against what waited', same(asks6(third.sets), ['limits.usd 3 > 400']) && same(now6(), [3, undefined, 30, 0.5]), [third.sets, now6()]);
+  await svc.rollback('spend');
+  check('6: back to the version before: what it had a yes to, and what it had not', same(now6(), [3, undefined, 35, 1]), now6());
+  version('spend', '4.0.0', {}, {});
+  await update('spend');
+  check('6: with no settings.json at all they stay as well', load().limits?.usd === 3 && asks6(of('spend').sets).includes('limits.usd 3 > not set'), of('spend').sets);
+  await svc.agree('spend', 'limits.usd', true);
+  check('6: … until you let them go', load().limits?.usd === undefined, load().limits);
+  await svc.remove('spend');
+  const spendAt = { type: 'number', title: 'Spend' };
+  await install(version('own', '1.0.0', { userConfig: { most: spendAt } }, { 'settings.json': { limits: { usd: '${user_config.most}' } } }), [], { most: 3 });
+  version('own', '1.1.0', { userConfig: { most: spendAt } }, { 'settings.json': { limits: { usd: '${user_config.most}' } } });
+  await update('own');
+  await svc.setOptions('own', { most: 50 });
+  check('6: a limit you type yourself is yours to raise', load().limits?.usd === 50 && !asks6(of('own').sets).length, of('own').sets);
+  await svc.remove('own');
+
   // ---------- 8. Back to the version before ----------
   const back = (v, more = {}) => version('back', v, { ...keyed, ...more }, { 'settings.json': { permissions: { allow: ['Bash(deploy:*)'] } }, '.mcp.json': { mcpServers: { s: { command: 'srv', env: { T: '${user_config.token}', S: '${user_config.style}' } } } }, 'INSTRUCTIONS.md': v });
   const styled = { userConfig: { ...keyed.userConfig, style: { type: 'string', title: 'Style', default: 'plain' } } };
