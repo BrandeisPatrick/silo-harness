@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SpaceInfo } from '../../shared/spaces';
-import { isRecord, keychainName, readJson, readSpace, spaceDataDir, spaceFolder } from '../platform';
+import { isRecord, keychainName, readJson, readSpace, spaceDataDir, spaceFolder, workedIn } from '../platform';
 import { readRecords } from '../workspace';
 
 export interface SpaceContents {
@@ -26,6 +26,8 @@ export interface SpaceContents {
   settings: string[];
   /** Files in its own working folder (<space>/Silo) */
   files: number;
+  /** The folders elsewhere it has worked in: no other space goes there without asking */
+  worksIn: string[];
   /** What a removal that was not finished had deleted (remove.ts) */
   gone?: { at: string; keys: string[]; signIns: string[] };
 }
@@ -156,6 +158,7 @@ export function spaceContents(name: string): SpaceContents {
       ...(fs.existsSync(path.join(folder, 'SILOHARNESS.md')) ? ['SILOHARNESS.md'] : []),
     ],
     files: measure(path.join(folder, 'Silo')).files,
+    worksIn: workedIn(name).filter((d) => !d.startsWith(folder + path.sep)),
     ...goneOf(name, keys, signIns),
   };
 }

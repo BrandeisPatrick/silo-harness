@@ -285,10 +285,10 @@ const silo = (args, { env = {}, input } = {}) => {
   const none = { mcp: () => false, reason: () => false, program: () => false, custom: () => false };
   // Everything that can be allowed is, for the session and by the rules: another customer's folder is still the user's to open
   const all = { mcp: () => true, reason: () => true, program: () => true, custom: () => true };
-  const loose = { edits: true, reasons: ['reads secrets', 'writes outside the working directory', 'reaches into another space'], allow: ['Bash', 'Read(//**)', 'Edit(//**)', 'Bash(cat:*)'] };
+  const loose = { edits: true, reasons: ['reads secrets', 'writes outside the working directory', SPACE_REASON], allow: ['Bash', 'Read(//**)', 'Edit(//**)', 'Bash(cat:*)'] };
   for (const [given, allowed, rules] of [['nothing allowed', none, undefined], ['everything allowed', all, loose]]) {
     const ways = inSpace('acme', () => ['ask', 'plan', 'acceptEdits', 'auto'].flatMap((m) => [['read_file', path.join(other, 'notes.txt')], ['grep', other], ['write_file', path.join(other, 'notes.txt')], ['bash', `cat ${other}/notes.txt`], ['bash', `ls ${other}`]].map(([tool, target]) => [m, tool, decideApproval(tool, target, target, {}, { mode: m, auto: 'check', cwd: project, rules, mcp: () => undefined, allowed })])));
-    const slipped = ways.filter(([m, tool, d]) => !(d.kind === 'ask' && d.custom === true && d.reason === 'reaches into another space') && !(m === 'plan' && tool === 'write_file' && d.kind === 'refuse'));
+    const slipped = ways.filter(([m, tool, d]) => !(d.kind === 'ask' && d.custom === true && d.reason === SPACE_REASON) && !(m === 'plan' && tool === 'write_file' && d.kind === 'refuse'));
     check(`… and with ${given} each mode but Bypass asks the user, Allow and Deny only, Auto mode's check included`, !slipped.length, slipped);
   }
   check('… nor does a hook\'s yes open it (approvals.ts goes by the same list)', PROTECTED_REASONS.has(SPACE_REASON));

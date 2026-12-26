@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import path from 'node:path';
 import type { AgentEvent, AppConfig, ApprovalScope, FileRules, PermissionMode, PlanInfo, QuestionAnswer, RefusedAction, StoredRules, UserQuestion } from '../../shared/types';
 import type { McpTools } from '../mcp';
-import { localPart, notRun, onMachine, projectFolder, tilde, wasNotRun } from '../platform';
+import { localPart, notRun, onMachine, projectFolder, spaceName, spacesOf, tilde, wasNotRun } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import type { CallInfo, CallSource, Usage } from '../providers';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, type OneCard, type SandboxPlan } from '../tools';
-import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, leadsOut, probeSandbox, PROTECTED_REASONS, sandboxHostNow, sandboxSettings } from '../permissions';
+import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, leadsOut, probeSandbox, PROTECTED_REASONS, realish, sandboxHostNow, sandboxSettings, SPACE_REASON } from '../permissions';
 import { repositoryOf } from '../workspace';
 import { policy } from '../config';
 import { claudeToolName } from '../hooks';
@@ -366,7 +367,9 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
     // A file of another repository: the card offers to work there too, rather than to allow writes anywhere
     const elsewhere = EDIT_TOOLS.has(name) && target ? leadsOut(target, cwd, cfg.folders) : null;
     const folder = !theirs && !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(elsewhere ?? target, cwd) : null;
-    const note = [elsewhere ? `This is a link to ${tilde(elsewhere)}.` : '', opts.note].filter(Boolean).join(' ');
+    // (from outside every space alone: what one customer's window shows names no other customer)
+    const whose = d.reason === SPACE_REASON && !spaceName() && target ? spacesOf(realish(path.resolve(cwd, target))) : [];
+    const note = [whose.length ? `The space${whose.length > 1 ? 's' : ''} ${whose.join(' and ')} work${whose.length > 1 ? '' : 's'} there.` : '', elsewhere ? `This is a link to ${tilde(elsewhere)}.` : '', opts.note].filter(Boolean).join(' ');
     const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined, note || undefined, d.custom ? opts.together : undefined);
     if (answer.ok && opts.sandboxBlock && call) host.sandboxBy.set(call.id, 'user');
     return done('card', answer);

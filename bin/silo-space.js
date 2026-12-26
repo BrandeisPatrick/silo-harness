@@ -16,6 +16,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
 
   function contentsLines(c, movesTo) {
     const { formatBytes } = load('tools/index.js');
+    const { shownPath } = load('platform/index.js');
     const some = (list) => (list.length ? list.join(', ') : 'none');
     const { git, useMine, name } = c.space;
     const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -28,6 +29,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
       `sign-ins        ${some(c.signIns)}`,
       `settings        ${some(c.settings)}`,
       ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
+      ...(c.worksIn.length ? [`works in        ${c.worksIn.map(shownPath).join('\n                ')}`] : []),
       `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
       ...(c.auditDays && !movesTo ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
       ...(c.auditDays && movesTo ? [`                your organisation keeps the log: it moves to ${movesTo}`] : []),

@@ -17,7 +17,7 @@ acp.ts         an editor's panel (`silo acp`): an App without Electron for each 
 cases-run.ts   the cases of a folder, run or listed (`silo cases`, below)
 case-try.ts    one try of a case, a process of its own: reads its job on standard input, does it with run.ts, holds what came out against the case
 headless.ts    that App, as they all make it: nothing of the app's own files is written
-platform/      a leaf: where data lives (paths.ts; space.ts: the space the process is in, below, and space-running.ts, what runs in one), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
+platform/      a leaf: where data lives (paths.ts; space.ts: the space the process is in, below, space-folders.ts, where each has worked, and space-running.ts, what runs in one), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
@@ -199,7 +199,9 @@ removed. What a settings file puts into the environment is named in `SILO_SETTIN
 none goes along into another space.
 
 What reaches into another space asks (`SPACE_REASON`: `reachesSpace` in permissions/paths.ts for a file tool,
-permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it.
+permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it. The
+folders a space works in are its too (platform/space-folders.ts): each run of an agent notes its folder in the data folder of
+its place (`noteWorkedIn`), and `spacesOf` says whose a path is, from a list that is read at most once a second.
 
 `test/space-places.js` holds the list of everything that turns a place of the user's into a path, with what a space does with
 it: a new reader fails the test until it is on the list. It also watches a run in a space at the file system.

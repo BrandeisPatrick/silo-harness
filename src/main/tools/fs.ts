@@ -7,7 +7,7 @@ import { type Disk, diskOf, type Entry, filesThere, machine, quoted } from '../m
 import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../platform';
 import { isOffice, isOfficePath, type Shown } from '../office';
 import type { Tool, ToolContext } from './types';
-import { askToRead, LeftOut } from './closed';
+import { askToRead, LeftOut, othersNote } from './closed';
 import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
 import { isCsvPath, officeImage, officeText, tableOf, wantsCells } from './office-files';
@@ -626,7 +626,7 @@ export const glob: Tool = {
     const found = (relPath: string): void => void (re.test(relPath) && results.push(relPath));
     await walkBelow(place, () => results.length >= MAX, found, (relPath, e) => !!left?.take(relPath, e) || (skipSecrets && secretBelow(place, relPath)), left, ctx.signal);
     if (left) left.cut = results.length >= MAX;
-    const closed = left?.note() ?? '';
+    const closed = (left?.note() ?? '') + (skipSecrets ? othersNote(place) : '');
     if (!results.length) return { content: `No files matched ${args.pattern} under ${root}${closed}` };
     // Newest-modified first
     const times = new Map<string, number>();
@@ -676,7 +676,7 @@ export const grep: Tool = {
     const count = left?.counting((stop) => walkBelow(place, stop, () => undefined, (rel, e) => !disk.host && left.take(rel, e), left, ctx.signal));
     const { out, timedOut } = await search(disk.host, target, String(args.pattern), !!args.ignore_case, args.include ? String(args.include) : undefined, ctx.signal).finally(() => count?.end());
     const stopped = timedOut ? `\n…(the search stopped after ${grepTimeout / 1000} s; narrow the pattern or path)` : '';
-    const closed = left?.note() ?? '';
+    const closed = (left?.note() ?? '') + (skipSecrets ? othersNote(place) : '');
     // Matches in secret files (inside a search root that is not secret itself) and in those a rule closes are left out.
     // (the file's name ends at a NUL: a name can have a colon and a number in it, and one with a line break in it is left out)
     const lines = out.split('\n').flatMap((l) => {

@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dropSpaceKeys, REMOVED_SPACES, runningIn, spaceFolder, SpaceError, spacesDir, tempDir, trashItem, trashStandIn, writeJsonAtomic } from '../platform';
+import { dropSpaceKeys, REMOVED_SPACES, runningIn, shownPath, spaceFolder, SpaceError, spacesDir, tempDir, trashItem, trashStandIn, writeJsonAtomic } from '../platform';
 import { formatBytes } from '../tools';
 import { readRemoving, removingFile, secretsIn, spaceContents, type SpaceContents } from './contents';
 
@@ -140,7 +140,7 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
       ...(log ? (was.usageDays ? ['Its usage totals went to the Trash with its folder.'] : []) : was.auditDays || was.usageDays ? ['Its audit log and usage totals went to the Trash with its folder.'] : []),
       ...(gone?.length ? [`A first try, on ${first!.at.slice(0, 10)}, had already deleted ${gone.join(', ')}.`] : []),
       ...(was.keysInFiles ? [`${was.keysInFiles} ${was.keysInFiles === 1 ? 'key was' : 'keys were'} in its files, not in the Keychain, and went to the Trash with them.`] : []),
-      'Projects in other folders of this computer were not touched, nor what model providers and other services keep.',
+      `Projects in other folders of this computer were not touched${was.worksIn.length ? ` (${was.worksIn.map(shownPath).join(', ')})` : ''}, nor what model providers and other services keep.`,
     ],
   };
 }

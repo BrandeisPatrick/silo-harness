@@ -98,6 +98,8 @@ const PLACES = {
   'platform/paths.ts': ['config home outer silo work', PLACE],
   'platform/plugin-options.ts': ['home', TILDE],
   'permissions/outward-places.ts': ['home tmp', 'the temp folder and a folder by its short name, named to tell where a command writes'],
+  'permissions/space-guard.ts': ['home', 'the home folder in a command\'s text: nothing is read there'],
+  'platform/space-folders.ts': ['data outer temp tmp', 'which folders a space has worked in, in its own data; the rest is what can be nobody\'s alone'],
   'platform/space.ts': ['data home outer temp tmp user', PLACE],
   'platform/trash.ts': ['tmp', GONE],
   'platform/worktree-path.ts': ['tool', 'a name inside a project'],
@@ -188,8 +190,9 @@ wrap(fs); wrap(fs.promises); syncBuiltinESMExports();
   write(path.join(space, 'settings.json'), settings);
   // Looking whether a folder is there, or where it really is, gives nothing of what is in it
   const LOOKS = /^(existsSync|statSync|lstatSync|realpathSync|stat|lstat|realpath|access|accessSync)$/;
-  // The names of the spaces, for the guard and the sandbox, and the space.json of each, for the list of them
-  const MAY = (p) => p === path.dirname(space) || /\/spaces\/[^/]+\/space\.json$/.test(p);
+  // The names of the spaces, for the guard and the sandbox, the space.json of each, for the list of them, and in which folders
+  // each has worked, so that nobody else goes there without asking
+  const MAY = (p) => p === path.dirname(space) || /\/spaces\/[^/]+\/(space|data\/folders)\.json$/.test(p);
   const outside = (r) => [...new Set(r.touched.filter(({ how, at }) => at.startsWith(home + path.sep) && !at.startsWith(space) && !LOOKS.test(how) && !MAY(at)).map(({ how, at }) => `${how} ${path.relative(home, at)}`))];
 
   const own = await silo('own.log', 'run', 'Say hello');

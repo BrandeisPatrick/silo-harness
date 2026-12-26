@@ -101,10 +101,10 @@ platform.createSpace({ name: 'acme' });
 platform.createSpace({ name: 'globex' });
 fs.writeFileSync(path.join(home, '.silo-harness/spaces/globex/a'), 'x');
 platform.enterSpace('acme');
-asks('another space is found among many values, by its folder or its name', [`${many(70, '~/.silo-harness/spaces/globex')}cat $F/notes.txt`, `cd ~/.silo-harness/spaces; ${many(70, 'globex')}cat $F/notes.txt`, `${loops('ls $a/$b\n'.repeat(20))}\n[ $1 ] && D=globex; cat ~/.silo-harness/spaces/$D/a`], 'reaches into another space');
+asks('another space is found among many values, by its folder or its name', [`${many(70, '~/.silo-harness/spaces/globex')}cat $F/notes.txt`, `cd ~/.silo-harness/spaces; ${many(70, 'globex')}cat $F/notes.txt`, `${loops('ls $a/$b\n'.repeat(20))}\n[ $1 ] && D=globex; cat ~/.silo-harness/spaces/$D/a`], 'belongs to another space');
 
 const G = '~/.silo-harness/spaces/globex';
-const there = 'reaches into another space';
+const there = 'belongs to another space';
 asks('… and where a program is told to work: env -C, --chdir, git -C and its work tree', [
   'env -C ~/.silo-harness cat spaces/globex/notes.txt', 'env -C ../../.silo-harness cat spaces/globex/notes.txt', 'env --chdir=~/.silo-harness cat spaces/globex/a', 'env --chdir ~/.silo-harness cat spaces/globex/a', 'env -C~/.silo-harness cat spaces/globex/a', 'env -iC ~/.silo-harness cat spaces/globex/a', 'env A=1 -C ~/.silo-harness B=2 cat spaces/globex/a',
   'env -C ~/.silo-harness grep -r x .', 'env -C ~ grep -r x .silo-harness', 'env -C ~/.silo-harness find . -name "a*"', 'env -C ~ tar cf /tmp/x.tar .', 'nice env -C ~/.silo-harness nohup cat spaces/globex/a', `env -S 'cat ${G}/a'`, `env -S"cat ${G}/a"`, "env --split-string='-C ../../.silo-harness cat' spaces/globex/a", 'env -C ~ env -C .silo-harness cat spaces/globex/a',
