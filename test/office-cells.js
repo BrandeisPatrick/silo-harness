@@ -132,6 +132,9 @@ async function values() {
     return new RegExp(`numFmtId="${xf}" formatCode="([^"]*)"`).exec(looks)?.[1] ?? xf;
   };
   check('3: a date keeps the look of a date that the cell has', formatOf('D2') === '[Red]yyyy-mm-dd' && formatOf('G2') === 'd mmm yy', [formatOf('D2'), formatOf('G2')]);
+  const early = await edit(xlsx({ S: `<row r="1">${cell('A1', '<v>1</v>')}</row>` }, { mac: true }), [{ cell: 'A1', value: '1903-05-06' }, { cell: 'A2', value: '2026-03-04' }]);
+  const [first, second] = [cellsOf(early.bytes).A1, cellsOf(early.bytes).A2];
+  check('3: a workbook that counts its days from 1904 has none before that: the date stays a text', first.type === 's' && first.value === '1903-05-06' && second.value === 46085 - 1462, [first, second]);
   check('3: in the look of money, or beside the word "day", it gets one of its own', ['E2', 'F2', 'H2'].every((c) => /^(14|22)$/.test(formatOf(c))) && r.cells.D2.value === 46085, ['E2', 'F2', 'H2'].map(formatOf));
 
   const made = await work({ do: 'xlsx', title: 'x', author: 'a', date: '2026-01-01T00:00:00Z', sheets: [{ name: 'A', rows: [['Year', '2025', '2026'], ['North', '10', 20], ['South', '30.5', '']], columns: [null, null, { format: '0.0' }] }, { name: 'B', rows: [['Nr', 'Sum'], ['0012', '=A!B2'], ['13', '=SUM(A!B2:B3)']] }] }, []);

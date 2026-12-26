@@ -383,7 +383,10 @@ function changeCells(grid: Grid, changes: Map<string, Change>, desk: Desk, looks
     let look = has ? lookOf(has) : ch.r - 1 > headRow ? (done.get(address(ch.c, ch.r - 1)) ?? (above ? lookOf(above) : 0)) : 0;
     const format = ch.format ?? looks.formatOf(look);
     const asText = typeof ch.value === 'string' && (Boolean(ch.name) || format === '@' || heads.some((x) => within(x, ch.c, ch.r)) || names(has ?? above));
-    const w = written(ch.value, { sheet: name, c: ch.c, r: ch.r }, desk, asText);
+    const at = { sheet: name, c: ch.c, r: ch.r };
+    let w = written(ch.value, at, desk, asText);
+    // (days counted from 1904 have none before it)
+    if (w.date && book.from1904 && Number(/>([\d.]+)</.exec(w.inner)![1]) < 1462) w = written(`'${ch.value as string}`, at, desk);
     if (w.text !== undefined && /\d/.test(w.text) && has && numeric(has, looks.formatOf(look))) desk.notes.add('A text is now in %, where a number was. If it is meant as one, write it as a number: 1200.5, without quotes, signs or spaces.', `${name}!${where}`);
     if (ch.format) look = looks.with(look, ch.format);
     else if (w.date && !/[yd]/i.test(bare(looks.formatOf(look)))) look = looks.with(look, w.date);
