@@ -333,7 +333,9 @@ none is at work and every report is taken in, `workerMode` gives them no looser 
 starting one is left out (`ApproveOptions.unattendedRuns`), and theirs are refusals like the run's. The tool of `--schema`
 is handed to the run's own session alone (`runtime.handTool`). A stop is `runtime.shutDown`: a stopped sub-session's report
 starts no run, and is held for `--resume`. test/silo-agents.js holds all of it.
-bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
+bin/silo.js reads the flags and the piped input and prints. `silo space` and `silo audit` are in files beside it
+(silo-space.js, silo-audit.js), loaded when they are asked for and handed what the commands share (`SHARED`). Nothing any of
+them reaches may load Electron (test/modules.js).
 
 `scripts/cli-package.js` (`npm run cli`) packs that command alone as release/silo-cli-<version>.tgz: bin, dist/main,
 dist/shared, the skills and the packages they load, without node-pty, so one file runs on any system with Node.

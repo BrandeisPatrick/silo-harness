@@ -513,8 +513,8 @@ function findCycle(graph) {
   rule(`7: every src file within its line budget (${BUDGET_DEFAULT} unless BUDGETS says), and no budget 100 or more above its file`, budgets);
 
   // 8. The silo command stays free of electron: follow the static value imports (barrels included) of every built
-  // module bin/silo.js loads; a lazy require('electron') inside a function is not an import and is not followed
-  const siloReads = readsOf(tokenize(scan, K, fs.readFileSync(path.join(projectDir, 'bin', 'silo.js'), 'utf8')));
+  // module bin/silo.js and the files beside it load; a lazy require('electron') inside a function is not an import and is not followed
+  const siloReads = fs.readdirSync(path.join(projectDir, 'bin')).filter((n) => n.endsWith('.js')).flatMap((n) => readsOf(tokenize(scan, K, fs.readFileSync(path.join(projectDir, 'bin', n), 'utf8'))));
   const siloStarts = [...new Set(siloReads.filter((r) => !r.unfollowed).map((r) => r.dist))].sort();
   const electron = [];
   const reached = new Set();
