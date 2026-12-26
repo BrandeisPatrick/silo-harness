@@ -152,7 +152,7 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
   const bad = (key: string, message: string, from = 'settings.json: ') => void out.problems.push(`${from}${key}: ${message}`);
   const agreed = (key: string, text: string): boolean => p.record?.agreed?.[key]?.includes(text) === true;
   const before = p.record?.held ?? {};
-  const had = (key: string): unknown => (Object.hasOwn(before, key) ? before[key] : undefined);
+  const had = (key: string): unknown => (Object.hasOwn(before, key) ? noLooser(key, before[key], below) : undefined);
   /** Why it needs a yes: for what holds without the plugin, or for what the version before it had */
   const asksOf = (key: string, value: unknown): string | null => {
     const rule = pluginRule(key)!;
@@ -309,6 +309,19 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
     if (asks) out.values.push({ path: key, value: undefined, text: NOT_SET, raw: [NOT_SET], asks, agreed: agreed(key, NOT_SET), held: had(key) });
   }
   return out;
+}
+
+/**
+ * Of what a version had in force, that which is no looser than what holds without the plugin, for each field of its own:
+ * the rest had a yes to that very value, and a version with another one does not keep it. Undefined: nothing.
+ */
+function noLooser(key: string, had: unknown, below: AppConfig): unknown {
+  const loosens = (v: unknown) => asksFor(pluginRule(key)!, v, below) !== null;
+  if (!isRecord(had)) return loosens(had) ? undefined : had;
+  const yours = getPath(below, key);
+  const out: Record<string, unknown> = isRecord(yours) ? { ...yours } : {};
+  const kept = Object.entries(had).filter(([field, v]) => !loosens({ ...out, [field]: v }));
+  return kept.length ? Object.assign(out, Object.fromEntries(kept)) : undefined;
 }
 
 /** What comes of a value: itself, or what there was before it while it waits; undefined: nothing */

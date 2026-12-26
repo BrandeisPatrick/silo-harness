@@ -345,6 +345,17 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   check('6: a limit you type yourself is yours to raise', load().limits?.usd === 50 && !asks6(of('own').sets).length, of('own').sets);
   await svc.remove('own');
 
+  // … but not where that is more than you have without the plugin: a yes was to that value, and not for good
+  const MORE = { maxTurns: 80, permissionMode: 'acceptEdits', flows: { limits: { usd: 1, minutes: 600 } } };
+  const more = () => [load().maxTurns, load().permissionMode, load().flows?.limits?.usd, load().flows?.limits?.minutes];
+  const without = more();
+  await install(version('more', '1.0.0', {}, { 'settings.json': MORE }), Object.keys(MORE).map((k) => (k === 'flows' ? 'flows.limits' : k)));
+  check('6: more than you have, with your yes', same(more(), [80, 'acceptEdits', 1, 600]), more());
+  version('more', '2.0.0', {}, { 'settings.json': { maxTurns: 120, permissionMode: 'auto', flows: { limits: { usd: 4 } } } });
+  const upMore = await update('more');
+  check('6: the next version asks again, and until then yours holds, with what of its limit was lower', same([load().maxTurns, load().permissionMode, load().flows?.limits?.usd], [without[0], without[1], 1]) && (load().flows?.limits?.minutes ?? 60) <= 60 && same(upMore.sets.filter((s) => s.asks && !s.agreed).map((s) => s.key).sort(), ['flows.limits', 'maxTurns', 'permissionMode']), [without, more(), upMore.sets]);
+  await svc.remove('more');
+
   // ---------- 8. Back to the version before ----------
   await install(version('stays', '1.0.0', {}));
   version('stays', '2.0.0', {});
