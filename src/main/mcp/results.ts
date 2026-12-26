@@ -159,27 +159,27 @@ export function formatMs(ms: number): string {
 }
 
 /**
- * A text result over SPILL_OVER_CHARS: the whole text goes to a file (mode 0600, in a 0700 folder per session) and the
- * model gets its first SPILL_HEAD_CHARS and last SPILL_TAIL_CHARS, how much was left out and the file's path.
- * Images and other parts are unchanged.
+ * Of a text result over SPILL_OVER_CHARS the model gets the first SPILL_HEAD_CHARS and last SPILL_TAIL_CHARS and how much
+ * was left out. The whole text goes to a file (mode 0600, in a 0700 folder per session), which the result then names,
+ * once the hooks have seen it (ToolResult.whole). Images and other parts are unchanged.
  */
 export function spillResult(result: ToolResult, o: { dir: string; sessionId?: string; server: string; tool: string }): ToolResult {
   const text = result.content;
   if (text.length <= SPILL_OVER_CHARS) return result;
   const head = text.slice(0, SPILL_HEAD_CHARS);
   const tail = text.slice(text.length - SPILL_TAIL_CHARS);
-  const left = text.length - head.length - tail.length;
-  let file: string | null = null;
-  try {
-    file = saveOutput(text, { dir: o.dir, sessionId: o.sessionId, name: `${safeSegment(o.server)}-${safeSegment(o.tool)}` });
-  } catch (err) {
-    console.warn('[mcp] could not save a large result:', errorText(err));
-    file = null;
-  }
   const n = (x: number) => x.toLocaleString('en-US');
-  const where = file
-    ? `The full result (${n(text.length)} characters) is saved in ${file}; read it in parts (read_file with offset and limit, or grep).`
-    : `The result has ${n(text.length)} characters and could not be saved to a file.`;
-  const content = `[${where} Shown here: the first ${n(head.length)} and the last ${n(tail.length)} characters.]\n${head}\n…[${n(left)} characters left out${file ? `; they are in ${file}` : ''}]…\n${tail}`;
-  return { ...result, content };
+  const all = `The result has ${n(text.length)} characters`;
+  const cut = (where: string, file = '') => `[${where} Shown here: the first ${n(head.length)} and the last ${n(tail.length)} characters.]\n${head}\n…[${n(text.length - head.length - tail.length)} characters left out${file ? `; they are in ${file}` : ''}]…\n${tail}`;
+  const keep = (whyNot?: string): string => {
+    if (whyNot) return cut(`${all} and is in no file: ${whyNot}.`);
+    try {
+      const file = saveOutput(text, { dir: o.dir, sessionId: o.sessionId, name: `${safeSegment(o.server)}-${safeSegment(o.tool)}` });
+      return cut(`The full result (${n(text.length)} characters) is saved in ${file}; read it in parts (read_file with offset and limit, or grep).`, file);
+    } catch (err) {
+      console.warn('[mcp] could not save a large result:', errorText(err));
+      return cut(`${all} and could not be saved to a file.`);
+    }
+  };
+  return { ...result, content: cut(`${all}.`), whole: { text, keep } };
 }

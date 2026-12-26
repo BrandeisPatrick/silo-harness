@@ -78,7 +78,7 @@ The built-in `portkey` block (Settings → Models → Connection, with the gatew
 
 ### A ChatGPT plan
 
-No key: press **Continue with ChatGPT** on the welcome screen or in Settings → Models, sign in in your browser, and Silo's requests use your ChatGPT plan. The details are under [Subscription plans](#subscription-plans).
+No key: press **Sign in** beside **ChatGPT plan** on the welcome screen, or **Continue with ChatGPT** in Settings → Models, sign in in your browser, and Silo's requests use your ChatGPT plan. The details are under [Subscription plans](#subscription-plans).
 
 ### Ollama
 
@@ -148,6 +148,7 @@ silo provider test
 | `config set <key> --stdin` | For a secret (`portkey.apiKey`, `env.SOME_API_KEY`): the value is read from standard input. |
 | `config unset <key>` | Removes a field from settings.json. |
 | `run [options] "<what to do>"` | Runs the agent once in this folder, without the window ([reference.md](reference.md#silo-run), `silo run --help`). |
+| `cases [<name>…]`, `cases list` | Tries your own examples, and says which came out right ([cases.md](cases.md), `silo cases --help`). |
 | `acp`, `acp --setup` | The agent in your editor's own panel (Zed, JetBrains), and what to put into its settings ([editors.md](editors.md)). |
 | `space new\|list\|show\|remove`, `--space <name>` | A closed place per customer, and any command in it ([spaces.md](spaces.md)). |
 | `audit [--from <day>] [--to <day>] [--session <id>] [--csv]` | What was done and what allowed it, from the [audit log](records.md#the-audit-log). |
@@ -155,7 +156,7 @@ silo provider test
 | `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set, what your organisation locked) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
 | `doctor --policy` | What your [organisation's settings](enterprise.md) hold here, with each lock tried. Exit code 0 when all of them hold. |
 
-Every command but `run` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, 5 for what your organisation does not allow, with a one-line reason.
+Every command but `run`, `cases` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, 5 for what your organisation does not allow, with a one-line reason.
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
@@ -231,7 +232,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog`, `costCode` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `telemetry`, `historyTrashDays`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -282,7 +283,7 @@ What the model can do (images, tools) is detected for Ollama; for the other serv
 
 **ChatGPT.** Silo uses OpenAI's sign-in for open-source apps, so a run counts toward your ChatGPT plan (or its credits) instead of an API bill.
 
-- Sign in: **Continue with ChatGPT**, on the welcome screen while nothing else is set up, or in Settings → Models. Your browser opens OpenAI's page, where you allow Silo to use your plan. The first model OpenAI lists for the account is chosen; the others are in the model menu.
+- Sign in: **Sign in** beside **ChatGPT plan** on the welcome screen while nothing else is set up, or **Continue with ChatGPT** in Settings → Models. Your browser opens OpenAI's page, where you allow Silo to use your plan. The first model OpenAI lists for the account is chosen; the others are in the model menu.
 - While it is in use, the model menu says **Using ChatGPT plan**; **Manage usage** there and in Settings → Models opens [your usage in ChatGPT](https://chatgpt.com/settings/usage), where you can also set a limit for Silo. At a limit the run stops and says so; nothing moves to another provider on its own.
 - Settings → Models → Account: add another account, choose which one pays, sign out. Signing out ends the session at OpenAI too. If you did not allow the plan, **Allow plan use** asks again.
 - `silo run` uses the sign-in made in the app; it cannot sign in itself. `/cost` counts the tokens and gives no dollar figure.
@@ -404,7 +405,7 @@ For a company's network: a proxy, a certificate authority of its own, or no inte
 
 #### Check the connections
 
-`silo doctor --reach`, or **Check connections** in Settings → Developer → Network, calls each thing you use: the model, its list of models, the search service, MCP servers over HTTP, the update check, and the Git hosts of your plugins.
+`silo doctor --reach`, or **Check connections** in Settings → Developer → Network, calls each thing you use: the model, its list of models, the search service, MCP servers over HTTP, the update check, the Git hosts of your plugins, and your [telemetry](telemetry.md) server.
 
 ```
 ok      Work gateway · default            llm.example.com      412 ms
@@ -419,7 +420,7 @@ The model is asked for one word, which costs a little. The last line also shows 
 
 #### Offline
 
-With `"offline": true` there is no update check, no `web_search` or `web_fetch`, and nothing from public CDNs in artifacts. Each says so when it comes up. A SearXNG on your own network still works.
+With `"offline": true` there is no update check, no `web_search` or `web_fetch`, and nothing from public CDNs in artifacts. Each says so when it comes up. A SearXNG and a [telemetry](telemetry.md) server on your own network still work.
 
 It is not a sandbox. The model, MCP servers, hooks, the Browser pane, plugins you install and the agent's commands still connect to what they are pointed at. The [shell sandbox](reference.md#the-shell-sandbox) is what keeps commands off the network.
 
@@ -541,7 +542,7 @@ To see the text as it is sent, type `/prompt` in a session, or run `silo run --s
 
 ### Prices
 
-The cost estimate (see [Cost](reference.md#cost)) knows Claude's list prices on Anthropic's own API. For any other model, or to override those, set `prices`: dollars per million tokens, by model id. `cacheRead` and `cacheWrite` are optional and default to the input price. Only your own settings.json sets prices: a project's file may not, so a repository cannot make its sessions look free.
+The cost estimate (see [Cost](reference.md#cost)) knows Claude's list prices on Anthropic's own API. For any other model, or to override those, set `prices`: dollars per million tokens, by model id. `cacheRead` and `cacheWrite` are optional and default to the input price. Only your own settings.json sets prices: a project's file may not, so a repository cannot make its sessions look free. Where an organisation limits the dollars of a request, [its prices count](enterprise.md#what-to-set).
 
 ```json
 {
@@ -602,6 +603,8 @@ What a project's file may set of these: [above](#what-a-projects-file-may-set).
 `audit.off` (default `false`; in your own file only): `true` keeps no [audit log](records.md#the-audit-log).
 
 `retention` (in your own file only; default: everything is kept): after how many days [things go](records.md#how-long-things-are-kept): `sessionsDays`, `trashDays` (which is `historyTrashDays`), `runsDays` and `auditDays`.
+
+`telemetry` (`endpoint`, `headers`; in your own file only; default: off): a server of yours that gets the runs, model calls and tool calls as numbers, in OpenTelemetry's format. See [telemetry.md](telemetry.md).
 
 `costCode` (a label of up to 64 letters, digits, spaces and `. _ / : # -`; default none): what the model calls are counted under in the [usage totals](records.md#usage), as `"costCode": "ACME-12"` in the file of a customer's project.
 

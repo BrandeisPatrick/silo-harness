@@ -74,7 +74,7 @@ function repo(dir, files) {
   same('Accept edits: an edit there runs, a protected one asks, one elsewhere asks', [edit(inApi, ctx('acceptEdits', [api])).kind, edit(path.join(api, '.vscode/x.json'), ctx('acceptEdits', [api])).custom, edit(path.join(other, 'x.txt'), ctx('acceptEdits', [api])).reason], ['allow', true, 'writes outside the working directory']);
   same('Auto mode: with no check, and without the folder to the check', [edit(inApi, ctx('auto', [api], { auto: 'check' })).kind, edit(inApi, ctx('auto', undefined, { auto: 'check' })).kind], ['allow', 'classify']);
   same('Ask first still asks; plan mode still refuses', [edit(inApi, ctx('ask', [api])).kind, edit(inApi, ctx('plan', [api])).kind], ['ask', 'refuse']);
-  const profile = profileFor({ cwd: web, folders: [api, home], settings: { enabled: true, loopback: false, allowWrite: [other] }, host: { temp: [] }, readOnly: false, deniedPorts: [] });
+  const profile = profileFor({ cwd: web, folders: [api, home], settings: { enabled: true, loopback: false, allowWrite: [other] }, temp: [], readOnly: false, deniedPorts: [] });
   check('the sandbox: writable, its .git and protected names not; the home folder is left out', profile.params.EXTRA0 === api && profile.params.EXTRA1 === other && profile.params.EXTRA2 === undefined && profile.text.includes(`^${api}/(.*/)?\\.git(/|$)`), profile.params);
 
   // ---------- 3. What the model reads ----------

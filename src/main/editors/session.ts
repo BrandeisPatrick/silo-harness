@@ -8,7 +8,7 @@ import type { AppHost, SubagentsService } from '../app';
 import { formatTokens, toTranscript } from '../sessions';
 import { policy } from '../config';
 import { envOf } from '../platform';
-import { modeWords } from '../permissions';
+import { looser, modeWords } from '../permissions';
 import { errorLine, listModels, modelOf, providerNames, providerView, resolveProvider, summarize } from '../providers';
 import { skillsOn, loadSkills, SLASH_RE } from '../workspace';
 import { INTERNAL, INVALID_PARAMS, INVALID_REQUEST, type Params, RpcError } from './connection';
@@ -474,7 +474,10 @@ export class EditorSession {
     if (!MODES.some((m) => m.id === id)) throw new RpcError(INVALID_PARAMS, `Silo has no mode "${String(id)}".`);
     const no = policy.why('mode', id as PermissionMode);
     if (no) throw new RpcError(INVALID_PARAMS, no);
+    const before = this.config().permissionMode;
     this.app.runtime.setMode(this.id, id as PermissionMode);
+    // (the panel shows no mode of a sub-session: whoever asks for less here means those too)
+    if (looser(before, id as PermissionMode)) this.app.runtime.tightenBelow(this.id, id as PermissionMode);
   }
 
   /** The models to choose from, by the value the editor sends back */

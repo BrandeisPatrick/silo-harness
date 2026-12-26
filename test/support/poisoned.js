@@ -6,6 +6,13 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-repo-programs-')));
+process.on('exit', () => {
+  try {
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    /* something git started writes still */
+  }
+});
 const home = path.join(tmp, 'home');
 fs.mkdirSync(home, { recursive: true });
 const USER = '[user]\n name = Test\n email = test@example.com\n[init]\n defaultBranch = main\n[commit]\n gpgsign = false\n';

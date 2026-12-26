@@ -371,7 +371,7 @@ console.warn = (...a) => {
   for (let i = 0; i < 100 && !checkRequests().length; i++) await sleep(20);
   agent.stop();
   await slow;
-  check('stop during the check: interrupted, no block', !of('auto_blocked').length && /interrupted/.test(toolEnd('c_slow')?.result ?? ''), toolEnd('c_slow'));
+  check('stop during the check: told as not run, no block', !of('auto_blocked').length && toolEnd('c_slow')?.result === 'Not run. The run was stopped first.', toolEnd('c_slow'));
 
   // 4p. browser cards in Auto mode: the check decides (allow, block, ask), told the action and never page text
   agent.session = store.create({ cwd });

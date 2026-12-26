@@ -40,7 +40,7 @@ const PLAN_FILE = 'reset-plan.json';
 const STOP_WAIT_MS = 5000;
 
 /** An organisation keeps the audit log (`"audit": { "off": false }` in its file, the last one that says it) */
-const keepsLog = (): boolean =>
+export const keepsLog = (): boolean =>
   policy
     .files()
     .flatMap(({ data }) => (isRecord(data.audit) && typeof data.audit.off === 'boolean' ? [data.audit.off] : []))

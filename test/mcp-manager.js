@@ -131,6 +131,8 @@ const rejectsWith = async (p, re) => { try { await p; return false; } catch (e) 
   await m.reload();
   res = await m.call('mcp__test__env', { name: 'EXTRA' });
   check('changed config reconnects with the new env', res.content === '1');
+  res = await m.call('mcp__test__env', { name: 'SILO_AGENT_SESSION' });
+  check('a server can tell that it works for an agent', /mcp:test/.test(JSON.stringify(res)), res);
   check('…and the edited server keeps its place: the tools in the same order', JSON.stringify(m.tools().map((t) => t.name)) === JSON.stringify(order0) && order0.some((n) => n.startsWith('mcp__test__')) && !order0[order0.length - 1].startsWith('mcp__test__'), order0);
 
   await m.close();
@@ -158,7 +160,7 @@ async function robustness() {
   // spill helpers
   const spillDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'oc-spill-')), 'mcp-results');
   const small = spillResult({ content: 'x'.repeat(100000) }, { dir: spillDir, sessionId: 's', server: 'a', tool: 'b' });
-  check('spill: 100,000 characters stay inline', small.content.length === 100000 && !fs.existsSync(spillDir));
+  check('spill: 100,000 characters stay inline', !small.whole && small.content.length === 100000 && !fs.existsSync(spillDir));
   const oldDir = path.join(spillDir, 'old-session');
   fs.mkdirSync(oldDir, { recursive: true });
   fs.writeFileSync(path.join(oldDir, 'old.txt'), 'old');
@@ -174,7 +176,7 @@ async function robustness() {
   const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-spill-else-'));
   fs.mkdirSync(spillDir, { recursive: true });
   fs.symlinkSync(elsewhere, path.join(spillDir, 'linked'));
-  const viaLink = spillResult({ content: 'x'.repeat(100001) }, { dir: spillDir, sessionId: 'linked', server: 'a', tool: 'b' });
+  const viaLink = { content: spillResult({ content: 'x'.repeat(100001) }, { dir: spillDir, sessionId: 'linked', server: 'a', tool: 'b' }).whole.keep() };
   check('spill: never through a link', fs.readdirSync(elsewhere).length === 0 && /could not be saved to a file/.test(viaLink.content) && /not a folder/.test(throwsMsg(() => saveOutput('x', { dir: spillDir, sessionId: 'linked', name: 'n' }))), viaLink.content.slice(0, 120));
   check('connection-loss classifier', isConnectionLoss(new TypeError('fetch failed')) && isConnectionLoss({ code: 404, message: 'x' }) && !isConnectionLoss(new Error('Invalid arguments')));
 
@@ -237,6 +239,8 @@ async function robustness() {
 
   // big results
   res = await m.call('mcp__x__big', { chars: 250000 }, undefined, 'sess-1');
+  check('big result: in no file before the hooks have seen it', !fs.existsSync(path.join(resultsDir, 'sess-1')) && !res.content.includes('saved in') && res.whole.text.length === 250000, res.content.slice(0, 200));
+  res = { content: res.whole.keep() };
   const fileMatch = /saved in (\S+?); read it in parts/.exec(res.content);
   const spilled = fileMatch && fileMatch[1];
   check('big result: note with the path first', !!spilled && res.content.startsWith('[The full result (250,000 characters) is saved in '), res.content.slice(0, 200));
@@ -272,7 +276,7 @@ async function robustness() {
 
   // the default spill folder
   const md = new McpManager({ getConfig: () => ({ mcpServers: {}, mcpTrusted: {} }), saveConfig: () => {}, cwd: () => cwd2 });
-  const r2 = spillResult({ content: 'z'.repeat(100001) }, { dir: md.resultsDir, sessionId: 'abc', server: 's', tool: 't' });
+  const r2 = { content: spillResult({ content: 'z'.repeat(100001) }, { dir: md.resultsDir, sessionId: 'abc', server: 's', tool: 't' }).whole.keep() };
   check('default spill folder is <os tmp>/silo-harness/mcp-results/<session id>/', r2.content.includes(path.join(os.tmpdir(), 'silo-harness', 'mcp-results', 'abc') + path.sep), r2.content.slice(0, 200));
   await md.close();
 

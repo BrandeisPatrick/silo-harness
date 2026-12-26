@@ -59,9 +59,14 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     return [...group.querySelectorAll<HTMLElement>(':scope > .group-body > .tool')].filter((el) => !el.hidden).map((el) => cardByEl.get(el)).filter((c): c is ToolCard => Boolean(c));
   }
 
-  /** The group is the run of the turn going on now: nothing but thinking, approval cards or hidden rows came after it */
+  /**
+   * The group is the run of the turn going on now: nothing but thinking, approval cards or hidden rows came after it. One
+   * with a call that has not ended is live whatever stands after it (a note that the mode changed): in the past tense it
+   * would tell of a command that still waits for its card.
+   */
   function liveGroup(group: Element): boolean {
     if (!running() || !summaryMode()) return false;
+    if (groupCards(group).some((c) => c.running)) return true;
     for (let n = group.nextElementSibling; n; n = n.nextElementSibling) {
       if (n.classList.contains('thinking') || n.classList.contains('approval') || n.classList.contains('question-card') || n.classList.contains('rule-saved') || (n as HTMLElement).hidden) continue;
       return false;
@@ -86,6 +91,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
         created: c.created,
         url: typeof c.args.url === 'string' ? c.args.url : undefined,
         denied: c.outcome === 'denied',
+        notRun: c.outcome === 'not-run',
         server: mcpParts(c.name)?.server,
       })),
       { tense },
@@ -140,6 +146,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     if (added || removed) meta.push(`<span class="group-stat">${statHtml(added, removed)}</span>`);
     if (failed) meta.push(`<span class="group-failed meta-err">${escapeHtml(mcpFold.failed ?? `${failed} failed`)}</span>`);
     if (words.denied) meta.push(`<span class="group-denied">${words.denied} denied</span>`);
+    if (words.notRun) meta.push(`<span class="group-denied">${words.notRun} not run</span>`);
     // Auto mode's safety check of the call in flight (renderer.ts markChecking): the shut line says so, as its row does
     if (now?.el.classList.contains('checking')) meta.unshift('<span class="tool-check">Checking…</span>');
     group.querySelector(':scope > summary > .group-meta')!.innerHTML = meta.join(' ');

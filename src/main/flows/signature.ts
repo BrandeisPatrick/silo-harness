@@ -2,15 +2,22 @@
 // changed. The hash is worked out again when they sign, and one for anything else is refused.
 
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { changedSince } from '../workspace';
+import type { FlowFileChange, FlowFiles, FlowLeftOut } from '../../shared/flows';
+import { type Changed, changedSince, contentHash, holds, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
 import type { AskWhy } from './journal';
 import { shownFor } from './material';
 import type { RunState } from './state';
 
-/** More names than anybody reads; the hash is of all of them */
+/** More names than anybody reads. The page has the whole list too, and the hash is of all of it */
 const MAX_NAMED = 200;
+/** So many files of a folder git ignores are named; of more, only the folder and their number: they come from a build */
+const NAMED_IGNORED = 5;
+const MAX_FOLDERS = 50;
+/** By how likely they matter to who signs */
+const HOW = ['changed', 'new', 'deleted'];
 
 /**
  * Who sits here, as far as the app can tell: the name of the user account. Nobody proves more to it than that, and the
@@ -24,20 +31,170 @@ export function localUser(): string {
   }
 }
 
-export interface Shown {
+export interface Shown extends FlowFiles {
   hash: string;
-  /** The changed files, from the run's folder */
-  files?: string[];
+  /** Which changes the signature does not cover, in words */
+  uncovered?: string;
 }
 
-/** `edited`: the files the steps' own tools changed (git may not know them) */
-export async function whatIsShown(state: RunState, step: string, why: AskWhy, edited: Iterable<string>): Promise<Shown> {
-  const files = await changedSince(state.cwd, state.base ?? { dirty: {} }, edited);
+/** A changed file, with what stands for its contents ('' where they do not count) */
+export type Listed = FlowFileChange & { sum: string };
+
+/** What the files of the project were when the run began, beside its journal: too much for a line of it. Gone when the run is over. */
+const LISTING = 'files.json';
+/** Every file that changed, as the person who is asked now was shown it. Goes with the list above */
+export const CHANGED = 'changed.json';
+/** The records written of this run, by their path, and the hash of each: what the app wrote is no change of the project */
+const WRITTEN = 'records.json';
+
+const sum = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 32);
+
+const readJson = <T>(file: string): T | undefined => {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+  } catch {
+    return undefined;
+  }
+};
+
+export type Base = ProjectMark & { listing?: string };
+
+/** The project as it is now, for the first line of a run (or of its copy); `dir`: the run's folder. What cannot be kept is not covered, and the signature says so. */
+export function keepBase(dir: string, { mark, listing }: Awaited<ReturnType<typeof markProject>>): Base {
+  if (!listing) return mark;
+  const text = JSON.stringify(listing);
+  try {
+    fs.writeFileSync(path.join(dir, LISTING), text, { mode: 0o600 });
+    return { ...mark, listing: sum(text) };
+  } catch (err) {
+    console.warn('[flows] could not keep the list of files:', err);
+    return mark;
+  }
+}
+
+export function dropListing(dir: string): void {
+  for (const f of [LISTING, CHANGED]) fs.rmSync(path.join(dir, f), { force: true });
+}
+
+function listingFor(dir: string, base: Base): Listing | undefined {
+  if (!base.listing) return undefined;
+  try {
+    const text = fs.readFileSync(path.join(dir, LISTING), 'utf8');
+    return sum(text) === base.listing ? (JSON.parse(text) as Listing) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A record of the run in `dir` was written to `file` */
+export function noteRecord(dir: string, file: string, text: string): void {
+  const all = path.join(dir, WRITTEN);
+  try {
+    fs.writeFileSync(all, JSON.stringify({ ...readJson<Record<string, string>>(all), [fs.realpathSync(file)]: contentHash(text) }), { mode: 0o600 });
+  } catch (err) {
+    console.warn('[flows] could not note where a record is:', err);
+  }
+}
+
+/** From the run's folder; whole when it lies outside */
+export function named(cwd: string, p: string): string {
+  const rel = path.relative(cwd, p);
+  return rel.startsWith('..') ? p.replace(/\/$/, '') : rel;
+}
+
+/** As the page tells of them: a name or a number for every one (FlowFiles), those that matter most first */
+function arranged(all: Changed[], cwd: string, edited: Set<string>): { all: Listed[] } & FlowFiles {
+  const found = all.map((c) => ({ name: named(cwd, c.path), how: c.how, sum: sum(c.hash), ...(c.ignored === undefined ? {} : { ignored: true as const }), of: c.ignored, own: edited.has(c.path) }));
+  // A file that lies alone says more than one of a thousand in a folder that a build wrote
+  const top = (f: { name: string }): string => f.name.slice(0, f.name.indexOf('/') + 1);
+  const crowd = new Map<string, number>();
+  for (const f of found) crowd.set(top(f), (crowd.get(top(f)) ?? 0) + 1);
+  found.sort((a, b) => Number(a.ignored ?? false) - Number(b.ignored ?? false) || HOW.indexOf(a.how) - HOW.indexOf(b.how) || crowd.get(top(a))! - crowd.get(top(b))! || (a.name < b.name ? -1 : 1));
+  const groups = new Map<string, typeof found>();
+  for (const f of found) {
+    if (f.of === undefined || f.own) continue;
+    if (!groups.has(f.of)) groups.set(f.of, []);
+    groups.get(f.of)!.push(f);
+  }
+  const many = [...groups].filter(([, l]) => l.length > NAMED_IGNORED).sort(([, a], [, b]) => b.length - a.length);
+  const folders = many.slice(0, MAX_FOLDERS).map(([of, l]) => ({ folder: of ? `${named(cwd, of) || '.'}/` : './', files: l.length }));
+  const counted = new Set(many.flatMap(([, l]) => l));
+  const single = found.filter((f) => !counted.has(f));
+  const names = single.slice(0, MAX_NAMED);
+  const more = found.length - names.length - folders.reduce((n, x) => n + x.files, 0);
+  const how = Object.fromEntries(names.filter((f) => f.how !== 'changed').map((f) => [f.name, f.how as 'new' | 'deleted']));
+  return {
+    all: found.map(({ of: _of, own: _own, ...f }) => f),
+    ...(names.length ? { files: names.map((f) => f.name) } : {}),
+    ...(Object.keys(how).length ? { how } : {}),
+    ...(folders.length ? { folders } : {}),
+    ...(more ? { more } : {}),
+  };
+}
+
+/**
+ * `dir`: the run's folder; `edited`: the files the steps' own tools changed (git may not know them); `skip`: the app's own
+ * folders; `out`: files a person left out, which counts only for those git ignores now. `all`: the whole list
+ */
+export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[] }): Promise<{ shown: Shown; all: Listed[] }> {
+  const base = state.base ?? { dirty: {} };
+  const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listingFor(o.dir, base), o.edited, o.skip);
+  const records = readJson<Record<string, string>>(path.join(o.dir, WRITTEN)) ?? {};
+  const found = files.filter((f) => !records[f.path] || !holds(f.hash, records[f.path]));
+  const follows = new Set(found.filter((f) => f.ignored === undefined).map((f) => named(state.cwd, f.path)));
+  const out = (o.out ?? []).filter((x) => !follows.has(x.name));
+  const isOut = new Set(out.map((x) => x.name));
+  const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)));
   const { shows } = shownFor(state, step, why);
-  const hash = createHash('sha256').update(JSON.stringify([step, why, shows, files])).digest('hex').slice(0, 32);
-  const names = Object.keys(files).map((f) => {
-    const rel = path.relative(state.cwd, f);
-    return rel.startsWith('..') ? f : rel;
-  });
-  return { hash, ...(names.length ? { files: names.length > MAX_NAMED ? [...names.slice(0, MAX_NAMED), `and ${names.length - MAX_NAMED} more`] : names } : {}) };
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : [])]));
+  const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
+  const without = found.filter((f) => !changed.includes(f)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
+  const unseen = left.map((f): Listed => ({ name: `${named(state.cwd, f) || '.'}${f.endsWith('/') ? '/' : ''}`, how: 'unseen', sum: '' }));
+  return { shown: { hash, ...told, ...(left.length > NAMED_LEFT ? { left: left.length } : {}), ...(out.length ? { out } : {}), ...(uncovered ? { uncovered } : {}) }, all: [...all, ...without, ...unseen] };
+}
+
+/** Before a person is asked: the whole list, for the page and to say later which of them changed. A line for each file, to be read by hand too. */
+export function keepChanged(dir: string, { hash }: Shown, all: Listed[]): void {
+  try {
+    fs.writeFileSync(path.join(dir, CHANGED), `{"hash":"${hash}","files":[\n${all.map((f) => JSON.stringify(f)).join(',\n')}\n]}\n`, { mode: 0o600 });
+  } catch (err) {
+    console.warn('[flows] could not keep the list of changed files:', err);
+  }
+}
+
+/** The whole list a person was shown with this hash */
+export function changedOf(dir: string, hash: string): Listed[] | undefined {
+  const kept = readJson<{ hash: string; files: Listed[] }>(path.join(dir, CHANGED));
+  return kept?.hash === hash ? kept.files : undefined;
+}
+
+/** What is not as a person was shown it, by name; undefined: what that was is not known any more */
+function moved(was: Listed[] | undefined, is: Listed[]): string[] | undefined {
+  if (!was) return undefined;
+  const sums = (l: Listed[]) => new Map(l.map((f) => [f.name, f.sum]));
+  const [old, all] = [sums(was), sums(is)];
+  return [...is.filter((f) => old.get(f.name) !== f.sum), ...was.filter((f) => !all.has(f.name))].filter((f) => f.how !== 'unseen').map((f) => f.name);
+}
+
+const inWords = (names: string[]): string => `${names.length > 3 ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more files` : names.join(' and ')} changed`;
+
+/** What is new since a person was shown it: "a.csv and b.csv changed" */
+export function whatChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): string {
+  const names = moved(was, is);
+  return names?.length ? inWords(names) : before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
+}
+
+/** The same when all they asked for is that other files are left out than before: '' when nothing else is new */
+export function whatElseChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): string {
+  const asked = new Set([...(before.out ?? []), ...(now.out ?? [])].map((x) => x.name));
+  const names = moved(was, is)?.filter((n) => !asked.has(n));
+  return names?.length ? inWords(names) : names && before.uncovered === now.uncovered && before.left === now.left ? '' : 'Something changed';
+}
+
+/** So many files are offered at once to be left out: whoever leaves one out has read its name */
+const MAY_LEAVE = 5;
+/** Files git ignores that changed under the eyes of who was to sign. A program may be writing them, and then nobody ever could. */
+export function mayLeave(was: Listed[] | undefined, is: Listed[]): string[] {
+  const names = new Set(moved(was, is));
+  return is.filter((f) => f.ignored && !f.out && names.has(f.name)).slice(0, MAY_LEAVE).map((f) => f.name);
 }

@@ -2,7 +2,7 @@
 
 import type { AppConfig, ErrorHelp } from '../../shared/types';
 import { isContextLengthError } from '../sessions';
-import { explainError, isUnreachable, plainError, resolveProvider } from './providers';
+import { explainError, isUnreachable, NoModel, plainError, resolveProvider } from './providers';
 import { networkMessage, scrub } from '../platform';
 import { RetryGaveUp, StreamDropped } from './retry';
 import { chatGptWords } from './responses';
@@ -43,6 +43,7 @@ export function providerError(err: unknown, cfg: AppConfig): ErrorHelp & { messa
     const e = providerError(err.last, cfg);
     return { ...e, message: afterTries(err, e.message) };
   }
+  if (err instanceof NoModel) return { message: err.message, fix: 'model' };
   const ollama = typeof (err as { httpStatus?: unknown })?.httpStatus === 'number';
   const dropped = err instanceof StreamDropped;
   if ((!ollama && !dropped && !fromService(err)) || isContextLengthError(err)) return { message: errorMessage(err) };

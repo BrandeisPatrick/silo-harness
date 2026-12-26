@@ -1,13 +1,14 @@
 // The welcome screen's setup strip (#setup-strip, above the folder row): what still stands between a fresh install
 // and a first run, one line each with its fix. Ollama not answering ("Start Ollama"), the configured model not
 // downloaded ("Pull a model" shows the command with a Copy button), another provider without its key or model
-// ("Open settings"), and, beside any of these, the offer to use a ChatGPT plan instead. Lines are keyed by id and updated in place, so an open command, a focused button or a running
-// "Starting…" survive the re-checks. The app decides which lines show (see SetupLine); this module draws them.
+// ("Open settings"), and, beside any of these, the offers to use a ChatGPT plan or an API key instead. Lines are keyed
+// by id and updated in place, so an open command, a focused button or a running "Starting…" survive the re-checks. The
+// app decides which lines show (see SetupLine); this module draws them.
 
 import { copyWithFeedback } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 
-export type SetupId = 'ollama' | 'model' | 'provider' | 'chatgpt';
+export type SetupId = 'ollama' | 'model' | 'provider' | 'chatgpt' | 'key';
 
 /** Which checks pass (true = fine): Ollama answers, the configured model is downloaded. */
 export interface SetupChecks {
@@ -25,6 +26,8 @@ export interface SetupLine {
   id: SetupId;
   icon: IconName;
   title: string;
+  /** One way of several to begin, not something that is missing: its icon is quiet */
+  offer?: boolean;
   /** Muted text after the title (an address, a count) */
   detail?: string;
   /** The button's label */
@@ -85,11 +88,11 @@ export function isLocalOllama(baseURL: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '0.0.0.0' || /^127\./.test(host);
 }
 
-/** "ollama serve", told to listen on the configured port when that is not Ollama's default 11434. */
-export function ollamaServeCommand(baseURL: string): string {
+/** "ollama serve" (or the `program` inside Ollama's app), told to listen on the configured port when that is not Ollama's default 11434. */
+export function ollamaServeCommand(baseURL: string, program = 'ollama'): string {
   const u = parseUrl(baseURL);
   const port = u ? u.port || (u.protocol === 'https:' ? '443' : '80') : '11434';
-  return port === '11434' ? 'ollama serve' : `OLLAMA_HOST=127.0.0.1:${port} ollama serve`;
+  return port === '11434' ? `${program} serve` : `OLLAMA_HOST=127.0.0.1:${port} ${program} serve`;
 }
 
 /** The model a fresh install is configured with, pulled when none is set */
@@ -115,6 +118,7 @@ export function createSetupStrip(o: SetupStripOptions): SetupStrip {
       row.dataset.icon = line.icon;
       row.querySelector('.setup-icon')!.innerHTML = icon(line.icon, 16);
     }
+    row.classList.toggle('offer', Boolean(line.offer));
     const title = row.querySelector<HTMLElement>('.setup-title')!;
     if (title.textContent !== line.title) title.textContent = line.title;
     const detail = row.querySelector<HTMLElement>('.setup-detail')!;
@@ -155,8 +159,8 @@ export function createSetupStrip(o: SetupStripOptions): SetupStrip {
     row.innerHTML =
       `<div class="setup-line">` +
       `<span class="setup-icon" aria-hidden="true"></span>` +
-      `<span class="setup-text"><span class="setup-title"></span><span class="setup-detail"></span></span>` +
-      `<button type="button" class="btn sm setup-action"><span class="spinner sm" aria-hidden="true"></span><span class="setup-action-label"></span></button>` +
+      `<span class="setup-main"><span class="setup-text"><span class="setup-title"></span><span class="setup-detail"></span></span>` +
+      `<button type="button" class="btn sm setup-action"><span class="spinner sm" aria-hidden="true"></span><span class="setup-action-label"></span></button></span>` +
       `</div>` +
       `<div class="setup-cmd" id="${cmdId}" hidden>` +
       `<div class="cmd"><span class="cmd-prompt" aria-hidden="true">$</span><code></code>` +

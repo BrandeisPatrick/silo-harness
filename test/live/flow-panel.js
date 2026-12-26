@@ -45,10 +45,12 @@ const js = (v) => JSON.stringify(v);
     await ev(`(() => { document.getElementById('side-pane').style.setProperty('--browser-w', '${px}px'); window.dispatchEvent(new Event('resize')); })()`);
     await paint();
   };
-  const shoot = async (name) => {
+  /** `to`: what is to be seen, down to its lower edge */
+  const shoot = async (name, to = '') => {
     for (const [tag, px] of [['wide', 640], ['narrow', 390]]) {
       await width(px);
       const base = path.join(shots, `${name}-${tag}`);
+      if (to) await ev(`document.querySelector('#flow-pane ${to}').scrollIntoView({ block: 'end' })`);
       // A hidden window sometimes gives an empty frame, which is a very small file: then once more
       for (let i = 0; i < 5; i++) {
         await app.screenshotThemes(base, '#side-pane');
@@ -66,6 +68,7 @@ const js = (v) => JSON.stringify(v);
         if (a.needs > 1) bad.push(a.id + ' is ' + a.needs + ' px too low');
         for (const b of cards.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) bad.push(a.id + ' lies over ' + b.id);
       }
+      for (const li of document.querySelectorAll('#flow-pane .flow-files li')) for (const e of li.children) if (e.getBoundingClientRect().right > li.closest('.flow-sign').getBoundingClientRect().right + 1) bad.push(li.textContent + ' runs out of the card');
       const s = document.querySelector('#flow-pane .flow-scroll');
       if (s.scrollWidth > s.clientWidth) bad.push('scrolls sideways');
       return bad;
@@ -209,10 +212,12 @@ const js = (v) => JSON.stringify(v);
     check('… and Tab reaches each', (await ev('document.activeElement.dataset.step')) === 'Audit tax rates');
     check('a focused step has a ring', await ev(`getComputedStyle(document.activeElement).outlineStyle !== 'none'`));
     const ax = (await app.cdp('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored).map((n) => `${n.role?.value}: ${n.name?.value ?? ''}`);
-    check('a screen reader finds a list with each step and its state in words', ax.includes('list: Steps of audit-and-fix') && ax.includes('list: Look, side by side') && ax.some((x) => /^button: Tests, not approved, 1 of 48 failed, npm test, no model, 30s, goes back to Fix/.test(x)), ax.filter((x) => /Steps of|side by side|Tests/.test(x)));
+    check('a screen reader finds a list with each step and its state in words', ax.includes('list: Steps of audit-and-fix') && ax.includes('list: Look, side by side') && ax.some((x) => /^button: Tests, not approved, 1 of 48 failed, Command, npm test, 30s, goes back to Fix/.test(x)), ax.filter((x) => /Steps of|side by side|Tests/.test(x)));
 
     // A step with several sessions
     await clickStep('Fix');
+    const cmd = await ev(`(() => { const w = document.querySelector('${step('Tests')} .flow-who'); const c = w.querySelector('code'); return { text: w.textContent, mono: /mono/i.test(getComputedStyle(c).fontFamily), title: w.title, high: w.offsetHeight }; })()`);
+    check("a command's step: what it is, then its line in code type", cmd.text === 'Command npm test' && cmd.mono && cmd.title === 'npm test' && cmd.high <= 20, cmd);
     check('several sessions: a small list first, the newest on top', js(await ev(`[...document.querySelectorAll('#flow-pane .flow-entries button')].map((b) => b.innerText.split('\\n').map((x) => x.trim()).filter(Boolean))`)) === js([['Round 2', 'running'], ['Round 1', 'done']]));
     await mock([letters], [lettersRun({ now, session: me })]);
     await clickStep('Read each letter');
@@ -230,13 +235,51 @@ const js = (v) => JSON.stringify(v);
     await paint();
     check('Show all opens it', !(await ev(`document.querySelector('#flow-pane .flow-result').classList.contains('folded')`)) && !(await drawnWell()).length, await drawnWell());
     // Refused, because the state behind it is another one now
-    await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'] }) }), true);
+    await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'], since: 'src/late-change.ts changed', uncovered: 'Not covered: changes in data/ and models/ (too many files to look at), and in private/ (it cannot be read).' }) }), true);
     await press('Approve');
     await sleep(120);
-    check('something changed since: refused, the new state is there and says so', (await calls()).at(-1)[2].hash === 'h1' && /Something changed since you looked/.test(await text('.flow-changed')) && /late-change\.ts/.test(await text('.flow-sign')) && (await shown('.flow-sign')), [await calls(), await text('.flow-sign')]);
+    check('something changed since: refused, the new state is there and says so', (await calls()).at(-1)[2].hash === 'h1' && /^src\/late-change\.ts changed since you looked/.test(await text('.flow-changed')) && /late-change\.ts/.test(await text('.flow-sign')) && (await shown('.flow-sign')), [await calls(), await text('.flow-sign')]);
+    check('… and what it does not cover stands right above the buttons', /^Not covered: changes in data\//.test(await text('.flow-uncovered')) && (await ev(`document.querySelector('#flow-pane .flow-uncovered').getBoundingClientRect().bottom <= document.querySelector('#flow-pane .flow-sign > .flow-actions').getBoundingClientRect().top`)) && !(await drawnWell()).length, await drawnWell());
     await press('Approve');
     check('… a click right after, meant for what stood there before, is not taken', (await calls()).length === 1, await calls());
     await shoot('10-changed');
+    // A log that a program keeps writing: it may be left out, and that is said above the buttons
+    const logged = { files: ['src/cart.ts', 'dev.log', 'tmp/a-long-name-for-one-of-the-logs-of-the-server.log'], since: 'dev.log and tmp/a-long-name-for-one-of-the-logs-of-the-server.log changed', mayLeave: ['dev.log', 'tmp/a-long-name-for-one-of-the-logs-of-the-server.log'] };
+    await push(at('signing', { signoff: signoff('h3', logged) }));
+    check('files that git ignores and that changed meanwhile: a button for each to sign without it', /^dev\.log and tmp.* changed since you looked/.test(await text('.flow-changed')) && /Git ignores these files[\s\S]*Leave out dev\.log\s+Leave out tmp/.test(await text('.flow-may-leave')) && !(await drawnWell()).length, await text('.flow-sign'));
+    await shoot('10d-may-leave', '.flow-sign > .flow-actions');
+    await sleep(750);
+    await press('Leave out dev.log');
+    await sleep(120);
+    check('left out: it is said above the buttons, and nothing says that something changed', JSON.stringify([(await calls()).at(-1)[0], (await calls()).at(-1)[2]]) === JSON.stringify(['leaveOut', { step: 'Your turn', hash: 'h3', files: ['dev.log'] }]) && /^Left out: dev\.log\. You don't sign for what is in it, and the record says so\. Sign with it after all$/.test(await text('.flow-left-out')) && !(await shown('.flow-changed')) && !(await shown('.flow-may-leave')), [(await calls()).at(-1), await text('.flow-sign')]);
+    check('… the keyboard is at the way back, not at Approve', (await ev('document.activeElement.textContent')) === 'Sign with it after all', await ev('document.activeElement.textContent'));
+    await shoot('10e-left-out', '.flow-sign > .flow-actions');
+    await sleep(750);
+    await press('Sign with it after all');
+    await sleep(120);
+    check('… which takes it in again', (await calls()).at(-1)[2].files.length === 0 && !(await shown('.flow-left-out')) && (await ev('document.activeElement.textContent')) === 'Approve', (await calls()).at(-1));
+    // A long list: what matters first, folders with their number, and all of it on request
+    const names = [...['src/cart.ts', 'src/rates.json'].map((name) => ({ name, how: 'changed' })), { name: 'src/a-very-long-folder-name-for-one/checkout/of/a/shop/price-in-every-currency-of-the-world.ts', how: 'new' }, { name: 'src/old-rates.json', how: 'deleted' }, { name: 'dev.log', how: 'changed', ignored: true }, ...Array.from({ length: 1240 }, (_, i) => ({ name: `dist/assets/chunk-${i}.js`, how: 'new', ignored: true })), ...Array.from({ length: 312 }, (_, i) => ({ name: `coverage/${i}.html`, how: 'new', ignored: true }))];
+    await ev(`window.__oc_debug.flow.changed(${js(names)})`);
+    await push(at('signing', { signoff: signoff('h2b', { files: names.slice(0, 5).map((f) => f.name), how: { [names[2].name]: 'new', [names[3].name]: 'deleted' }, folders: [{ folder: 'dist/', files: 1240 }, { folder: 'coverage/', files: 312 }], uncovered: 'Not covered: changes that git does not tell of, in data/ and models/ (too many files to look at).' }) }));
+    const listed = await text('.flow-files');
+    check('a long list: the files that matter by name, a folder git ignores with its number', /^1,557 changed files/.test(listed) && /price-in-every-currency.*[\s\S]*new/.test(listed) && /old-rates\.json[\s\S]*deleted/.test(listed) && /dist\/\s*1,240 files git ignores, changed/.test(listed) && !(await drawnWell()).length, [listed, await drawnWell()]);
+    await shoot('10b-long-list', '.flow-sign > .flow-actions');
+    await width(390);
+    check('… in a narrow panel too', !(await drawnWell()).length, await drawnWell());
+    await width(640);
+    const pressed = await press('Show all 1,557 files');
+    await paint();
+    check('Show all has every one', pressed === 'ok' && (await shown('.flow-all')) && (await app.count('#flow-pane .flow-all li')) === 400 && !(await drawnWell()).length, [pressed, await app.count('#flow-pane .flow-all li'), await drawnWell()]);
+    for (let i = 0; i < 4; i++) {
+      await ev(`(() => { const l = document.querySelector('#flow-pane .flow-all'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event('scroll')); })()`);
+      await sleep(30);
+    }
+    check('… the rest of them as one scrolls', (await app.count('#flow-pane .flow-all li')) === 1557 && /311\.html/.test(await ev(`document.querySelector('#flow-pane .flow-all').lastElementChild.innerText`)));
+    await ev(`document.querySelector('#flow-pane .flow-all').scrollTop = 0`);
+    await shoot('10c-whole-list', '.flow-sign > .flow-actions');
+    check('Show fewer closes it', (await press('Show fewer')) === 'ok' && !(await shown('.flow-all')));
+    await sleep(700);
     // Sent back, with a note that outlives events
     await press('Send back…');
     check('Send back asks for a note first', (await ev(`document.activeElement.tagName`)) === 'TEXTAREA' && (await press('Send back')) === 'disabled');

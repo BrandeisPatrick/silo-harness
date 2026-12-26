@@ -4,8 +4,8 @@
 
 import path from 'node:path';
 import type { TerminalTabInfo } from '../../shared/types';
-import { repoPrograms } from '../permissions';
-import { envOf, tilde } from '../platform';
+import { repoPrograms, signsForPerson } from '../permissions';
+import { agentEnv, envOf, tilde } from '../platform';
 import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
 import type { Tool } from './types';
 import { truncateMiddle } from './types';
@@ -14,6 +14,9 @@ import { truncateMiddle } from './types';
 const OUTPUT_BUDGET = 30_000;
 
 const MAX_TIMEOUT = 120_000;
+/** What a terminal takes for a key; a tab and the end of a line are part of a command */
+// eslint-disable-next-line no-control-regex
+const KEYS = /[\x00-\x08\x0b-\x1f\x7f]/;
 const DEFAULT_LINES = 100;
 const MAX_LINES = 2000;
 
@@ -63,17 +66,23 @@ export const terminalRun: Tool = {
     required: ['command'],
   },
   async run(args, ctx) {
-    const command = String(args.command ?? '').trim();
+    const command = String(args.command ?? '').trim().replace(/\r\n?/g, '\n');
     if (!command) throw new Error('command is required');
     const tm = ctx.terminal;
     const given = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id) : null;
+    const signs = signsForPerson(command);
+    if (given && !given.agent) {
+      // (Ctrl-C in it would end the line that carries the session, and what follows would be the user's own)
+      if (KEYS.test(command)) throw new Error('The command holds a control character, which is a key in a terminal. Give the command line alone; terminal_stop interrupts one.');
+      if (signs && !(await tm.carries(given.id))) return { content: 'Not permitted: this signs a flow for a person. A person signs, not an agent. Say what waits for a signature, and leave it to them.' };
+    }
     const from = envOf(ctx.config);
     const repo = await repoPrograms(command, given && path.isAbsolute(given.cwd) ? given.cwd : ctx.cwd, { from, PATH: from.PATH, terminal: true });
     const approval = await ctx.approve('terminal_run', command, undefined, repo.starts.length ? { starts: repo.starts } : undefined);
     if (!approval.ok) return { content: approval.message };
-    const tabId = given ? given.id : tm.create(undefined, undefined, true, ctx.cwd, envOf(ctx.config)).id;
+    const tabId = given ? given.id : tm.create(undefined, undefined, true, ctx.cwd, { ...from, ...agentEnv(ctx.sessionId) }).id;
     const timeout = clampInt(args.timeout_ms, 1000, MAX_TIMEOUT, 15_000);
-    const r = await tm.run(tabId, command, timeout);
+    const r = await tm.run(tabId, command, timeout, { session: ctx.sessionId, only: signs });
     const t = tm.get(tabId);
     const head = `[terminal ${tabId} (${t?.shell ?? 'shell'})]`;
     const ends = r.ended && typeof ctx.app?.service === 'function' ? ctx.app.service<{ follow(sessionId: string, tab: string, ended: Promise<CommandEnd | null>): void }>('command-ends') : undefined;

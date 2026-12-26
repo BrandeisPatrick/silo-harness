@@ -85,6 +85,7 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
       ...(a.disallowedTools ? { disallowedTools: a.disallowedTools } : {}),
       ...(a.omitInstructions ? { omitInstructions: true } : {}),
       ...(a.maxTurns ? { maxTurns: a.maxTurns } : {}),
+      ...(a.mode ? { mode: a.mode } : {}),
       ...(a.promptReplaced ? { promptReplaced: true } : {}),
       ...(prompt ? { promptChanges: prompt.changes } : {}),
     },

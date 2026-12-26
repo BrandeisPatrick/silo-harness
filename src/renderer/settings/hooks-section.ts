@@ -101,6 +101,8 @@ export function hooksSection(ctx: Ctx): Section {
     r.el.querySelector('.sp-row-title')?.append(chip(WHOSE[e.source] ?? e.source, e.source === 'project' ? 'warn' : 'neutral'));
     if (e.refused) r.el.querySelector('.sp-row-title')?.append(chip('Not allowed', 'warn'));
     r.descEl.title = line;
+    // What the plugin's settings make of it: the list above, and whoever reads it, goes by this
+    if (e.runs) r.descEl.before(h('div', { class: 'sp-hook-runs', title: e.runs }, `Runs ${e.runs}`));
     if (last) {
       const res = hookResult(last);
       const text = h('div', { class: `sp-hook-last${res.bad ? ' bad' : ''}`, title: last.stderr ?? '', html: res.bad ? icon('circle-alert', 13) : '' }, h('span', {}, `Last run: ${res.text}`));

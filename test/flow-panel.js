@@ -46,8 +46,10 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   check('a step that runs again: its mark, its round, who does it, and its time so far', c.mark === 'running' && c.note === 'round 2' && c.who === 'agent, may change files' && c.time === '1m 00s', c);
   check('… several rounds: a click opens a small list, the newest first', c.opens.entries?.length === 2 && c.opens.entries[0].text === 'Round 2' && c.opens.entries[0].mark === 'running' && c.opens.entries[1].state === 'done', c.opens);
   c = card(pic, 'Tests');
-  check('a command that failed: red, its line, no model, and the session it ran in on a click', c.mark === 'failed' && c.bad && c.note === '1 of 48 failed' && c.who === 'npm test, no model' && c.opens.session === 's4', c);
-  check('… and in words, the way back included', c.label === 'Tests, not approved, 1 of 48 failed, npm test, no model, 30s, goes back to Fix when it is not approved, 1 of 4 used', c.label);
+  check('a command that failed: red, what it is, its line, and the session it ran in on a click', c.mark === 'failed' && c.bad && c.note === '1 of 48 failed' && c.who === 'Command' && c.code === 'npm test' && c.opens.session === 's4', c);
+  check('… and in words, the way back included', c.label === 'Tests, not approved, 1 of 48 failed, Command, npm test, 30s, goes back to Fix when it is not approved, 1 of 4 used', c.label);
+  const push = { ...audit, steps: [{ name: 'Send', line: 1, kind: 'command', command: 'git push', brief: '', may: 'outside' }] };
+  check('a command that acts outside says so, as an agent does', card(M.pictureOf(push, null, NOW), 'Send').who === 'Command, may act outside' && card(M.pictureOf(push, null, NOW), 'Send').code === 'git push' && card(pic, 'Fix').code === undefined);
   check('one session: a click opens it', card(pic, 'Audit cart totals').opens.session === 's0' && card(pic, 'Audit cart totals').used === '48.2k tokens · $0.31', card(pic, 'Audit cart totals'));
   check('the count of each loop, and which are in use', JSON.stringify(pic.loops.map((l) => [l.from, l.label, l.used])) === JSON.stringify([['Tests', '1/4', true], ['Review', '0/3', false], ['Your turn', '', false]]), pic.loops);
   check('the session on screen marks its step', card(M.pictureOf(audit, auditRun('refixing', { now: NOW }), NOW, 's2'), 'Security review of checkout').current && !card(pic, 'Security review of checkout').current);

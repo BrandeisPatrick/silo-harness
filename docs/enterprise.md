@@ -21,7 +21,7 @@ An administrator puts one file on the Mac. What it sets is over every other sett
 | Other machines | Over the person's own `ssh`, when a session works on one | Commands and files of that session |
 | A phone | [Remote control](reference.md#remote-control), off until turned on | The session, on the local network |
 
-There is no telemetry, no account and no server of ours. Sessions, logs and settings stay in the person's home folder ([what is where](access.md#files)). A command the agent runs can reach whatever the person's own shell can, unless it runs in the [sandbox](reference.md#the-shell-sandbox).
+There is no account and no server of ours, and no [telemetry](telemetry.md) but the one you set up for yourselves. Sessions, logs and settings stay in the person's home folder ([what is where](access.md#files)). A command the agent runs can reach whatever the person's own shell can, unless it runs in the [sandbox](reference.md#the-shell-sandbox).
 
 ## Hosts to allow
 
@@ -54,7 +54,7 @@ Files in a `managed-settings.d` folder beside it count too (`managed-settings.d/
 - **Root must own it, and root alone may write it**: the file, its folder and `managed-settings.d`. A link does not count.
 - **A file that is there and cannot be trusted stops everything.** If it fails that check, cannot be read or is not JSON, no run starts anywhere, and the reason is shown.
 - **One wrong entry** is skipped and reported, and the rest holds. In `policy` it is the other way round: a wrong entry closes. The lock counts as on, and a lock this version does not know lets no run start.
-- **A change counts within seconds**, without a restart.
+- **A change counts within seconds**, without a restart, in the app, in `silo run` and in an editor's panel. A run that is under way goes on under it from its next step: rules, tools that are off, limits, modes, and which services and models may be asked. Another model you set is for the next message.
 - **No variable and no setting moves the file.**
 - `${VAR}` is filled in from the person's environment. Write a value that must hold in full.
 
@@ -68,12 +68,13 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Only models we approved | `policy.use.model`: ids, `*` for any part | The model menu greys the others. Also counts for agents, voice input, Auto mode's check and the [small jobs](configure.md#the-other-settings) (`models`): one that is not allowed is done by the session's model |
 | Everything goes through our proxy | `network.proxy`, with `network.noProxy` for the hosts that need none and `network.caFile` for our certificate authority ([the network](configure.md#the-network)) | Settings → Developer → Network |
 | Nothing from the public internet | `"network": { "offline": true }` ([what that is](configure.md#offline)) | Settings → Developer → Network |
-| Keys are typed in, never fetched by a command | `policy.features`: `keyCommand` `false`. The [command](configure.md#a-key-from-a-command) of a service in this file still runs | Settings → Models: a service with one is grey |
+| Keys are typed in, never fetched by a command | `policy.features`: `keyCommand` `false`. The [command](configure.md#a-key-from-a-command) of a service in this file still runs, for that service's address alone | Settings → Models: a service with one is grey |
 | Nobody runs without questions | `policy.allowedModes`: `plan`, `ask`, `acceptEdits`, `auto`, `bypass` | `silo run --mode bypass "hi"` ends with exit code 5 |
-| Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
-| Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, no card offers a lasting yes, and no hook but yours says yes for anyone (to a call, in Auto mode's check, to a goal) | Settings → Permissions |
+| Auto mode's commands stay in a sandbox | `policy.sandboxRequired`. What opens it further ([`sandbox`](configure.md#shell-sandbox): `allowWrite`, `allowSites`, `loopback`) is only what this file says | `silo doctor --policy`, which names what is open |
+| Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, no card offers a lasting yes, and no hook but yours says yes for anyone (to a call, in Auto mode's check, to a goal). What that check runs on and is told (`autoMode`: `model`, `environment`, `allow`) is only what this file says | Settings → Permissions |
 | Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
 | What the agent did can be looked up | `"audit": { "off": false }`: the [audit log](records.md#the-audit-log) stays on, and all of it is kept, or `retention.auditDays` days. A call this file refused is in it with the key and the entry behind it | `silo audit`: "refused by your organisation (permissions.deny: Bash(curl:*))" |
+| We see runs, tokens and cost of everybody | `telemetry`: `endpoint`, `headers`, to an OpenTelemetry server of yours; numbers and names, never a text ([what is sent](telemetry.md)) | `silo doctor --reach` |
 | Old sessions and runs go | `retention`: `sessionsDays`, `trashDays`, `runsDays` ([what goes](records.md#how-long-things-are-kept)) | `silo doctor --policy` |
 | Every action is logged centrally | `hooks` with an `http` or `command` handler on `PostToolUse` and `PostToolUseFailure` ([hooks](hooks.md)) | Your log |
 | Only our hooks run | `policy.managedHooksOnly` | Settings → Developer → Hooks |
@@ -81,23 +82,49 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | The agent is told our rules | `prompt`: `replace`, `off`, `append` | `/prompt` in a session |
 | Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
 | Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
+| Everybody has our plugins | `plugins.required` ([below](#plugins-everybody-has)) | Settings → Plugins: a lock at its switch |
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
 | No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | The page in Settings says so; for flows, the Flow tab |
-| No old versions | `policy.minimumVersion`; raise it when everyone has the new one | `silo doctor --policy` |
-| What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). `flows.limits` is only for a flow whose own file names none | It stops there and asks |
+| No old versions | `policy.minimumVersion`: an older one starts no run and asks no model for anything. Raise it when everyone has the new one | `silo doctor --policy` |
+| What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). With `usd`, say in [`prices`](configure.md#prices) what your gateway's models cost: one without a known price is not asked, unless `limits.tokens` is there too. `flows.limits` is only for a flow whose own file names none | It stops there and asks |
 | We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
 
-**Closed modes, models and parts hold wherever work starts**: in a session, a sub-session, a scheduled task, a [flow](flows.md), `silo run` and an editor's panel. An agent's file, a flow or a session of before that asks for a mode that is closed works in the nearest stricter one and says so. An agent whose model is not allowed runs on the session's model; a flow with a step on such a model does not start, and names the step. A scheduled task waits until it may run.
+**The lists of hooks and MCP servers are asked about what starts**: the command with its settings filled in, and the file its name leads to. One on the list is refused all the same when somebody gives it a variable that can make it run something else, such as `PATH`, `NODE_OPTIONS`, `npm_config_registry`, `PYTHONPATH` or `GIT_SSH_COMMAND`, in its own `env`, a plugin's or a settings file's; the reason names the variable. To allow one, write it before the command, with what it may be: `NODE_OPTIONS=--max-old-space-size=* /opt/acme/bin/server *`. What the `env` of this file sets is allowed.
+
+**Closed modes, models and parts hold wherever work starts**: in a session, a sub-session, a scheduled task, a [flow](flows.md), a [case](cases.md), `silo run` and an editor's panel. An agent's file, a flow or a session of before that asks for a mode that is closed works in the nearest stricter one and says so. An agent whose model is not allowed runs on the session's model; a flow with a step on such a model does not start, and names the step. A scheduled task waits until it may run.
 
 With `flows` off, none starts from anywhere. One that is at work stands still before its next step, and nobody signs what waits, on the Mac or a phone, until they are on again.
 
-**The audit log is yours to decide, all of it.** Where this file keeps it on, nobody turns it off or shortens it: not in their settings, a space's or a project's, not with `silo config set`, and a full reset leaves it. How long it is kept is what this file says, or for ever. **For sessions, the trash and runs your number is the most**: who writes a shorter one in their own `settings.json` has it, a longer one does not count.
+**The audit log is yours to decide, all of it.** Where this file keeps it on, nobody turns it off or shortens it: not in their settings, a space's or a project's, not with `silo config set`, and a full reset leaves it. The log of a [space that is removed](spaces.md#removing-one) stays too, beside the person's own. How long it is kept is what this file says, or for ever. **For sessions, the trash and runs your number is the most**: who writes a shorter one in their own `settings.json` has it, a longer one does not count.
 
-With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
+**A limit in dollars is counted with prices nobody lowers.** With `prices` in this file, only those count. Without, a person's own price counts for a Claude model whose list price the app knows, and where it is no lower than that; for any other model it is none. Models on Ollama cost nothing, and a ChatGPT plan is paid for already: both are used as before, and only `limits.tokens` ends those.
+
+With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. It writes in the folder the person opened, those they added to the session, and the temp folders. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
 
 A proxy set here is for every host: only the exceptions in this file count, not those of the person or their shell. Write it under `network`, not in `env`, where it would be skipped and reported. The Browser pane believes the certificates macOS believes, so hand your authority to macOS too.
 
 An `allow` list for websites also closes `localhost`, the search service and the hosts a page loads its parts from. Name the ones people need.
+
+### Plugins everybody has
+
+```json
+"plugins": {
+  "required": [
+    { "source": "acme/silo-setup", "ref": "v3", "agreed": ["permissions.allow"] },
+    { "source": "https://git.acme.example/tools/market", "name": "review" }
+  ],
+  "failClosed": false
+}
+```
+
+`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. It needs no entry in `policy.use.plugin`.
+
+- **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.
+- **New versions** come with `silo plugin update` or **Look for a newer one** on its row, or at the next start when you change `ref`. A tag or a commit keeps everybody on the version you looked at.
+- **One that cannot be had** is said once, and work goes on with what is there; the app tries again every five minutes. With `"failClosed": true` no run starts until all of them are in use.
+- **With `network.offline`** nothing is fetched by itself: name a folder your management tool fills.
+- **One that asks for a setting** it cannot do without is not installed by itself. The person adds it in Settings → Plugins, where they fill it in.
+- **It is no lock.** Its files are in the person's folder, so its hooks and allow rules do not count where `managedHooksOnly` and `managedRulesOnly` hold. What must hold is in this file.
 
 ## Three files to start from
 
@@ -179,14 +206,24 @@ To take it back, remove the file. What people had set themselves is still there.
 ## What it does not stop
 
 - **Someone with admin rights** can change or remove the file. A management tool that puts it back is the answer to that.
-- **A changed copy of the app**, or another program: these are settings of this app, not of the Mac. The command on Linux is plain files that whoever installed it can edit. Give people the app from one place, and keep network rules in the network.
+- **A changed copy of the app**, or another program: these are settings of this app, not of the Mac. The command on Linux is plain files that whoever installed it can edit, so install it as root. Give people the app from one place, and keep network rules in the network.
+- **What Node.js is told before `silo` starts.** `NODE_OPTIONS`, `NODE_PATH` and the like can load a script of the person's first. The `silo` inside the Mac app drops them where a managed file is; the Linux package has no step before Node. Close it there with a command of root's own in front, and hand out that one (`/usr/local/bin/silo`):
+
+  ```sh
+  #!/bin/sh
+  exec env -u NODE_OPTIONS -u NODE_PATH -u NODE_REPL_EXTERNAL_MODULE /usr/bin/node /opt/silo/bin/silo.js "$@"
+  ```
+
+  Whoever starts Node, or the Mac app's own program, by hand with options of their own is past it: that is another program, as above.
 - **Version 0.23.0 and older** read none of this, `minimumVersion` included: replace those copies.
-- **A shell command that goes round a `Read` rule.** `Read` and `Edit` rules hold for the agent's file tools. `cat ~/.aws/config` is a command: it needs a `Bash` rule, and a script that opens the file gets past that one too, since a rule reads the command's text. In the sandbox no command reads the [usual secrets](reference.md#the-shell-sandbox) (`~/.ssh`, `~/.aws`, `.env`, keys); other files your `Read` rules name are not in that list.
+- **A shell command that goes round a `Read` rule.** `Read` and `Edit` rules hold for the agent's file tools, searches and listings from a folder above included. `cat ~/.aws/config` is a command: it needs a `Bash` rule, and a script that opens the file gets past that one too, since a rule reads the command's text. In the sandbox no command reads the [usual secrets](reference.md#the-shell-sandbox) (`~/.ssh`, `~/.aws`, `.env`, keys); other files your `Read` rules name are not in that list.
 - **What a command reaches.** Provider and website lists do not hold for `curl`, `git` or `npm` outside the sandbox. Ask and Accept edits put a card before them, a `deny` rule refuses by name; Bypass runs them, so leave it out of `allowedModes`.
-- **Hooks and MCP servers run outside the sandbox**, with the rights of the person. The MCP list says which may start, not what they do then or which hosts they go on to. Name a command by its full path (`/opt/acme/bin/server`): `npx` runs whatever the person's PATH finds.
+- **Hooks and MCP servers run outside the sandbox**, with the rights of the person. The MCP list says which may start, not what they do then or which hosts they go on to. Name a command by its full path (`/opt/acme/bin/server`): `npx` is whatever program the person's PATH finds, and it runs what the project's own `node_modules` has under that name before it fetches anything. Variables of the person's own shell reach a server too; only those of settings files and plugins are refused.
 - **Where an allowed host sends a request on.** A gateway, a proxy on `localhost` or a redirect takes it further, and the lists see the first address only.
 - **What a command is called.** A `deny` entry for an MCP server or a hook knows the command as it is written; a copy under another name gets past it. Use `allow`.
 - **What the agent is told.** People and projects may still change the parts of the prompt that you do not, and add to it. The prompt guides the agent; rules, modes and lists are what hold.
+- **What a service does not report.** Tokens are the ones the model service names in its answer. One that names none counts as nothing against `limits`.
+- **What a person writes to Auto mode's check.** It goes by what they ask for, in the chat and in their instruction files, and runs on the session's own service unless you set `autoMode.model`. Name the services with `policy.use.provider`; what must never run needs a `deny` rule.
 - **What a person does themselves** in the Terminal pane, or in another app.
-- **The plugin list goes by where a plugin was installed from**, which is written in the person's own folder.
-- **No report comes to you by itself.** Each session's full log ([History](reference.md#history)) and the [audit log](records.md#the-audit-log) are on the Mac, as files of the person: whoever deletes them by hand deletes them. `silo audit` tells when lines were changed or taken out, not when the whole folder went. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on. A hook that must not be passed needs `"failClosed": true`.
+- **Where a plugin came from is the person's own record.** `policy.use.plugin` reads it in `plugins/.installed.json` of their folder, beside the plugin's files, and they can edit both; a `git` of theirs can also be told to fetch another address for one you allow (`insteadOf`). What the plugin does is still under what you set: rules, modes, websites, and the lists for hooks and MCP servers, which look at the command that starts, whatever brought it. `managedRulesOnly` and `managedHooksOnly` take no rule or hook from it, and `features.plugins: false` loads none.
+- **No report of what was done comes to you by itself.** [Telemetry](telemetry.md) sends numbers. Each session's full log ([History](reference.md#history)) and the [audit log](records.md#the-audit-log) are on the Mac, as files of the person: whoever deletes them by hand deletes them. `silo audit` tells when lines were changed or taken out, not when the whole folder went. For a copy of your own use a hook, as in `strict.json`. It logs, it does not guard: when its server does not answer within `timeout` seconds, the work goes on. A hook that must not be passed needs `"failClosed": true`.

@@ -294,6 +294,8 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
     // Connection opened for it). Real backend, the gateway in use.
     const landed = [];
     const old = { ...Object.fromEntries(Object.entries(LEGACY_SECTIONS).map(([k, v]) => [k, v.row ?? null])), ...ROW_MOVES };
+    // ("Add provider" opens its form, which stands where its row was)
+    const placeOf = (id) => (id === 'provider-add' ? '#provider-add-form' : `#sp-row-${id}`);
     for (const [target, rowId] of Object.entries(old)) {
       // Where the row is on the page (its section), before asking for it
       const want = rowId ? await app.evaluate(`document.querySelector('#sp-row-${rowId}')?.closest('.sp-section')?.dataset.section ?? null`) : LEGACY_SECTIONS[target].section;
@@ -301,18 +303,18 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
       // Advanced closed on every page, so the target has to open it
       await app.evaluate(`document.querySelectorAll('.sp-page-advanced.open > .sp-disclosure-row > .sp-disclosure, .sp-connection.open > .sp-disclosure-row > .sp-disclosure').forEach((d) => d.click())`);
       await app.evaluate(`window.__oc_debug.settings.open(${js(target)})`);
-      await until(app, stateIs(`s.open && ${rowId ? `s.revealed === ${js(rowId)} && Boolean(document.querySelector('#sp-row-${rowId}')?.offsetParent)` : `s.section === ${js(want)}`}`), 2000);
+      await until(app, stateIs(`s.open && ${rowId ? `s.revealed === ${js(rowId)} && Boolean(document.querySelector('${placeOf(rowId)}')?.offsetParent)` : `s.section === ${js(want)}`}`), 2000);
       const got = await st();
       // A target that is still an element of the page (the reload button's id) is used as it is
       const still = await app.evaluate(`(() => { const e = document.getElementById(${js(target)}); return e && e.closest('.sp-section') ? { section: e.closest('.sp-section').dataset.section, shown: Boolean(e.offsetParent) } : null; })()`);
-      const ok = still ? got.open && got.section === still.section && still.shown : got.open && got.section === want && (!rowId || (got.revealed === rowId && (await visible(rowId))));
+      const ok = still ? got.open && got.section === still.section && still.shown : got.open && got.section === want && (!rowId || (got.revealed === rowId && (await shown(placeOf(rowId)))));
       if (!ok) landed.push({ target, rowId, want, got: { section: got.section, revealed: got.revealed } });
       // An old id with the sp-row- prefix too
       if (rowId && ROW_MOVES[target]) {
         await app.evaluate(`window.__oc_debug.settings.open(${js(`sp-row-${target}`)})`);
-        await until(app, stateIs(`s.revealed === ${js(rowId)} && Boolean(document.querySelector('#sp-row-${rowId}')?.offsetParent)`), 2000);
+        await until(app, stateIs(`s.revealed === ${js(rowId)} && Boolean(document.querySelector('${placeOf(rowId)}')?.offsetParent)`), 2000);
         const g2 = await st();
-        if (g2.revealed !== rowId || !(await visible(rowId))) landed.push({ target: `sp-row-${target}`, rowId, got: g2.revealed });
+        if (g2.revealed !== rowId || !(await shown(placeOf(rowId)))) landed.push({ target: `sp-row-${target}`, rowId, got: g2.revealed });
       }
     }
     check(`every old page and row id (${Object.keys(old).length}) lands on its row, on screen`, landed.length === 0, landed);

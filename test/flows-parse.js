@@ -103,6 +103,13 @@ one('no steps', parse('---\nname: a\ndescription: b\n---\nJust text.'), 5, /The 
 const outside = steps('## Send\n- may: act outside\ns');
 check('acting outside with no person before it is a warning', outside.problems.length === 1 && outside.problems[0].warning === true && outside.problems[0].line === 6 && mayStart(outside), said(outside));
 none('…and none after a signature', steps('## W\nw\n## Sign\n- person: me\nok?\n## Send\n- may: act outside\ns'));
+const push = steps('## Sign\n- person: me\nok?\n## Publish\n- run: git push\n- may: act outside');
+none('a command may be said to act outside', push);
+check('… which the step has, where one that says nothing runs commands', push.steps[1].may === 'outside' && steps('## T\n- run: npm test').steps[0].may === 'commands', push.steps[1]);
+check('… with the same warning when no person signs before it', same(steps('## Publish\n- run: git push\n- may: act outside').problems.map((x) => [x.line, x.warning]), [[7, true]]));
+none('… and side by side with others, which it may be without saying so', steps('## Sign\n- person: me\nok?\n## Both\n### A\n- run: git push\n- may: act outside\n### B\nb'));
+one('nothing else is said of a command', steps('## T\n- run: npm test\n- may: look'), 7, /may: a command is not held back by it\. Write "act outside"/);
+one('… and what is misspelled is named', steps('## T\n- run: git push\n- may: act outsid'), 7, /Did you mean "act outside"\?/);
 one('an agent there is none of', steps('## Write\n- agent: wirter\nw', { agents: ['writer', 'reader'] }), 6, /there is no agent "wirter"\. Did you mean "writer"\?/);
 none('…and one there is', steps('## Write\n- agent: Writer\nw', { agents: ['writer'] }));
 

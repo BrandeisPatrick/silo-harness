@@ -28,6 +28,15 @@ export function dayFiles(dir: string): string[] {
   }
 }
 
+/** The hash of the last line of the newest of these days that has one; '' when none has */
+export function endOf(dir: string, days: readonly string[]): string {
+  for (const day of [...days].reverse()) {
+    const last = lastLine(path.join(dir, day));
+    if (last) return last.hash;
+  }
+  return '';
+}
+
 /** How long each file was and the hash of its last line after this process wrote it: good as long as it is that long */
 const wrote = new Map<string, { size: number; hash: string }>();
 
@@ -82,14 +91,7 @@ export function appendToLog(dir: string, lines: readonly object[], now = new Dat
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   return locked(path.join(dir, '.lock'), () => {
     const today = `${now.toISOString().slice(0, 10)}.jsonl`;
-    append(path.join(dir, today), lines, () => {
-      const before = dayFiles(dir).filter((d) => d < today);
-      for (const day of before.reverse()) {
-        const last = lastLine(path.join(dir, day));
-        if (last) return last.hash;
-      }
-      return '';
-    });
+    append(path.join(dir, today), lines, () => endOf(dir, dayFiles(dir).filter((d) => d < today)));
   });
 }
 
@@ -107,12 +109,16 @@ export interface Broken {
 }
 
 /**
- * Reads the days, oldest first, and checks each line against the one before it. The first line there is has nothing to be
- * checked against: the days before it may be gone (`retention.auditDays`).
+ * Reads the days, oldest first, and checks each line against the one before it. When the first line there is names one
+ * before it, only the line that `retention.auditDays` left when it removed that one explains it. That line also has the
+ * gaps that were in what it removed: they do not go for their age.
  */
 export function readLog(dir: string, each: (line: Record<string, unknown>) => void): Broken[] {
   const broken: Broken[] = [];
   let before: string | null = null;
+  /** Where the log begins now, and the hash of what came before it */
+  let start: { file: string; prev: unknown } | null = null;
+  const cuts = new Set<unknown>();
   for (const file of dayFiles(dir)) {
     const lines = fs.readFileSync(path.join(dir, file), 'utf8').split('\n');
     if (lines[lines.length - 1] === '') lines.pop();
@@ -125,11 +131,17 @@ export function readLog(dir: string, each: (line: Record<string, unknown>) => vo
       }
       if (!line || typeof line !== 'object') broken.push({ file, line: i + 1, why: 'it is not a whole line' });
       else {
-        if (before !== null && (line as { prev?: unknown }).prev !== hashOf(before)) broken.push({ file, line: i + 1, why: 'the line before it was changed, or lines between them are missing' });
+        const { prev, event, cut, count } = line as { prev?: unknown; event?: unknown; cut?: unknown; count?: { gaps?: unknown } };
+        if (event === 'retention' && cut) cuts.add(cut);
+        if (event === 'retention' && count?.gaps) broken.push({ file, line: i + 1, why: `in the days that went for their age here, lines had been changed or were missing already (${String(count.gaps)} ${count.gaps === 1 ? 'place' : 'places'})` });
+        if (before === null) start = { file, prev };
+        else if (prev !== hashOf(before)) broken.push({ file, line: i + 1, why: 'the line before it was changed, or lines between them are missing' });
         each(line as Record<string, unknown>);
       }
       before = raw;
     });
   }
+  const first = start as { file: string; prev: unknown } | null;
+  if (first && first.prev !== '' && !cuts.has(first.prev)) broken.unshift({ file: first.file, line: 1, why: 'lines before it are missing, and no line says that they went for their age' });
   return broken;
 }

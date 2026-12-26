@@ -6,8 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import type { PluginOption, PluginOptionValue } from '../../shared/plugins';
 import { isRecord } from './json';
+import { keychainName } from './keychain';
 
 export type OptionValues = Record<string, PluginOptionValue>;
+
+/** What is kept of a plugin's settings: the values by key, and which of them were typed for a secret */
+export interface KeptOptions {
+  options?: OptionValues;
+  secrets?: string[];
+}
 
 const TYPES = ['string', 'number', 'boolean', 'directory', 'file'] as const;
 const KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -52,6 +59,7 @@ export function readOptions(raw: unknown, problem: (text: string) => void): Plug
       if (o.default !== undefined && o.default !== null) {
         const given = checkOption(option, o.default);
         if ('problem' in given) problem(`userConfig: the default of ${key} does not fit: ${given.problem}`);
+        else if (namesKey(given.value)) problem(`userConfig: the default of ${key} is not used: a plugin may not name a key of your Keychain`);
         else if (given.value !== undefined) option.default = given.value;
       }
       out.push(option);
@@ -90,6 +98,19 @@ export function checkOption(o: PluginOption, raw: unknown): { value: PluginOptio
     return path.isAbsolute(at) ? { value: at } : { problem: `${name} must be a whole path, from "/" or "~"` };
   }
   return { value: v };
+}
+
+/** Whether a value is, or has in it, what stands for a key in the Keychain ("keychain:<name>") */
+export const namesKey = (v: unknown): boolean => [v].flat().some((x) => keychainName(x) !== null);
+
+/**
+ * What these settings get of the values kept. One typed for a secret goes to a secret alone: a version of the plugin that
+ * no longer calls it one would show it, and tell it to a model. A name in the Keychain is a secret's too, however it got there.
+ */
+export function keptFor(options: readonly PluginOption[], kept: KeptOptions): OptionValues | undefined {
+  const secret = (key: string) => options.find((o) => o.key === key)?.secret === true;
+  const out = Object.entries(kept.options ?? {}).filter(([key, v]) => secret(key) || (!kept.secrets?.includes(key) && !namesKey(v)));
+  return out.length ? Object.fromEntries(out) : undefined;
 }
 
 /** The saved value, or the default */

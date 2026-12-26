@@ -2,7 +2,7 @@
 // sub-sessions, all drawn the same way. This file knows what is on screen and why; what a picture looks like is
 // flow-model.ts and flow-graph.ts, the first pages are flow-start.ts, the signature is flow-sign.ts.
 
-import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
 import type { AgentEvent, SessionMeta, SessionStatus } from '../../shared/types';
 import { bus } from '../bus.js';
 import { copyWithFeedback, h } from '../dom.js';
@@ -112,17 +112,20 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   const sign = createSignForm({
     showDiff,
-    answer: async (a) => {
-      const id = run!.id;
-      const r = await settle(() => source.sign(id, a));
-      if (r.ok) return true;
-      // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
-      const now = await source.run(id).catch(() => null);
-      if (now && view.at === 'run' && view.id === id) setRun(now);
-      if (!now?.signoff || now.signoff.hash === a.hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
-      return false;
-    },
+    changed: () => source.changed(run!.id).catch(() => null),
+    answer: (a) => give(a.hash, (id) => source.sign(id, a)),
+    leaveOut: (a) => give(a.hash, (id) => source.leaveOut(id, a)),
   });
+  async function give(hash: string, send: (id: string) => Promise<{ ok: boolean; error?: string }>): Promise<boolean> {
+    const id = run!.id;
+    const r = await settle(() => send(id));
+    if (r.ok) return true;
+    // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
+    const now = await source.run(id).catch(() => null);
+    if (now && view.at === 'run' && view.id === id) setRun(now);
+    if (!now?.signoff || now.signoff.hash === hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
+    return false;
+  }
 
   // ---------- What to show ----------
 
@@ -630,6 +633,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       files: (next: FlowInfo[]) => mock?.files(next),
       refuse: (why: string) => mock?.refuse(why),
       consent: (c: FlowConsent) => mock?.consent(c),
+      changed: (all: FlowFileChange[] | null) => mock?.changed(all),
       calls: () => mock?.calls(),
       state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),
     },

@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { App, AuditService, FlowsService, HistoryService } from '../app';
-import { auditDir, dayFiles } from './audit-file';
+import { auditDir, dayFiles, endOf, readLog } from './audit-file';
+import { keptLogs } from './kept-logs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The window, the flows and the MCP servers come first */
@@ -49,12 +50,34 @@ function removeFolders(root: string, name: RegExp, before: number): number {
   return gone;
 }
 
-/** The log's days older than that. The newest stays whatever its age: the next line carries the hash of its last one */
-function removeDays(dir: string, before: number): number {
+/**
+ * The log's days older than that. The newest stays whatever its age: the next line carries the hash of its last one. Where
+ * the log is cut is written into it first: without that line it would look as if somebody had taken them. So are the gaps
+ * that a check still finds in them (or a line of an earlier cut tells of): afterwards none would.
+ */
+function removeDays(app: App, before: number): number {
+  const dir = auditDir(app.userData);
   const first = new Date(before).toISOString().slice(0, 10);
   const old = dayFiles(dir).slice(0, -1).filter((f) => f.slice(0, 10) < first);
+  if (!old.length) return 0;
+  const gaps = readLog(dir, () => {}).filter((b) => old.includes(b.file)).length;
+  if (!app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', count: { days: old.length, ...(gaps ? { gaps } : {}) }, cut: endOf(dir, old) })) return 0;
   for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
   return old.length;
+}
+
+/** The logs of removed spaces (kept-logs.ts) whose last day is older than that, each whole */
+function removeKept(app: App, before: number): number {
+  const first = new Date(before).toISOString().slice(0, 10);
+  let gone = 0;
+  for (const { space, folder, days } of keptLogs(app.userData)) {
+    if ((dayFiles(folder).at(-1) ?? '') >= first) continue;
+    const gaps = readLog(folder, () => {}).length;
+    if (!app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', target: space, folder: path.basename(folder), count: { days, ...(gaps ? { gaps } : {}) } })) continue;
+    fs.rmSync(folder, { recursive: true, force: true });
+    gone += days;
+  }
+  return gone;
 }
 
 /** The sessions it deletes have one line together, not one each */
@@ -88,11 +111,13 @@ export function applyRetention(app: App, now = Date.now()): Record<string, numbe
   });
   if (runsDays) {
     step('runs', () => add('runs', removeFolders(path.join(app.userData, 'runs'), RUN, ago(runsDays))));
+    step('results of cases', () => add('runs', removeFolders(path.join(app.userData, 'runs', 'cases'), RUN, ago(runsDays))));
     step('editor sessions', () => add('runs', removeFolders(path.join(app.userData, 'editor'), EDITOR_SESSION, ago(runsDays))));
     step('runs of flows', () => add('runs', app.service<FlowsService>('flows')?.expire(ago(runsDays))));
   }
-  if (auditDays) step('the audit log', () => add('days', removeDays(auditDir(app.userData), ago(auditDays))));
-  if (Object.keys(count).length) app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', count });
+  if (Object.keys(count).length) app.service<AuditService>('audit')?.note({ event: 'retention', by: 'settings', count: { ...count } });
+  // (this has a line of its own: removeDays)
+  if (auditDays) step('the audit log', () => add('days', removeDays(app, ago(auditDays)) + removeKept(app, ago(auditDays))));
   return count;
 }
 

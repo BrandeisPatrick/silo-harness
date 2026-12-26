@@ -62,6 +62,24 @@ fs.mkdirSync(cwd);
   r = await run(['--json', 'make a file']);
   check('… and your own rule lets nothing run', !fs.existsSync(path.join(cwd, 'mine')) && JSON.parse(r.out).refused.length === 1, r);
 
+  // ---------- Limits ----------
+  const asks = /ask whoever looks after this (Mac|computer) to raise it: your organisation sets it/;
+  const tool = (n) => ({ content: '', toolCalls: [{ id: `t${n}`, name: 'bash', args: { command: `echo ${n}` } }] });
+  org.write({ limits: { tokens: 1000 } });
+  mock.state.replies = [{ ...tool(1), usage: { prompt_tokens: 5000, completion_tokens: 0 } }];
+  r = await run(['go on and on']);
+  check('at the organisation’s spending limit: whom to ask, and no option that is refused', r.code === 4 && /spending limit \(1,000 tokens\)/.test(r.err) && asks.test(r.err) && !/--max/.test(r.err), r);
+  org.write({ maxTurns: 1 });
+  mock.state.replies = [tool(1), tool(2), tool(3)];
+  r = await run(['go on and on']);
+  check('… and at its turn limit', r.code === 3 && /turn limit \(1\)/.test(r.err) && asks.test(r.err) && !/--max/.test(r.err), r);
+  org.write({ limits: { usd: 5 } });
+  mock.state.replies = [{ ...tool(1), usage: { prompt_tokens: 5000, completion_tokens: 0 } }];
+  org.write({ limits: { usd: 5 }, prices: { 'mock-model': { input: 1, output: 1 } } });
+  r = await run(['--max-tokens', '1000', 'go on and on']);
+  check('a limit of your own beside it: how you raise that', r.code === 4 && /raise it with --max-usd or --max-tokens/.test(r.err) && !asks.test(r.err), r);
+  mock.state.replies = [];
+
   // Your hook that answers in place of the card
   const settings = path.join(config, 'settings.json');
   const own = fs.readFileSync(settings, 'utf8');

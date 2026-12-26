@@ -70,6 +70,20 @@ export function forgetFiles(dir: string, name: string): void {
   fs.rmSync(installedFilesPath(dir, name), { force: true });
 }
 
+const madeAnew = (was: PluginFiles, f: string): boolean => !Object.hasOwn(was, f) && f.split('/').some((part) => MADE.has(part));
+
+/** The files of the plugin's folder that are not as they were installed, or null when that cannot be told */
+export async function changedIn(dir: string, name: string, hash: string): Promise<string[] | null> {
+  const root = path.join(dir, name);
+  if (!fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) return null;
+  const known = readInstalledFiles(dir, name);
+  const was = known?.hash === hash ? known.files : undefined;
+  const now = await read(root, was);
+  if (!was) return now.hash === hash ? [] : null;
+  const other = Object.keys(now.files).filter((f) => now.files[f] !== was[f] && now.files[f] !== known?.laid?.[f] && !madeAnew(was, f));
+  return [...other, ...Object.keys(was).filter((f) => !Object.hasOwn(now.files, f))].map(plain).sort();
+}
+
 /** What putting `next` in the place of the plugin's folder does to the user's files, or null. `hash`: its files' as they were installed. */
 export async function editsOf(dir: string, name: string, hash: string, next: string): Promise<Edits | null> {
   const root = path.join(dir, name);
@@ -83,9 +97,8 @@ export async function editsOf(dir: string, name: string, hash: string, next: str
   if (!was) return now.hash === hash ? null : { files: 'all', removed: [] };
   const then = (await read(next)).files;
   const theirs = (f: string): Mine['theirs'] => (was[f] === then[f] ? 'same' : then[f] === undefined ? 'gone' : 'changed');
-  const made = (f: string): boolean => !Object.hasOwn(was, f) && f.split('/').some((part) => MADE.has(part));
   const files: Mine[] = Object.keys(now.files)
-    .filter((f) => now.files[f] !== was[f] && now.files[f] !== known?.laid?.[f] && now.files[f] !== then[f] && !made(f))
+    .filter((f) => now.files[f] !== was[f] && now.files[f] !== known?.laid?.[f] && now.files[f] !== then[f] && !madeAnew(was, f))
     .map((file) => ({ file, theirs: theirs(file) }));
   // Of those kept already, the ones whose own file is another now
   for (const { file } of localFiles(dir, name)) {

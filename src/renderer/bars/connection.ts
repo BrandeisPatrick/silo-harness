@@ -8,11 +8,11 @@ import { shortPath, tilde } from '../home.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { chatGptSignIn, offersChatGpt } from './chatgpt.js';
 import { activeProvider, sessionProvider, usesOllama } from './provider-view.js';
-import { addErrorHelp, endsWithRunError, syncStart } from './run-error.js';
+import { addErrorHelp, endsWithRunError, settleRunError, syncStart } from './run-error.js';
 import { closeMenu, createFolderRow, dirName, folderChoices, menuAnchoredTo, openMachineDialog, openMenu } from '../widgets/index.js';
 import { bus } from '../bus.js';
 import { rpc } from '../rpc.js';
-import { cleanChecks, createSetupStrip, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
+import { cleanChecks, createSetupStrip, DEFAULT_MODEL, hasModel, isLocalOllama, ollamaAddress, ollamaServeCommand, pullCommand, type SetupChecks, type SetupId, type SetupLine } from './setup.js';
 import type { createTerminalPane } from '../side-pane/index.js';
 
 export interface ConnectionDeps {
@@ -59,6 +59,8 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   let connCheck = 0;
   /** What the last finished check found about Ollama (null before the first one, and with Portkey) */
   let ollamaHealth: { reachable: boolean; models: string[] } | null = null;
+  /** What starts Ollama here (asked when it does not answer); null: it is not installed */
+  let ollamaProgram: string | null = 'ollama';
   /** The banner's text while Ollama is unreachable or the configured model is missing; null when fine */
   let connProblem: string | null = null;
 
@@ -81,6 +83,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     } catch {
       models = null;
     }
+    if (!models) ollamaProgram = await rpc('ollama.program').catch(() => 'ollama');
     if (my !== connCheck) return;
     const m = sessionProvider(config()).model;
     if (models) {
@@ -88,7 +91,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       connProblem = m && models.length && !hasModel(models, m) ? `${m} isn't downloaded. Run: ollama pull ${m}` : null;
     } else {
       ollamaHealth = { reachable: false, models: [] };
-      connProblem = `Can't reach Ollama at ${sessionProvider(config()).baseURL.replace(/\/v1\/?$/, '')}. Run "ollama serve", then retry.`;
+      connProblem = noOllama() ? "Ollama isn't installed. Get it at ollama.com, or use another model." : `Can't reach Ollama at ${sessionProvider(config()).baseURL.replace(/\/v1\/?$/, '')}. Run "ollama serve", then retry.`;
     }
     syncConnection();
   }
@@ -118,13 +121,17 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
   /** The session on screen runs on another provider than the app's */
   const ownProvider = () => sessionProvider(config()).name !== activeProvider(config()).name;
 
+  /** Ollama is expected on this computer and is not installed here */
+  const noOllama = (): boolean => ollamaProgram === null && isLocalOllama(sessionProvider(config()).baseURL);
+
   function ollamaLine(): SetupLine {
     const base = sessionProvider(config()).baseURL;
     const address = ollamaAddress(base);
     // Ollama on another machine cannot be started from here: the fix is the address.
     if (!isLocalOllama(base)) return { id: 'ollama', icon: 'server', title: "Can't reach Ollama", detail: address, action: 'Open settings', actionTip: 'Check the Ollama address' };
+    if (noOllama()) return { id: 'ollama', icon: 'server', title: "Ollama isn't installed", detail: 'runs models on this computer', action: 'Get Ollama', actionTip: 'Opens ollama.com in your browser', offer: true };
     if (ollamaStartedAt) return { id: 'ollama', icon: 'server', title: 'Starting Ollama…', detail: address, action: 'Starting…', busy: true };
-    const command = ollamaServeCommand(base);
+    const command = ollamaServeCommand(base, ollamaProgram ?? undefined);
     const title = ollamaStartFailed ? "Ollama isn't answering yet" : "Ollama isn't running";
     const detail = ollamaStartFailed ? 'see the Terminal tab' : address;
     // Without the app's terminal the line shows the command to run instead.
@@ -153,6 +160,7 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     const checks = setupChecks();
     const lines: SetupLine[] = [];
     const active = sessionProvider(config());
+    const gone = Boolean(active.error?.startsWith('There is no provider'));
     if (active.type === 'ollama') {
       if (!checks.ollama) lines.push(ollamaLine());
       if (!checks.model) lines.push(modelLine());
@@ -162,7 +170,6 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
       // session on another provider than the app's changes it in the model menu: Settings shows the app's.
       const own = ownProvider();
       const noKey = active.key === 'missing';
-      const gone = active.error.startsWith('There is no provider');
       const refused = active.refused ? active.label : active.refusedModels?.[active.model] ? active.model : '';
       lines.push({
         id: 'provider',
@@ -173,17 +180,22 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
         actionTip: active.error,
       });
     }
-    // Something is in the way: a ChatGPT plan needs neither Ollama nor a key
-    if (lines.length && active.type !== 'chatgpt' && offersChatGpt(config())) lines.push(chatGptLine(null));
-    return lines;
+    if (!lines.length) return lines;
+    // Something is in the way: a ChatGPT plan needs neither Ollama nor a key, and a key is the other way in
+    const offers: SetupLine[] = [];
+    if (active.type !== 'chatgpt' && offersChatGpt(config())) offers.push(chatGptLine(null));
+    if (active.type === 'ollama' || gone) offers.push({ id: 'key', icon: 'plug', title: 'Use an API key', detail: 'OpenAI, Anthropic and others', action: 'Add a key', offer: true });
+    // Someone who has no Ollama and never chose a model of its came for one of the others
+    const never = !debugSetup && active.type === 'ollama' && noOllama() && (!active.model || active.model === DEFAULT_MODEL);
+    return never ? [...offers, ...lines] : [...lines, ...offers];
   }
 
   /** "Continue with ChatGPT": the offer of a plan (null), or a plan in use whose account is signed out or has not allowed it */
   function chatGptLine(plan: ProviderView | null): SetupLine {
-    const line = { id: 'chatgpt' as const, icon: 'message' as const };
+    const line = { id: 'chatgpt' as const, icon: 'message' as const, offer: true };
     if (chatGptSignIn.busy()) return { ...line, title: 'Waiting for your browser…', action: 'Cancel' };
     const ask = plan?.chatgpt?.state === 'not-allowed';
-    return { ...line, title: ask ? 'Silo may not use your ChatGPT plan yet' : plan ? 'ChatGPT is signed out' : 'Use your ChatGPT plan', action: ask ? 'Allow plan use' : 'Continue with ChatGPT', actionTip: 'Signs in in your browser' };
+    return { ...line, title: ask ? 'Silo may not use your ChatGPT plan yet' : plan ? 'ChatGPT is signed out' : 'ChatGPT plan', ...(plan ? {} : { detail: 'the one you have, no key' }), action: ask ? 'Allow plan use' : 'Sign in', actionTip: 'Continues with ChatGPT in your browser' };
   }
   chatGptSignIn.onChange(() => syncConnection());
 
@@ -202,11 +214,19 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     // An organisation's file lets no run start: that comes first, and nothing here puts it right
     setupStrip.render(config().managed?.stop ? [] : setupLines());
     syncBanner();
-    syncStart(messages, ollamaStartedAt > 0, ollamaHealth?.reachable === true);
+    syncErrors();
     scheduleSetupCheck();
   }
 
   const messages = emptyState.parentElement!;
+  /** The buttons of the errors that ended a run follow what Ollama does and which model is chosen */
+  function syncErrors(): void {
+    syncStart(messages, { starting: ollamaStartedAt > 0, answers: ollamaHealth?.reachable === true, missing: noOllama() });
+    const active = sessionProvider(config());
+    const checks = setupChecks();
+    const works = !active.error && active.model !== '' && (active.type !== 'ollama' || (ollamaHealth !== null && checks.ollama && checks.model));
+    settleRunError(messages, works ? { baseURL: active.baseURL, model: active.model, name: active.modelNames?.[active.model] ?? active.model } : null);
+  }
   /** One message in one place: the welcome screen's strip and the error that ended a run say it with a fix at hand. (While a run goes on, the status line does: styles.css.) */
   function syncBanner(): void {
     const covered = (!emptyState.hidden && setupStrip.lines().length > 0) || endsWithRunError(messages);
@@ -215,7 +235,11 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     connBanner.hidden = !stop && (!connProblem || covered);
     byId('conn-retry').hidden = !!stop;
   }
-  new MutationObserver(syncBanner).observe(messages, { childList: true });
+  // (after a transcript is drawn whole: only the error it ends with follows what is chosen now)
+  new MutationObserver(() => {
+    syncBanner();
+    if (config()) syncErrors();
+  }).observe(messages, { childList: true });
 
   /** Where Settings has the provider's address */
   const addressRow = () => (sessionProvider(config()).name === 'ollama' ? 'ollama-baseURL' : 'provider');
@@ -267,16 +291,18 @@ export function createConnection({ config, setConfig, api, emptyState, cwdBtn, m
     } else if (id === 'chatgpt') {
       if (chatGptSignIn.busy()) return chatGptSignIn.cancel();
       await chatGptSignIn.start(confirmAction).catch((err) => showError(button, cleanError(err)));
-    } else if (id === 'provider') openSettings('provider');
+    } else if (id === 'key') openSettings('provider-add');
+    else if (id === 'provider') openSettings('provider');
     else if (!isLocalOllama(sessionProvider(config()).baseURL)) openSettings(addressRow());
     else await startOllama(button);
   }
 
-  /** "Start Ollama": `ollama serve` in a new terminal tab (the Terminal pane comes forward), then Ollama is asked every second until it answers. */
+  /** "Start Ollama": `ollama serve` in a new terminal tab (the Terminal pane comes forward), then Ollama is asked every second until it answers. "Get Ollama" where it is not installed: its page. */
   async function startOllama(button: HTMLButtonElement): Promise<void> {
+    if (noOllama()) return void window.oc.browser.openExternal('https://ollama.com/download');
     const term = terminalSource();
     if (!term || ollamaStartedAt) return;
-    const command = ollamaServeCommand(sessionProvider(config()).baseURL);
+    const command = ollamaServeCommand(sessionProvider(config()).baseURL, ollamaProgram ?? undefined);
     showPaneTab('terminal');
     const id = await terminalPane().newTab();
     if (!id) {

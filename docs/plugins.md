@@ -5,7 +5,7 @@ A plugin is a Git repository (or a folder) that brings skills, commands, custom 
 ## Installing one
 
 1. Settings → Plugins (or `/plugins`) → **New** → **Import…**. Paste its Git link and press **Look inside**.
-2. Read what it holds. Every hook and MCP server is shown with the exact command or address, and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)).
+2. Read what it holds, and whose [signature](#signing-one) it has. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)); the foot of the card counts those still open, and a click on it goes to the next.
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).
@@ -30,11 +30,11 @@ A plugin can ask for an address, a token, a folder or a choice. The fields are o
 
 - They go where the plugin's own files name them: its servers, its hooks, the text of its skills and agents. The card says which address each one is sent to.
 - **Secrets** are never shown again, and a model is never given one: a skill that names it reads `[the plugin's secret "API token"]`. They are kept [in your Keychain](configure.md#keys-in-the-keychain), as your providers' keys are; without one, in `.installed.json`, which only your account can read.
-- An update keeps what still fits. Another plugin of the same name does not get your values.
+- An update keeps what still fits. A version that no longer calls something a secret does not get the one you typed: it asks for it again. One that would send a saved secret to another address, or to a first one, asks for a yes to that; without it the new version does not get the secret until you type it again. Another plugin of the same name gets none of your values.
 
 ### Plugins that need others
 
-What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full. What it needs from elsewhere is named, with its link when the plugin gives one, for you to install. When one is missing, off, or another version than asked for, the row says so.
+What a plugin needs from its own marketplace is installed with it, and the card lays out each one in full, with every yes: what the plugin loosens of one that comes with it is asked as if that one were there. What it needs from elsewhere is named, with its link when the plugin gives one, for you to install. When one is missing, off, or another version than asked for, the row says so.
 
 ## From the terminal
 
@@ -46,15 +46,38 @@ It shows the same review and asks the same things, one by one. An open app picks
 
 | | |
 | --- | --- |
-| `silo plugin list` | what is installed: version, commit, what of yours stands above it, what waits for your yes (`--json` for a script) |
+| `silo plugin list` | what is installed: version, commit, what of yours stands above it, what waits for your yes (`--json` for [a table of many machines](#a-table-of-many-machines)) |
 | `silo plugin update [<name>]` | a newer version, with the text of what changed |
 | `silo plugin rollback <name>` | the version before the last update again |
 | `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
 | `silo plugin set <name> key=value` | a setting it asks for; a secret only from an environment variable, `--set-env token=MY_TOKEN` |
 | `silo plugin enable`, `disable`, `remove <name>` | as in Settings |
-| `silo plugin new <folder>`, `check <folder>` | for [making one](#making-one) |
+| `silo plugin new <folder>`, `check <folder>`, `sign <folder>` | for [making one](#making-one) |
 
-In a script nobody can answer, so nothing is installed without `--yes`. That says yes to the plugin, not to a setting that needs one of its own: name each of those with `--agree <key>`. In an update your own files stay, unless you give one up with `--take <file>`.
+### A table of many machines
+
+`silo plugin list --json` prints `{"plugins": […]}`, one entry for each, by name. The fields a table is made of:
+
+| Field | |
+| --- | --- |
+| `name`, `title`, `version` | |
+| `source`, `commit` | the repository or folder it was installed from, and the commit (its first seven characters) |
+| `hash` | of all its files as they were installed: the same on two machines when they have the same copy |
+| `signed` | the public `key` its files are [signed](#signing-one) with, and `by`, what its marketplace calls that key; absent when nobody signed them |
+| `changed` | files in its own folder that are not as installed; `null` when that cannot be told |
+| `local` | your own files that are used in place of the plugin's |
+| `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
+| `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine) |
+| `waits` | what has none yet, so it is not used: `key`, `value`, and `asks`, why it needs one |
+| `before` | the older version kept beside it: `version`, `commit`, `hash`, `updatedAt`; absent when there is none |
+| `installedAt`, `updatedAt` | in milliseconds since 1970 |
+| `problems` | what is missing or could not be read, a sentence each |
+
+The rest is what its row in Settings shows: `parts`, `sets`, `settings`, `instructions`. A secret has no value there, only `"set": true`.
+
+### In a script
+
+Nobody can answer there, so nothing is installed without `--yes`. That says yes to the plugin, not to a setting that needs one of its own: name each of those with `--agree <key>`. In an update your own files stay, unless you give one up with `--take <file>`.
 
 ## Its parts, once installed
 
@@ -71,13 +94,17 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 
 ## Updating, turning off, removing
 
-- **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked, what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
-- **Back to the version before:** the button in its row's details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, and your own files stay. One version is kept, so a second click goes forward again.
+- **Back to the version before:** the button on its row right after an update, and later in its details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, but for a yes you took back since, and your own files stay. It has the values and secrets it had, with what you typed or cleared since; a secret typed for a new address does not go to the old one. One version is kept, so a second click goes forward again.
 - **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
 - **Remove:** its folder, and what it kept, move to the Trash, your files in `local/<plugin>` too. Permissions given to its mods are forgotten.
+- **Two at once:** the app and any number of `silo` commands change the plugins one after another; each waits for the one before.
+- **A folder nobody knows:** when a folder of the plugin's name is there without a record of where it is from, the review says what is in it. Install puts the plugin in its place and the folder in the Trash; the command does so with `--force`. `silo plugin remove <name>` clears it too.
+
+One that [your organisation requires](enterprise.md#plugins-everybody-has) has a lock at its switch: it stays, and stays on.
 
 ## Where it is kept
 
@@ -90,7 +117,7 @@ silo plugin new my-setup      # a folder that installs, with a sentence in each 
 silo plugin check my-setup    # what is wrong with it, with file and line
 ```
 
-`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
+`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 
@@ -100,6 +127,7 @@ skills/tidy/SKILL.md           skills
 commands/explain.md            commands
 agents/checker.md              custom agents
 flows/weekly.md                flows (this app only; each shows what it runs before its first start)
+cases/claim-1042.md            cases (this app only): examples that show it works, for silo cases (cases.md)
 hooks/hooks.json               hooks: { "hooks": { "PostToolUse": [ … ] } }
 .mcp.json                      MCP servers: { "mcpServers": { … } }
 mods/count/mod.json            mods (this app only)
@@ -127,13 +155,26 @@ prompts/finish.md              a part of the system prompt in your words (this a
 
 Before you publish, run `silo plugin check` and install it from its folder on your Mac.
 
+### Signing one
+
+```bash
+silo plugin sign my-setup --key-file ~/keys/my-team.pem --new-key    # --new-key only the first time
+```
+
+This writes `.silo-signature.json` into the folder: your public key, and an Ed25519 signature over every other file, its name and whether it is a program. Do it last, in a clean clone, and commit it; a file changed later needs a new one, and `silo plugin check` says so. The key file holds your private key: keep it out of the repository and in a safe place, as nobody can make it again.
+
+- **Whose key it is** says the marketplace that lists the plugin, with the line the command prints: `"keys": { "The tools team": "MCowBQYDK2VwAyEA…" }` beside its `"plugins"`. The review then says "signed by The tools team". Without that it says that a key signed it which nobody here names, and of any other plugin "not signed".
+- **An update has to keep the key.** Once a signed version is installed, one without that signature is refused, `--yes` or not: whoever gets into the repository does not have the key. With a new key, remove the plugin and install it again.
+- **What a marketplace adds** to a plugin in its own list is in no signature, so such a plugin counts as not signed.
+- **What it does not say:** that the plugin is harmless, or the newest. A lost key cannot be called back. Your own files over a plugin's are not in the signature.
+
 ### The open format
 
 A `plugin.json` at the top whose `$schema` is `https://agent-plugins.org/schemas/1.1.0/plugin.schema.json` (or 1.0.0) is read by that format's own rules: `skills/`, `mcp.json` and, from 1.1.0, `hooks.json`, with `${PLUGIN_ROOT}` and `${PLUGIN_DATA}`. Its hooks get that format's input and answer in it; one that fails decides nothing. Commands, agents, flows, settings and instructions are not part of it.
 
 ## A whole setup in one plugin
 
-What a team lead sets up for the team, or an engineer for a customer, fits in one folder in Git: which models, which rules, what the agent is told, the agents, skills, flows, hooks and servers. Everybody installs it with one link, and what each person changes stays theirs. For one customer among several, install it in a [space](spaces.md): `silo --space acme plugin install …`.
+What a team lead sets up for the team, or an engineer for a customer, fits in one folder in Git: which models, which rules, what the agent is told, the agents, skills, flows, hooks and servers, and the [cases](cases.md) that show it works. Everybody installs it with one link, and what each person changes stays theirs. For one customer among several, install it in a [space](spaces.md): `silo --space acme plugin install …`.
 
 [`docs/examples/acme-setup`](examples/acme-setup) is a complete one:
 
@@ -186,15 +227,15 @@ Looks, limits that are lower than yours, and rules that ask or refuse apply with
 
 | Needs a yes of its own | Why |
 | --- | --- |
-| a provider's or gateway's address, `provider`, `agentModels`, `models`, `webSearch`, `voice`, `sendScreenshotsToModel` | your work goes there |
-| `permissions.allow`, `permissionMode`, `sandbox`, `autoMode`, `subagents.mode`, `dreaming.mode`, sites the agent may use freely | the agent acts without asking you |
+| a provider's or gateway's address, `provider`, a model (`agentModels`, `models`, `ollama.model`, `portkey.model`), `webSearch`, `voice`, `sendScreenshotsToModel` | your work goes there |
+| `permissions.allow`, `permissionMode`, `sandbox`, `autoMode` (but `learn: false`), `subagents.mode`, `dreaming.mode`, sites the agent may use freely | the agent acts without asking you |
 | `prompt.replace` (or a file `prompts/<part>.md`) and `prompt.off`, part by part | the agent is told something else than [Silo's own words](configure.md#the-system-prompt) |
 | `env`, `worktrees.setup` | it decides what runs |
 | `network` | everything goes through it |
 | `browser.keepCookies` and `downloadsDir`, `historyTrashDays`, `retention`, `checkForUpdates` | it decides what is kept of you, and what you hear of |
-| a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`; `dreaming.daily` | you pay for it |
+| a limit above what holds now: `maxTurns`, `goalMaxChecks`, `limits`, `flows.limits`, `subagents`, `guards`, `compactThreshold`, `portkey.contextWindow`; `dreaming.daily`; `toolSet: "all"`; `autoCompact` and `pruneToolResults` off; `thinking` and `autoTitles` on where a plugin below has them off | you pay for it |
 
-The yes is for the value you saw. An update that changes it, or the file it names, asks again; each `allow` rule stands for itself.
+The yes is for the value you saw. An update that changes it asks again, and so does one that changes a file of the plugin it uses: the card shows a mark of that file behind the value, or of all the plugin's files when it does not come down to one (`cd` into the folder, a script that starts others). Each `allow` rule stands for itself.
 
 **Never from a plugin:** a key in the file, `keychain`, `prices`, `audit`, `workingDirectory`, `disableAllHooks`, `hooksOff`, and variables that hold a key, name a proxy or a certificate, or that Silo itself goes by. For `systemPromptExtra` and `prompt.append` there is `INSTRUCTIONS.md`.
 

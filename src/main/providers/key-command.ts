@@ -150,7 +150,7 @@ function orAborted<T>(p: Promise<T>, signal?: AbortSignal | null): Promise<T> {
  * KEY_FROM_COMMAND stands in the headers. A refused token (401) is asked for again and the request sent once more;
  * a command without a token answers like a refusal, which no caller tries again, and says what is wrong (keyCommandWords).
  */
-export function fetchFor(r: { keyCommand?: string; label?: string }): typeof fetch {
+export function fetchFor(r: { keyCommand?: string; baseURL: string; label?: string }): typeof fetch {
   const command = r.keyCommand;
   if (!command) return netFetch;
   return async (input, init) => {
@@ -164,7 +164,7 @@ export function fetchFor(r: { keyCommand?: string; label?: string }): typeof fet
         throw init?.signal?.aborted ? err : new NoKey(err.message);
       });
     // (asked again here: the organisation's file may have changed since the client was made)
-    const no = policy.why('keyCommand', command);
+    const no = policy.why('keyCommand', { command, baseURL: r.baseURL });
     if (no) return noKey(no);
     try {
       const key = await ask();

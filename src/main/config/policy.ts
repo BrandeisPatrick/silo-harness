@@ -11,10 +11,12 @@ import path from 'node:path';
 import { gte, valid } from 'semver';
 import type { AppConfig } from '../../shared/config';
 import type { PermissionMode } from '../../shared/permissions';
+import type { ProviderType } from '../../shared/providers';
 import type { ManagedFeature, ManagedInfo, ManagedLock, ManagedProblem } from '../../shared/settings-info';
-import { isRecord } from '../platform';
+import { expandEnvRefs, isRecord, scrub } from '../platform';
 import { managedFile, type ManagedRead, type ManagedSource, readManaged } from './managed-file';
 import { covers, entryProblem, type HookWhat, hostOf, type McpWhat, mcpText, repositoryOf, type UseKind } from './policy-lists';
+import { PRESETS } from './provider-presets';
 
 export type { HookWhat, McpWhat, UseKind } from './policy-lists';
 
@@ -22,13 +24,15 @@ export type { HookWhat, McpWhat, UseKind } from './policy-lists';
 export interface PolicyQuestions {
   /** A run of the agent, of whatever kind */
   run: void;
+  /** A request to a model, whatever it is for: a copy that must not start a run asks for no title and no commit message either */
+  call: void;
   mode: PermissionMode;
   /** A model service, by its address */
   provider: string;
   model: string;
   mcp: McpWhat;
-  /** A command that prints a service's key */
-  keyCommand: string;
+  /** A command that prints a service's key, and the address the key goes to */
+  keyCommand: KeyCommand;
   /** A plugin, by the link or the folder it is from */
   plugin: string;
   /** A website, by its address or host */
@@ -44,6 +48,10 @@ export interface PolicyQuestions {
   sandbox: void;
 }
 export type PolicyAction = keyof PolicyQuestions;
+export interface KeyCommand {
+  command: string;
+  baseURL: string;
+}
 
 /** From the one that lets the least run without a question to the one that lets everything run */
 const MODES: readonly PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
@@ -71,6 +79,18 @@ interface UseList {
   shut?: string;
 }
 
+/** A plugin an organisation requires (docs/enterprise.md) */
+export interface RequiredPlugin {
+  /** A link or a folder, as `silo plugin install` takes it */
+  source: string;
+  /** The branch, tag or commit */
+  ref?: string;
+  /** Which one, where the link holds several */
+  name?: string;
+  /** The settings of the plugin's own that need no yes here, by key */
+  agreed: string[];
+}
+
 /** The policy blocks of every file, one over the other */
 export interface Policy {
   modes: PermissionMode[] | null;
@@ -78,8 +98,10 @@ export interface Policy {
   features: Partial<Record<ManagedFeature, boolean>>;
   minimum?: string;
   use: Partial<Record<UseKind, UseList>>;
-  /** The commands that print the keys of its own services: these run whatever is turned off */
-  keyCommands: string[];
+  /** The commands that print the keys of its own services: each runs whatever is turned off, for the address of that service alone */
+  keyCommands: KeyCommand[];
+  /** The plugins it requires; `orNoRun`: without them no run starts */
+  required: { plugins: RequiredPlugin[]; orNoRun: boolean };
   /** Why this version cannot keep it at all */
   unkept?: string;
   problems: ManagedProblem[];
@@ -88,13 +110,18 @@ export interface Policy {
 const list = (items: string[]): string => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const got = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : JSON.stringify(v) ?? String(v));
 const COMPUTER = process.platform === 'darwin' ? 'this Mac' : 'this computer';
-const ASK = `Ask whoever looks after ${COMPUTER}.`;
+/** Whom to ask */
+export const WHO = `whoever looks after ${COMPUTER}`;
+const ASK = `Ask ${WHO}.`;
 
 /** Reads the policy blocks, a later file over an earlier one; lists of what may and may not be used add up */
 export function readPolicy(files: readonly ManagedSource[]): Policy {
-  const out: Policy = { modes: null, flags: {}, features: {}, use: {}, keyCommands: [], problems: [] };
+  const out: Policy = { modes: null, flags: {}, features: {}, use: {}, keyCommands: [], required: { plugins: [], orNoRun: false }, problems: [] };
   for (const { path: file, data } of files) {
-    for (const p of isRecord(data.providers) ? Object.values(data.providers) : []) if (isRecord(p) && typeof p.keyCommand === 'string') out.keyCommands.push(p.keyCommand);
+    for (const p of isRecord(data.providers) ? Object.values(data.providers) : []) {
+      if (isRecord(p) && typeof p.keyCommand === 'string') out.keyCommands.push({ command: p.keyCommand, baseURL: String(p.baseURL ?? PRESETS[p.type as ProviderType]?.baseURL ?? '') });
+    }
+    if (data.plugins !== undefined) requiredOf(data.plugins, file, out);
     if (data.policy === undefined) continue;
     const bad = (key: string, message: string) => void out.problems.push({ file, key, message });
     const unkept = (key: string, message: string) => {
@@ -142,7 +169,51 @@ export function readPolicy(files: readonly ManagedSource[]): Policy {
       } else unkept(at, `this version knows no such lock (it knows allowedModes, ${FLAGS.join(', ')}, features, minimumVersion and use)`);
     }
   }
+  // What it requires is on its own list
+  for (const { source } of out.required.plugins) out.use.plugin?.allow?.push(placeOf(source)!);
   return out;
+}
+
+/** A link's repository, or a folder, as a list of plugins names it; null when it is neither */
+function placeOf(source: string): string | null {
+  if (/^(\/|~\/)/.test(source)) return source;
+  const r = repositoryOf(source.replace(/\/(-\/)?tree\/.*$/, ''));
+  return r && r.path.includes('/') ? `${r.host}/${r.path}` : null;
+}
+
+/** Reads the `plugins` block of one file; the plugins of several files add up */
+function requiredOf(v: unknown, file: string, out: Policy): void {
+  const wrong: string[] = [];
+  const bad = (key: string, message: string) => {
+    out.problems.push({ file, key, message });
+    wrong.push(`"${key}" in ${file}: ${message}`);
+  };
+  if (!isRecord(v)) return bad('plugins', `expected an object such as { "required": [{ "source": "acme/tools" }] }, got ${got(v)}`);
+  for (const key of Object.keys(v)) if (key !== 'required' && key !== 'failClosed') bad(`plugins.${key}`, 'expected "required" or "failClosed"');
+  if (v.failClosed !== undefined && typeof v.failClosed !== 'boolean') bad('plugins.failClosed', `expected true or false, got ${got(v.failClosed)}; it counts as true`);
+  if (v.failClosed !== undefined) out.required.orNoRun = v.failClosed !== false;
+  if (v.required !== undefined && !Array.isArray(v.required)) bad('plugins.required', `expected a list, got ${got(v.required)}`);
+  for (const [i, e] of (Array.isArray(v.required) ? (v.required as unknown[]) : []).entries()) {
+    const at = `plugins.required[${i}]`;
+    if (!isRecord(e)) {
+      bad(at, `expected an object such as { "source": "acme/tools" }, got ${got(e)}`);
+      continue;
+    }
+    const other = Object.keys(e).find((k) => !['source', 'ref', 'name', 'agreed'].includes(k));
+    const text = (['ref', 'name'] as const).find((k) => e[k] !== undefined && (typeof e[k] !== 'string' || !e[k]));
+    const source = typeof e.source === 'string' ? e.source.trim() : '';
+    if (!source || !placeOf(source)) bad(`${at}.source`, `expected a repository (acme/tools, https://git.acme.com/tools/silo) or a folder, got ${got(e.source)}`);
+    else if (other) bad(`${at}.${other}`, 'expected "source", "ref", "name" or "agreed"');
+    else if (text) bad(`${at}.${text}`, `expected text, got ${got(e[text])}`);
+    else if (e.ref && /#|\/tree\//.test(source)) bad(`${at}.ref`, 'the link names a branch already');
+    else if (e.agreed !== undefined && !(Array.isArray(e.agreed) && e.agreed.every((k) => typeof k === 'string'))) bad(`${at}.agreed`, `expected a list of settings such as "permissions.allow", got ${got(e.agreed)}`);
+    else {
+      const one: RequiredPlugin = { source, ...(e.ref ? { ref: String(e.ref) } : {}), ...(e.name ? { name: String(e.name) } : {}), agreed: (e.agreed as string[] | undefined) ?? [] };
+      out.required.plugins = [...out.required.plugins.filter((p) => p.source !== one.source || p.name !== one.name), one];
+    }
+  }
+  // Without it no run may start, and which one it is cannot be read
+  if (wrong.length && out.required.orNoRun) out.unkept ??= wrong[0];
 }
 
 function modesOf(v: unknown, bad: (message: string) => void): PermissionMode[] {
@@ -211,10 +282,15 @@ interface Now {
   blind: boolean;
 }
 
-/** Why a copy of this version starts no run, or null */
+/** Why a copy of version `v` cannot work under these files, or null; the end of a sentence */
+function unfit(p: Policy, v = ownVersion()): string | null {
+  if (p.unkept) return `this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask ${WHO}.`;
+  return tooOld(p, v);
+}
+
 function tooOld(p: Policy, v: string): string | null {
   if (!p.minimum || (valid(v) && gte(v, p.minimum))) return null;
-  return `No run can start: your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${v || 'of an unknown version'}. Update the app.`;
+  return `your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${v || 'of an unknown version'}. Update the app.`;
 }
 
 let last: Now | null = null;
@@ -228,10 +304,8 @@ function now(): Now {
     last = { read, policy: last?.policy ?? null, files: last?.files ?? [], stop, blind: !last || last.blind };
   } else {
     const p = readPolicy(read.files);
-    const stop = p.unkept
-      ? `No run can start: this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask whoever looks after ${COMPUTER}.`
-      : tooOld(p, ownVersion());
-    last = { read, policy: p, files: read.files, stop, blind: false };
+    const no = unfit(p);
+    last = { read, policy: p, files: read.files, stop: no && `No run can start: ${no}`, blind: false };
   }
   return last;
 }
@@ -241,16 +315,29 @@ export const forgetPolicy = (): void => void (last = null);
 
 // ---------- The answers ----------
 
+const onList = (l: UseList, kind: UseKind, thing: string | HookWhat): boolean =>
+  !l.deny.some((e) => covers(kind, e, thing, true)) && (l.allow === null || l.allow.some((e) => covers(kind, e, thing)));
+
 function useWhy(p: Policy, kind: UseKind, thing: string | HookWhat): string | null {
   const l = p.use[kind];
   if (!l) return null;
   if (l.shut) return `Your organisation's list "${l.shut}" cannot be read, so no ${KINDS[kind]} is allowed. ${ASK}`;
-  if (!l.deny.some((e) => covers(kind, e, thing, true)) && (l.allow === null || l.allow.some((e) => covers(kind, e, thing)))) return null;
-  return `Your organisation does not allow ${named(kind, thing)}.`;
+  if (onList(l, kind, thing)) return null;
+  return codeWhy(l, kind, thing) ?? `Your organisation does not allow ${named(kind, thing)}.`;
+}
+
+/** The sentence for a program that is on the list, but is given variables that decide what it runs; null when it is not on it anyway */
+function codeWhy(l: UseList, kind: UseKind, thing: string | HookWhat): string | null {
+  if (typeof thing === 'string' || !thing.env || !Object.keys(thing.env).length) return null;
+  const { env, ...bare } = thing;
+  if (!onList(l, kind, bare)) return null;
+  const names = Object.keys(env).filter((n) => !onList(l, kind, { ...bare, env: { [n]: env[n] } }));
+  return `Your organisation does not allow ${named(kind, bare)} with ${list(names)} set, which can make it run something else. Take ${names.length === 1 ? 'it' : 'them'} out of the "env" ${names.length === 1 ? 'it comes' : 'they come'} from.`;
 }
 
 function named(kind: UseKind, thing: string | HookWhat): string {
-  if (typeof thing !== 'string') return `this ${KINDS[kind]} (${mcpText(thing)})`;
+  // (its settings are filled in, and one may be a secret)
+  if (typeof thing !== 'string') return `this ${KINDS[kind]} (${scrub(mcpText(thing))})`;
   if (kind === 'model') return `the model ${thing}`;
   if (kind === 'plugin') {
     const r = repositoryOf(thing);
@@ -263,6 +350,7 @@ function named(kind: UseKind, thing: string | HookWhat): string {
 /** Where in the managed file the answer to a question is from: the key, and the entry of a list that refuses */
 function keyOf<A extends PolicyAction>(p: Policy, action: A, about: PolicyQuestions[A]): string {
   if (action === 'mode') return 'policy.allowedModes';
+  if (action === 'call') return 'policy.minimumVersion';
   if (action === 'rule') return 'policy.managedRulesOnly';
   if (action === 'sandbox') return 'policy.sandboxRequired';
   if (action === 'hook' || (action === 'hookTarget' && p.flags.managedHooksOnly)) return 'policy.managedHooksOnly';
@@ -278,15 +366,31 @@ function keyOf<A extends PolicyAction>(p: Policy, action: A, about: PolicyQuesti
 const given = new Map<string, string>();
 const GIVEN = 500;
 
+const sameAddress = (a: string, b: string): boolean => {
+  const [x, y] = [a, b].map((u) => u.trim().replace(/\/+$/, ''));
+  return URL.canParse(x) && URL.canParse(y) && new URL(x).href === new URL(y).href;
+};
+
+/** Why a plugin an organisation requires is not in use here, or null when it is; what installs them says it (plugins/required.ts) */
+let missing: (p: RequiredPlugin) => string | null = () => 'whether it is installed cannot be told here';
+export const gateRequired = (says: typeof missing): void => void (missing = says);
+
+/** What is missing of what an organisation requires, a sentence each */
+const lacks = (p: Policy | null): string[] => (p?.required.plugins ?? []).flatMap((r) => {
+  const why = p!.features.plugins === false ? off('plugins') : missing(r);
+  return why ? [`The plugin ${placeOf(r.source)}${r.name ? ` (${r.name})` : ''}, which your organisation requires, is not in use: ${why.replace(/\.?$/, '.')}`] : [];
+});
+
 type Answers = { [A in PolicyAction]: (p: Policy, about: PolicyQuestions[A]) => string | null };
 
 const ANSWERS: Answers = {
   run: () => null,
+  call: (p) => unfit(p)?.replace(/^./, (c) => c.toUpperCase()) ?? null,
   mode: (p, mode) => (!p.modes || p.modes.includes(mode) ? null : `Your organisation does not allow ${MODE_NAMES[mode] ?? mode} mode. It allows ${list(p.modes.map((m) => MODE_NAMES[m]))}.`),
   provider: (p, url) => useWhy(p, 'provider', url),
   model: (p, id) => useWhy(p, 'model', id),
   mcp: (p, server) => useWhy(p, 'mcp', server),
-  keyCommand: (p, command) => (p.keyCommands.includes(command) ? null : ANSWERS.feature(p, 'keyCommand')),
+  keyCommand: (p, { command, baseURL }) => (p.keyCommands.some((k) => k.command === command && sameAddress(expandEnvRefs(k.baseURL), baseURL)) ? null : ANSWERS.feature(p, 'keyCommand')),
   plugin: (p, from) => (p.features.plugins === false ? off('plugins') : useWhy(p, 'plugin', from)),
   web: (p, site) => useWhy(p, 'web', site),
   feature: (p, name) => (p.features[name] === false ? off(name) : null),
@@ -306,6 +410,8 @@ function locksOf(p: Policy): ManagedLock[] {
   if (p.flags.managedHooksOnly) locks.push({ key: 'policy.managedHooksOnly', text: "Only the organisation's hooks run" });
   if (p.flags.sandboxRequired) locks.push({ key: 'policy.sandboxRequired', text: "Auto mode's commands run in the sandbox or not at all" });
   if (p.minimum) locks.push({ key: 'policy.minimumVersion', text: `Silo Harness ${p.minimum} or newer` });
+  const { plugins, orNoRun } = p.required;
+  if (plugins.length) locks.push({ key: 'plugins.required', text: `Plugins there have to be: ${plugins.map((r) => `${placeOf(r.source)}${r.name ? ` (${r.name})` : ''}${r.ref ? ` @ ${r.ref}` : ''}`).join(', ')}${orNoRun ? '. No run starts without them' : ''}` });
   for (const [f, on] of Object.entries(p.features)) if (!on) locks.push({ key: `policy.features.${f}`, text: `Off: ${FEATURES[f as ManagedFeature]}` });
   for (const [k, l] of Object.entries(p.use)) {
     const what = `${KINDS[k as UseKind]}s`;
@@ -315,9 +421,14 @@ function locksOf(p: Policy): ManagedLock[] {
   return locks;
 }
 
+/** How often an open app looks at the files by itself */
+export const LOOK_MS = 2000;
+
 /** The configs policy.held made, so that a session's stays the same object from step to step */
 const held = new WeakMap<AppConfig, AppConfig>();
 const listeners = new Set<() => void>();
+/** Those that read the settings again: the others look at the config that comes of it */
+const first = new Set<() => void>();
 /** The reading the listeners know of */
 let told: ManagedRead | null = null;
 
@@ -325,7 +436,8 @@ export const policy = {
   /** Null when it is allowed, or the sentence that says why not */
   why<A extends PolicyAction>(action: A, ...about: PolicyQuestions[A] extends void ? [] : [PolicyQuestions[A]]): string | null {
     const n = now();
-    if (action === 'run' || n.blind) return n.stop;
+    if (action === 'run') return n.stop ?? (n.policy?.required.orNoRun && lacks(n.policy).length ? `No run can start. ${lacks(n.policy)[0]}` : null);
+    if (n.blind) return n.stop;
     const no = n.policy ? (ANSWERS[action] as (p: Policy, about: unknown) => string | null)(n.policy, about[0]) : null;
     if (no && !given.has(no)) {
       if (given.size >= GIVEN) given.delete(given.keys().next().value!);
@@ -367,8 +479,12 @@ export const policy = {
   /** Why a copy of version `v` (this one's by itself) would start no run, or null */
   tooOld: (v = ownVersion()): string | null => {
     const p = now().policy;
-    return p && tooOld(p, v);
+    const no = p && tooOld(p, v);
+    return no && `No run can start: ${no}`;
   },
+
+  /** Why a plugin it requires is not in use here, or null */
+  lacks: (r: RequiredPlugin): string | null => lacks({ ...now().policy!, required: { plugins: [r], orNoRun: false } })[0] ?? null,
 
   /** Where the managed settings are looked for; '' on a system that has no place for them */
   place: (): string => managedFile(),
@@ -379,20 +495,23 @@ export const policy = {
   /** The policy as it was read, for `silo doctor --policy` */
   current: (): Policy | null => now().policy,
 
-  /** Calls `cb` when the files say something else than before: what is running may no longer be allowed */
-  onChange(cb: () => void): () => void {
-    listeners.add(cb);
-    return () => listeners.delete(cb);
+  /** Calls `cb` when the files say something else than before: what is running may no longer be allowed. `settings`: it is what reads the settings again */
+  onChange(cb: () => void, settings = false): () => void {
+    const set = settings ? first : listeners;
+    set.add(cb);
+    return () => set.delete(cb);
   },
 
-  /** Looks at the files (config/setup.ts does, while the app is open); true when they say something else than the last time */
-  look(): boolean {
+  /**
+   * Looks at the files and tells when they say something else than the last time. An app that is open does it every two
+   * seconds (LOOK_MS), and an agent before each step and each call: nobody waits for a restart.
+   */
+  refresh(): void {
     const { read } = now();
     const changed = told !== null && told !== read;
     told = read;
-    return changed;
+    if (changed) for (const cb of [...first, ...listeners]) cb();
   },
-  tell: (): void => listeners.forEach((cb) => cb()),
 
   /** What there is to show about it; null on a copy nobody manages */
   info(): ManagedInfo | null {
@@ -404,7 +523,8 @@ export const policy = {
       path: managedFile(),
       files: n.read.state === 'ok' ? n.read.files.map((f) => f.path) : [n.read.file],
       ...(n.read.state === 'ok' ? { hash: n.read.hash } : {}),
-      ...(n.stop ? { stop: n.stop } : {}),
+      ...(policy.why('run') ? { stop: policy.why('run')! } : {}),
+      ...(lacks(p).length ? { lacks: lacks(p) } : {}),
       locks: p ? locksOf(p) : [],
       problems: p?.problems ?? [],
       modes: why(MODES, (m) => policy.why('mode', m)),

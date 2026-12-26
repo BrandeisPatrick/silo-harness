@@ -7,7 +7,7 @@ import { readJournal, runIds, runsFolder } from './journal';
 import { commandRuns } from './kept';
 import { type FlowRecord, recordOf } from './record';
 import { recordText } from './record-text';
-import { localUser } from './signature';
+import { localUser, noteRecord } from './signature';
 import { replay } from './state';
 import { FlowError } from './unattended';
 
@@ -36,6 +36,7 @@ export function writeRecord(dir: string, file: string, format = formatFor(file),
   const text = recordAs(readRecord(dir, made), format);
   try {
     fs.writeFileSync(file, text);
+    noteRecord(dir, file, text);
   } catch (err) {
     throw new FlowError(`The record could not be written to ${file} (${(err as NodeJS.ErrnoException).code}).`, false);
   }

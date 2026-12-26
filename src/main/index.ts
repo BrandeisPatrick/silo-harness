@@ -13,7 +13,7 @@ import type { AgentEvent, BrowserState, McpServerInfo } from '../shared/types';
 import { McpManager, PROJECT_FILE } from './mcp';
 import { FileTokenStore, myServers } from './mcp';
 import { ARTIFACT_SCHEME, ArtifactStore, serveArtifactRequest } from './outputs';
-import { loadConfig, policy, saveConfig } from './config';
+import { loadConfig, policy, saveConfig, serverRefused } from './config';
 import { NO_TABS, SessionTabs } from './browser';
 import { BrowserController, browserSession, openChatLink, setupBrowser, zoomMenuItems } from './browser/setup';
 import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
@@ -36,6 +36,7 @@ import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
 import { setupSubagents } from './subagents/setup';
 import { setupFlows } from './flows/setup';
+import { setupCases } from './cases/setup';
 import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
@@ -280,7 +281,7 @@ function buildApp(tokens: FileTokenStore): AppHost {
         env: (folder) => envOf(self.configIn(folder)),
         plugins: pluginServers,
         mine: myServers,
-        refuses: (server) => policy.why('mcp', server),
+        refuses: serverRefused,
         version: app.getVersion(),
         // OAuth for remote servers: tokens in a 0600 file in the data folder.
         auth: { store: tokens, openExternal: (url) => shell.openExternal(url) },
@@ -369,6 +370,13 @@ app.whenReady().then(() => {
       if (w && !w.isFocused() && a.config().notifications && Notification.isSupported()) tellUser(a, sessionId, title, body);
     },
     reveal: (file) => shell.showItemInFolder(file),
+  });
+  setupCases(a, {
+    version: app.getVersion(),
+    notify: (title, body) => {
+      const w = a.window();
+      if (w && !w.isFocused() && a.config().notifications && Notification.isSupported()) tellUser(a, undefined, title, body);
+    },
   });
   setupCommit(a);
   setupFolders(a);

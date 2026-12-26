@@ -16,9 +16,9 @@
 1. [Download the app](https://github.com/BrandeisPatrick/silo-harness/releases/latest) (Apple silicon), drag it into Applications and open it. It isn't notarized yet: the first time, macOS stops it; allow it in System Settings → Privacy & Security → Open Anyway.
 2. Give it a model, one of three ways:
 
-   **Your ChatGPT plan.** Press **Continue with ChatGPT** on the welcome screen. No API key; it counts toward the plan you have ([details](docs/configure.md#subscription-plans)).
+   **Your ChatGPT plan.** Press **Sign in** beside **ChatGPT plan** on the welcome screen. No API key; it counts toward the plan you have ([details](docs/configure.md#subscription-plans)).
 
-   **A hosted model.** Copy an [OpenRouter](https://openrouter.ai/keys) key, then run (the key is read from the clipboard, so it never lands in your shell history):
+   **A hosted model.** Press **Add a key** on the welcome screen, choose the service and paste its key. Or from a terminal: copy an [OpenRouter](https://openrouter.ai/keys) key, then run (the key is read from the clipboard, so it never lands in your shell history):
 
    ```bash
    pbpaste | "/Applications/Silo Harness.app/Contents/Resources/bin/silo" provider add openrouter --type openrouter --model anthropic/claude-sonnet-4.5 --key-stdin --use

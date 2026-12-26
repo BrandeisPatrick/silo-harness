@@ -164,8 +164,28 @@ const call = (name, args) => ({ id: `c${++n}`, name, args });
   reply(spawns(), { content: 'Waiting.' }, { content: 'Never said.' });
   sub(calls(call('read_file', { path: 'sum.js' })), { content: 'Never either.' });
   r = await run(['--json', '--max-tokens', '900', 'x']);
-  check('--max-tokens counts what the sub-sessions use, and ends all of it: exit 4', r.code === 4 && json(r).reason === 'max_spend' && json(r).tokens.input === 900 && left() >= 1, json(r));
+  const unsaid = left();
+  // (one more call than three when both of them ask before either answer is counted)
+  check('--max-tokens counts what the sub-sessions use, and ends all of it: exit 4', r.code === 4 && json(r).reason === 'max_spend' && [900, 1200].includes(json(r).tokens.input) && unsaid >= 1, [json(r).tokens, json(r)]);
   requests();
+
+  // What it cost: a part at the limit that asked no model has no price, and takes none away
+  const prices = { 'mock-model': { input: 1, output: 1 }, 'small-model': { input: 1, output: 1 } };
+  const looped = async (what, model) => {
+    reply(spawns(model ? { model } : {}), { content: 'Waiting.' }, { content: 'Never said.' });
+    sub(calls(call('read_file', { path: 'sum.js' })), { content: 'Never either.' });
+    const x = json(await run(['--json', '--max-tokens', '900', what]));
+    requests();
+    left();
+    return x;
+  };
+  settings({ prices });
+  r = await looped('x');
+  check('… with what all of it came to in dollars', r.reason === 'max_spend' && Math.abs(r.usd - (r.tokens.input + r.tokens.output) / 1e6) < 1e-9, r);
+  settings({ prices: { 'small-model': prices['small-model'] } });
+  r = await looped('x');
+  check('… and none when a model that was asked has no known price', r.reason === 'max_spend' && r.tokens.input > 0 && !('usd' in r), r);
+  settings();
 
   // ---------- A run that ends another way takes its sub-sessions with it ----------
   reply(spawns(), { status: 400, error: 'no more' }, { nonStream: true, status: 400, error: 'no more' });
@@ -277,6 +297,50 @@ const call = (name, args) => ({ id: `c${++n}`, name, args });
   sent = requests();
   check('a sub-session may run as one', r.out === 'Reviewed.\n' && /begins {2}Look at sum \(reviewer, small-model, ask mode\)/.test(r.err) && sent.find(isSub).model === 'small-model', r.err);
   check('the agent is told which there are', textOf(sent[0]).includes('reviewer things'), textOf(sent[0]).slice(0, 300));
+
+  // ---------- Going on never loosens what holds ----------
+  const kept = (id) => fs.readdirSync(path.join(data, 'runs', id)).filter((f) => /^[0-9a-f-]{36}\.json$/.test(f)).map((f) => JSON.parse(fs.readFileSync(path.join(data, 'runs', id, f), 'utf8')));
+  const DEEP = 'Look one level deeper.';
+  const isDeep = (p) => p.messages.some((m) => m.role === 'user' && JSON.stringify(m.content).includes(DEEP));
+  state.replies.push({ content: 'It is deep down here.', when: isDeep });
+  reply(spawns(), { content: 'Waiting.' }, { content: 'Done.' });
+  sub(calls(call('session_spawn', { title: 'Deeper', prompt: DEEP })), { content: 'Waiting too.' }, { content: 'It said so.' });
+  r = await run(['--json', '--mode', 'bypass', 'look deep']);
+  j = json(r);
+  const modes = () => kept(j.run).filter((s) => s.parentId).map((s) => [s.title, s.mode]).sort();
+  check('a run in Bypass starts sub-sessions in it, at each depth', same(modes(), [['Deeper', 'bypass'], ['Look at sum', 'bypass']]), modes());
+  requests();
+  left();
+  const child = kept(j.run).find((s) => s.title === 'Look at sum').id;
+  reply(calls(call('session_send', { to: child, message: 'Now make made.txt.' })), { content: 'I asked it.' }, { content: 'It could not.' });
+  sub(calls(call('bash', { command: 'touch made.txt' })), { content: 'Refused.' });
+  r = await run(['--json', '--mode', 'ask', '--resume', j.run, 'go on']);
+  check('resumed in Ask, a sub-session of before works in no more than that, at each depth', !exists('made.txt') && same(json(r).refused?.map((x) => x.action), ['touch made.txt']) && same(modes(), [['Deeper', 'ask'], ['Look at sum', 'ask']]), [json(r), modes()]);
+  requests();
+  left();
+  fs.rmSync(path.join(cwd, 'made.txt'), { force: true });
+  r = await (reply({ content: 'ok' }), run(['--json', '--mode', 'bypass', '--resume', j.run, 'go on']));
+  check('… and resumed in Bypass again they stay as tight as they were', same(modes(), [['Deeper', 'ask'], ['Look at sum', 'ask']]), modes());
+  requests();
+  for (const [what, change] of [['is gone', (f) => fs.rmSync(f)], ['has another name', (f) => write(f, '---\nname: other\ndescription: x\n---\nYou write.\n')], ['asks for more now', () => agent('reader', 'mode: bypass\n')]]) {
+    const file = agent('reader', 'mode: ask\n');
+    reply({ content: 'Read.' });
+    j = json(await run(['--json', '--mode', 'bypass', '--agent', 'reader', 'read']));
+    change(file);
+    reply(calls(call('write_file', { path: 'w.txt', content: 'x' })), calls(call('bash', { command: 'touch w.txt' })), { content: 'Could not.' });
+    r = await run(['--json', '--mode', 'bypass', '--resume', j.run, 'write']);
+    sent = requests();
+    check(`an agent whose file ${what} keeps the mode it started with`, j.mode === 'ask' && json(r).agent === 'reader' && json(r).mode === 'ask' && json(r).refused?.length === 2 && !exists('w.txt') && textOf(sent.at(-1)).includes('You are reader.'), [json(r), r.err]);
+    fs.rmSync(file, { force: true });
+    fs.rmSync(path.join(cwd, 'w.txt'), { force: true });
+  }
+  agent('reader', 'mode: acceptEdits\n');
+  reply({ content: 'Read.' }, { content: 'Again.' });
+  j = json(await run(['--json', '--mode', 'bypass', '--agent', 'reader', 'read']));
+  agent('reader', 'mode: ask\n');
+  r = await run(['--json', '--mode', 'bypass', '--resume', j.run, 'x']);
+  check('one that asks for less now gets less', j.mode === 'acceptEdits' && json(r).mode === 'ask', json(r));
+  requests();
 
   // ---------- In a worktree of its own ----------
   const git = (...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { stdio: 'pipe' }).toString();

@@ -15,6 +15,11 @@ export interface Rel {
   external: boolean;
 }
 
+/** Signs that no XML can hold, but for tabs and line ends, as they stand in a file or as a number: &#1; */
+const NONE = /[\x00-\x08\x0b\x0c\x0e-\x1f]|&#(?:x0*(?:[0-8bcef]|1[\da-f])|0*(?:[0-8]|1[124-9]|2\d|3[01]));/gi;
+/** Text is put together with some of these for the preview, so that nothing in a file can pass for one: they are taken out first */
+const clean = (xml: string): El => parse(xml.replace(NONE, ''));
+
 const dirOf = (part: string): string => part.slice(0, part.lastIndexOf('/') + 1);
 export const relsPart = (part: string): string => `${dirOf(part)}_rels/${part.slice(dirOf(part).length)}.rels`;
 
@@ -31,7 +36,7 @@ function resolve(from: string, target: string): string {
 export function relsOf(zip: Zip, part: string): Rel[] {
   const xml = zip.text(relsPart(part));
   if (!xml) return [];
-  return els(parse(xml), 'rel:Relationship').map((r) => {
+  return els(clean(xml), 'rel:Relationship').map((r) => {
     const external = attr(r, 'TargetMode') === 'External';
     const target = attr(r, 'Target') ?? '';
     return { id: attr(r, 'Id') ?? '', type: (attr(r, 'Type') ?? '').replace(/^.*\//, ''), target: external ? target : resolve(part, target), external };
@@ -41,7 +46,7 @@ export function relsOf(zip: Zip, part: string): Rel[] {
 /** A part as a tree; undefined when the file has none */
 export function tree(zip: Zip, part: string | undefined): El | undefined {
   const xml = part ? zip.text(part) : null;
-  return xml ? parse(xml) : undefined;
+  return xml ? clean(xml) : undefined;
 }
 
 /** The tree of the part another one names with a relationship of this type */
@@ -66,12 +71,45 @@ export function openOffice(zip: Zip, ext: string): { kind: OfficeKind; main: str
   throw new OfficeError(DAMAGED);
 }
 
+/** A document's lines, a sheet's rows or a PDF's pages, and which of them a reading showed (`to` 0: none) */
+export interface Shown {
+  /** The sheet's; '' when the file is one piece */
+  name: string;
+  from: number;
+  to: number;
+  of: number;
+}
+
 /** Title and author, as the file has them of itself */
 export function properties(zip: Zip): { title: string; author: string } {
   const core = related(zip, relsOf(zip, ''), 'core-properties');
   const of = (tag: string) => oneLine(textIn(first(core, tag)));
   return { title: of('dc:title'), author: of('dc:creator') };
 }
+
+/** Struck-out text while it is put together, between two signs that no file holds (clean) */
+export const struck = (s: string): string => (s.trim() ? `\x01${s}\x02` : s);
+/**
+ * Runs beside each other as one, and the spaces at its ends outside of the marks. A model reads ~~ there. The preview gets
+ * the signs (`signs`), for each line its own, since ~~ may be what somebody typed.
+ */
+export const asMarked = (s: string, signs = false): string => {
+  const whole = s.replace(/\x02(\s*)\x01/g, '$1');
+  if (signs) return whole.replace(/\x01(\s*)([^]*?)(\s*)\x02/g, (_, a: string, t: string, b: string) => a + eachLine(t, (l) => `\x01${l}\x02`) + b);
+  return whole.replace(/\x01(\s*)([^]*?)(\s*)\x02/g, '$1~~$2~~$3').replace(/[\x01\x02]/g, '');
+};
+const eachLine = (s: string, of: (line: string, i: number) => string): string => s.split('\n').map((l, i) => l && of(l, i)).join('\n');
+
+/** A tracked change for the preview: `who` is its place in the list of who made any. A line after the first begins with a small letter */
+export const changed = (s: string, kind: 'ins' | 'del', who: number): string => {
+  const [first, more] = kind === 'ins' ? ['I', 'i'] : ['D', 'd'];
+  let begun = false;
+  return eachLine(s, (l) => {
+    const sign = begun ? more : first;
+    begun = true;
+    return `\x03${sign}${who < 0 ? '' : who}\x04${l}\x05`;
+  });
+};
 
 export const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
@@ -179,9 +217,10 @@ export function drawnText(zip: Zip, el: El, rels: Rel[]): string[] {
   return out.filter(Boolean);
 }
 
-/** Rows of cells as a Markdown table */
-export function tableText(rows: string[][]): string[] {
+/** Rows of cells as a Markdown table. For the preview (`signs`) a cell begins with \x07 and a line in it ends with \x06, since | and <br> may be typed */
+export function tableText(rows: string[][], signs = false): string[] {
   const width = Math.max(...rows.map((r) => r.length));
+  if (signs) return rows.map((r) => Array.from({ length: width }, (_, i) => `\x07${(r[i] ?? '').replace(/^\x07/gm, '').replace(/\x07/g, ' | ').replace(/\n/g, '\x06')}`).join(''));
   const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => (r[i] ?? '').replace(/\|/g, '\\|').replace(/\n/g, '<br>')).join(' | ')} |`;
   return [line(rows[0]), `|${' --- |'.repeat(width)}`, ...rows.slice(1).map(line)];
 }

@@ -1,7 +1,7 @@
 // Where the Flow tab gets its runs from: the main process (flows.*), or a stand-in in memory for the live checks and
 // for working on the tab (__oc_debug.flow.mock), as the Diff and Terminal tabs have one.
 
-import type { FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { onPush, rpc } from '../rpc.js';
 
 export type RecordFormat = Parameters<FlowsRpc['flows.record']>[1];
@@ -17,6 +17,8 @@ export interface FlowSource {
   stop(runId: string): Answer<'flows.stop'>;
   resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
   sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
+  leaveOut(runId: string, answer: Parameters<FlowsRpc['flows.leaveOut']>[1]): Answer<'flows.leaveOut'>;
+  changed(runId: string): Answer<'flows.changed'>;
   open(sessionId: string, name?: string): Answer<'flows.open'>;
   /** The record of a run as a file, where the save dialog says; no file in the answer: it was closed */
   record(runId: string, as: RecordFormat): Answer<'flows.record'>;
@@ -33,6 +35,8 @@ export const appFlows: FlowSource = {
   stop: (id) => rpc('flows.stop', id),
   resume: (id, limits) => rpc('flows.resume', id, limits),
   sign: (id, answer) => rpc('flows.sign', id, answer),
+  leaveOut: (id, answer) => rpc('flows.leaveOut', id, answer),
+  changed: (id) => rpc('flows.changed', id),
   open: (id, name) => rpc('flows.open', id, name),
   record: (id, as) => rpc('flows.record', id, as),
   follow: (onRun, onChanged) => {
@@ -52,6 +56,8 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
   const calls: [string, ...unknown[]][] = [];
   /** The next answer that is not a yes (refuse) */
   let refusal: string | null = null;
+  /** Every changed file of what waits for a signature */
+  let whole: FlowFileChange[] | null = null;
   /** What has to be agreed to before the next start */
   let wanted: FlowConsent | null = null;
   const no = (): { ok: false; error: string } | null => {
@@ -99,6 +105,15 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       if (find(id)?.signoff?.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
       return change(id, { state: 'running', signoff: undefined, steps: find(id)!.steps.map((s) => (s.step === answer.step ? { ...s, state: answer.approve ? 'done' : 'refused', note: answer.approve ? 'signed by you' : answer.note, waits: undefined } : s)) });
     },
+    leaveOut: async (id, answer) => {
+      calls.push(['leaveOut', id, answer]);
+      const old = find(id)?.signoff;
+      if (!old || old.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
+      const { since: _since, mayLeave: _may, out: _out, ...rest } = old;
+      const out = answer.files.map((name) => ({ name, at: Date.now() }));
+      return change(id, { signoff: { ...rest, files: [...(old.files ?? []), ...(old.out ?? []).map((x) => x.name)].filter((f) => !answer.files.includes(f)), ...(out.length ? { out } : {}), hash: `${old.hash}+${answer.files.join()}` } });
+    },
+    changed: async () => copy(whole),
     open: async (_session, name) => (calls.push(['open', name]), { ok: true }),
     record: async (id, as) => (calls.push(['record', id, as]), no() ?? { ok: true, file: `/tmp/${find(id)?.flow.name} ${id}.${as === 'json' ? 'json' : 'md'}` }),
     follow: (run, changed) => {
@@ -122,6 +137,9 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     files: (next: FlowInfo[]) => {
       flows = next;
       onChanged();
+    },
+    changed: (all: FlowFileChange[] | null) => {
+      whole = all;
     },
     calls: () => copy(calls),
   };

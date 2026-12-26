@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type OpenAI from 'openai';
 import { mustAllow } from './allowed';
 import { StreamDropped } from './retry';
@@ -223,4 +226,18 @@ export async function ollamaComplete(o: {
   if (data.error) throw new Error(data.error);
   if (data.prompt_eval_count !== undefined || data.eval_count !== undefined) o.onUsage?.({ promptTokens: data.prompt_eval_count ?? 0, completionTokens: data.eval_count ?? 0 });
   return data.message?.content ?? '';
+}
+
+/** What starts Ollama on this computer: 'ollama' when its command is on the user's PATH, else the one inside its Mac app; null when it is not installed. */
+export async function ollamaProgram(pathOf: () => Promise<string>, apps = ['/Applications', path.join(os.homedir(), 'Applications')]): Promise<string | null> {
+  const runs = (file: string): boolean => {
+    try {
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  };
+  if ((await pathOf()).split(path.delimiter).some((dir) => dir && runs(path.join(dir, 'ollama')))) return 'ollama';
+  return apps.map((dir) => path.join(dir, 'Ollama.app', 'Contents', 'Resources', 'ollama')).find(runs) ?? null;
 }

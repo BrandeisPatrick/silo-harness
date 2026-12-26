@@ -148,8 +148,10 @@ export interface Turn {
   files: Record<string, string | null>;
   /** Those of `files` that are not UTF-8: one character for each byte */
   latin1?: string[];
-  /** Files the turn changed but could not snapshot (too large or not text) */
+  /** Files the turn changed that are not in `files`: too large, or not text */
   skipped?: string[];
+  /** Those of `skipped` that have a copy, and where it is (workspace/copies.ts) */
+  copies?: Record<string, string>;
   /** Files of this turn that something else changed after it, before the session wrote them again (checkpoints.ts) */
   others?: string[];
   /** Its file changes were taken back (undoTurn) */
@@ -511,7 +513,11 @@ export class SessionStore {
   /** Those whose last save failed (unsaved.ts) */
   private readonly unsaved: Unsaved;
 
-  constructor(private readonly dir: string, opts: { saveAgainMs?: number } = {}) {
+  /** Where copies of large files go that a session changed (workspace/copies.ts); unset: none are made */
+  readonly copies?: string;
+
+  constructor(private readonly dir: string, opts: { saveAgainMs?: number; copies?: boolean } = {}) {
+    if (opts.copies) this.copies = path.join(dir, 'copies');
     this.unsaved = new Unsaved((s) => this.save(s, false), opts.saveAgainMs);
     fs.mkdirSync(dir, { recursive: true });
     for (const file of fs.readdirSync(dir)) {

@@ -270,6 +270,15 @@ const { check, done } = require('./support/check.js');
     check('several of them in a line', familyLine(['running', 'waiting', 'running']) === '3 sub-sessions, 1 waits for you, 2 working' && familyLine(['waiting', 'waiting']) === '2 sub-sessions, 2 wait for you' && familyLine(['done', 'done', 'failed']) === '3 sub-sessions, 1 stopped on an error' && familyLine(['done', 'done']) === '2 sub-sessions, all done');
   }
 
+  // ---------- Where a result opens (src/renderer/transcript/found-text.ts) ----------
+  const F = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/transcript/found-text.js'), 'utf8')));
+  const quote = (query, text) => ({ query, text, start: text.toLowerCase().indexOf(query.split(' ')[0]), end: text.toLowerCase().indexOf(query.split(' ')[0]) + query.split(' ')[0].length });
+  const texts = ['What about a negative count?', 'It is refused.', 'The negative count is the total as it is.', 'Nothing here'];
+  check('found text: the message the result quotes, its Markdown aside', F.quotedIn(texts, quote('negative count', 'The **negative** `count` is the total as it is.')) === 2 && F.quotedIn(texts, quote('negative count', 'What about a negative count?')) === 0);
+  check('found text: a quote that is not on the page leads to the first message with every word', F.quotedIn(texts, quote('negative count', '…no such negative line…')) === 0);
+  check('found text: nothing with every word, or no word', F.quotedIn(texts, quote('zebra', 'zebra')) === -1 && F.quotedIn(texts, { query: ' ', text: '', start: 0, end: 0 }) === -1);
+  check('found text: marks the words as typed when they stand together, else each', JSON.stringify([F.markedIn(texts[0], 'Negative count'), F.markedIn(texts[0], 'count about')]) === '[[[13,27]],[[5,10],[22,27]]]', [F.markedIn(texts[0], 'Negative count'), F.markedIn(texts[0], 'count about')]);
+
   done();
 })().catch((err) => {
   console.log('FAIL crashed', err && err.stack);

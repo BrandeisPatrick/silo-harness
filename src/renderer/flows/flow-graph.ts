@@ -76,7 +76,12 @@ export function createGraph({ scroller, open, more }: GraphDeps) {
       parts.mark.innerHTML = markHtml(c.mark);
       d!.li.dataset.state = c.mark;
     });
-    for (const key of ['name', 'who', 'note', 'time'] as const) {
+    // "Command npm test": what kind of step it is, then its line
+    write(d, 'who', JSON.stringify([c.who, c.code]), () => {
+      parts.who.replaceChildren(c.who, ...(c.code ? [' ', h('code', {}, c.code)] : []));
+      parts.who.title = c.code ?? c.who;
+    });
+    for (const key of ['name', 'note', 'time'] as const) {
       write(d, key, c[key], (v) => {
         parts[key].textContent = v;
         // A cut line is whole under the pointer

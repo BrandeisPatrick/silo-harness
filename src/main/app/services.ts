@@ -2,7 +2,7 @@
 // Types only: a feature that is not installed (or not built yet) is simply absent, so callers check for undefined.
 
 import type { ContextBreakdown } from '../../shared/context';
-import type { FlowInfo, FlowRun } from '../../shared/flows';
+import type { FlowFileChange, FlowInfo, FlowRun } from '../../shared/flows';
 import type { HistoryRecord, SearchHit } from '../../shared/history';
 import type { ImageInfo } from '../../shared/images';
 import type { AuditNote } from '../../shared/records';
@@ -31,6 +31,8 @@ export interface HistoryService {
 export interface AuditService {
   /** Adds a line. It never throws, and nothing waits for it */
   note(line: AuditNote): void;
+  /** Adds a line before it returns, also while the log is off: for what the log is not whole without. False: it could not be written now */
+  noteNow(line: AuditNote): boolean;
 }
 
 /** app.service<ImagesService>('images') */
@@ -55,7 +57,7 @@ export interface WorktreeSetupService {
   /** Whether a command is still to run in the worktree `cwd` is in */
   waits(cwd: string | undefined): boolean;
   /** Runs it. `note`: what the model is told of it; `problem`: what the user is, when it failed */
-  run(cwd: string, opts: { signal?: AbortSignal; status: (text: string) => void }): Promise<{ note: string; problem?: string }>;
+  run(cwd: string, opts: { signal?: AbortSignal; session: string; status: (text: string) => void }): Promise<{ note: string; problem?: string }>;
 }
 
 /** app.service<RemoteService>('remote') */
@@ -99,14 +101,20 @@ export interface FlowsService {
   stop(id: string): { ok: boolean; error?: string };
   /** The runs in which a person has to sign or decide (`signoff`), newest first */
   waiting(): FlowRun[];
+  /** Every changed file of what waits in this run; null: nothing waits, or the list is gone */
+  changed(id: string): FlowFileChange[] | null;
   /** Signs, or sends back with a note, as the window does. `hash`: of what they were shown. `via`: where, for the record. */
   sign(id: string, answer: { step: string; hash: string; approve: boolean; note?: string; via?: 'phone' }): Promise<{ ok: boolean; error?: string }>;
+  /** These files, which git ignores, and no others are left out of what is signed. Not ok also when something else changed meanwhile: then that is shown. */
+  leaveOut(id: string, answer: { step: string; hash: string; files: string[]; via?: 'phone' }): Promise<{ ok: boolean; error?: string }>;
   /** A run stands otherwise than before: at work, waiting, paused, over … */
   onState(cb: (run: FlowRun) => void): () => void;
   /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */
   onRest(cb: (run: FlowRun) => void): () => void;
   /** The runs that are not over, those that wait for a person among them, and the session each was started from */
   unfinished(): { id: string; sessionId?: string }[];
+  /** The newest run this session started, or the one it does a step of: the flow as it was, and what it was given. null: none */
+  startedFrom(sessionId: string): { flow: FlowInfo; answers: Record<string, string> } | null;
   /** Removes what is kept of runs that were over before `time`, the app's and those of `silo run --flow`; how many */
   expire(time: number): number;
 }

@@ -5,15 +5,13 @@
 //
 // What a plugin sets is never written to config.json. Where you change such a setting, yours is stored and its path
 // goes on the list `overPlugins`: from then on yours is used, whatever the plugin says.
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import type { AppConfig, FileRules } from '../../shared/types';
 import type { PluginOption } from '../../shared/plugins';
-import { ENV_NAME, isRecord, keychainName, kind, OPTION_REF, optionValue } from '../platform';
+import { ENV_NAME, isRecord, kind, OPTION_REF, optionValue } from '../platform';
 import { fileRules, parseRule } from '../permissions';
-import { byNeeds, fillPluginText, type InstalledPlugin, MAX_PART, namesFile, partProblem, pathInside, pluginsOn, pluginText, type PluginRecord, PROMPT_PARTS } from '../workspace';
+import { byNeeds, fillPluginText, type InstalledPlugin, marksOf, MAX_PART, namesFile, partProblem, pathInside, pluginsOn, pluginText, type PluginRecord, PROMPT_PARTS } from '../workspace';
 import { asksFor, pluginEnvProblem, pluginRule } from './plugin-scope';
 import { addressOf, RUNS_CODE_ENV } from './project-scope';
 import { PRESETS, validateProviderEntry } from './provider-presets';
@@ -44,12 +42,12 @@ export interface PluginSettings {
   problems: string[];
 }
 
-type Source = Pick<InstalledPlugin, 'root' | 'data' | 'pkg'> & { record?: Pick<PluginRecord, 'options' | 'agreed'> };
+/** `local`: where your files over it are, for a copy that they do not lie over yet */
+type Source = Pick<InstalledPlugin, 'root' | 'data' | 'pkg'> & { name?: string; local?: string; record?: Partial<Pick<PluginRecord, 'options' | 'agreed' | 'hash'>> };
 
 /** Claude Code's keys of a plugin's settings.json, which mean nothing here */
 const ELSEWHERE = new Set(['agent', 'subagentStatusLine']);
 const FOLDERS = /\$\{(?:CLAUDE_)?PLUGIN_(ROOT|DATA)\}/g;
-const FILE_IN_IT = /\$\{(?:CLAUDE_)?PLUGIN_ROOT\}\/([\w./-]*\w)/g;
 const VARIABLE = /\$\{(?!user_config\.|(?:CLAUDE_)?PLUGIN_(?:ROOT|DATA)\})([^}]*)\}/;
 
 class Skip extends Error {}
@@ -61,15 +59,6 @@ interface Filled {
   waits?: boolean;
 }
 
-/** What a file of the plugin's that a value names holds now: another file there is another value */
-function mark(root: string, rel: string): string {
-  const at = pathInside(root, rel);
-  try {
-    return at ? createHash('sha256').update(fs.readFileSync(at)).digest('hex').slice(0, 12) : '';
-  } catch {
-    return '';
-  }
-}
 
 /**
  * Fills in ${user_config.key} and the plugin's folders, anywhere in a value. Throws a Skip on what may not be there: a
@@ -99,8 +88,9 @@ function fill(raw: unknown, p: Source, how: 'value' | 'shell' | 'rule' = 'value'
   const whole = /^\$\{user_config\.([^}]*)\}$/.exec(raw);
   if (whole) return { value: of(whole[1]), shown: of(whole[1]), waits };
   const text = raw.replace(OPTION_REF, (_all, key: string) => [of(key)].flat().join(','));
-  const files = [...text.matchAll(FILE_IN_IT)].map((m) => ({ name: m[1], is: mark(p.root, m[1]) })).filter((f) => f.is);
-  return { value: text.replace(FOLDERS, (_all, which: string) => (which === 'ROOT' ? p.root : p.data)), shown: files.length ? `${text} (${files.map((f) => `${path.basename(f.name)} ${f.is}`).join(', ')})` : text, waits };
+  // (another file under the same name is another value)
+  const marks = marksOf(text, { root: p.root, name: p.name ?? p.pkg.name, hash: p.record?.hash, local: p.local }, how === 'value');
+  return { value: text.replace(FOLDERS, (_all, which: string) => (which === 'ROOT' ? p.root : p.data)), shown: marks ? `${text} (${marks})` : text, waits };
 }
 
 const named = (o: PluginOption): string => `your setting "${o.title}"`;
@@ -111,14 +101,12 @@ function option(p: Source, key: string): PluginOption {
   return o;
 }
 
-/** A key's field: a secret setting of the plugin's as its whole value, which you typed. Never a key in the file, nor one of your Keychain. */
+/** A key's field: a secret setting of the plugin's as its whole value, which you typed. Never a key in the file. */
 function fillKey(raw: unknown, p: Source): Filled {
   const key = typeof raw === 'string' && /^\$\{user_config\.([^}]*)\}$/.exec(raw)?.[1];
   const o = key ? option(p, key) : null;
   if (!o?.secret) throw new Skip('a plugin may not hold a key: ask for it with a secret setting (userConfig), and write "${user_config.…}" here');
-  const typed = p.record?.options && Object.hasOwn(p.record.options, o.key);
   const v = optionValue(o, p.record?.options);
-  if (!typed && keychainName(v)) throw new Skip('a plugin may not name a key of your Keychain');
   return { value: v, shown: named(o), waits: v === undefined };
 }
 
@@ -275,11 +263,11 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
         if (!Array.isArray(x)) return bad(at, `expected a list of rules, got ${kind(x)}`);
         const rules = x.flatMap((given, i) => {
           try {
-            const { value, waits } = fill(given, p, 'rule');
+            const { value, shown, waits } = fill(given, p, 'rule');
             if (waits) return []; // (the card says which setting it needs)
             const rule = String(value);
             const r = parseRule(typeof given === 'string' ? rule : given, list);
-            if (!('error' in r)) return [{ rule, raw: JSON.stringify(given) }];
+            if (!('error' in r)) return [{ rule, shown: oneLine(shown), raw: JSON.stringify(given) }];
             bad(`${at}[${i}]`, r.error);
           } catch (err) {
             if (!(err instanceof Skip)) throw err;
@@ -290,14 +278,14 @@ export function readPluginSettings(p: Source, below: AppConfig): PluginSettings 
         if (list !== 'allow') {
           const r = fileRules(list, rules.map((x) => x.rule));
           for (const pr of r.problems) bad(at, `${rules[pr.at]?.rule ?? ''}: ${pr.message}`);
-          if (r.rules.length) add(at, x, () => ({ value: r.rules, shown: r.rules }), () => null);
+          if (r.rules.length) add(at, x, () => ({ value: r.rules, shown: rules.filter((x) => r.rules.includes(x.rule)).map((x) => x.shown) }), () => null);
           return;
         }
         // Each rule has a yes of its own: one that an update brings waits, and the others go on
         for (const yes of [true, false]) {
-          const some = rules.filter((r) => agreed(at, oneLine(r.rule)) === yes);
+          const some = rules.filter((r) => agreed(at, r.shown) === yes);
           const value = some.map((r) => r.rule);
-          if (some.length) out.values.push({ path: at, value, text: textOf(value), raw: some.map((r) => r.raw), asks: asksFor(pluginRule(at)!, value, below) ?? '', agreed: yes });
+          if (some.length) out.values.push({ path: at, value, text: some.map((r) => r.shown).join('\n'), raw: some.map((r) => r.raw), asks: asksFor(pluginRule(at)!, value, below) ?? '', agreed: yes });
         }
       });
     } else if (isRecord(v) && pluginRule(key) === undefined) for (const [field, x] of Object.entries(v)) setting(`${key}.${field}`, x);

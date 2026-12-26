@@ -62,7 +62,11 @@ const RUN_STATE: Record<FlowRunState, string> = {
   stopped: 'stopped',
 };
 
-const HOW = { ok: 'It went through.', failed: 'It failed.', cut: 'It was cut off, and how far it got is not known.' };
+const HOW = { ok: 'It went through.', failed: 'It failed.', cut: 'It was cut off, and how far it got is not known.', running: 'It had not ended when this was written.' };
+
+/** Of a command the exit code says how it ended; whether it did what it was for, or anything outside, it does not say */
+const reachedText = (x: FlowRecord['outside'][number]): string =>
+  [x.maybe ? 'It may have reached outside.' : '', x.maybe && x.exit !== undefined ? '' : HOW[x.how], x.exit === undefined ? '' : `Exit code ${x.exit}.`].filter(Boolean).join(' ');
 
 function partText(p: RecordPart): string {
   const by = [p.agent ? `agent "${line(p.agent)}"` : '', p.model ? line(p.model) + (p.provider ? ` (${line(p.provider)})` : '') : '', p.mode ? `mode ${modeWords(p.mode).name}` : ''].filter(Boolean).join(', ');
@@ -91,7 +95,11 @@ function answerText(a: RecordAnswer): string {
   const facts = [
     `A ${a.what}${a.person ? `, for ${line(a.person)}` : ''}, asked for at ${when(a.askedAt)}:${said(a.question)}`,
     shown && `Shown: ${shown}`,
-    a.files.length ? `Changed files: ${a.files.map(code).join(', ')}` : '',
+    a.files.length ? `Changed files: ${a.files.map((f) => `${code(f)}${a.how?.[f] ? ` (${a.how[f]})` : ''}`).join(', ')}` : '',
+    ...(a.folders ?? []).map((x) => `${code(x.folder)}: ${x.files} files git ignores, changed`),
+    a.more ? `… and ${a.more} more changed files, which the page only counted. The hash covers them` : '',
+    ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
+    a.uncovered ? line(a.uncovered) : '',
     `Hash of what was shown: ${a.hash}`,
     a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
     a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',
@@ -132,8 +140,9 @@ export function recordText(r: FlowRecord): string {
     '## Refused',
     orNone(r.refused.map((x) => actionText(x, `Refused: ${line(x.why)}.`)), 'Nothing a step wanted to do was refused.'),
     '## Done outside this computer',
-    orNone(r.outside.map((x) => actionText(x, HOW[x.how])), 'Nothing that the app knows of.'),
-    'Listed here: acts on web pages, MCP tools that do more than read, and the commands of steps that may act outside. A command of another step can reach outside too, and the app cannot tell from the command.',
+    orNone(r.outside.map((x) => actionText(x, reachedText(x))), 'Nothing that the app knows of.'),
+    'Listed here: acts on web pages, MCP tools that do more than read, every command of the flow file (`run:`), and the commands of agents whose steps may act outside. What a command reaches the app cannot tell from the command. It may have reached outside, and did for sure only where the flow file says so of it (`may: act outside`).',
+    ...(r.unlisted.length ? [`The agents of these steps may run commands too, which can reach outside as well. What they ran is in their sessions and not listed: ${r.unlisted.map(line).join(', ')}.`] : []),
     '## What else happened',
     orNone(r.events.map((e) => `- ${when(e.at)}: ${line(e.what)}`), 'Nothing.'),
     '## The flow file as it was',

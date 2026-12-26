@@ -11,6 +11,9 @@ import { toolOff } from './tools-off';
 import type { AgentOptions } from './agent';
 import type { SessionPrompt } from './session-prompt';
 
+/** The service 'tool-swap' of an app that only tries things out (a case, docs/cases.md): what every session of it gets instead of these tools. It adds none that acts */
+export type ToolSwap = (tools: Tool[]) => Tool[];
+
 export interface ToolPoolHost {
   session: Session;
   readonly mcp: McpTools | null;
@@ -61,7 +64,9 @@ export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
   const usual = builtInOf(cfg.permissionMode);
   const { unattended, editor } = host.opts;
   const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
-  const every = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly || t.inPlan) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
+  const usable = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly || t.inPlan) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
+  const swap = host.opts.app?.service<ToolSwap>('tool-swap');
+  const every = swap ? swap(usable).filter((t) => left(t) && (!plan || !t.mcp || t.mcp.readOnly)) : usable;
   // A custom agent works with the tools its file allows
   const theirs = host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
   const may = accessOf(host.session);

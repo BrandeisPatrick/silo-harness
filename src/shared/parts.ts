@@ -9,7 +9,7 @@ export type PartSource = 'builtin' | 'user' | 'project' | 'plugin' | 'managed';
 export type PartGroup = 'The agent' | 'What you can add' | 'The app';
 
 /** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, or a file */
-export type PartOpens = { settings: string } | { page: 'scheduled' | 'dreaming' } | { tab: 'flow' } | { file: string };
+export type PartOpens = { settings: string } | { page: 'scheduled' | 'dreaming' | 'cases' } | { tab: 'flow' } | { file: string };
 
 /** What holds now */
 export interface PartNow {

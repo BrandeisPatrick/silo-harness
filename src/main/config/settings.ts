@@ -27,7 +27,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
-import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, secretValue, useNetwork, withEnv } from '../platform';
+import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, noteSettingsEnv, secretValue, settingsEnv, useNetwork, withEnv } from '../platform';
+import { type CopyOf, rulesAsIn } from './as-in';
 import { letShorter, type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
 import { policy } from './policy';
 import { changedAny, isYours, type Placed, placePlugins, pluginLayer, takeOut } from './plugin-settings';
@@ -99,6 +100,8 @@ export class SettingsLayer {
   private readonly others = new Map<string, { from: AppConfig; stamp: string; cfg: AppConfig }>();
   /** What an organisation's files set, as of the last recompute (which fields are theirs is known then too) */
   private managed: Managed | null = null;
+  /** This process works in a copy of a project */
+  private copy: CopyOf | null = null;
   /** The last mode that was asked for and is not one they allow: a session that may have worked in it is told */
   private dropped: PermissionMode | null = null;
 
@@ -171,8 +174,11 @@ export class SettingsLayer {
       if (was === undefined) delete env[name];
       else env[name] = was;
     }
+    // (what only the other project's file had set is what it was before any file: the person's own)
+    if (this.projectEnv.size) noteSettingsEnv(settingsEnv(env).filter((n) => !this.projectEnv.has(n) || env[n] !== this.envSaved.get(n)), env);
     const applyEnv = (entries: [string, string][]) => {
       for (const [name, v] of entries) env[name] = expandEnvRefs(v, env);
+      noteSettingsEnv([...settingsEnv(env), ...entries.map(([name]) => name)], env);
       ownEnv ||= entries.length > 0;
     };
     const values = this.ownValues();
@@ -197,9 +203,20 @@ export class SettingsLayer {
     return cfg;
   }
 
+  /** From here on this process works in a copy of a project (../case-try.ts): an organisation's rules that name the project hold there too */
+  workIn(copy: CopyOf): void {
+    this.copy = copy;
+    this.managed = null;
+  }
+
+  private theirs(applyEnv?: (entries: [string, string][]) => void): Managed {
+    const m = readManagedSettings(applyEnv);
+    return this.copy && m.rules ? { ...m, rules: rulesAsIn(m.rules, this.copy) } : m;
+  }
+
   /** `cfg` with what an organisation holds put back, whatever changed it: every config the app or a session gets went through here */
   hold(cfg: AppConfig): AppConfig {
-    const out = withManaged(cfg, (this.managed ??= readManagedSettings()));
+    const out = withManaged(cfg, (this.managed ??= this.theirs()));
     if (out.permissionMode !== cfg.permissionMode) this.dropped = cfg.permissionMode;
     return out;
   }
@@ -313,7 +330,7 @@ export class SettingsLayer {
       files.push(project.info);
     }
     // Last, so that nothing said before it counts
-    const managed = (this.managed = letShorter(readManagedSettings(applyEnvOf('managed')), this.userValues));
+    const managed = (this.managed = letShorter(this.theirs(applyEnvOf('managed')), this.userValues));
     if (policy.why('mode', cfg.permissionMode)) this.dropped = cfg.permissionMode;
     cfg = withManaged(cfg, managed, true);
     for (const p of managed.values.keys()) this.ownedBy[p] = 'managed';
@@ -327,6 +344,8 @@ export class SettingsLayer {
       else process.env[name] = value;
     }
     useNetwork(cfg.network, this.ownedBy['network.offline'] === 'managed' ? "your organisation's settings" : undefined);
+    // What is started from here may start Silo in another space, where none of them belongs
+    noteSettingsEnv(this.envSaved.keys());
     return cfg;
   }
 
@@ -337,12 +356,16 @@ export class SettingsLayer {
       else process.env[name] = prev;
     }
     this.envSaved.clear();
+    noteSettingsEnv([]);
   }
 
   /** Whether a settings file sets the path, or in `cfg` the section it is in with that very entry ("agentModels") */
   private inFile(p: string, cfg: AppConfig): boolean {
-    return this.ownedBy[p] !== undefined || (this.ownedBy[p.split('.')[0]] !== undefined && getPath(cfg, p) !== undefined);
+    return this.ownedBy[p] !== undefined || (this.isOwned(p) && getPath(cfg, p) !== undefined);
   }
+
+  /** Whether a file's value stands there, for the path or for the whole section it is in: what the config says of it is no change of yours */
+  private readonly isOwned = (p: string): boolean => this.ownedBy[p] !== undefined || this.ownedBy[p.split('.')[0]] !== undefined;
 
   /**
    * `current` with every owned field put back to its stored value: what config.json may hold. Returns `current`
@@ -354,7 +377,7 @@ export class SettingsLayer {
     // (backwards: an organisation's, the project's, then the plugins')
     let out = withPromptOf(withRulesOf('plugins', withRulesOf('project', this.beforeManaged(current))));
     if (!baseline) return out;
-    if (this.placed.size) out = takeOut(out, this.placed, baseline, (p) => this.ownedBy[p] !== undefined);
+    if (this.placed.size) out = takeOut(out, this.placed, baseline, this.isOwned);
     for (const p of paths) out = setPath(out, p, getPath(baseline, p));
     return out;
   }
@@ -374,7 +397,7 @@ export class SettingsLayer {
 
   /** Whether `current` has another value for a setting than the plugin that set it */
   changedPlugin(current: AppConfig): boolean {
-    return this.placed.size > 0 && changedAny(this.beforeManaged(current), this.placed, (p) => this.ownedBy[p] !== undefined);
+    return this.placed.size > 0 && changedAny(this.beforeManaged(current), this.placed, this.isOwned);
   }
 
   /** The config without the project on screen: what a plugin's settings are compared with. Null before the first load. */

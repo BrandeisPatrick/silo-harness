@@ -86,7 +86,7 @@ const freePort = () =>
     e = await error();
     check('2: "Try again" sends it, and the old error keeps its words without its buttons', e.text === 'Ollama is not running.' && !e.buttons.length, e);
     const placeholder = () => ev(`document.querySelector('#input').placeholder`);
-    check('2: while the plan waits the chat bar says what it does', (await placeholder()) === 'Say what to change, or press Enter to build', await placeholder());
+    check('2: while the plan waits the chat bar says what it does', (await placeholder()) === 'Say what to change, or press ⌘↵ to build', await placeholder());
     await app.click('#plan-edit');
     check('2: Edit makes the plan a field with its text', (await ev(`document.activeElement.matches('.plan-card textarea') && document.activeElement.value`)) === '1. Use Redis.\n2. Add a test.');
     await app.fill('.plan-card textarea', '1. Use a plain Map.\n2. Add a test.');
@@ -103,7 +103,7 @@ const freePort = () =>
     await app.settle();
     const card = await ev(`document.querySelector('.plan-card').innerText`);
     check('2: Build it builds the changed plan, and the card shows that one', /Use a plain Map/.test(card) && !/Use Redis/.test(card) && /Approved/.test(card), card);
-    check('2: …the chat bar is as usual again', !/press Enter to build/.test(await placeholder()), await placeholder());
+    check('2: …the chat bar is as usual again', !/to build/.test(await placeholder()), await placeholder());
     await app.screenshot(path.join(shots, 'plan-built.png'));
 
     // ---------- 3. A refused key, then a reload ----------

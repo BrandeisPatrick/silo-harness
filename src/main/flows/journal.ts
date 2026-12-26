@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import type { FlowInfo, FlowLimits } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
-import type { ProjectMark } from '../workspace';
+import type { Base, Shown } from './signature';
 
 /** What a step handed over */
 export interface Out {
@@ -36,9 +36,9 @@ export interface UnitId {
 
 export type Fact =
   /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: ProjectMark; tell?: true }
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true }
   /** copy: the worktree the run works in */
-  | { t: 'copy'; path: string; branch: string; cwd: string; base: ProjectMark }
+  | { t: 'copy'; path: string; branch: string; cwd: string; base: Base }
   /** The run came to this step */
   | { t: 'open'; step: string }
   | { t: 'skip'; step: string; why: string }
@@ -58,12 +58,12 @@ export type Fact =
   | { t: 'accept'; step: string }
   /** The step is over and the run goes on, or back to an earlier step with what is wrong */
   | { t: 'go'; from: string; back?: GoBack }
-  /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck */
-  | { t: 'ask'; step: string; why: AskWhy; hash: string; files?: string[] }
+  /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck. `since`: what changed after they were shown it before */
+  | ({ t: 'ask'; step: string; why: AskWhy; since?: string } & Shown)
   | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' }
-  /** Something a step was not allowed to do, and something it did outside this computer: for the record (record.ts) */
+  /** Something a step was not allowed to do, and something it did outside this computer or may have (every `run:` command): for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
-  | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut' } & Did & UnitId)
+  | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)
   /** A hook of the user's did not let a result pass, and its step had to put that right first */
   | ({ t: 'held'; session: string; why: string } & UnitId)
   /** Nothing runs any more until the user says so */

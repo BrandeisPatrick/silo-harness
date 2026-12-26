@@ -25,7 +25,9 @@ export function createAnswers(rawArgs: unknown): ToolCard {
       card.running = false;
       card.outcome = 'ok';
       el.hidden = false;
-      const skipped = /^The user skipped/.test(res.result.trim());
+      // (the run was stopped, or the app closed, while they waited: the questions stay, without an answer)
+      const open = /^Not answered\./.test(res.result.trim());
+      const skipped = open || /^The user skipped/.test(res.result.trim());
       const answers = answersFromResult(questions, res.result);
       if (!answers && !skipped) {
         // Nobody was asked: the call failed, and its row says why
@@ -36,7 +38,7 @@ export function createAnswers(rawArgs: unknown): ToolCard {
         return;
       }
       el.innerHTML = questions
-        .map((q, i) => `<div class="qa"><div class="qa-q">${escapeHtml(q.question || q.header)}</div><div class="qa-a">${answers ? answerHtml(answers[i]) : '<span class="qa-none">Skipped</span>'}</div></div>`)
+        .map((q, i) => `<div class="qa"><div class="qa-q">${escapeHtml(q.question || q.header)}</div><div class="qa-a">${answers ? answerHtml(answers[i]) : `<span class="qa-none">${open ? 'Not answered' : 'Skipped'}</span>`}</div></div>`)
         .join('');
     },
     interrupt() {

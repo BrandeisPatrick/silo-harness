@@ -241,7 +241,7 @@ export function agentToolMeta(name: string, a: Args, result: string): AgentMeta 
     case 'schedule_delete':
       return { text: /^Deleted schedule/.test(r) ? 'deleted' : 'not deleted' };
     case 'flow_write':
-      return { text: /^Written:/.test(r) ? 'written' : 'not written' };
+      return { text: /^(?:Written|Created):/.test(r) ? 'written' : 'not written' };
     case 'flow_start':
       return { text: /^Started the flow/.test(r) ? 'started' : 'not started' };
     case 'finish_step':

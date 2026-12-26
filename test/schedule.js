@@ -234,7 +234,7 @@ const idx = (log, x) => log.indexOf(x);
   await stopped;
   const tookStop = performance.now() - t0;
   check('2: Stop during a group ends it at once', tookStop < 1000 && ev('run_end')[0]?.reason === 'aborted', { ms: Math.round(tookStop), end: ev('run_end')[0] });
-  check('2: …every call has a result, in call order, the one that never started included (repairTail)', toolMsgs().join() === 'x1,x2,x3' && agent.session.messages.filter((m) => m.role === 'tool').every((m) => /interrupted/.test(m.content)), agent.session.messages.filter((m) => m.role === 'tool').map((m) => m.content.slice(0, 40)));
+  check('2: …every call has a result, in call order, the one that never started included (repairTail)', toolMsgs().join() === 'x1,x2,x3' && agent.session.messages.filter((m) => m.role === 'tool').every((m, i) => (i < 2 ? /interrupted/ : /^Not run\. The run was stopped first\.$/).test(m.content)), agent.session.messages.filter((m) => m.role === 'tool').map((m) => m.content.slice(0, 40)));
   check('2: …no row is left running', ev('tool_start').every((s) => ev('tool_end').some((e) => e.id === s.id)), ev('tool_start').map((e) => e.id));
   const timedStop = agent.lastTiming();
   check('2: …the timing record says stopped', timedStop.end === 'aborted' && timedStop.tools.every((t) => t.outcome === 'stopped'), timedStop.tools.map((t) => t.outcome));

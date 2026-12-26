@@ -4,7 +4,7 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, two more for what runs without a window, `run.ts` (`silo run`) and `acp.ts` (`silo acp`), and twenty-four modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, four more for what runs without a window, `run.ts` (`silo run`), `acp.ts` (`silo acp`), `cases-run.ts` (`silo cases`) and `case-try.ts` (one try of a case), and twenty-five modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
@@ -14,7 +14,9 @@ index.ts       the entry: setAppDataDir (permissions), then the launch-order imp
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
-headless.ts    that App, as both make it: nothing of the app's own files is written
+cases-run.ts   the cases of a folder, run or listed (`silo cases`, below)
+case-try.ts    one try of a case, a process of its own: reads its job on standard input, does it with run.ts, holds what came out against the case
+headless.ts    that App, as they all make it: nothing of the app's own files is written
 platform/      a leaf: where data lives (paths.ts; space.ts: the space the process is in, below, and space-running.ts, what runs in one), environment overrides (env.ts), isRecord, num and parseArgs (json.ts),
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
@@ -26,15 +28,19 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
 office/        Word, Excel and PowerPoint files, with nothing but Node: the zip (zip.ts) and XML (xml.ts) they are made
                of, reading (docx-read.ts, xlsx-read.ts, pptx-read.ts, csv.ts; parts.ts is what they share, cells.ts
                numbers, dates and addresses), a page to look at (preview.ts), writing (markdown.ts, docx-write.ts,
-               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing (docx-edit.ts,
-               xlsx-write.ts). The files come from strangers, so whatever opens one runs in a process of its own
-               (child.ts, which run.ts starts with limits and without the app's environment)
+               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing: docx-edit.ts, with
+               docx-check.ts (reads the text back before it is written), docx-fields.ts (forms and the data behind
+               them), docx-codes.ts (fields that Word works out itself) and docx-copies.ts (where the same words stand
+               twice); xlsx-edit.ts, with xlsx-tables.ts (tables that grow), formulas.ts (takes a formula apart),
+               functions.ts (Excel's own) and recalc.ts (which results may be wrong now). The files come from
+               strangers, so whatever opens one runs in a process of its own (child.ts, which run.ts starts with
+               limits and without the app's environment)
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
                git here and there (git.ts), and the programs a repository's config can name: the keys, which command starts each, what keeps it from starting (git-programs.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-words.ts, paths.ts, links.ts, read-only.ts and aws.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
+               (command-guard.ts over shell-words.ts (the words of a command), shell-line.ts (a whole line, read once), here-docs.ts and doc-use.ts (here-documents and what becomes of them), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
@@ -46,7 +52,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts; writing one: skill-edit.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), a file of the user's own to import (bring-in.ts) or to save (own-file.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
-               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts, a large one: copies.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
                of them (view.ts), what a call's result becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
@@ -56,13 +62,13 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
-               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), an organisation's
+               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), what a model costs (prices.ts), the files' hooks (hooks-source.ts), an organisation's
                file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
                alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
-               is saved, and rewindSession), unsaved.ts (sessions whose file could not be written: told once, written again
+               is saved, and rewindSession), copies.ts (which copies of large files no session needs any more), unsaved.ts (sessions whose file could not be written: told once, written again
                later; a save never throws), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
                skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,
@@ -76,7 +82,7 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
                setup.ts: setupProviders and setupCost (/cost)
 web/           web_fetch and web_search without the Browser pane: the one checked way to the network (fetch.ts, address.ts),
                HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts); the filter a
-               sandboxed command reaches its listed websites through (site-filter.ts)
+               sandboxed command reaches its listed websites through (site-filter.ts); the way out for telemetry (telemetry-post.ts)
 agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, tool execution),
                context.ts (ContextKeeper: how full the context window is, old tool output pruned, the conversation compacted),
                approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
@@ -106,6 +112,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                goal.ts (/goal: what a turn's end means for the session's goal, its pauses and limits) and goal-check.ts (the model
                call that reads the transcript and says whether the goal holds), goal-command.ts (or the user's command, which runs as
                a bash call of the agent's own without a row in the chat, and says it with its exit code),
+               judge.ts (the model call that says whether one sentence holds for a result, for a case),
                handover.ts (what a session is told by something other than its user: when it goes, and where it is held) and
                command-ends.ts (the end of a command it left running),
                perf.ts (where a run's time goes: numbers per run, turn and tool call, the /timing note, the timing log);
@@ -141,11 +148,11 @@ flows/         several agents working together after a file (docs/flows.md): the
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
-               what is shown before installing (review.ts; sets.ts: what it sets beside what holds), the plugins one needs
-               (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
-               install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too), what
-               that prints (terminal.ts), and for the one who makes a plugin a folder to start from (make.ts) and what is wrong
-               with it, by file and line (check.ts, json-lines.ts);
+               who signed one (signature.ts), what is shown before installing (review.ts; sets.ts: what it sets beside what
+               holds; runs.ts: what its hooks and servers run, and where a secret goes), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts),
+               install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too, one
+               process after the other: lock.ts), what that prints (terminal.ts), and for the one who makes a plugin a folder to
+               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, json-lines.ts);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
@@ -157,11 +164,19 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                events and changes there are; a feature with more to say notes it through the 'audit' service), a changed setting
                as lines (audit-changes.ts), what a call was about without its contents (audit-line.ts), the files and their hash
                chain (audit-file.ts), one process's writing (audit-log.ts), whether it is on (audit-on.ts), and `silo audit`
-               (audit-print.ts) and what the other silo commands change (command.ts); setup.ts: setupRecords.
+               (audit-print.ts) and what the other silo commands change (command.ts); the logs of removed spaces that an
+               organisation keeps (kept-logs.ts, which `silo space remove` calls through spaces/remove.ts); setup.ts: setupRecords.
                What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
-               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and its export (usage-export.ts), `silo usage` (usage-print.ts).
+               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and its export (usage-export.ts), `silo usage` (usage-print.ts), and what
+               each space came to in a month (space-cost.ts).
                lock.ts: one writer at a time, since the app and a script's run write to the same files. How long things are kept
-               (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts)
+               (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts).
+               What a telemetry server of the user's is told of the same events (telemetry.ts)
+cases/         examples with what a good answer has (docs/cases.md, below): the reader (parse.ts, pure), the folders they are in and
+               the consent to their scripts (files.ts), what a case needs of the project (here.ts), all of them tried (runner.ts, with
+               job.ts, what a try is told), what is switched off in a try (outside.ts), an answer held against a case (grade.ts, pure),
+               what is kept (results.ts), told in a terminal (terminal.ts) and on a page (report.ts), both pure, the way in for the
+               command and the window (service.ts), a session saved as a case (draft.ts); setup.ts: setupCases
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).
@@ -177,8 +192,12 @@ need them (`useMine`, the guard, the list of spaces). A space that is not there 
 
 A window of a space is another process of the app (spaces/open.ts), with a single-instance lock on its data folder; without
 any space there is no lock, as before. Each process leaves a note in `<space>/running/`, so that a space in use is not
-removed. What names another space's folder asks (permissions/paths.ts `reachesSpace`, `SPACE_REASON`), and the shell sandbox
-closes it.
+removed. What a settings file puts into the environment is named in `SILO_SETTINGS_ENV` with a hash of each value
+(`noteSettingsEnv`), and each start of Silo drops those that still have it before it reads a setting (`dropSettingsEnv`), so
+none goes along into another space.
+
+What reaches into another space asks (`SPACE_REASON`: `reachesSpace` in permissions/paths.ts for a file tool,
+permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it.
 
 `test/space-places.js` holds the list of everything that turns a place of the user's into a path, with what a space does with
 it: a new reader fails the test until it is on the list. It also watches a run in a space at the file system.
@@ -194,7 +213,7 @@ it: a new reader fails the test until it is on the list. It also watches a run i
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
   transcript, bars, flows, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
-- `src/main`'s top level holds only `index.ts`, `run.ts`, `acp.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- `src/main`'s top level holds only `index.ts`, `run.ts`, `acp.ts`, `cases-run.ts`, `case-try.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
 - The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
@@ -248,7 +267,7 @@ certificate interstitial, the lock in the URL pill, the downloads tray), `browse
 answers are RPC methods only the window calls.
 
 Feature setups, in this order, before the window opens: `setupRecords` (records/setup.ts), `setupSettings` (config/setup.ts), `setupHistory` (history/setup.ts, with `setupReport`),
-`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules` (schedules/setup.ts, with `setupPower`), `setupSubagents`, `setupFlows` (flows/setup.ts), `setupRemote`,
+`setupContext` (agent/setup.ts), `setupImages`, `setupMods`, `setupSchedules` (schedules/setup.ts, with `setupPower`), `setupSubagents`, `setupFlows` (flows/setup.ts), `setupCases` (cases/setup.ts), `setupRemote`,
 `setupPower`, `setupDreaming`, `setupProviders` (providers/setup.ts, with `setupCost`), `setupBrowser` (browser/setup.ts), `setupChatCards`
 (outputs/setup.ts, with `setupImages`); the others each in its own file.
 
@@ -307,9 +326,9 @@ never names another provider. `silo run --agent` makes the run's own session suc
 An organisation's settings (docs/enterprise.md) come from one fixed place that root alone may write: managed-file.ts reads
 them again when they change and says whether they may be believed, managed.ts puts their fields over every other layer, and
 policy.ts answers the one question, `policy.why(action, about)`: null, or the sentence to show. Ask it where a thing is added
-and again where it is used, never keep the answer: the file may change while the app is open (`policy.onChange` for what is
-running). The modules below config are given their question by gates.ts. A new way to reach a model goes through `mustAllow`
-(providers/allowed.ts), to a website through `checkSite` (web/fetch.ts); a hook's yes counts where `mayAllow` (hooks/engine.ts)
+and again where it is used, never keep the answer: the file may change while the app is open. `policy.refresh()` tells who
+listens (`policy.onChange`): the settings are read again first, then what is running looks; the agent calls it before each step. The modules below config are given their question by gates.ts. A new way to reach a model goes through `mustAllow`
+(providers/allowed.ts; `resolveProvider` also refuses a model without a price under their limit in dollars), to a website through `checkSite` (web/fetch.ts); a hook's yes counts where `mayAllow` (hooks/engine.ts)
 says so. What is wrong in their files beside the whole config comes through `SettingsLayer.addCheck`, like yours. A new lock gets a try in app/policy-check.ts. No
 test may write the real place: test/support/managed.js gives a folder of its own, by a function that throws where that file
 is not, as in every copy that is given out.
@@ -328,7 +347,22 @@ none is at work and every report is taken in, `workerMode` gives them no looser 
 starting one is left out (`ApproveOptions.unattendedRuns`), and theirs are refusals like the run's. The tool of `--schema`
 is handed to the run's own session alone (`runtime.handTool`). A stop is `runtime.shutDown`: a stopped sub-session's report
 starts no run, and is held for `--resume`. test/silo-agents.js holds all of it.
-bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
+bin/silo.js reads the flags and the piped input and prints. `silo space` and `silo audit` are in files beside it
+(silo-space.js, silo-audit.js), loaded when they are asked for and handed what the commands share (`SHARED`). Nothing any of
+them reaches may load Electron (test/modules.js).
+
+`silo cases` loads dist/main/cases-run.js, whose app only looks (are the case's flow, agent and answers right?). Then
+`runCases` (cases/runner.ts, also what the window's `cases.run` starts) makes one copy of the project (workspace/copy.ts:
+the files as they are, the commits, no remote) with the worktree setup run in it, and for each try a copy of that and a
+process of its own, dist/main/case-try.js, since the settings, the space and the guard's folders are the process's. It gets
+its job as a line on standard input, and ends when that closes. It calls `runSilo` or `runFlow` with a `RunHost` (run.ts):
+where the conversation is kept, which project the copy is of, and the app before it begins. `CopyOf` (config/as-in.ts) makes
+what was agreed to for the project hold in the copy as long as it says the same, and a rule with the project's path hold
+there too; records count for the project. What acts outside is switched off by the service `tool-swap`
+(agent/tool-pool.ts), which every session of that app asks for its tools: cases/outside.ts puts a tool that says "not made",
+or a stand-in, in the place of an MCP tool that is not read-only, and holds each command against `actsOutward`
+(permissions/outward.ts). It only takes away: rules, hooks and a flow's wall hold as before. The result is a file that is
+written after each try, so a stop loses nothing. test/cases-*.js hold it; docs/cases.md's example is test/cases-doc.js.
 
 `scripts/cli-package.js` (`npm run cli`) packs that command alone as release/silo-cli-<version>.tgz: bin, dist/main,
 dist/shared, the skills and the packages they load, without node-pty, so one file runs on any system with Node.
@@ -592,7 +626,8 @@ in cascade order. The rest is twelve modules, one folder each with an `index.ts`
 
 ```
 widgets/          popover.ts (menus and tooltips), whose.ts (This project, Yours, Plugins, Built in), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
-                  card of a file: tile, title, "Document · MD", for documents and artifacts), folder-row.ts, space-dialog.ts,
+                  card of a file: tile, title, "Document · MD", for documents and artifacts), tracked-text.ts (a Word
+                  document's tracked changes in a diff), folder-row.ts, space-dialog.ts, card-keys.ts (when a key may answer a card),
                   shortcuts.ts (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
                   icon-only tools, icon-only pages; pure, test/strip-fit.js)
 composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
@@ -606,7 +641,8 @@ tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.t
 transcript/       transcript.ts (following new content, user and system bubbles, the streaming reply and the thinking block,
                   the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), turn-changes.ts
                   (the card of changed files), plan.ts, images.ts,
-                  next-step.ts, context.ts (the context meter), origin.ts, reply-time.ts,
+                  next-step.ts, context.ts (the context meter), origin.ts, reply-time.ts, found-text.ts
+                  (where a search result opens),
                   session-messages.ts ("Received message from …" and "Messaged …" lines, the other session's name linked),
                   chat-cards.ts (the pull request and document cards under a reply: what a reply names, and what the calls
                   before it made; the rules and words in chat-cards-model.ts, checked headless by test/chat-cards.js; `gh pr
@@ -615,7 +651,7 @@ transcript/       transcript.ts (following new content, user and system bubbles,
 bars/             header.ts (the mode and model chips and their menus, applyConfigToUi, config:changed), modes.ts, effort.ts,
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
-                  (the setup strip and its actions, "Start Ollama"), run-error.ts (the buttons and details of the error that ended a run),
+                  (the setup strip and its actions, "Start Ollama", "Get Ollama"), run-error.ts (the buttons and details of the error that ended a run),
                   update-line.ts,
                   space-mark.ts (the space's name and dot, File → New space…)
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
@@ -643,10 +679,10 @@ mods/             mods-host.ts (the seats, injected styles, the bridge, the card
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
                   browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel), form.ts (a form in a section; agent-form.ts is an agent's),
                   parts-page.ts (the one page that Agents, Skills, Flows, Mods, MCP servers and Plugins are: the head with New ⌄,
-                  the list by whose, the editor under a row), text-parts.ts (the editor of a skill or a flow),
+                  the list by whose, the editor under a row), text-parts.ts (the editor of a skill or a flow), settings-mock.ts (stands in for the main process, for the tests),
                   auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits), plugin-sets.ts (what a plugin sets and
                   changes, on its card, and the line on a row whose field it sets)
-pages/            pages.ts (the host, below), customize-page.ts (the list of parts), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
+pages/            pages.ts (the host, below), customize-page.ts (the list of parts), cases-page.ts (behind its row Cases; case-dialog.ts: "Save as a case…"), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal
                   cards), pages-model.ts (pure; test/pages.js)
 ```

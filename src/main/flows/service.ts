@@ -1,7 +1,7 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { isSkillOff } from '../workspace';
@@ -10,7 +10,7 @@ import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo 
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
-import type { Signature } from './runner';
+import type { LeaveOut, Signature } from './runner';
 import { answersFor, mistakesOf, type Runs, type Started } from './runs';
 
 export interface FlowStart {
@@ -101,7 +101,7 @@ export class Flows implements FlowsService {
     const mode = input.mode ?? this.runs.modeFor(input.sessionId, cwd);
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
       if (!input.agreed || input.agreed.length < ENOUGH || !f.hash.startsWith(input.agreed)) {
-        return { ok: false, error: `"${f.info.name}" came with ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) } };
+        return { ok: false, error: `"${f.info.name}" ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: this.runsOf(cwd, f.info, mode) } };
       }
       agree(this.app, cwd, f);
     }
@@ -134,6 +134,10 @@ export class Flows implements FlowsService {
     return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
   }
 
+  changed(id: string): FlowFileChange[] | null {
+    return this.runs.changed(id);
+  }
+
   /** Those that want the user, in the project of this session and started from another one. (A run in a copy of the project belongs to it.) */
   waitingBeside(sessionId: string): FlowRunSummary[] {
     const cwd = this.cwdOf(sessionId);
@@ -144,6 +148,15 @@ export class Flows implements FlowsService {
 
   sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {
     return this.runs.sign(id, answer);
+  }
+
+  startedFrom(sessionId: string): { flow: FlowInfo; answers: Record<string, string> } | null {
+    const id = this.app.store.get(sessionId)?.flow?.run ?? this.runs.list(sessionId)[0]?.id;
+    return id === undefined ? null : this.runs.begunWith(id);
+  }
+
+  leaveOut(id: string, answer: LeaveOut): Promise<{ ok: boolean; error?: string }> {
+    return this.runs.leaveOut(id, answer);
   }
 
   onState(cb: (run: FlowRun) => void): () => void {

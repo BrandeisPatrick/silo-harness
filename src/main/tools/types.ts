@@ -69,6 +69,8 @@ export interface ApproveOptions {
   sandboxBlock?: { kind: BlockKind; line: string };
   /** bash and terminal_run: the programs the command would start because the repository names them (permissions/repo-programs.ts) */
   starts?: RepoProgram[];
+  /** What the user should know before they answer, as an amber line on the card: the file is open in Word, 40 places change */
+  note?: string;
 }
 
 /**
@@ -140,6 +142,8 @@ export interface ToolContext {
   signInPagesAllowed?(): ReadonlySet<string>;
   /** Call before changing a file, with what it is about to hold, so the change can be shown, reverted and rewound */
   beforeChange(absPath: string, next: Buffer): void | Promise<void>;
+  /** What a card says when what a file of this size holds cannot be kept for Undo; '' when it is */
+  lostNote?(absPath: string, size: number): string;
   /** After each tool call. `ran`: hooks ran after it, and what they made of the file it changed (a formatter) counts as its change too */
   afterHooks?(ran: boolean): Promise<void>;
   /** Plan mode: hand the proposed plan to the user */
@@ -171,6 +175,14 @@ export interface ToolResult {
   hiddenArgs?: Record<string, unknown>;
   /** Nothing was done, since the organisation does not allow it: its own sentence, or a key of the managed file (platform/refusal.ts) */
   notAllowed?: string;
+  /**
+   * `content` is the start and the end of a longer text. The tool leaves the whole of it in no file: a PostToolUse hook
+   * may take something out of it first (agent/tool-run.ts). `keep` writes the file and gives the content that names it;
+   * with a reason why not, it writes none and gives the content that says so.
+   */
+  whole?: { text: string; keep(whyNot?: string): string };
+  /** A file the call left on this computer that shows what the result shows (a screenshot): it goes when a hook puts something else in the result's place */
+  leaves?: string;
   /** The run ends once this reply's calls are done: the tool handed over what the run was for (a flow's finish_step) */
   last?: true;
 }

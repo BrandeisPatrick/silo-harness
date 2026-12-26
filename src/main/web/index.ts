@@ -4,4 +4,5 @@
 export { checkSite, deadline, request } from './fetch';
 export { providerHost, runSearch, searchLabel, searchSettings } from './search';
 export { siteFilter } from './site-filter';
+export { postTelemetry } from './telemetry-post';
 export { webTools } from './tools';

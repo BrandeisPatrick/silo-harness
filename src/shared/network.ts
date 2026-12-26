@@ -31,7 +31,7 @@ export interface NetworkStatus {
 }
 
 /** What a check looked at */
-export type ReachKind = 'model' | 'models' | 'search' | 'mcp' | 'updates' | 'git';
+export type ReachKind = 'model' | 'models' | 'search' | 'mcp' | 'updates' | 'git' | 'telemetry';
 
 /** One connection, tried */
 export interface ReachResult {

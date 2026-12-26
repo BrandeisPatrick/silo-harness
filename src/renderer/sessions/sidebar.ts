@@ -14,6 +14,7 @@ import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widget
 import { bus } from '../bus.js';
 import { activeProvider } from '../bars/index.js';
 import { onPush, rpc } from '../rpc.js';
+import type { FoundText } from '../transcript/index.js';
 import { isRunRow, sessionOfRun, type SideMeta, withRuns } from './run-rows.js';
 import { ancestorsOf, groupOf, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Row, type SearchResult } from './sidebar-model.js';
 import { describeRows, groupEl, highlight, sessionEl } from './sidebar-rows.js';
@@ -26,8 +27,11 @@ export interface SidebarDeps {
   sessions(): SessionMeta[];
   currentId(): string;
   status(id: string): SessionStatus;
-  open(id: string): Promise<unknown>;
+  /** `found`: the text a search result quotes, to show in the conversation */
+  open(id: string, found?: FoundText): Promise<unknown>;
   fork(id: string): Promise<unknown>;
+  /** "Save as a case…": the form that makes an example of what was asked */
+  saveCase(id: string): Promise<unknown>;
   remove(id: string): Promise<unknown>;
   /** Deletes these sessions, which the user agreed to */
   removeAll(ids: string[]): Promise<unknown>;
@@ -447,6 +451,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     ];
     const more: MenuSection = { items: [] };
     if (has.export || 'export' in mocks) more.items.push({ label: 'Export…', icon: 'file-export', description: 'Markdown', onSelect: () => void exportSession(meta) });
+    if (meta.messageCount && !meta.parentId && meta.origin !== 'dream') more.items.push({ label: 'Save as a case…', icon: 'list-checks', onSelect: () => void d.saveCase(m.id).catch((err) => d.showError(rowFor(m.id) ?? list, d.cleanError(err))) });
     if ((has.merge || mocks.merge) && parent && !meta.mergedInto) {
       const short = parent.title.length > 28 ? `${parent.title.slice(0, 27)}…` : parent.title;
       more.items.push({ label: `Merge into "${short}"`, icon: 'git-merge', disabled: busy || statusOf(parent.id).running, onSelect: () => void mergeSession(meta, parent) });
@@ -659,7 +664,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
 
   function openResult(id: string): Promise<unknown> | void {
     if (!id) return;
-    return d.open(id);
+    const quoted = results.find((r) => r.id === id)?.snippet;
+    return d.open(id, quoted ? { query: query(), ...quoted } : undefined);
   }
 
   searchRow.addEventListener('click', () => openSearch());

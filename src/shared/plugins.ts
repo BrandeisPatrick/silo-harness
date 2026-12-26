@@ -1,7 +1,7 @@
 // Plugins: a package of skills, commands, agents, hooks, MCP servers and mods, installed from a Git link or a folder
 // (docs/plugins.md). What Settings → Plugins and the silo command see of them. Types only.
 
-export type PluginPartKind = 'skill' | 'command' | 'agent' | 'flow' | 'hook' | 'server' | 'mod';
+export type PluginPartKind = 'skill' | 'command' | 'agent' | 'flow' | 'case' | 'hook' | 'server' | 'mod';
 
 /** One thing a plugin brings */
 export interface PluginPart {
@@ -10,12 +10,17 @@ export interface PluginPart {
   name: string;
   /** What it does (a description), or exactly what runs: a hook's command line, a server's command line or URL */
   detail: string;
+  /** What goes along with that, a line each: "env NAME=value", "header Name: value", "cwd folder"; a secret setting by its name */
+  with?: string[];
   /** A server's variables, read from your environment: "GITHUB_TOKEN", or "GITHUB_TOKEN → api.github.com" for one it is sent to */
   reads?: string[];
-  /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own */
+  /** What it decides or changes in the user's place, a sentence: a hook that answers approval cards, an agent with a prompt of its own, the script a case runs */
   says?: string;
-  /** In an update's review: this part is new, or not as it was */
+  /** What the plugin's own files that it runs hold ("server.js 5477f1c0a2b3"): with another one it is another program */
+  mark?: string;
+  /** In an update's review: this part is new, or (`changed`) not as it was */
   isNew?: boolean;
+  changed?: boolean;
 }
 
 export type PluginOptionValue = string | number | boolean | string[];
@@ -42,6 +47,11 @@ export interface PluginOption {
 export interface PluginSetting extends PluginOption {
   value?: PluginOptionValue;
   set?: boolean;
+  /** In an update's review: what becomes of the value it has, a sentence or two */
+  says?: string;
+  /** … and that it is new, or (`changed`) has another value than before */
+  isNew?: boolean;
+  changed?: boolean;
 }
 
 /** Another plugin this one needs */
@@ -57,7 +67,7 @@ export interface PluginNeed {
 
 /** What a plugin's settings.json sets, one field each (one that lists rules: those that hold alike) */
 export interface PluginSet {
-  /** "theme", "permissions.allow", "providers.acme", "env.CI" */
+  /** "theme", "permissions.allow", "providers.acme", "env.CI"; "userConfig.token" for a saved secret that an update sends to another host (`after`) */
   key: string;
   /** What it comes to, as text; a list has a line for each */
   after: string;
@@ -71,8 +81,9 @@ export interface PluginSet {
   waits?: boolean;
   /** You set this yourself, so yours is used */
   yours?: boolean;
-  /** In an update's review: not as it was */
+  /** In an update's review: not as it was; `changed`: it was there, with another value */
   isNew?: boolean;
+  changed?: boolean;
 }
 
 /** A file of a plugin that you changed, met by an update: yours is kept over the plugin's unless you take theirs */
@@ -103,6 +114,8 @@ export interface PluginAnswers {
   agree?: Record<string, string[]>;
   /** The files you changed where the new version's are to be used; the others stay yours */
   take?: Record<string, string[]>;
+  /** The plugins whose folder is there without a record (PluginFacts.inWay), to go to the Trash for this one */
+  over?: string[];
 }
 
 /** What a plugin says of itself, and what is in it */
@@ -118,6 +131,8 @@ export interface PluginFacts {
   source: string;
   /** The commit it was taken from, 7 characters ('' for a folder) */
   commit: string;
+  /** Its files have the signature of this public key; `by`: what the marketplace it is from calls it */
+  signed?: { key: string; by?: string };
   parts: PluginPart[];
   /** What its settings.json sets, under your own settings */
   sets: PluginSet[];
@@ -134,13 +149,19 @@ export interface PluginFacts {
   mine?: PluginEdit[];
   /** … and what else of the copy it replaces is not as it was installed */
   edited?: string;
+  /** Before it is installed: a folder of its name is there that nothing says where it is from, and what is in it */
+  inWay?: string;
 }
 
 /** An installed plugin */
 export interface PluginInfo extends PluginFacts {
+  /** Its files' as they were installed: the same on every machine that has the same copy */
+  hash: string;
   enabled: boolean;
   /** Why the organisation does not allow it: nothing of it is used, on or not */
   refused?: string;
+  /** The organisation requires it: it stays on, and here */
+  required?: boolean;
   installedAt: number;
   updatedAt: number;
   /** Its folder */
@@ -150,7 +171,19 @@ export interface PluginInfo extends PluginFacts {
   /** Your own files over the plugin's, and the folder they are in */
   local?: { dir: string; files: string[] };
   /** The version before, which it can go back to */
-  before?: { version: string; commit: string; updatedAt: number };
+  before?: { version: string; commit: string; hash: string; updatedAt: number };
+}
+
+/** What `silo plugin list --json` says of each: the facts of the app's own list, and what a table of many machines asks */
+export interface PluginReport extends PluginInfo {
+  /** refused: by the organisation (`refused` says why), on or not */
+  state: 'on' | 'off' | 'refused';
+  /** Files that are not as they were installed: changed in its own folder, or taken out of it. null: it cannot be told which (or its folder is a link) */
+  changed: string[] | null;
+  /** What loosens or sends something and has a yes: whose, and to which value */
+  yes: { key: string; value: string; by: 'you' }[];
+  /** … and what has none yet, so it is not used */
+  waits: { key: string; value: string; asks: string }[];
 }
 
 /** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */

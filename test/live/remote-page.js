@@ -169,7 +169,7 @@ async function waitFor(win, code, ms = 4000) {
 async function waitingFlows(win, flows) {
   const waitsFor = (id, name, step, signoff) => ({ id, flow: { name }, state: signoff.why ? 'stuck' : 'waiting', signoff: { step, person: 'you', text: '', shows: [], ...signoff } });
   const report = '# Week 52\n\nSales were **4,210**, up 6% on the week before. Two orders are late:\n\n- 1187, waiting for the carrier\n- 1192, address to be checked\n\n## What to decide\nWhether the late ones get a discount. Last time it was 10%, and [the policy](https://example.com/policy) allows 15%.\n\n| Shop | Orders |\n| --- | --- |\n| North | 312 |\n| South | 288 |';
-  const letters = waitsFor('r1', 'weekly-report', 'Sign-off', { hash: 'h1', person: 'Ada', text: 'May this go to the whole team?', shows: [{ title: 'Write', markdown: report }, { title: 'Look up <b>', markdown: 'Every figure was found in `sales.csv`.' }], files: ['reports/2026-52.md', 'reports/figures.csv'] });
+  const letters = waitsFor('r1', 'weekly-report', 'Sign-off', { hash: 'h1', person: 'Ada', text: 'May this go to the whole team?', shows: [{ title: 'Write', markdown: report }, { title: 'Look up <b>', markdown: 'Every figure was found in `sales.csv`.' }], files: ['reports/2026-52.md', 'reports/figures.csv'], how: { 'reports/2026-52.md': 'new' }, folders: [{ folder: 'dist/', files: 1240 }], uncovered: 'Not covered: changes in data/ (too many files to look at).' });
   const shown = () => js(win, `(() => { const s = document.getElementById('sign'); const v = (id) => { const e = document.getElementById(id); return e.hidden ? null : e.disabled ? '(' + e.textContent.trim() + ')' : e.textContent.trim(); }; return { open: !s.hidden, title: v('sign-title'), step: v('sign-step'), body: document.getElementById('sign-body').innerText, news: v('sign-news'), buttons: ['sign-back', 'sign-approve', 'sign-cancel', 'sign-send'].map(v).filter(Boolean) }; })()`);
   const line = () => js(win, `(() => { const w = document.getElementById('waits'); return w.hidden ? null : w.innerText.replace(/\\s+/g, ' ').trim(); })()`);
   check('flows: no line while nothing waits', (await line()) === null, await line());
@@ -180,9 +180,28 @@ async function waitingFlows(win, flows) {
   await tap(win, '#waits button');
   check('flows: a tap opens the text to sign', await waitFor(win, `document.querySelectorAll('#sign-body .sign-result').length === 3`));
   let sheet = await shown();
-  check('flows: whose it is, the question, every result and the files', sheet.title === 'weekly-report' && sheet.step === 'Sign-off · for Ada to sign' && ['May this go to the whole team?', 'Sales were 4,210', 'Look up <b>', 'Every figure was found', '2 changed files', 'reports/2026-52.md'].every((w) => sheet.body.includes(w)) && JSON.stringify(sheet.buttons) === JSON.stringify(['Send back…', 'Approve']), sheet);
+  check('flows: whose it is, the question, every result and the files', sheet.title === 'weekly-report' && sheet.step === 'Sign-off · for Ada to sign' && ['May this go to the whole team?', 'Sales were 4,210', 'Look up <b>', 'Every figure was found', '1,242 changed files', 'reports/2026-52.md new', 'dist/ 1,240 files git ignores, changed'].every((w) => sheet.body.includes(w)) && JSON.stringify(sheet.buttons) === JSON.stringify(['Send back…', 'Approve']), sheet);
   check('flows: the buttons are on the screen, and nothing is wider than it', await waitFor(win, `(() => { const b = document.getElementById('sign-approve').getBoundingClientRect(); const e = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2); return b.bottom <= innerHeight && e && e.id === 'sign-approve' && document.getElementById('sign-body').scrollWidth <= document.getElementById('sign-body').clientWidth; })()`));
+  check('flows: what the signature does not cover stands above the buttons', await js(win, `(() => { const u = document.getElementById('sign-uncovered'); return !u.hidden && u.textContent === 'Not covered: changes in data/ (too many files to look at).' && u.getBoundingClientRect().bottom <= document.getElementById('sign-approve').getBoundingClientRect().top; })()`));
   await shot(win, '6e-flow-sign');
+  await tap(win, '#sign-body .sign-all');
+  check('flows: Show all has every file by its name', await waitFor(win, `document.querySelectorAll('#sign-body .sign-files li').length === 1242 && /dist\\/1239\\.js new, git ignores it/.test(document.querySelector('#sign-body .sign-files').lastElementChild.innerText) && !document.querySelector('#sign-body .sign-all')`));
+  await js(win, `document.querySelector('#sign-body .sign-files').scrollIntoView()`);
+  await shot(win, '6e-flow-sign-all');
+
+  // A log that a program keeps writing: signed without it
+  const { signoff: first } = letters;
+  letters.signoff = { ...first, hash: 'h1b', since: 'dev.log changed', mayLeave: ['dev.log'] };
+  flows.tell(letters);
+  check('flows: a log that keeps changing may be left out', await waitFor(win, `/Git ignores this file[\\s\\S]*Leave out dev\\.log/.test(document.getElementById('sign-leave').innerText) && document.getElementById('sign-news').textContent.startsWith('dev.log changed since you looked')`));
+  await shot(win, '6e-flow-may-leave');
+  await sleep(750);
+  await tap(win, '#sign-leave .sign-all');
+  check('flows: left out, that stands above the buttons and nothing says it changed', await waitFor(win, `/^Left out: dev\\.log\\. You don't sign for what is in it/.test(document.getElementById('sign-leave').innerText) && document.getElementById('sign-news').hidden && !document.getElementById('sign-approve').disabled`) && JSON.stringify(flows.left) === JSON.stringify([['r1', { step: 'Sign-off', hash: 'h1b', files: ['dev.log'], via: 'phone' }]]), flows.left);
+  await shot(win, '6e-flow-left-out');
+  letters.signoff = first;
+  flows.tell(letters);
+  await waitFor(win, `document.getElementById('sign-leave').hidden`);
 
   await tap(win, '#sign-back');
   sheet = await shown();
@@ -191,9 +210,9 @@ async function waitingFlows(win, flows) {
   check('flows: with one it can go', await waitFor(win, `!document.getElementById('sign-send').disabled`));
   await shot(win, '6e-flow-back');
   // The text changes on the Mac while the note is written
-  letters.signoff = { ...letters.signoff, hash: 'h2', shows: [{ title: 'Write', markdown: report.replace('Two orders are', 'One order is') }] };
+  letters.signoff = { ...letters.signoff, hash: 'h2', since: 'reports/figures.csv changed', shows: [{ title: 'Write', markdown: report.replace('Two orders are', 'One order is') }] };
   flows.tell(letters);
-  check('flows: what changed meanwhile is shown, and said', await waitFor(win, `document.getElementById('sign-body').innerText.includes('One order is') && document.getElementById('sign-news').textContent.startsWith('Something changed since you looked')`));
+  check('flows: what changed meanwhile is shown, and said', await waitFor(win, `document.getElementById('sign-body').innerText.includes('One order is') && document.getElementById('sign-news').textContent.startsWith('reports/figures.csv changed since you looked')`));
   check('flows: the note that was begun is still there', (await js(win, `document.getElementById('sign-note').value`)) === 'Name the carrier.');
   await js(win, `document.getElementById('sign-send').click()`);
   await sleep(200);
@@ -261,10 +280,17 @@ async function main() {
   f.status.set(sessions.b.id, { running: false, attention: 'plan' });
   f.live.set(sessions.a.id, live);
   // Flows that wait for a person: what the service of the flows would say (test/flows-phone.js has the real one)
-  const flows = { runs: [], signed: [], tell: () => {} };
+  const flows = { runs: [], signed: [], left: [], tell: () => {} };
   f.app.provide('flows', {
     waiting: () => flows.runs,
+    changed: () => [...['reports/2026-52.md', 'reports/figures.csv'].map((name) => ({ name, how: 'changed' })), ...Array.from({ length: 1240 }, (_, i) => ({ name: `dist/${i}.js`, how: 'new', ignored: true }))],
     onState: (cb) => ((flows.tell = cb), () => {}),
+    leaveOut: async (id, answer) => {
+      flows.left.push([id, answer]);
+      const { since: _s, mayLeave: _m, ...rest } = flows.runs[0].signoff;
+      flows.runs[0].signoff = { ...rest, hash: `${answer.hash}+`, out: answer.files.map((name) => ({ name, at: 1 })) };
+      return { ok: true };
+    },
     sign: async (id, answer) => {
       flows.signed.push([id, answer]);
       const run = flows.runs.find((r) => r.id === id);

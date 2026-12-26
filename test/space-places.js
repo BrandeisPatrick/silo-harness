@@ -35,6 +35,7 @@ const MOVES = 'the space\'s own';
 /** file: what it asks for, and what a space does with it */
 const PLACES = {
   'bin/silo.js': ['config data home', 'settings.json and config.json are the space\'s, after --space or SILO_SPACE; the rest is a ~'],
+  'bin/silo-space.js': ['outer', 'the log of a space that is removed goes beside yours, where an organisation keeps it'],
   'agent/agent.ts': ['temp', 'long output and copies: in <space>/tmp'],
   'agent/check-test.ts': ['silo tmp', GONE],
   'agent/prompt-changes.ts': ['config home', 'the space\'s own prompts/; yours are never read in it. The rest is a ~'],
@@ -46,6 +47,10 @@ const PLACES = {
   'browser/policy.ts': ['home', TILDE],
   'browser/setup.ts': ['downloads home', 'the Downloads folder, unless the space\'s settings name another'],
   'browser/zoom.ts': ['data', MOVES],
+  'cases/files.ts': ['config silo', 'the space\'s own cases, and the project\'s'],
+  'cases/runner.ts': ['silo temp tool', 'the copies of the project that cases run in: in <space>/tmp; and names inside a project'],
+  'cases-run.ts': ['tmp', GONE],
+  'config/as-in.ts': ['home', 'a rule for the project\'s path, read with its ~'],
   'config/carry-over.ts': ['data home outer', 'the move from the app\'s old name: not in a space'],
   'config/config.ts': ['data home work', 'config.json is the space\'s; the home folder is only never a project'],
   'config/hooks-source.ts': ['config', MOVES],
@@ -84,6 +89,7 @@ const PLACES = {
   'permissions/rules.ts': ['home', TILDE],
   'permissions/sandbox-profile.ts': ['silo tool', 'names inside a project'],
   'permissions/sandbox.ts': ['home tmp', 'folders the sandbox may never have; the temp folder it may write'],
+  'permissions/shell-values.ts': ['tmp', 'what $TMPDIR stands for in a command: nothing is read there'],
   'platform/keychain.ts': ['outer', 'whether there is a Keychain for this copy; its items carry the space\'s name'],
   'platform/login-path.ts': ['home', TILDE],
   'platform/machine-path.ts': ['home', TILDE],
@@ -91,13 +97,16 @@ const PLACES = {
   'platform/network.ts': ['home', TILDE],
   'platform/paths.ts': ['config home outer silo work', PLACE],
   'platform/plugin-options.ts': ['home', TILDE],
+  'permissions/outward.ts': ['tmp', 'the temp folder, named to tell what a command writes there'],
   'platform/space.ts': ['data home outer temp tmp user', PLACE],
   'platform/trash.ts': ['tmp', GONE],
   'platform/worktree-path.ts': ['tool', 'a name inside a project'],
   'plugins/market.ts': ['tool', 'a name inside a plugin\'s repository'],
   'plugins/sets.ts': ['config', MOVES],
+  'plugins/signature.ts': ['tmp', GONE],
   'plugins/source.ts': ['home', TILDE],
   'providers/key-command.ts': ['home', 'where a key\'s command starts; which one is the space\'s settings'],
+  'providers/ollama.ts': ['home', TILDE],
   'providers/providers.ts': ['config home', 'settings.json, named in a sentence'],
   'providers/setup.ts': ['home', 'the link ~/.local/bin/silo: one command for the Mac, which takes --space'],
   'records/usage-export.ts': ['downloads', 'where a save dialog opens: the Mac\'s, and the user chooses'],
@@ -112,9 +121,12 @@ const PLACES = {
   'tools/terminal-manager.ts': ['home', 'your shell\'s own start-up files, in a space too: it is your shell (docs/spaces.md says so)'],
   'workspace/agent-edit.ts': ['config silo', 'writes the space\'s own; yours only outside every space'],
   'workspace/agents.ts': ['home outer silo tool user', 'the space\'s own; yours, ~/.claude/agents too, only when space.json shares them'],
+  'workspace/copy.ts': ['home', 'a home folder is never copied'],
   'workspace/folders.ts': ['home', TILDE],
+  'workspace/git-own.ts': ['tmp', GONE],
   'workspace/instructions.ts': ['config home outer silo tool', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
   'workspace/plugins.ts': ['config', 'the space\'s own plugins, with their settings and data'],
+  'workspace/since.ts': ['home', 'the home folder is no project whose files are listed: the same in a space'],
   'workspace/skill-edit.ts': ['config silo', 'writes the space\'s own; yours only outside every space'],
   'workspace/skills.ts': ['home outer silo tool user', 'the space\'s own; yours, ~/.claude and ~/.agents too, only when space.json shares them'],
 };
@@ -123,7 +135,7 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =
 const code = (file) => fs.readFileSync(file, 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '').replace(/^import .*$/gm, '');
 const main = path.join(projectDir, 'src', 'main');
 const found = new Map();
-for (const f of [path.join(projectDir, 'bin', 'silo.js'), ...walk(main).filter((n) => n.endsWith('.ts') && !n.endsWith(`${path.sep}index.ts`)), path.join(main, 'index.ts')]) {
+for (const f of [...walk(path.join(projectDir, 'bin')).filter((n) => n.endsWith('.js')), ...walk(main).filter((n) => n.endsWith('.ts') && !n.endsWith(`${path.sep}index.ts`)), path.join(main, 'index.ts')]) {
   const text = code(f);
   const asks = Object.entries(ASKS).filter(([, re]) => text.match(re)).map(([n]) => n).sort().join(' ');
   if (asks) found.set(f.startsWith(main) ? path.relative(main, f) : path.relative(projectDir, f), asks);

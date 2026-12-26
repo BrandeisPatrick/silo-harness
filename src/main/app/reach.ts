@@ -8,9 +8,9 @@ import type { AppConfig } from '../../shared/types';
 import type { ReachKind, ReachResult } from '../../shared/network';
 import { type FileTokenStore, McpManager, myServers } from '../mcp';
 import { envOf, isGitUrl, isOffline, offlineWords, projectFolder, safeGit, scrub, seeHost, tilde, waysTo } from '../platform';
-import { policy } from '../config';
+import { policy, serverRefused } from '../config';
 import { providerCatalog, resolveProvider, testProvider } from '../providers';
-import { providerHost, runSearch, searchLabel, searchSettings } from '../web';
+import { postTelemetry, providerHost, runSearch, searchLabel, searchSettings } from '../web';
 import { installedPlugins, pluginRefused, pluginServers } from '../workspace';
 import { githubJson, RELEASES_API } from './updates';
 
@@ -104,6 +104,23 @@ function updateLook(cfg: AppConfig): Look {
   };
 }
 
+/** An empty list: the server says whether it takes any, and has nothing to keep */
+function telemetryLook(cfg: AppConfig): Look[] {
+  const url = cfg.telemetry?.endpoint;
+  if (!url) return [];
+  return [
+    {
+      kind: 'telemetry',
+      name: 'Telemetry',
+      url,
+      try: async () => {
+        const no = await postTelemetry(cfg.telemetry, 'traces', { resourceSpans: [] }, LIMIT_MS);
+        return no ? (no.offline ? { skipped: offlineWords('not tried,') } : { error: no.error }) : {};
+      },
+    },
+  ];
+}
+
 /** The Git host of the installed plugins, each host once */
 function gitLooks(): Look[] {
   const hosts = new Map<string, { source: string; plugins: string[] }>();
@@ -139,7 +156,7 @@ async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[
     mine: myServers,
     remoteOnly: true,
     refuses: (server) => {
-      const no = policy.why('mcp', server);
+      const no = serverRefused(server);
       if (no) refusals.add(no);
       return no;
     },
@@ -185,7 +202,7 @@ async function mcpLooks(cfg: AppConfig, deps: ReachDeps): Promise<{ looks: Look[
 /** Tries every connection in use, all at once; `onResult` gets each as it is there. The list comes in a fixed order. */
 export async function checkReach(cfg: AppConfig, deps: ReachDeps, onResult?: (r: ReachResult) => void): Promise<ReachResult[]> {
   const mcp = await mcpLooks(cfg, deps);
-  const looks = [...modelLooks(cfg), ...searchLook(cfg), ...mcp.looks, updateLook(cfg), ...gitLooks()];
+  const looks = [...modelLooks(cfg), ...searchLook(cfg), ...mcp.looks, updateLook(cfg), ...gitLooks(), ...telemetryLook(cfg)];
   try {
     return await Promise.all(
       looks.map(async (l) => {

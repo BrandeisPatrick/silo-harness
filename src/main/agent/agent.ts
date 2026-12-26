@@ -1,6 +1,6 @@
 import type { ContextBreakdown } from '../../shared/context';
 import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, SessionGoal, TaskItem, UserQuestion } from '../../shared/types';
-import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
+import { effortOf, isOllama, makeClient, modelCapabilities, modelOf, ollamaModel, ollamaOf, resolveProvider, sessionConfig } from '../providers';
 import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
 import type { McpTools } from '../mcp';
@@ -11,7 +11,7 @@ import { actionKey, EDIT_TOOLS, realish, sandboxableFolder, sandboxHostNow, sand
 import { groupsForMessage, mcpGroupsForMessage, TerminalManager, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
-import { isContextLengthError, lastContextNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { isContextLengthError, lastContextNote, lostNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { ContextKeeper } from './context';
 import { GoalKeeper } from './goal';
 import { runGoalCommand, type CommandVerdict } from './goal-command';
@@ -35,7 +35,8 @@ import type { AnsweredFrom } from '../../shared/records';
 import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
 import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
-import { onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
+import { policy } from '../config';
+import { notRun, onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
 import type { Checker } from './checker';
 import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
@@ -47,7 +48,7 @@ import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNot
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
 import { SkillUse, type SkillOffer } from './skill-use';
-import { openRequest, overLimit, unpricedNote } from './spending';
+import { openRequest, overLimit, raiseIt, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import type { AutoBlock } from '../../shared/auto-mode';
@@ -487,8 +488,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, together?: OneCard): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, together);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
@@ -578,6 +579,8 @@ export class Agent {
       if (!this.session.cwd) this.session.cwd = cfg.workingDirectory;
       this.runCwd = this.session.cwd;
       this.context.beforeRun();
+      policy.refresh();
+      let org = policy.files();
       cfg = withEnvKept(this.sessionConfig());
       // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
       this.runThinking = thinkingModeOf(cfg);
@@ -629,8 +632,10 @@ export class Agent {
 
       // On another machine: connected first (one that cannot be reached ends the run here), with the instructions kept there
       if (onMachine(cfg.workingDirectory)) await readInstructionsThere(cfg.workingDirectory);
-      const { client, model, maxOutput, native } = opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
-      this.maxOutput = maxOutput;
+      const service = (on: AppConfig) => (opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(on) ? { client: null, model: ollamaModel(on), maxOutput: undefined, native: undefined } : makeClient(on));
+      const { model, ...asked } = service(cfg);
+      let { client, native } = asked;
+      this.maxOutput = asked.maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);
       const unpriced = this.toldUnpriced.has(model) ? null : unpricedNote(cfg, this.costSource);
@@ -658,6 +663,11 @@ export class Agent {
       let tools = this.toolsFor(cfg);
       let specs = tools.map(toSpec);
       this.context.toolsSet(specs);
+      const offer = () => {
+        tools = this.toolsFor(cfg);
+        specs = tools.map(toSpec);
+        this.context.toolsSet(specs);
+      };
       this.emitContext();
       const groupsKey = () => (this.session.toolGroups ?? []).join(',');
       // A model that cannot take tools (e.g. a vision-only Ollama model) still works as a plain chat.
@@ -689,6 +699,7 @@ export class Agent {
         sitesAllowed: () => this.sessionSet(this.allowedSites),
         signInPagesAllowed: () => this.sessionSet(this.signInPages),
         beforeChange: (abs, next) => noteChange(this.session, this.currentTurn, (changed = abs), next, this.store),
+        lostNote: (abs, size) => lostNote(this.session, this.currentTurn, abs, size, this.store),
         afterHooks: async (ran) => {
           const file = changed;
           changed = '';
@@ -708,12 +719,22 @@ export class Agent {
       let stopContinues = 0;
       let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
+        // What an organisation changed holds from this step on; the model stays the one the run began with, if it is still allowed
+        policy.refresh();
+        if (org !== policy.files()) {
+          org = policy.files();
+          cfg = withEnvKept(sessionConfig(this.sessionConfig(), modelOf(cfg)));
+          Object.assign(ctx, { config: cfg, mode: cfg.permissionMode });
+          ({ client, native, maxOutput: this.maxOutput } = service(cfg));
+          lastTurn = Math.min(lastTurn, turn + cfg.maxTurns);
+          offer();
+        }
         const over = overLimit(this.session, cfg);
         if (over) {
           // A message of the user's that waits is a request of its own; any other is there for the next one
           if ((await this.deliver(signal, skills)) !== 'request') {
             reason = signal.aborted ? 'aborted' : 'max_spend';
-            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over : `${over} Write again to go on, or raise "limits" in settings.json.` });
+            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over.text : `${over.text} Write again to go on, or ${raiseIt(over.key, over.of, 'raise "limits" in settings.json')}.` });
             break;
           }
           guards.newMessage();
@@ -823,11 +844,7 @@ export class Agent {
         // Tool groups the calls load (load_tools) or need (a tool of a group not loaded yet): offered from here on
         const groupsBefore = groupsKey();
         const loads = this.loadForCalls(toolCalls, cfg);
-        if (groupsKey() !== groupsBefore) {
-          tools = this.toolsFor(cfg);
-          specs = tools.map(toSpec);
-          this.context.toolsSet(specs);
-        }
+        if (groupsKey() !== groupsBefore) offer();
         // A group loaded for a call by name gets a load_tools call of the agent's own, first in the reply
         const implied = loads.implied.length ? this.syntheticLoad(loads.implied) : null;
         if (implied) {
@@ -947,7 +964,7 @@ export class Agent {
         this.stopTurnClock();
         this.currentTurn = this.callContext = null;
         this.shownArgs.clear();
-        this.repairTail();
+        this.repairTail(reason === 'error' ? undefined : notRun(signal)); // (the calls that began have all ended: schedule.ts)
         // Stopped while the model wrote: the text the user has read stays, and the model reads why it ends there
         const cut = signal.aborted ? this.thoughts.cut() : null;
         if (cut) for (const m of [cut, { role: 'user', content: STOPPED_NOTE } as const]) this.store.append(this.session, m);
@@ -1267,9 +1284,9 @@ export class Agent {
 
   /**
    * Make sure every tool call of the last assistant turn has a tool result, so the next request is well-formed.
-   * A stop between two calls of the same turn leaves the later ones unanswered.
+   * A stop between two calls of the same turn leaves the later ones unanswered: `why` says that they never began.
    */
-  private repairTail(): void {
+  private repairTail(why = 'Tool call was interrupted before it produced a result.'): void {
     const msgs = this.session.messages;
     let i = msgs.length - 1;
     while (i >= 0 && msgs[i].role !== 'assistant') i--;
@@ -1277,7 +1294,7 @@ export class Agent {
     if (!last || last.role !== 'assistant' || !last.tool_calls?.length) return;
     const answered = new Set(msgs.slice(i + 1).flatMap((m) => (m.role === 'tool' ? [m.tool_call_id] : [])));
     for (const call of last.tool_calls) {
-      if (!answered.has(call.id)) this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: 'Tool call was interrupted before it produced a result.' });
+      if (!answered.has(call.id)) this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: why });
     }
   }
 

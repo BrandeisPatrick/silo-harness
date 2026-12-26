@@ -15,7 +15,7 @@ function stepLine(s: FlowStep, flow: FlowInfo): string {
   const model = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
   const parts = [
     who,
-    ...(s.kind === 'agent' && MAY[s.may] ? [MAY[s.may]] : []),
+    ...((s.kind === 'agent' || s.may === 'outside') && MAY[s.may] ? [MAY[s.may]] : []),
     ...(model ? [`on ${model}`] : []),
     ...(s.each ? [`one for each ${s.each.word} in ${s.each.in}, at most ${s.each.max}`] : []),
     ...(s.onlyIf ? [`only if ${s.onlyIf.step} is ${s.onlyIf.is}`] : []),

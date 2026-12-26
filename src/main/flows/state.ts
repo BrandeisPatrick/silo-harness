@@ -1,12 +1,12 @@
 // How a run stands, worked out from its journal and nothing else: replay() for the runner, runOf() for the window.
 // Pure, and the only place that knows what a line of the journal means.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
-import type { ProjectMark } from '../workspace';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
-import { clip, entriesOf, fill, shownFor } from './material';
+import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
 import { allSteps } from './parse';
+import type { Base, Shown } from './signature';
 
 /** Why a unit is done again, for the message it gets */
 export interface Again {
@@ -50,6 +50,8 @@ export interface StepState {
   signed?: string;
   /** …and by whom */
   signedBy?: string;
+  /** What was left out when it was asked for last: it stays so when it is asked for again */
+  leftOut?: FlowLeftOut[];
   startedAt?: number;
   endedAt?: number;
   sessions: FlowSession[];
@@ -63,7 +65,7 @@ export interface RunState {
   words: Record<string, string>;
   limits: FlowLimits;
   mode?: PermissionMode;
-  base?: ProjectMark;
+  base?: Base;
   worktree?: { path: string; branch: string };
   startedAt: number;
   endedAt?: number;
@@ -76,7 +78,7 @@ export interface RunState {
   /** Working time so far */
   ms: number;
   paused?: { reason: string; reached?: keyof FlowLimits };
-  ask?: { step: string; why: AskWhy; hash: string; files?: string[] };
+  ask?: { step: string; why: AskWhy; since?: string } & Shown;
   /** A person's answer that the run has not acted on yet */
   verdict?: { step: string; why: AskWhy; approve: boolean; note?: string; entries?: number[] };
   /** The agent of the session it was started from is still to hear how it went */
@@ -203,7 +205,8 @@ export function apply(state: RunState, e: Entry): void {
       else goOn(state, e.from, e.at);
       break;
     case 'ask':
-      state.ask = { step: e.step, why: e.why, hash: e.hash, ...(e.files ? { files: e.files } : {}) };
+      state.ask = askOf(e);
+      step!.leftOut = e.out;
       break;
     case 'signed':
       if (!state.ask) break;
@@ -394,6 +397,15 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
   return { state: 'running' };
 }
 
+type Ask = NonNullable<RunState['ask']>;
+
+const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...toldFiles(e), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.since ? { since: e.since } : {}) });
+
+function signoffOf(state: RunState, ask: Ask): FlowSignoff {
+  const { why, ...told } = askOf(ask);
+  return { ...told, ...shownFor(state, ask.step, why) };
+}
+
 /** The run as the window draws it */
 export function runOf(state: RunState): FlowRun {
   const { usd, tokens } = spentOf(state);
@@ -412,7 +424,7 @@ export function runOf(state: RunState): FlowRun {
     loops,
     spent: { ...(usd === undefined ? {} : { usd }), tokens, minutes: Math.round(state.ms / 600) / 100 },
     limits: state.limits,
-    ...(state.ask ? { signoff: { step: state.ask.step, ...shownFor(state, state.ask.step, state.ask.why), ...(state.ask.files ? { files: state.ask.files } : {}), hash: state.ask.hash } } : {}),
+    ...(state.ask ? { signoff: signoffOf(state, state.ask) } : {}),
     ...(state.paused?.reached ? { reached: state.paused.reached } : {}),
   };
 }

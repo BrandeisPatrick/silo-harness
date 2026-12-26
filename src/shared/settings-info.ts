@@ -118,6 +118,8 @@ export interface ManagedInfo {
   hash?: string;
   /** Why no run starts, as a sentence */
   stop?: string;
+  /** The plugins it requires that are not in use here, a sentence each */
+  lacks?: string[];
   locks: ManagedLock[];
   problems: ManagedProblem[];
   /** The modes and features that are not allowed, each with the sentence that says so */

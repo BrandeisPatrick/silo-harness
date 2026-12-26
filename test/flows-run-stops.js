@@ -1,0 +1,112 @@
+// silo run --flow, cut short: a limit, Ctrl-C, a kill, a timeout, and going on after each with nothing done twice; and the
+// record of a run (--record, silo flow record).
+// Run: npm run build && node test/flows-run-stops.js
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { gives, call, textOf } = require('./support/flow-app.js');
+const { tmp, config, data, cwd, write, start, run, record, mine, runName, suite } = require('./support/flow-cli.js');
+const { check, sleep, waitFor } = require('./support/check.js');
+const { gate } = require('./support/mock-model.js');
+
+suite(async ({ state, script, settings }) => {
+  let r, s;
+  // ---------- A limit ----------
+  mine('dear', '## One\nDo.\n\n## Two\nDo.', 'limits: 1k tokens\n');
+  script.One = gives('one', { usage: { prompt_tokens: 5000, completion_tokens: 0 } });
+  script.Two = gives('two');
+  r = await run('--flow', 'dear');
+  check('at a limit it stops: exit 3, and says how to raise it', r.code === 3 && /limit of 1,000 tokens/.test(r.err) && r.err.includes('--limits'), r);
+  const dear = runName(r);
+  check('going on without raising it does not do', (await run('--resume', dear)).code !== 0);
+  r = await run('--resume', dear, '--limits', '100k tokens');
+  check('raised, it goes on', r.code === 0 && r.out === 'two\n', r);
+  settings({ flows: { limits: { tokens: 2000 } } });
+  mine('plain', '## One\nDo.\n\n## Two\nDo.');
+  r = await run('--flow', 'plain');
+  check('a limit of your settings.json holds where the file has none', r.code === 3 && /2,000 tokens/.test(r.err), r);
+  settings();
+
+  // ---------- Stopped ----------
+  mine('slow', '## First\nDo.\n\n## Slow\nDo.');
+  const g = gate();
+  script.First = gives('first');
+  script.Slow = ({ n }) => (n === 1 ? gives('never', { held: g }) : gives('slow at last'));
+  const asked = (step, k = 1) => waitFor(() => state.requests.filter((q) => (q.payload.messages ?? []).some((m) => m.role === 'user' && textOf(m).startsWith(`[Flow "slow", step "${step}"`))).length >= k, 10000, `${step} asked`);
+  let p = start(['--flow', 'slow']);
+  await asked('Slow');
+  const slow = runName({ err: p.err });
+  r = await Promise.all([run('--resume', slow), sleep(0)]).then(([x]) => x);
+  check('two commands do not work on one run', r.code === 1 && r.err.includes('Another command'), r);
+  p.child.kill('SIGINT');
+  r = await p.ended;
+  check('Ctrl-C: exit 130, and it says how to go on', r.code === 130 && r.err.includes(`silo run --resume ${slow}`), r);
+  r = await run('--resume', slow);
+  check('and it goes on in the middle, with nothing done twice', r.code === 0 && r.out === 'slow at last\n' && !/begins +First/.test(r.err) && /begins +Slow/.test(r.err), r);
+  const g2 = gate();
+  let held = 0;
+  script.Slow = () => (held++ ? gives('after the kill') : gives('never', { held: g2 }));
+  const before = state.requests.length;
+  p = start(['--flow', 'slow']);
+  await waitFor(() => held === 1 && state.requests.length > before, 10000, 'Slow asked again');
+  p.child.kill('SIGKILL');
+  await p.ended;
+  r = await run('--resume', runName({ err: p.err }));
+  check('killed outright, the run goes on all the same', r.code === 0 && r.out === 'after the kill\n', r);
+  held = 0;
+  r = await run('--flow', 'slow', '--timeout', '3s');
+  check('--timeout: exit 3, and the run can go on', r.code === 3 && r.err.includes('--timeout') && r.err.includes('--resume'), r);
+
+  // ---------- What was cut off and may not be done twice ----------
+  mine('cmd', '## Run\n- run: echo x >> twice.txt; sleep 30');
+  p = start(['--flow', 'cmd', '--mode', 'bypass']);
+  await waitFor(() => fs.existsSync(path.join(cwd, 'twice.txt')), 10000, 'the command');
+  p.child.kill('SIGINT');
+  await p.ended;
+  const cmd = runName({ err: p.err });
+  r = await run('--resume', cmd, '--mode', 'bypass');
+  check('a command that was cut off does not run again before somebody has read that it was', r.code === 3 && r.err.includes('in the middle of "Run"') && fs.readFileSync(path.join(cwd, 'twice.txt'), 'utf8') === 'x\n', r);
+  p = start(['--resume', cmd, '--mode', 'bypass']);
+  await waitFor(() => fs.readFileSync(path.join(cwd, 'twice.txt'), 'utf8') === 'x\nx\n', 10000, 'the command again');
+  p.child.kill('SIGINT');
+  check('the second time it goes on', (await p.ended).code === 130);
+
+  // ---------- The app and the command keep apart ----------
+  check("the app's own runs are elsewhere", !fs.existsSync(path.join(data, 'flows')));
+
+  // ---------- The record of a run ----------
+  const KEY = 'sk-in-the-settings-4711';
+  const settled = JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8'));
+  settled.providers.acme.apiKey = KEY;
+  write(path.join(config, 'settings.json'), JSON.stringify(settled));
+  mine('kept', '## Make\n- may: run commands\nDo.\n\n## Sign\n- person: legal\n- gets: Make\nGood?');
+  script.Make = ({ n }) => (n === 1 ? call('bash', { command: 'touch no.txt' }) : gives(`Made with ${KEY}.`));
+  const md = path.join(tmp, 'kept.md');
+  r = await run('--flow', 'kept', '--record', path.join(tmp, 'nowhere', 'kept.md'));
+  check('--record: a folder that is not there is said before anything runs, exit 2', r.code === 2 && r.err.includes('nowhere') && !state.requests.some((q) => JSON.stringify(q.payload.messages ?? '').includes('Flow \\"kept\\"')), r);
+  r = await run('--flow', 'kept', '--record', md);
+  s = runName(r);
+  const waiting = fs.readFileSync(md, 'utf8');
+  check('it is there when the run waits for a person', r.code === 4 && r.err.includes(md) && /waits for a signature/.test(waiting) && /### Sign: not answered/.test(waiting), waiting.slice(0, 300));
+  const { username } = os.userInfo();
+  r = await run('--resume', s, '--approve', '--json', '--record', path.join(tmp, 'kept.json'));
+  const kept = JSON.parse(fs.readFileSync(path.join(tmp, 'kept.json'), 'utf8'));
+  check('and when it is over, as JSON for a .json, with who started and who signed', r.code === 0 && JSON.parse(r.out).record === path.join(tmp, 'kept.json') && kept.record === 1 && kept.state === 'done' && kept.startedFrom === 'silo run' && kept.startedBy === username && kept.signatures[0].by === username && kept.mode === 'ask', kept);
+  check('what nobody was there to allow is in it', kept.refused.length === 1 && kept.refused[0].what === 'touch no.txt', kept.refused);
+  r = await record(s);
+  check('silo flow record prints it, as it stands now', r.code === 0 && r.out.startsWith('# kept: the record of a run') && /### Sign: approved/.test(r.out) && !r.err, r);
+  const all = [r.out, waiting, JSON.stringify(kept)];
+  check('no key of a provider is in it, by either way', all.every((x) => x.includes('Made with …') && !x.includes(KEY)), all.map((x) => /Made with .{12}/.exec(x)?.[0]));
+  r = await record('last', 'last.json', '--cwd', cwd);
+  check('last is the newest of this folder; a file is written where the command stands', r.code === 0 && JSON.parse(fs.readFileSync(path.join(cwd, 'last.json'), 'utf8')).run === s && r.out.includes('last.json'), r);
+  r = await record(s, '--json');
+  check('--json: the record in one object', JSON.parse(r.out).ok && JSON.parse(r.out).record.run === s, r.out.slice(0, 200));
+  // One of the app's is found too
+  fs.mkdirSync(path.join(data, 'flows'));
+  const own = '20200101-000000-abcdef';
+  fs.cpSync(path.join(data, 'runs', 'flows', s), path.join(data, 'flows', own), { recursive: true });
+  r = await record(own);
+  check("a run of the app's is found by its name", r.code === 0 && r.out.includes('## Signatures'), r);
+  const wrong = await Promise.all([record('20200101-000000-000000'), record(), record(s, 'a', 'b'), record(s, '--mode', 'ask'), start(['show'], 'flow').ended, start([], 'flow').ended, run('--record', 'x', 'do it')]);
+  check('what does not do is said, exit 2', wrong.every((w) => w.code === 2 && w.err.startsWith('silo: ') && !w.out), wrong.map((w) => [w.code, w.err]));
+});

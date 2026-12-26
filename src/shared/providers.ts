@@ -135,6 +135,8 @@ export interface ProvidersRpc {
   'providers.catalog': (name: string) => ProviderCatalog;
   /** One tiny chat completion through a provider (default: the one in use), to its model or to `model` */
   'providers.test': (name?: string, model?: string) => ProviderTestInfo;
+  /** What starts Ollama on this computer: 'ollama' from the PATH, else the path of the one inside its app; null: not installed */
+  'ollama.program': () => string | null;
   'cli.status': () => CliStatus;
   /** Links ~/.local/bin/silo to the command (no administrator password needed) */
   'cli.install': () => CliStatus;
@@ -301,8 +303,10 @@ export interface ModelPrice {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /** A one-hour cache write (default: cacheWrite); of the table's prices, no settings file has it */
+  cacheWrite1h?: number;
   /** The prices of a request whose prompt is over `over` tokens, for a model that costs more past a length */
-  long?: { over: number; input: number; output: number; cacheRead?: number; cacheWrite?: number };
+  long?: { over: number; input: number; output: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number };
 }
 
 /** AppConfig.webSearch: the provider, its key (a secret, masked in the window) and SearXNG's address. */

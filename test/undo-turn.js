@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { changedSince, isSyntheticUser, noteChange, rewindSession, SessionStore, toTranscript, undoneNote, undoTurn } = require(path.join(projectDir, 'dist/main/sessions/index.js'));
+const { filesBack, isSyntheticUser, noteChange, rewindSession, SessionStore, toTranscript, undoneNote, undoTurn } = require(path.join(projectDir, 'dist/main/sessions/index.js'));
 const { check, done } = require('./support/check.js');
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-undo-turn-')));
@@ -55,11 +55,37 @@ const refused = (turnIndex) => undoTurn(s, cwd, turnIndex).then(
   await turn('Fourth', { 'cart.js': 'v4' });
   check('rewinding over an undone turn still works', (await rewindSession(s, cwd, 1)).text === 'Second' && read('cart.js') === 'v0' && s.messages.length === 2, read('cart.js'));
 
+  // ---- what it would do is told before it is done ----
+  await turn('More', { 'cart.js': 'v5', 'more.json': '{}' });
+  const before = await filesBack(s, cwd, 1);
+  const did = await undoTurn(s, cwd, 1);
+  check('what the user is told is what the undo does', before.restored.join() === 'cart.js' && before.deleted.join() === 'more.json' && !before.changed.length && !before.skipped.length && JSON.stringify([before.restored, before.deleted]) === JSON.stringify([did.restored, did.deleted]), { before, did });
+  check('… and nothing is left to do then', Object.values(await filesBack(s, cwd, 1)).every((l) => !l.length));
+  await rewindSession(s, cwd, 1);
+
+  // ---- documents ----
+  const was = fs.readFileSync(path.join(__dirname, 'fixtures/office/pandoc.docx'));
+  fs.writeFileSync(file('offer.docx'), was);
+  const now = Buffer.concat([was, Buffer.from([0, 255, 128])]);
+  const zip = Buffer.from([0x50, 0x4b, 3, 4, 0, 255, 254, 128]);
+  await turn('The offer', { 'offer.docx': now, 'new.xlsx': zip });
+  const docs = await filesBack(s, cwd, 1);
+  check('a Word document is named like any file, a new workbook goes', docs.restored.join() === 'offer.docx' && docs.deleted.join() === 'new.xlsx', docs);
+  await undoTurn(s, cwd, 1);
+  check('… and is back byte for byte', fs.readFileSync(file('offer.docx')).equals(was) && !fs.existsSync(file('new.xlsx')));
+  await rewindSession(s, cwd, 1);
+  // (what the keeping of copies leaves out: neither text nor a document)
+  fs.writeFileSync(file('app.bin'), Buffer.from([0, 1, 2, 3]));
+  await turn('The binary', { 'app.bin': Buffer.from([0, 9]), 'cart.js': 'v8' });
+  const bin = await filesBack(s, cwd, 1);
+  check('a file without a copy is told apart', bin.skipped.join() === 'app.bin' && bin.restored.join() === 'cart.js', bin);
+  await undoTurn(s, cwd, 1);
+  await rewindSession(s, cwd, 1);
 
   // ---- something else changed a file since ----
   await turn('Fifth', { 'cart.js': 'v5', 'notes.md': 'n5' });
   fs.writeFileSync(file('notes.md'), 'mine');
-  check('a file changed since is named before the user is asked', (await changedSince(s, cwd, 1)).join() === 'notes.md');
+  check('a file changed since is named before the user is asked', (await filesBack(s, cwd, 1)).changed.join() === 'notes.md');
   const some = await undoTurn(s, cwd, 1);
   check('it stays, and the others go back', read('cart.js') === 'v0' && read('notes.md') === 'mine' && some.undone && some.changed.join() === 'notes.md' && some.restored.join() === 'cart.js', some);
   check('a rewind still knows of it', (await rewindSession(s, cwd, 1, undefined, ['notes.md'])).deleted.join() === 'notes.md' && read('notes.md') === null);

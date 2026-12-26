@@ -1,10 +1,13 @@
 // What steps hand to each other: the results a step gets, the entries of its `each`, and what a person is shown before
 // signing. Results go on whole, never retold. Pure.
 
-import type { FlowSignoff, FlowStep } from '../../shared/flows';
+import type { FlowFiles, FlowSignoff, FlowStep } from '../../shared/flows';
 import { isRecord } from '../platform';
 import type { Out } from './journal';
 import type { RunState, StepState } from './state';
+
+/** How a command ended: the last such line of what it gave (tools/shell.ts). None: it did not run */
+export const exitOf = (text: string): string | undefined => [...text.matchAll(/\[exit code: ([^\]\n]*)\]/g)].pop()?.[1];
 
 export interface Material {
   /** The step it comes from */
@@ -106,6 +109,9 @@ export function openProblems(state: RunState, name: string): { entry?: number; p
   const all = members.flatMap((m) => m.units.flatMap((u) => of(m, u.out)));
   return all.length ? [{ problems: all }] : [];
 }
+
+/** What a person is told of the changed files, without the rest of what it is taken from */
+export const toldFiles = ({ files, how, folders, more, left, out, mayLeave }: FlowFiles): FlowFiles => ({ ...(files ? { files } : {}), ...(how ? { how } : {}), ...(folders ? { folders } : {}), ...(more ? { more } : {}), ...(left ? { left } : {}), ...(out ? { out } : {}), ...(mayLeave ? { mayLeave } : {}) });
 
 /** What a person sees before deciding */
 export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | 'stuck'): Pick<FlowSignoff, 'person' | 'text' | 'why' | 'shows'> {

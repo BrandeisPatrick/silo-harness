@@ -18,7 +18,7 @@ import type { AppConfig, EffortInfo, EffortLevel, ErrorHelp, ModelCapabilities, 
 import { envOf, expandEnvRefs, keychainName, keychainOn, keychainProblem, secretValue } from '../platform';
 import { maskedConfig } from '../platform';
 import { netFetch, networkCause, networkMessage, remember, scrub, shownProxy } from '../platform';
-import { modelsRefused, mustAllow, notAllowed } from './allowed';
+import { costUnknown, modelsRefused, mustAllow, notAllowed } from './allowed';
 import { fetchFor, KEY_FROM_COMMAND, keyCommandWords } from './key-command';
 import { anthropicClient, isNativeAnthropic } from './anthropic';
 import { effortInfo } from './effort';
@@ -79,6 +79,8 @@ export interface ResolvedProvider {
   effort?: EffortLevel;
   /** Why it cannot be used as it is; makeClient throws it */
   error?: string;
+  /** … and that is only that no model is chosen */
+  noModel?: true;
   /** The same, when it is that an organisation does not allow the service, the model or where the key is from (allowed.ts) */
   refused?: string;
   /** Problems with the entry's fields (skipped ones), for doctor */
@@ -100,6 +102,15 @@ const isPortkeyHost = (u: string) => {
 
 // ---------- Resolving ----------
 
+/** All is there but the model */
+const withoutModel = (label: string): Pick<ResolvedProvider, 'error' | 'noModel'> => ({ error: `No model set for ${label}. Choose one in Settings → Models.`, noModel: true });
+
+/** What makeClient throws then: the window offers the models (errors.ts) */
+export class NoModel extends Error {}
+
+/** Why a provider cannot be used, for someone at a terminal */
+export const inTerminal = (r: Pick<ResolvedProvider, 'name' | 'error' | 'noModel'>): string | undefined => (r.noModel ? `${r.error} Or run: silo provider use ${r.name} --model <id>` : r.error);
+
 function resolveOllamaBlock(cfg: AppConfig): ResolvedProvider {
   const o = cfg.ollama;
   return {
@@ -118,7 +129,7 @@ function resolveOllamaBlock(cfg: AppConfig): ResolvedProvider {
     contextWindow: contextSize(o.numCtx),
     numCtx: contextSize(o.numCtx),
     think: o.think ?? 'auto',
-    error: o.model ? undefined : 'No Ollama model selected. Open Settings and pick one (e.g. `ollama pull qwen3:8b`).',
+    ...(o.model ? {} : withoutModel('Ollama')),
     problems: [],
   };
 }
@@ -140,11 +151,13 @@ function resolvePortkeyBlock(cfg: AppConfig, env: NodeJS.ProcessEnv): ResolvedPr
   const baseURL = trimUrl(p.baseURL || PRESETS.portkey.baseURL);
   remember(apiKey);
   remember(providerApiKey);
+  // The block is used for any OpenAI-compatible gateway; only Portkey's own is called Portkey.
+  const label = isPortkeyHost(baseURL) ? 'Portkey' : 'Gateway';
+  const noKey = !apiKey && p.apiKey ? notGiven(isPortkeyHost(baseURL) ? 'Portkey' : 'the gateway', p.apiKey) : !apiKey ? 'Portkey API key is not set. Open Settings and add it, or export PORTKEY_API_KEY.' : undefined;
   return {
     name: 'portkey',
     type: 'portkey',
-    // The block is used for any OpenAI-compatible gateway; only Portkey's own is called Portkey.
-    label: isPortkeyHost(baseURL) ? 'Portkey' : 'Gateway',
+    label,
     builtIn: true,
     baseURL,
     apiKey,
@@ -159,7 +172,7 @@ function resolvePortkeyBlock(cfg: AppConfig, env: NodeJS.ProcessEnv): ResolvedPr
     contextWindow: Math.max(4096, Number(p.contextWindow) || DEFAULT_CONTEXT),
     numCtx: 0,
     think: 'auto',
-    error: !apiKey && p.apiKey ? notGiven(isPortkeyHost(baseURL) ? 'Portkey' : 'the gateway', p.apiKey) : !apiKey ? 'Portkey API key is not set. Open Settings and add it, or export PORTKEY_API_KEY.' : !p.model ? 'No Portkey model set. Open Settings and enter one, e.g. @openai/gpt-4o-mini.' : undefined,
+    ...(noKey || p.model ? { error: noKey } : withoutModel(label)),
     problems: [],
   };
 }
@@ -218,8 +231,6 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
     error = notGiven(label, e.apiKey);
   } else if (keyRequired && !apiKey) {
     error = `${label} needs a key: set ${keyVar} in your environment or in the "env" block of ${shownSettingsPath()}${e.apiKeyEnv ? '' : `, or name another variable with providers.${name}.apiKeyEnv`}.`;
-  } else if (!e.model) {
-    error = `No model set for ${label}. Choose one in Settings → Models, or run: silo provider use ${name} --model <id>`;
   }
   return {
     name,
@@ -240,13 +251,14 @@ function resolveNamed(cfg: AppConfig, name: string, env: NodeJS.ProcessEnv): Res
     numCtx,
     think: e.think ?? 'auto',
     ...(e.effort ? { effort: e.effort } : {}),
-    error,
+    ...(error || e.model ? { error } : withoutModel(label)),
     problems: problemLines,
   };
 }
 
 /** A ChatGPT plan: what stands in the way is its sign-in, not a key. */
 function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): ResolvedProvider {
+  const problem = chatGptProblem();
   return {
     name,
     type: 'chatgpt',
@@ -264,7 +276,7 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
     numCtx: 0,
     think: 'auto',
     ...(e.effort ? { effort: e.effort } : {}),
-    error: chatGptProblem() ?? (e.model ? undefined : `No model set for ${label}. Choose one in Settings → Models.`),
+    ...(problem || e.model ? { error: problem } : withoutModel(label)),
     problems: [],
   };
 }
@@ -272,7 +284,7 @@ function resolveChatGpt(e: NamedProviderConfig, name: string, label: string): Re
 /** One provider (default: the one in use), resolved over its preset, the config's blocks and the environment. */
 export function resolveProvider(cfg: AppConfig, name: string = cfg.provider || 'ollama', env: NodeJS.ProcessEnv = envOf(cfg)): ResolvedProvider {
   const r = name === 'ollama' ? resolveOllamaBlock(cfg) : name === 'portkey' ? resolvePortkeyBlock(cfg, env) : resolveNamed(cfg, name, env);
-  const no = notAllowed(r.baseURL, r.model, r.keyCommand);
+  const no = notAllowed(r.baseURL, r.model, r.keyCommand) ?? costUnknown(r, cfg.prices);
   return no ? { ...r, error: no, refused: no } : r;
 }
 
@@ -296,7 +308,7 @@ export function clientFor(r: ResolvedProvider): OpenAI {
  */
 export function makeClient(cfg: AppConfig): ProviderClient {
   const r = resolveProvider(cfg);
-  if (r.error) throw new Error(r.error);
+  if (r.error) throw r.noModel ? new NoModel(r.error) : new Error(r.error);
   const out: ProviderClient = { client: clientFor(r), model: r.model, label: `${r.label} · ${r.model}`, maxOutput: r.maxOutput };
   if (isNativeAnthropic(r)) out.native = anthropicClient(r);
   return out;
@@ -321,6 +333,13 @@ export function ollamaOf(cfg: AppConfig): OllamaConfig {
   const r = resolveProvider(cfg);
   if (r.type !== 'ollama' || r.builtIn || r.error?.startsWith('There is no provider')) return cfg.ollama;
   return { baseURL: r.baseURL, model: r.model, numCtx: r.numCtx, think: r.think };
+}
+
+/** The Ollama model a run asks; one without any says so as makeClient does */
+export function ollamaModel(cfg: AppConfig): string {
+  const { model } = ollamaOf(cfg);
+  if (!model) throw new NoModel(withoutModel(resolveProvider(cfg).label).error);
+  return model;
 }
 
 /** The model in use (whatever the provider), '' when none is set. */
@@ -417,8 +436,9 @@ export function windowConfig(cfg: AppConfig, owned: Record<string, SettingOwner>
     // MCP env and header values stay in the main process (config:set keeps the current ones)
     mcpServers: Object.fromEntries(Object.entries(cfg.mcpServers ?? {}).map(([n, c]) => [n, maskedConfig(n, c)])),
     mcpProjectValues: {},
-    // (nor the files you approved: the question before one applies says what is in it)
+    // (nor the files you approved: the question before one applies says what is in it; nor the headers of a telemetry server)
     settingsApproved: undefined,
+    telemetry: undefined,
   };
 }
 
@@ -432,6 +452,7 @@ export function acceptFromWindow<T extends Partial<AppConfig>>(current: AppConfi
   delete (out as Partial<AppConfig>).folders;
   delete (out as Partial<AppConfig>).sessionMode;
   delete (out as Partial<AppConfig>).managed;
+  delete (out as Partial<AppConfig>).telemetry;
   delete (out as Partial<AppConfig>).providers;
   if (next.portkey) {
     const pk = { ...next.portkey };

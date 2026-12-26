@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FlowAsk, FlowConsent, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { FlowAsk, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { policy, subagentLimits } from '../config';
@@ -15,8 +15,8 @@ import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
-import { type Answer, Runner, type RunnerHost, type Signature } from './runner';
-import { localUser } from './signature';
+import { type Answer, type LeaveOut, Runner, type RunnerHost, type Signature } from './runner';
+import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
 import { modelOfSpec, prepareStep } from './step';
 
@@ -250,6 +250,13 @@ export class Runs {
     return state && runOf(state);
   }
 
+  /** The flow of a run as it was, and the answers it began with */
+  begunWith(id: string): { flow: FlowInfo; answers: Record<string, string> } | null {
+    if (!runIds(this.root).includes(id)) return null;
+    const first = readJournal(this.folderOf(id)).find((f) => f.t === 'start');
+    return first?.t === 'start' ? { flow: first.flow, answers: first.answers } : null;
+  }
+
   // ---------- Start ----------
 
   /**
@@ -330,12 +337,13 @@ export class Runs {
     if ('error' in looked) return no(looked.error);
     const said = answersFor(flow, input.answers);
     if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
-    const base = flow.copy ? undefined : await markProject(cwd);
+    const marked = flow.copy ? undefined : await markProject(cwd, [this.app.userData]);
     if (this.closed) return no('The app is closing.');
     const id = input.id ?? newRunId(this.host.now());
     const by = this.host.who();
     try {
       const journal = Journal.create(this.root, id, input.raw);
+      const base = marked && keepBase(this.folderOf(id), marked);
       const entry = journal.add(
         { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(by ? { by } : {}), ...(input.from ? { from: input.from } : {}), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
         this.host.now(),
@@ -384,12 +392,24 @@ export class Runs {
       for (const { id: session } of sessions) {
         const own = this.app.store.get(session)?.mode;
         if (own) this.app.runtime.setMode(session, own === state.mode && !step.agent ? mode : narrower(own, mode));
+        this.app.runtime.tightenBelow(session, mode);
       }
     }
+  }
+
+  /** Every changed file of what waits for a signature in this run (FlowsRpc['flows.changed']) */
+  changed(id: string): FlowFileChange[] | null {
+    return this.find(id)?.changed() ?? null;
   }
 
   async sign(id: string, answer: Signature): Promise<Answer> {
     const closed = notNow();
     return closed ? no(closed) : ((await this.find(id)?.sign(answer)) ?? this.gone(id));
+  }
+
+  /** Files git ignores that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
+  async leaveOut(id: string, answer: LeaveOut): Promise<Answer> {
+    const closed = notNow();
+    return closed ? no(closed) : ((await this.find(id)?.leaveOut(answer)) ?? this.gone(id));
   }
 }

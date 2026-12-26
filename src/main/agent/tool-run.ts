@@ -1,11 +1,12 @@
+import fs from 'node:fs';
 import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
 import { errorMessage, type ToolCall } from '../providers';
-import { localPart, projectFolder, refusalIn } from '../platform';
+import { localPart, notRun, projectFolder, refusalIn, wasNotRun } from '../platform';
 import { policy } from '../config';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
-import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { OUTPUT_BUDGET, truncate, truncateMiddle, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
+import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, NOT_READ_WHOLE, readsWhole, ruleVerdict } from '../permissions';
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
@@ -13,7 +14,7 @@ import { byHook, type Decisions } from './decided';
 import type { Together } from './together';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
-import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
+import { plainReason, TIMED_OUT } from './approval-keys';
 import type { Allowed } from './approvals';
 import { type DecisionHost, hookCall, permissionHooks } from './decision-hooks';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
@@ -30,6 +31,8 @@ const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allToo
 const asksFor = (tool: Tool): boolean => !tool.mcp && !tool.readOnly && !tool.asksItself && !BUILT_IN_TOOLS.has(tool);
 /** Built-in tools that only read, safe to run alongside each other (Agent.shareable; bash is judged per command) */
 const SHARED_READS = new Set(['read_file', 'grep', 'glob', 'list_directory', 'web_fetch']);
+/** How long a result the hooks get whole, so that they can take something out of any part of it */
+const HOOK_READS = 400_000;
 /** The tools that work on one file, which may have skills of its own (`paths`) */
 const FILE_TOOLS = new Set(['read_file', ...EDIT_TOOLS]);
 
@@ -116,6 +119,8 @@ function askedByManaged(host: ToolRunHost, name: string, args: unknown, cwd: str
  * not in the conversation (goal-command.ts), so the window gets no row for it.
  */
 export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer, opts: { row?: boolean } = {}): Promise<{ result: ToolResult } | PreparedTool> {
+  // (a rule that came a moment ago holds for the next call already)
+  policy.refresh();
   let args: unknown = readArgs(call.function.arguments);
   const row = (ev: Extract<AgentEvent, { type: 'tool_start' | 'tool_end' }>) => {
     if (opts.row !== false) host.emit(ev);
@@ -212,6 +217,13 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
   const scfg = host.sessionConfig();
+  const line = judgedCommand(name, args, localPart(ctx.cwd));
+  if (line && !readsWhole(line)) {
+    // (no rule and no guard has seen all of it: a hook's allow and Bypass count for nothing here either)
+    unrun(NOT_READ_WHOLE, { ok: false, by: 'rule', rule: 'too many commands to check' }, 'refused');
+    await denied({ ok: false, message: NOT_READ_WHOLE, by: 'rule' });
+    return end({ content: NOT_READ_WHOLE }, 'blocked');
+  }
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
@@ -241,7 +253,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     // An organisation that asks, by a rule or a hook, wants the user's own answer: no hook's yes stands for it
     const theirs = (pre?.permission === 'ask' && pre.permissionBy === 'managed') || askedByManaged(host, name, args, localPart(ctx.cwd));
     const answer = await host.inLane(async (): Promise<ApprovalResult> => {
-      if (ctx.signal?.aborted) return { ok: false, message: INTERRUPTED };
+      if (ctx.signal?.aborted) return { ok: false, message: notRun(ctx.signal) };
       const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
       allowed = said ? true : byRule ? 'rule' : 'card';
       return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id);
@@ -310,7 +322,6 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (result.sandbox) {
       const by = host.sandboxBy.get(call.id);
       sandbox = { ...result.sandbox, ...(result.sandbox.outside && by ? { by } : {}) };
-      if (opts.row !== false) (host.session.sandboxed ??= {})[call.id] = sandbox;
       timing?.sandboxed(sandbox);
     }
     host.sandboxBy.delete(call.id);
@@ -324,20 +335,34 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
 
     // PostToolUse / PostToolUseFailure: what they say reaches the model with the result.
     const extra: string[] = hookContext.length ? [`${HOOK_NOTE_PREFIX}context: PreToolUse]\n${hookContext.join('\n\n')}`] : [];
-    const interrupted = result.content.startsWith('Tool call was interrupted') || !!ctx.signal?.aborted;
+    const interrupted = wasNotRun(result.content) || !!ctx.signal?.aborted;
     const outcome: Outcome = host.outcomeOf(ok, interrupted, result.content, timing);
     const postAt = performance.now();
     const after = seen();
+    // Of a long result the hooks read the whole, which is about to go to a file, and not the start and the end
+    const { whole, leaves, ...rest } = result;
+    const given = whole && whole.text.length <= HOOK_READS ? whole.text : rest.content;
+    result = rest;
     const post = ok
-      ? await host.fireHook('PostToolUse', { ...after.fields, tool_response: result.content }, { ...after.opts, ...untilStop(ctx.signal) })
-      : await host.fireHook('PostToolUseFailure', { ...after.fields, error: result.content, is_interrupt: interrupted }, { ...after.opts, ...untilStop(ctx.signal) });
+      ? await host.fireHook('PostToolUse', { ...after.fields, tool_response: given }, { ...after.opts, ...untilStop(ctx.signal) })
+      : await host.fireHook('PostToolUseFailure', { ...after.fields, error: given, is_interrupt: interrupted }, { ...after.opts, ...untilStop(ctx.signal) });
     await ctx.afterHooks?.(Boolean(post?.ran)).catch((err: unknown) => console.warn('[agent] what the hooks made of a file could not be noted:', err));
     timing?.postHook(performance.now() - postAt);
     const event = ok ? 'PostToolUse' : 'PostToolUseFailure';
-    // What a hook puts in the result's place is what the row, the model and the saved conversation get. No image then:
-    // what the hook took out of the text may be in it
+    // What a hook puts in the result's place is what the row, the model and the saved conversation get. No image then, and
+    // no file: what the hook took out of the text may be in them
+    const cut = whole ? (text: string) => truncateMiddle(text, OUTPUT_BUDGET) : truncate;
+    const replaced = !!post?.withheld || post?.output !== undefined;
+    if (replaced && leaves) fs.rmSync(leaves, { force: true });
+    if (whole && !replaced) result.content = truncate(whole.keep(post?.ran && given !== whole.text ? 'it is too long for the hook that looks at results' : undefined));
+    if (sandbox) {
+      // (what the first run printed is not in the result: no hook has seen it)
+      if (post?.ran) sandbox = { ...sandbox, first: undefined };
+      if (replaced && sandbox.blocked && sandbox.blocked.kind !== 'site') sandbox = { ...sandbox, blocked: { ...sandbox.blocked, line: '' } };
+      if (opts.row !== false) (host.session.sandboxed ??= {})[call.id] = sandbox;
+    }
     if (post?.withheld) result = { ...result, content: `${ok ? '' : 'Error: '}The call ran, and what it returned is withheld: a ${event} hook that has to see it failed.`, image: undefined };
-    else if (post?.output !== undefined) result = { ...result, content: truncate(ok || FAILED_RESULT.test(post.output) ? post.output : `Error: ${post.output}`), image: undefined };
+    else if (post?.output !== undefined) result = { ...result, content: cut(ok || FAILED_RESULT.test(post.output) ? post.output : `Error: ${post.output}`), image: undefined };
     if (post?.block) {
       extra.push(post.block);
       host.emit({ type: 'error', kind: 'notice', message: `A ${event} hook flagged ${name}: ${plainReason(post.block)}` });
@@ -345,7 +370,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
     const no = said === 'no' || (!ok && result.notAllowed !== undefined);
-    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(result.exit === undefined ? {} : { exit: result.exit }), ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;
@@ -355,9 +380,10 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // A stop came before the call could run: its row ends, and the model reads that it did not run
   const skip = (): ToolResult => {
     host.decisions.take(call.id);
-    unrun(INTERRUPTED, { ok: false, by: 'stop' }, 'skipped');
+    const content = notRun(ctx.signal);
+    unrun(content, { ok: false, by: 'stop' }, 'skipped');
     timing?.done('stopped');
-    return { content: INTERRUPTED };
+    return { content };
   };
   return { args, finish, skip };
 }

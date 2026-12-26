@@ -24,7 +24,8 @@ import { fencePage } from './fence';
 import { localAddresses, ownPorts } from './own-ports';
 import { DEFAULT_READ } from './paging';
 import { looksLikeCredentialLabel, MASK, scrubSecrets, type CredentialKind } from './safety';
-import type { Tool, ToolContext, ToolResult } from '../tools';
+import { realPath } from '../permissions';
+import { askToRead, type Tool, type ToolContext, type ToolResult } from '../tools';
 
 /** The values of the page's filled credential fields; none when the page (or a test's stand-in) cannot say. */
 async function secrets(ctx: ToolContext): Promise<string[]> {
@@ -136,6 +137,10 @@ async function siteCheck(name: string, args: Record<string, unknown>, ctx: ToolC
   }
   const no = siteRefused(url);
   if (no) return { content: `Not permitted: ${no}`, notAllowed: no };
+  // A page that is a file is read here as by read_file: the rules for Read hold for it
+  const file = siteOf(url);
+  const closed = file?.scheme === 'file' ? await askToRead(ctx, file.path, realPath(file.path)) : null;
+  if (closed) return closed;
   // The app's own remote-control and debugging servers are never the agent's, whatever the mode or the exemption
   const own = ownServerRule(url, ownPorts(), localAddresses());
   if (own.kind === 'refuse') return own.message;
@@ -469,7 +474,7 @@ const tools: Tool[] = [
     parameters: { type: 'object', properties: {} },
     run: async (_args, ctx) => {
       const shot = await ctx.browser.screenshot();
-      return { content: `Screenshot saved to ${shot.path} (${shot.width}x${shot.height}). To put it in your reply for the user, pass this path to show_image.`, image: shot.dataUrl };
+      return { content: `Screenshot saved to ${shot.path} (${shot.width}x${shot.height}). To put it in your reply for the user, pass this path to show_image.`, image: shot.dataUrl, leaves: shot.path };
     },
   },
   {

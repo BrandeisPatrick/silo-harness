@@ -72,6 +72,20 @@ const p = (text, pPr = '') => `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ''}<w:r><w
   out = await real('pandoc.docx', { offset: 8 });
   check('1: offset goes on from a line, without the lines about the whole file', /^\[Word document: lines 8-\d+ of \d+\]\n/.test(out) && !out.includes('# Scope') && !out.includes('Tracked changes'), out.slice(0, 200));
 
+  const styled = (text, look) => `<w:r><w:rPr>${look}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r>`;
+  const box = (inside) => `<w:r><w:fldChar w:fldCharType="begin"><w:ffData>${inside}</w:ffData></w:fldChar></w:r><w:r><w:instrText> FORMCHECKBOX </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r><w:r><w:t xml:space="preserve"> it </w:t></w:r>`;
+  out = await read(put('marks.docx', word([
+    `<w:p>${styled('The fee is ', '')}${styled('5,', '<w:strike/>')}${styled('000 ', '<w:b/><w:strike w:val="true"/>')}${styled('4,000 euros', '<w:strike w:val="0"/>')}${styled(' or so', '<w:dstrike/>')}</w:p>`,
+    '<w:p><w:r><w:ruby><w:rubyPr/><w:rt><w:r><w:t>とうきょう</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>東京</w:t></w:r></w:rubyBase></w:ruby></w:r><w:r><w:t>に行く</w:t></w:r></w:p>',
+    `<w:p>${box('<w:checkBox><w:default w:val="0"/><w:checked/></w:checkBox>')}${box('<w:checkBox><w:default w:val="1"/><w:checked w:val="0"/></w:checkBox>')}${box('<w:checkBox><w:default w:val="1"/></w:checkBox>')}${box('<w:ddList><w:result w:val="1"/><w:listEntry w:val="Buyer"/><w:listEntry w:val="Seller"/></w:ddList>')}</w:p>`,
+  ].join('')).bytes()));
+  check('1: struck out text, how a word is said, the boxes and lists of an old form', !has(out, '\nThe fee is ~~5,000~~ 4,000 euros ~~or so~~\n', '\n東京(とうきょう)に行く\n', '\n☑ it ☐ it ☑ it Seller it').length, out);
+  // (LibreOffice wrote slides.pptx)
+  const struckOut = Zip.read(fs.readFileSync(path.join(FIXTURES, 'slides.pptx')));
+  struckOut.set('ppt/slides/slide1.xml', struckOut.text('ppt/slides/slide1.xml').replace(/<a:p>/, '<a:p><a:r><a:rPr strike="sngStrike"/><a:t>Old </a:t></a:r><a:r><a:rPr lang="en" strike="noStrike"/><a:t>New </a:t></a:r>'));
+  out = await read(put('struck.pptx', struckOut.bytes()));
+  check('3: PowerPoint: struck out text is marked', /~~Old~~ New /.test(out), out.slice(0, 300));
+
   const long = put('long.docx', word(Array.from({ length: 4000 }, (_, i) => p(`Paragraph ${i + 1} says nothing in particular.`)).join('')).bytes());
   out = await read(long);
   const next = Number(/…\(continue with offset=(\d+)\)$/.exec(out)?.[1]);

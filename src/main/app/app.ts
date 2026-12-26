@@ -202,7 +202,8 @@ export class AppHost implements App {
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     const sessionsDir = opts.sessionsDir ?? path.join(opts.userData, 'sessions');
-    this.store = new SessionStore(sessionsDir);
+    // (a run for a script or an editor has no Undo, and its folder goes as a whole)
+    this.store = new SessionStore(sessionsDir, { copies: !opts.sessionsDir });
     // (the first quit handler registered is the last to run)
     this.onQuit(() => this.store.saveUnsaved());
     this.drafts = new DraftStore(path.join(sessionsDir, 'drafts'), this.store, () => this.scheduleListPush());
@@ -559,10 +560,14 @@ export class AppHost implements App {
   async runQuit(perHandlerMs = 3000): Promise<void> {
     const fns = this.quitFns.splice(0).reverse();
     for (const fn of fns) {
+      let timer: NodeJS.Timeout | undefined;
       try {
-        await Promise.race([Promise.resolve().then(fn), new Promise((r) => setTimeout(r, perHandlerMs))]);
+        await Promise.race([Promise.resolve().then(fn), new Promise((r) => (timer = setTimeout(r, perHandlerMs)))]);
       } catch (err) {
         console.warn('[app] a quit handler failed:', err);
+      } finally {
+        // (left standing it held a silo command that had nothing more to say open for as long)
+        clearTimeout(timer);
       }
     }
   }

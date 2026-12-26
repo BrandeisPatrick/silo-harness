@@ -40,6 +40,7 @@ export interface RewindDeps {
 
 /** Said over the files that a rewind or an undo leaves as they are, and the box that takes them along */
 export const LEFT_ALONE = 'These files may hold later changes by you, another session or a command, so they stay as they are:';
+export const NO_COPY = 'Silo has no copy of what these held (too large, or neither text nor a document), so they stay as they are:';
 export const putBackToo = (): { label: string; checked: boolean } => ({ label: 'Put them back too. What they hold now goes to the Trash.', checked: false });
 
 /** What became of the files: "2 files restored", "1 removed", "1 left as it is", and the paths for a tooltip. */
@@ -165,7 +166,7 @@ export function createRewind(deps: RewindDeps) {
     if (busy()) return;
     const session = currentSessionId();
     // (when it cannot be told now, the rewind itself leaves such files and says so)
-    const left = await rpc('sessions.changedSince', session, turn).catch(() => []);
+    const left = await rpc('sessions.filesBack', session, turn).then((b) => b.changed, () => []);
     if (session !== currentSessionId()) return;
     const too = putBackToo();
     const ok = await confirmAction({

@@ -3,23 +3,26 @@
 // app: with a memory limit, a time limit, none of the app's environment and no word of where the file is.
 
 import { readCsv } from './csv';
-import { editText, nextId, type TextEdit } from './docx-edit';
+import { editDocument, type TextEdit } from './docx-edit';
 import { readDocx } from './docx-read';
 import { fromTemplate, newDocx } from './docx-write';
 import { pageOf } from './html';
 import { blocksOf, imagesOf } from './markdown';
 import { type Given, Package } from './package';
-import { openOffice, pictureType, plural } from './parts';
+import { openOffice, pictureType, plural, type Shown } from './parts';
 import { readPptx } from './pptx-read';
 import { previewCsv, previewDocx, previewPptx, previewXlsx } from './preview';
-import { attr, first, write } from './xml';
-import { linesOfXlsx, readXlsx } from './xlsx-read';
-import { type CellEdit, cellsBefore, changesOf, editXlsx, type NewSheet, newXlsx, type Value } from './xlsx-write';
+import { attr, first } from './xml';
+import { linesOfXlsx, readXlsx, Workbook } from './xlsx-read';
+import { cellsBefore, changesOf, type Edited, editXlsx } from './xlsx-edit';
+import { type CellEdit, type NewSheet, newXlsx, type Value } from './xlsx-write';
 import { DAMAGED, OfficeError, Zip } from './zip';
 
 export type OfficeAsk =
   /** Its text for the model, as much as fits in `room` characters. `offset`: a document's first line, `pages`: slides */
   | { do: 'read'; ext: string; room: number; offset?: number; sheet?: string; range?: string; pages?: string }
+  /** What is in it, for a card that says what goes: "3 sheets, one hidden" in `text`, and all there is of it to read in `shown` */
+  | { do: 'about'; ext: string }
   /** All of its text, to compare two versions of it */
   | { do: 'text'; ext: string; room: number }
   /** As HTML, for the user to look at (preview.ts) */
@@ -49,12 +52,19 @@ export interface OfficeAnswer {
   /** Why not, in words that go on after the file's name */
   error?: string;
   text?: string;
+  /** What of the file a reading showed; of `about` all there is, none of it shown */
+  shown?: Shown[];
   /** Of the picture in `bytes` */
   mime?: string;
   title?: string;
   /** What a change of cells took away and what it put there, a line each, for the user to see */
   old?: string;
   next?: string;
+  /** How many places a change of a document had, and what else to say of it, a sentence each */
+  places?: number;
+  notes?: string[];
+  /** Formulas of a workbook that have no result until Excel works them out */
+  unworked?: number;
   /** Placeholders of a template that no value was given for */
   open?: string[];
   bytes?: Buffer;
@@ -98,9 +108,9 @@ function slidesOf(pages: string | undefined, total: number): { first: number; la
   return { first, last: Math.min(last, total) };
 }
 
-function read(ask: Extract<OfficeAsk, { do: 'read' }>, bytes: Buffer): string {
+function read(ask: Extract<OfficeAsk, { do: 'read' }>, bytes: Buffer): OfficeAnswer {
   const { room } = ask;
-  if (ask.ext === 'csv' || ask.ext === 'tsv') return readCsv(bytes, ask.ext, ask.range, room);
+  if (ask.ext === 'csv' || ask.ext === 'tsv') return { text: readCsv(bytes, ask.ext, ask.range, room) };
   const zip = open(bytes, ask.ext);
   const { kind, main } = openOffice(zip, ask.ext);
   if (kind === 'docx') {
@@ -109,21 +119,45 @@ function read(ask: Extract<OfficeAsk, { do: 'read' }>, bytes: Buffer): string {
     const { out, to } = fit(d.lines, from, room);
     if (from > 1 && from > d.lines.length) throw new OfficeError(`has ${plural(d.lines.length, 'line')} of text; there is no line ${from}`);
     const head = heads(`Word document: ${d.lines.length ? `lines ${from}-${to} of ${d.lines.length}` : 'no text'}`, from === 1 ? [...d.head.filter((l) => !/^\d+ images?\.$/.test(l)), pictureHint(d.pictures.list.length)].filter(Boolean) : []);
-    return [...head, ...out, ...(to < d.lines.length ? [`…(continue with offset=${to + 1})`] : [])].join('\n');
+    // (a line too long to be shown whole was not read)
+    const cut = d.lines.slice(from - 1, to).findIndex((l) => l.length > room);
+    return { text: [...head, ...out, ...(to < d.lines.length ? [`…(continue with offset=${to + 1})`] : [])].join('\n'), shown: [{ name: '', from, to: cut < 0 ? to : from - 1 + cut, of: d.lines.length }] };
   }
   if (kind === 'xlsx') {
     const x = readXlsx(zip, main, ask);
     const [title, ...more] = x.head;
     const all = title && /^\d+ sheet/.test(title) ? [title, ...more] : more;
     const about = x.head.length ? heads(`Excel workbook: ${all[0]}`, [title === all[0] ? '' : title, ...all.slice(1), pictureHint(x.pictures.list.length)].filter(Boolean)) : [];
-    return [...about, ...x.lines].join('\n');
+    return { text: [...about, ...x.lines].join('\n'), shown: [x.shown] };
   }
   const p = readPptx(zip, main);
-  if (!p.slides.length) return '[PowerPoint: no slides]';
+  if (!p.slides.length) return { text: '[PowerPoint: no slides]' };
   const { first, last } = slidesOf(ask.pages, p.slides.length);
   const { out, to } = fit(p.slides.slice(0, last).map((s, i) => `--- slide ${i + 1} ---\n${s || '(nothing with text on it)'}`), first, room);
   const head = heads(`PowerPoint: ${first === to ? `slide ${first}` : `slides ${first}-${to}`} of ${p.slides.length}`, first === 1 ? [...p.head.filter((l) => !/^\d+ images?\.$/.test(l)), pictureHint(p.pictures.list.length)].filter(Boolean) : []);
-  return [...head, ...out, ...(to < last ? [`…(continue with pages="${to + 1}-${last}")`] : [])].join('\n');
+  return { text: [...head, ...out, ...(to < last ? [`…(continue with pages="${to + 1}-${last}")`] : [])].join('\n') };
+}
+
+/** All there is to read in one that is about to be replaced, and in a few words what it is */
+function about(ext: string, bytes: Buffer): OfficeAnswer {
+  const zip = open(bytes, ext);
+  const { kind, main } = openOffice(zip, ext);
+  const more = (n: number, what: string): string => (n ? plural(n, what) : '');
+  const files = (name: RegExp): number => zip.names().filter((n) => name.test(n)).length;
+  if (kind === 'xlsx') {
+    const book = new Workbook(zip, main);
+    const hidden = book.sheets.filter((s) => s.hidden).length;
+    const shown = book.sheets.filter((s) => !s.other).map((s) => {
+      let of = 0;
+      book.cells(s, (cell) => void (of = Math.max(of, cell.r)));
+      return { name: s.name, from: 1, to: 0, of };
+    });
+    return { shown, text: [plural(book.sheets.length, 'sheet'), hidden ? `${hidden === 1 ? 'one' : hidden} hidden` : '', more(files(/^xl\/charts\/chart[^/]*\.xml$/), 'chart'), more(files(/^xl\/media\//), 'picture')].filter(Boolean).join(', ') };
+  }
+  if (kind === 'pptx') return { text: plural(readPptx(zip, main).slides.length, 'slide') };
+  const d = readDocx(zip, main);
+  const words = d.lines.join('\n').match(/\p{Ideographic}|[^\s\p{Ideographic}]*[\p{L}\p{N}][^\s\p{Ideographic}]*/gu)?.length ?? 0;
+  return { shown: [{ name: '', from: 1, to: 0, of: d.lines.length }], text: [words === 1 ? '1 word' : `${words.toLocaleString('en-US')} words`, more(d.pictures.list.length, 'picture'), d.head.find((l) => /^\d+ comments?\.$/.test(l))?.slice(0, -1)].filter(Boolean).join(', ') };
 }
 
 /** Everything in it, a line each */
@@ -196,6 +230,8 @@ const kindIn = (bytes: Buffer, ext: string, want: 'docx' | 'xlsx', what: string)
 };
 const named = (images: string[], files: Buffer[]): Given[] => images.map((src, i) => ({ src, bytes: files[i] }));
 
+const written = (x: Edited): OfficeAnswer => ({ bytes: x.bytes, notes: x.notes, unworked: x.open });
+
 function make(ask: Extract<OfficeAsk, { do: 'docx' | 'xlsx' }>, files: Buffer[]): OfficeAnswer {
   if (ask.do === 'docx') {
     const blocks = ask.markdown === undefined ? null : blocksOf(ask.markdown);
@@ -203,11 +239,11 @@ function make(ask: Extract<OfficeAsk, { do: 'docx' | 'xlsx' }>, files: Buffer[])
     const main = kindIn(files[0], ask.template, 'docx', 'cannot be used as a template for a Word document: it is another kind of file');
     return fromTemplate(files[0], main, blocks, named(ask.images, files.slice(1)), Object.fromEntries(Object.entries(ask.values).map(([k, v]) => [k, v === null ? '' : String(v)])));
   }
-  if (!ask.template) return { bytes: newXlsx(ask.sheets ?? [], ask.title, ask.author, ask.date) };
+  if (!ask.template) return written(newXlsx(ask.sheets ?? [], ask.title, ask.author, ask.date));
   const main = kindIn(files[0], ask.template, 'xlsx', 'cannot be used as a template for a workbook: it is another kind of file');
   const values = new Map(Object.entries(ask.values).map(([k, v]) => [k.trim().toLowerCase(), v]));
   const left = new Set<string>();
-  return { bytes: editXlsx(files[0], main, changesOf(ask.cells ?? []), { values, open: left }), open: [...left] };
+  return { ...written(editXlsx(files[0], main, changesOf(ask.cells ?? []), { values, open: left })), open: [...left] };
 }
 
 function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAnswer {
@@ -217,20 +253,14 @@ function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAns
     if (!ask.cells?.length) throw new OfficeError('was not changed: give cells for an Excel file, as [{"sheet": "Sales", "cell": "B5", "value": 12}]');
     const changes = changesOf(ask.cells);
     unsigned(new Package(Zip.read(bytes)), 'was not changed');
-    return { bytes: editXlsx(bytes, main, changes), ...cellsBefore(bytes, main, changes) };
+    return { ...written(editXlsx(bytes, main, changes)), ...cellsBefore(bytes, main, changes) };
   }
   if (!ask.edits?.length) throw new OfficeError('was not changed: give edits for a Word document, as [{"old_text": "…", "new_text": "…"}]');
   const file = new Package(Zip.read(bytes));
   unsigned(file, 'was not changed');
   unprotected(file, main, Boolean(ask.track));
-  const parts = [main, ...file.rels(main).filter((r) => !r.external && /^(header|footer|footnotes|endnotes)$/.test(r.type)).map((r) => r.target)];
-  const roots = parts.map((p) => file.tree(p));
-  const was = roots.map(write);
-  const by = ask.track ? { ...ask.track, id: nextId(roots) } : null;
-  let places = 0;
-  for (const e of ask.edits) places += editText(roots, e, by);
-  parts.forEach((p, i) => write(roots[i]) !== was[i] && file.put(p, roots[i]));
-  return { bytes: file.zip.bytes(), text: String(places) };
+  const { places, notes } = editDocument(file, main, ask.edits, ask.track ?? null);
+  return { bytes: file.zip.bytes(), places, notes };
 }
 
 export function work(ask: OfficeAsk, files: Buffer[]): OfficeAnswer {
@@ -242,7 +272,8 @@ export function work(ask: OfficeAsk, files: Buffer[]): OfficeAnswer {
     }
     if (ask.do === 'docx' || ask.do === 'xlsx') return make(ask, files);
     if (ask.do === 'edit') return edit(ask, files[0]);
-    if (ask.do === 'read') return { text: read(ask, files[0]) };
+    if (ask.do === 'read') return read(ask, files[0]);
+    if (ask.do === 'about') return about(ask.ext, files[0]);
     if (ask.do === 'image') return image(ask, files[0]);
     if (ask.do === 'preview') return { text: preview(ask.ext, files[0]) };
     return { text: whole(ask, files[0]) };

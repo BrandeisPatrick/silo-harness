@@ -16,7 +16,7 @@ const { onMachine, localPart, noteHome, shownPath, validHost } = dist('platform'
 const { compileRules, isSecretPath, protectedWrite, ruleVerdict } = dist('permissions');
 const { criticalTarget } = dist('permissions/auto-rules.js');
 const { Agent } = dist('agent/agent.js');
-const { SessionStore, changedSince, rewindSession } = dist('sessions');
+const { SessionStore, filesBack, rewindSession } = dist('sessions');
 const { listChanges, diffOf, revertChange, undoChangePart, putChangeBack, indexThere, searchFiles, commitInfo, commitFiles, pushBranch, readInstructionsThere, loadInstructions, appendInstruction, whyNoWorktree } = dist('workspace');
 const { HookEngine } = dist('hooks');
 
@@ -83,6 +83,17 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   check('a folder there is opened by its path', cwd === `/ssh:box:${proj}`);
   check('… by default the home folder', (await openFolder(' box ', '~')) === `/ssh:box:${os.homedir()}`);
   check('one that is not there, a file, and a name that is none are said plainly', /There is no folder .*nope on box/.test(await says(openFolder('box', '/nope'))) && /is not a folder/.test(await says(openFolder('box', path.join(proj, 'notes.txt')))) && /is not a machine's name/.test(await says(openFolder('-oProxyCommand=x', '~'))));
+  {
+    const { markProject, changedSince: since } = dist('workspace');
+    const { mark, listing } = await markProject(cwd);
+    put('new.txt', 'new');
+    const now = await since(cwd, mark, listing);
+    check('what changed there is known from git, and what git ignores there is said not to be', same(now.files.map((f) => [f.path, f.how]), [[`${cwd}/new.txt`, 'new']]) && now.uncovered === "Not covered: changes to files that git ignores, and to git's settings and hooks there. The folder is on another machine.", now);
+    git('update-index', '--skip-worktree', 'notes.txt');
+    check('a file git is told there not to look at is named', (await since(cwd, mark, listing)).uncovered.endsWith('Not covered either: what changed in files git was told not to look at: notes.txt.'), await since(cwd, mark, listing));
+    git('update-index', '--no-skip-worktree', 'notes.txt');
+    fs.rmSync(path.join(proj, 'new.txt'));
+  }
   const { disk } = diskOf(cwd);
   const five = Buffer.alloc(5_000_000, 'silo');
   await disk.write(path.join(tmp, 'a/b/big'), five);
@@ -124,8 +135,9 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
     return results();
   };
 
-  let out = await run('look', { toolCalls: [call('list_directory', { path: '.' }), call('read_file', { path: 'src/app.js' }), call('glob', { pattern: '**/*.js' }), call('grep', { pattern: 'const b' }), call('bash', { command: 'echo "$ONLY_THERE"; pwd', description: 'Look' })] });
+  let out = await run('look', { toolCalls: [call('list_directory', { path: '.' }), call('read_file', { path: 'src/app.js' }), call('glob', { pattern: '**/*.js' }), call('grep', { pattern: 'const b' }), call('bash', { command: 'echo "$ONLY_THERE"; pwd; echo "for $SILO_AGENT_SESSION"', description: 'Look' })] });
   check('the file tools and bash work there', /notes\.txt/.test(out[0]) && /const b = 2/.test(out[1]) && /src\/app\.js/.test(out[2]) && /src\/app\.js/.test(out[3]) && /const b/.test(out[3]) && !/needle/.test(out[3]) && /yes/.test(out[4]) && out[4].includes(proj), out);
+  check('a command there can tell too that an agent runs it', out[4].includes(`for ${agent.session.id}`), out[4]);
   const sent = JSON.stringify(mock.state.requests[0].payload);
   check('the model is told the folder is on another machine, and its instructions', sent.includes(`Working directory: ${proj} on box, another machine`) && sent.includes('Say please.'));
   const bashTool = mock.state.requests[0].payload.tools.find((x) => x.function.name === 'bash').function;
@@ -142,6 +154,21 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
   put('src/app.js', 'const a = 10;\nconst b = 2;\nconst c = 30;\n');
   out = await run('fail', { toolCalls: [call('read_file', { path: 'nope.txt' }), call('bash', { command: 'false', description: 'Fail' })] });
   check('what fails there says so', /nope\.txt/.test(out[0]) && /exit code 1|Exit code: 1/i.test(out[1]) && !out.join().includes('/ssh:'), out);
+
+  {
+    // The rules for Read leave files out there as here, and a link there is judged by where it leads
+    put('customers/list.csv', 'KEEP-CLOSED\n');
+    put('customers/acme/deal.csv', 'KEEP-CLOSED\n');
+    put('drafts/plan.md', 'KEEP-ASKS\n');
+    fs.symlinkSync(path.join(proj, 'customers/list.csv'), path.join(proj, 'notes.link'));
+    config = { ...config, permissions: { deny: ['Read(customers/**)'], ask: ['Read(drafts/**)'], allow: [] } };
+    out = await run('look', { toolCalls: [call('list_directory', { path: '.' }), call('glob', { pattern: '**/*.csv' }), call('grep', { pattern: 'KEEP' }), call('read_file', { path: 'notes.link' }), call('read_file', { path: 'customers/list.csv' })] });
+    const said = /\(1 folder is closed by a rule and left out\.\)\n\(A rule asks first, so this is left out: drafts\//;
+    check('what a rule closes there is left out of a listing and a search from above, and counted', out.slice(0, 3).every((t) => said.test(t.replace(/drafts\/plan\.md/, 'drafts/')) && !/KEEP-|list\.csv|customers\//.test(t)), out);
+    check('… and not read through a link there', out.slice(3).every((t) => /deny rule Read\(customers/.test(t)), out.slice(3));
+    config = { ...config, permissions: undefined };
+    for (const f of ['customers', 'drafts', 'notes.link']) fs.rmSync(path.join(proj, f), { recursive: true });
+  }
 
   // ---- The Diff pane ----
   const s = agent.session;
@@ -174,9 +201,9 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
 
   // ---- Going back ----
   const work = read('src/app.js');
-  check('what the session wrote there is its own', same(await changedSince(s, cwd, 1), []), await changedSince(s, cwd, 1));
+  check('what the session wrote there is its own', same((await filesBack(s, cwd, 1)).changed, []), (await filesBack(s, cwd, 1)).changed);
   put('src/app.js', `${work}// by hand\n`);
-  check('a file changed there by hand is named', same(await changedSince(s, cwd, 1), ['src/app.js']));
+  check('a file changed there by hand is named', same((await filesBack(s, cwd, 1)).changed, ['src/app.js']));
   const left = await rewindSession(structuredClone(s), cwd, 1);
   check('… and stays as it is without a yes', read('src/app.js') === `${work}// by hand\n` && same(left.changed, ['src/app.js']) && !left.restored.length, left);
   fs.rmSync(trash, { recursive: true });

@@ -58,7 +58,7 @@ What a new thread starts with can be added to `args`:
 
 - **Edits are diffs.** An edit that needs your OK shows its diff with the question; one that was made shows it afterwards. The file open in the editor changes with it.
 - **The questions are the app's**: once, for this session, or not. An answer for the session ends when the thread is closed. For something you always allow, write a [permission rule](reference.md#permission-rules) into `settings.json`.
-- **Mode, model and effort** are menus under the message. A choice there is the thread's alone, and it is still there when you open the thread again.
+- **Mode, model and effort** are menus under the message. A choice there is the thread's alone, and it is still there when you open the thread again. A tighter mode holds for the thread's sub-sessions too, since the panel does not show theirs.
 - **Plan mode** shows the plan and asks: build it with edits allowed, build it asking before each action, or keep planning.
 - **When the agent asks you something**, its choices are a form, in an editor that can show one.
 - **`@` and pictures.** Files and passages you add go with the message, as they are in the editor, saved or not.

@@ -179,12 +179,16 @@ export interface AppConfig {
    * config.json. `trashDays` is historyTrashDays by its name here: a file that has it sets that too.
    */
   retention?: { sessionsDays?: number; auditDays?: number; runsDays?: number; trashDays?: number };
+  /** Where numbers about the work go, as OpenTelemetry (docs/telemetry.md): nowhere unless set. Your own settings.json only, never config.json */
+  telemetry?: { endpoint?: string; headers?: Record<string, string> };
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
   /** Flows (docs/flows.md): the limits of a run where its file names none */
   flows?: { limits?: FlowLimits };
   /** A project's flows the user agreed to run, by project folder and name: the hash of what was shown (flows/files.ts) */
   flowsTrusted?: Record<string, Record<string, string>>;
+  /** The same for the scripts of a project's or a plugin's cases (cases/files.ts) */
+  casesTrusted?: Record<string, Record<string, string>>;
   /** Settings you changed though a plugin sets them, by path: yours is used (config/plugin-settings.ts) */
   overPlugins?: string[];
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */

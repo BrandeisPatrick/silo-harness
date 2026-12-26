@@ -3,7 +3,9 @@
 // once. Whoever starts a flow checks mayStart first.
 
 import type { FlowAccess, FlowAsk, FlowInfo, FlowLimits, FlowProblem, FlowStep, FlowStepKind } from '../../shared/flows';
-import { type FmValue, isRecord, parseFrontmatter } from '../platform';
+import { didYouMean, type FmValue, isRecord, parseFrontmatter } from '../platform';
+
+export { didYouMean };
 
 const TOP_KEYS = ['name', 'description', 'limits', 'asks', 'copy', 'model'];
 const STEP_KEYS = ['agent', 'person', 'run', 'gets', 'gives', 'each', 'may', 'if not approved', 'only if', 'model'];
@@ -44,34 +46,6 @@ interface Part {
 
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 const listed = (names: readonly string[]): string => names.join(', ');
-
-/** How many letters differ, two that changed places counted once */
-function distance(a: string, b: string): number {
-  let before: number[] = [];
-  let last = Array.from({ length: b.length + 1 }, (_, j) => j);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1);
-    }
-    before = last;
-    last = row;
-  }
-  return last[b.length];
-}
-
-/** ' Did you mean "Write"?' when one of the names is close to what was written, else '' */
-export function didYouMean(word: string, names: readonly string[]): string {
-  const at = word.trim().toLowerCase();
-  let best = '';
-  let least = Math.max(1, Math.floor(at.length / 3)) + 1;
-  for (const n of names) {
-    const d = distance(at, n.toLowerCase());
-    if (d < least) [best, least] = [n, d];
-  }
-  return best ? ` Did you mean "${best}"?` : '';
-}
 
 /** "$4, 40 min" → { usd: 4, minutes: 40 }, and the parts that say nothing */
 export function readLimits(text: string): { limits: FlowLimits; bad: string[] } {
@@ -249,12 +223,12 @@ class Steps {
     if (kind === 'agent' && !brief) bad(p.line, `"${p.name}" does not say what to do. Write it under the heading.`);
 
     if (kind === 'person' || kind === 'command') {
-      const has = AGENT_KEYS.filter((k) => p.set[k] && !(kind === 'person' && k === 'gets'));
+      const has = AGENT_KEYS.filter((k) => p.set[k] && !(kind === 'person' && k === 'gets') && !(kind === 'command' && k === 'may'));
       for (const k of has) bad(line(k), `"${k}" does nothing here: ${kind === 'person' ? 'a person' : 'a command'} does "${p.name}", not an agent.`);
     }
     if (group && kind === 'person') bad(line('person'), `"${p.name}" is signed by a person, who cannot do it side by side with others. Make it a ## step of its own.`);
 
-    const step: FlowStep = { name: p.name, line: p.line, kind, brief, may: kind === 'command' ? 'commands' : this.may(p, group) };
+    const step: FlowStep = { name: p.name, line: p.line, kind, brief, may: kind === 'command' ? this.commandMay(p) : this.may(p, group) };
     if (kind === 'agent' && v('agent')) step.agent = v('agent');
     if (kind === 'person') step.person = v('person');
     if (kind === 'command') step.command = v('run');
@@ -296,8 +270,24 @@ class Steps {
       return 'look';
     }
     if (group && (may === 'files' || may === 'outside')) this.bad(said.line, `"${p.name}" runs side by side with others, so it can only look or run commands: two at once would write over each other. Make it a ## step of its own.`);
-    if (may === 'outside' && !this.signed) this.bad(said.line, `"${p.name}" acts outside, and no person signs before it.`, true);
+    if (may === 'outside') this.unsigned(p);
     return may;
+  }
+
+  /** Of a command the file can only say that it acts outside, which nobody can tell from the command: the cards and the record say it then */
+  private commandMay(p: Part): FlowAccess {
+    const said = p.set.may;
+    if (!said) return 'commands';
+    if (MAY[said.text.toLowerCase().replace(/\s+/g, ' ')] === 'outside') {
+      this.unsigned(p);
+      return 'outside';
+    }
+    this.bad(said.line, `may: a command is not held back by it.${didYouMean(said.text, ['act outside']) || ' Write "act outside" when it sends or pushes something, or take the line out.'}`);
+    return 'commands';
+  }
+
+  private unsigned(p: Part): void {
+    if (!this.signed) this.bad(p.set.may!.line, `"${p.name}" acts outside, and no person signs before it.`, true);
   }
 
   private each(p: Part, at: number): FlowStep['each'] {

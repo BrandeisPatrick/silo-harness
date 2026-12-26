@@ -5,7 +5,7 @@ import { cleanError } from '../dom.js';
 import { icon } from '../icons.js';
 import { rpc } from '../rpc.js';
 
-/** `words`: "Always allowed npm in this project"; `changed` runs after the rule was taken back */
+/** `words`: "Always allowed npm in this project"; `changed` runs after the rule was taken back and the button is gone */
 export function savedRule(id: string, words: string, changed: () => Promise<void>): HTMLElement {
   const el = document.createElement('div');
   el.className = 'rule-saved';
@@ -24,6 +24,7 @@ export function savedRule(id: string, words: string, changed: () => Promise<void
       await changed();
     } catch (err) {
       undo.disabled = false;
+      if (document.activeElement === document.body) undo.focus();
       text.textContent = `Couldn't undo: ${cleanError(err)}`;
     }
   };

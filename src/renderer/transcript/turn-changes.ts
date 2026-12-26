@@ -8,7 +8,7 @@ import { cleanError, dirname, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { filesBack, LEFT_ALONE, putBackToo } from './rewind.js';
+import { filesBack, LEFT_ALONE, NO_COPY, putBackToo } from './rewind.js';
 import { statHtml } from '../widgets/index.js';
 
 export interface TurnChangesDeps {
@@ -18,6 +18,7 @@ export interface TurnChangesDeps {
   review(paths: string[], first: string): void;
   confirm(opts: ConfirmOptions): Promise<boolean>;
   showError(anchor: HTMLElement, message: string): void;
+  focusComposer(): void;
 }
 
 export type TurnChanges = ReturnType<typeof createTurnChanges>;
@@ -27,7 +28,7 @@ const MAX_FILES = 6;
 
 const count = (n: number): string => `${n} file${n === 1 ? '' : 's'}`;
 
-export function createTurnChanges({ messages, sessionId, review, confirm, showError }: TurnChangesDeps) {
+export function createTurnChanges({ messages, sessionId, review, confirm, showError, focusComposer }: TurnChangesDeps) {
   /** The message that started the turn of a card (its checkpoint is what Undo goes back to) */
   const userOf = new WeakMap<HTMLElement, HTMLElement | null>();
 
@@ -44,27 +45,42 @@ export function createTurnChanges({ messages, sessionId, review, confirm, showEr
   // Messages learn their checkpoints after the run, and lose them to a compaction
   new MutationObserver(syncUndo).observe(messages, { attributes: true, attributeFilter: ['data-turn', 'data-undone'], subtree: true });
 
-  async function undo(card: HTMLElement, files: ChangedFile[]): Promise<void> {
+  async function undo(card: HTMLElement): Promise<void> {
     const user = userOf.get(card);
     const session = sessionId();
-    // (when it cannot be told now, the undo itself leaves such files and says so)
-    const left = await rpc('sessions.changedSince', session, Number(user?.dataset.turn)).catch(() => []);
-    if (session !== sessionId()) return;
-    const too = putBackToo();
-    const what = 'The files go back to what they were before your message. What commands changed stays, and so does the conversation.';
-    const ok = await confirm({
-      title: "Undo this turn's changes?",
-      description: left.length ? `${what} ${LEFT_ALONE}` : what,
-      items: left.length ? left : files.map((f) => displayPath(f.path)),
-      ...(left.length ? { checkbox: too } : {}),
-      confirmLabel: 'Undo',
-      icon: 'undo',
-    });
     const turn = Number(user?.dataset.turn);
-    if (!ok || !user || !Number.isInteger(turn) || session !== sessionId()) return;
+    if (!user || !Number.isInteger(turn)) return;
     try {
-      const res = await rpc('sessions.undoTurn', session, turn, too.checked ? left : []);
-      if (res.undone) user.dataset.undone = 'true';
+      // The names come from what the undo would do: the card knows the calls of the turn, not what a file holds by now
+      const back = await rpc('sessions.filesBack', session, turn);
+      if (session !== sessionId()) return;
+      const goes = [...back.restored, ...back.deleted.map((f) => `${f} (new, so it is removed)`)];
+      const stays = [
+        ...(back.changed.length ? [{ text: LEFT_ALONE, items: back.changed }] : []),
+        ...(back.skipped.length ? [{ text: NO_COPY, items: back.skipped }] : []),
+      ];
+      if (!goes.length && !back.changed.length) {
+        await confirm({ title: 'Nothing to undo', description: stays.length ? '' : 'The files are already as they were before your message.', more: stays, confirmLabel: 'Close', notice: true });
+        return;
+      }
+      const too = putBackToo();
+      const ok = await confirm({
+        title: "Undo this turn's changes?",
+        description: `${goes.length ? 'These files go back to what they were before your message. ' : ''}What commands changed stays, and so does the conversation.`,
+        items: goes,
+        more: stays,
+        ...(back.changed.length ? { checkbox: too } : {}),
+        confirmLabel: 'Undo',
+        icon: 'undo',
+      });
+      if (!ok || session !== sessionId()) return;
+      const res = await rpc('sessions.undoTurn', session, turn, too.checked ? back.changed : []);
+      if (res.undone) {
+        // The button goes, and it had the focus back from the question
+        const had = document.activeElement === document.body || card.contains(document.activeElement);
+        user.dataset.undone = 'true';
+        if (had) focusComposer();
+      }
       bus.emit('notice', session, `${res.undone ? 'Undone' : 'Nothing undone'} · ${filesBack(res).parts.join(' · ') || 'no files changed'}`, 'notice');
     } catch (err) {
       showError(card.querySelector<HTMLElement>('.undo')!, `Couldn't undo: ${cleanError(err)}`);
@@ -73,22 +89,23 @@ export function createTurnChanges({ messages, sessionId, review, confirm, showEr
 
   function draw(card: HTMLElement, files: ChangedFile[]): void {
     const total = files.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
+    const stat = (n: { added: number; removed: number }): string => (n.added || n.removed ? statHtml(n.added, n.removed) : '');
     const row = (f: ChangedFile): string => {
       const shown = displayPath(f.path);
       const dir = dirname(shown).replace(/\/$/, '');
       return (
         `<button type="button" class="turn-file" data-path="${escapeHtml(f.path)}" title="${escapeHtml(shown)}"><span class="turn-file-name">${escapeHtml(shown.slice(shown.lastIndexOf('/') + 1))}</span>` +
-        `${dir ? `<span class="turn-file-dir">${escapeHtml(dir)}</span>` : ''}${f.created ? '<span class="turn-file-new">new</span>' : ''}<span class="turn-file-stat">${statHtml(f.added, f.removed)}</span></button>`
+        `${dir ? `<span class="turn-file-dir">${escapeHtml(dir)}</span>` : ''}${f.created ? '<span class="turn-file-new">new</span>' : ''}<span class="turn-file-stat">${stat(f)}</span></button>`
       );
     };
     const more = files.length - MAX_FILES;
     card.innerHTML =
-      `<div class="turn-changes-head"><span class="turn-changes-title">${count(files.length)} changed</span>${files.length > 1 ? `<span class="turn-file-stat">${statHtml(total.added, total.removed)}</span>` : ''}<span class="spacer"></span>` +
+      `<div class="turn-changes-head"><span class="turn-changes-title">${count(files.length)} changed</span>${files.length > 1 ? `<span class="turn-file-stat">${stat(total)}</span>` : ''}<span class="spacer"></span>` +
       `<span class="undone" hidden>Undone</span><button type="button" class="btn sm undo" hidden>${icon('undo', 14)}<span>Undo</span></button><button type="button" class="btn sm review">${icon('file-diff', 14)}<span>Review</span></button></div>` +
       `<div class="turn-files">${files.slice(0, MAX_FILES).map(row).join('')}${more > 0 ? `<button type="button" class="turn-file more">and ${more} more</button>` : ''}</div>`;
     const paths = files.map((f) => absolutePath(f.path));
     card.querySelector<HTMLElement>('.review')!.onclick = () => review(paths, paths[0]);
-    card.querySelector<HTMLElement>('.undo')!.onclick = () => void undo(card, files);
+    card.querySelector<HTMLElement>('.undo')!.onclick = () => void undo(card);
     for (const el of card.querySelectorAll<HTMLElement>('.turn-file')) el.onclick = () => review(paths, absolutePath(el.dataset.path ?? '') || paths[0]);
   }
 

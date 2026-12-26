@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginNeed, PluginOption } from '../../shared/plugins';
-import { configDir, fillForModel, isRecord, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
+import { configDir, fillForModel, isRecord, keptFor, type KeptOptions, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
 import { layLocal } from './plugin-local';
 import { PROMPT_PARTS } from './prompt-names';
 
@@ -25,11 +25,15 @@ export interface PluginRecord {
   commit?: string;
   /** The files' hash as installed */
   hash: string;
+  /** The public key they were signed with (plugins/signature.ts), and the name its marketplace gives that key */
+  signed?: { key: string; by?: string };
   installedAt: number;
   updatedAt: number;
   enabled: boolean;
   /** The values given for its settings, by key; a secret one as "keychain:<name>" where there is a Keychain (this file is the user's alone to read) */
   options?: OptionValues;
+  /** Which of them are secrets: the setting they were typed for said so, whatever a later version of it says */
+  secrets?: string[];
   /** When they were last changed: a new secret has the old one's name */
   setAt?: number;
   /** What the user said yes to of its settings.json: by field, each value as text (config/plugin-settings.ts) */
@@ -39,7 +43,7 @@ export interface PluginRecord {
 }
 
 /** What a record says of one version of a plugin */
-export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'agreed' | 'updatedAt'> & { version: string };
+export type PluginVersion = Pick<PluginRecord, 'source' | 'ref' | 'path' | 'pick' | 'entry' | 'commit' | 'hash' | 'signed' | 'agreed' | 'updatedAt' | 'options' | 'secrets'> & { version: string };
 
 export type PluginRecords = Record<string, PluginRecord>;
 
@@ -63,6 +67,8 @@ export interface PluginPackage {
   agents: PluginFile[];
   /** The files of its flows/ folder (docs/flows.md) */
   flows: PluginFile[];
+  /** The files of its cases/ folder (docs/cases.md), not those in folders below it */
+  cases: PluginFile[];
   /** `hooks` blocks as written, and the file each is in; `portable`: in the open format */
   hooks: { raw: unknown; from: string; portable: boolean }[];
   /** MCP server entries as written, by name */
@@ -135,13 +141,22 @@ export function readRecords(dir = pluginsDir()): PluginRecords {
       ...versionIn(r),
       installedAt: Number(r.installedAt) || 0,
       enabled: r.enabled === true,
-      ...(isRecord(r.options) ? { options: r.options as OptionValues } : {}),
+      ...optionsIn(r),
       ...(Number(r.setAt) ? { setAt: Number(r.setAt) } : {}),
-      ...(isRecord(r.before) && typeof r.before.source === 'string' ? { before: { ...versionIn(r.before), version: String(r.before.version ?? '') } } : {}),
+      ...(isRecord(r.before) && typeof r.before.source === 'string' ? { before: { ...versionIn(r.before), ...optionsIn(r.before), version: String(r.before.version ?? '') } } : {}),
     };
   }
   return out;
 }
+
+/** Which of a record's values are secrets. One from before the app wrote that down: those the copy they were typed for says. */
+export const secretsIn = (options: readonly PluginOption[], r: KeptOptions): string[] => r.secrets ?? options.filter((o) => o.secret && r.options?.[o.key] !== undefined).map((o) => o.key);
+
+/** The values a record has for a plugin's settings */
+const optionsIn = (r: Record<string, unknown>): KeptOptions => ({
+  ...(isRecord(r.options) ? { options: r.options as OptionValues } : {}),
+  ...(Array.isArray(r.secrets) ? { secrets: r.secrets.map(String) } : {}),
+});
 
 /** What a record says of one version */
 function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
@@ -154,6 +169,7 @@ function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
     ...str('commit'),
     ...(isRecord(r.entry) ? { entry: r.entry } : {}),
     hash: String(r.hash ?? ''),
+    ...(isRecord(r.signed) && typeof r.signed.key === 'string' ? { signed: { key: r.signed.key, ...(typeof r.signed.by === 'string' ? { by: r.signed.by } : {}) } } : {}),
     updatedAt: Number(r.updatedAt) || 0,
     ...(isRecord(r.agreed) ? { agreed: Object.fromEntries(Object.entries(r.agreed).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((v) => typeof v === 'string'))) } : {}),
   };
@@ -174,7 +190,10 @@ function real(p: string): string {
 
 const packages = new Map<string, { key: string; pkg: PluginPackage }>();
 
-/** Every installed plugin whose folder can be read, by name. A package is read once for each copy that was installed. */
+/**
+ * Every installed plugin whose folder can be read, by name. A package is read once for each copy that was installed. In
+ * its record are the values its settings get (keptFor), not all that the file may hold.
+ */
 export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];
   for (const [name, record] of Object.entries(readRecords(dir)).sort(([a], [b]) => a.localeCompare(b))) {
@@ -190,21 +209,31 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
       }
       packages.set(root, known);
     }
-    for (const o of known.pkg.options) if (o.secret && !keychainName(record.options?.[o.key])) remember(record.options?.[o.key]);
-    out.push({ name, root, data: pluginData(name, dir), record, pkg: known.pkg });
+    const { options } = known.pkg;
+    const secrets = secretsIn(options, record);
+    for (const of of [{ options: record.options, secrets }, record.before]) for (const key of of?.secrets ?? []) if (!keychainName(of?.options?.[key])) remember(of?.options?.[key]);
+    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg });
   }
   return out;
 }
 
 /** Why a plugin from this link or folder may not be used, or null (config/gates.ts says it) */
-let refuses: (source: string) => string | null = () => null;
+let refuses: (source: string, got?: Pick<PluginRecord, 'signed'>) => string | null = () => null;
 export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
 
-/** Why the organisation does not allow it: its marketplace and the repository that one points to both count */
-export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'>): string | null {
+/** Which of these keys, each under a name, a plugin was signed with; null for none of them, or when nobody signed it */
+export function signedBy(r: Pick<PluginRecord, 'signed'>, keys: Readonly<Record<string, string>>): string | null {
+  return Object.entries(keys).find(([, key]) => r.signed !== undefined && key === r.signed.key)?.[0] ?? null;
+}
+
+/**
+ * Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it
+ * was fetched, so who signed it is known; until then only where it is from can be judged.
+ */
+export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'hash' | 'signed'>>): string | null {
   const at = isRecord(r.entry?.source) ? [r.entry.source.repo, r.entry.source.url] : [];
   for (const from of [r.source, ...at]) {
-    const no = typeof from === 'string' && from ? refuses(from) : null;
+    const no = typeof from === 'string' && from ? refuses(from, r.hash === undefined ? undefined : { signed: r.signed }) : null;
     if (no) return no;
   }
   return null;
@@ -285,7 +314,7 @@ export const pluginText = (p: { root: string; data: string; pkg: Pick<PluginPack
 
 // ---------- What a folder holds ----------
 
-const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], flows: [], hooks: [], servers: [], mods: null, settings: null, instructions: null, prompts: {}, options: [], needs: [], notes: [], problems: [] });
+const emptyPackage = (name: string): PluginPackage => ({ name, title: name, version: '', description: '', author: '', homepage: '', skills: [], commands: [], agents: [], flows: [], cases: [], hooks: [], servers: [], mods: null, settings: null, instructions: null, prompts: {}, options: [], needs: [], notes: [], problems: [] });
 
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
 const isFile = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isFile() === true;
@@ -371,6 +400,7 @@ export function readPackage(root: string, o: PackageOptions = {}): PluginPackage
   pkg.commands = markdown(root, merged.commands, 'commands', problem);
   pkg.agents = markdown(root, merged.agents, 'agents', problem);
   pkg.flows = markdown(root, null, 'flows', problem);
+  pkg.cases = markdown(root, null, 'cases', problem).filter((f) => f.parts.length === 1);
 
   // Hooks and MCP servers: the usual file, then what the manifest adds
   const hookFile = path.join(root, 'hooks', 'hooks.json');
@@ -446,6 +476,14 @@ function withEntry(m: Record<string, unknown>, entry: Record<string, unknown> | 
   return out;
 }
 
+/** Whether a marketplace's entry says what the plugin holds, on top of its files or in place of a manifest */
+export function entryBrings(root: string, entry: Record<string, unknown> | undefined): boolean {
+  if (!entry) return false;
+  const { data, file } = findManifest(root);
+  if (file === 'plugin.json' && SCHEMA_RE.test(String(data.$schema ?? ''))) return false; // (the open format has no use for one)
+  return !file || [...PART_FIELDS, 'hooks'].some((k) => entry[k] !== undefined);
+}
+
 /** An entry's hooks take the place of the manifest's for the events they name */
 function replaceEvents(pkg: PluginPackage, entry: Record<string, unknown> | undefined, hasManifest: boolean): void {
   if (!hasManifest || !isRecord(entry?.hooks)) return;
@@ -480,7 +518,7 @@ function folders(dir: string): string[] {
 }
 
 /** The .md files of `field`: the manifest's files and folders, or the folder of that name when it says nothing */
-function markdown(root: string, value: unknown, field: 'commands' | 'agents' | 'flows', problem: (t: string) => void): PluginFile[] {
+function markdown(root: string, value: unknown, field: 'commands' | 'agents' | 'flows' | 'cases', problem: (t: string) => void): PluginFile[] {
   const out: PluginFile[] = [];
   const add = (file: string, parts: string[]) => {
     if (!out.some((x) => x.file === file)) out.push({ file, parts });

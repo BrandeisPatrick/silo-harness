@@ -6,10 +6,10 @@ import path from 'node:path';
 import { commandArgv, commandIn, repoPrograms, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { machine, quoted } from '../machines';
-import { envOf, onMachine, spaceGitEnv, stoppedBy } from '../platform';
+import { agentEnv, envOf, onMachine, spaceGitEnv, stoppedBy } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { savedOutputDir, saveOutput } from './saved-output';
-import type { Tool } from './types';
+import type { Tool, ToolResult } from './types';
 import { truncateMiddle } from './types';
 
 const MAC = process.platform === 'darwin';
@@ -211,9 +211,19 @@ function rendered(r: ShellRun, timeout: number, note: string | null = null): str
   return shellResult(r.stdout, r.stderr, r.code, [note, hintFor(r.code, r.stderr, timeout)].filter(Boolean).join('\n') || null);
 }
 
-/** Output that will be cut goes whole to a file first; the line that says where, null for output that fits */
+/**
+ * A run as the result of its call. `words` puts what else there is to say around the output. Of one too long for the
+ * conversation the whole is kept in a file, once the hooks have seen it (ToolResult.whole).
+ */
+function resultOf(r: ShellRun, timeout: number, sessionId: string, words: (output: string) => string = (output) => output): Pick<ToolResult, 'content' | 'exit' | 'whole'> {
+  const result = { content: words(rendered(r, timeout)), exit: r.code };
+  if (r.stdout.length + r.stderr.length <= OUTPUT_BUDGET) return result;
+  const text = words(joined(r.stdout, r.stderr, r.code, hintFor(r.code, r.stderr, timeout)));
+  return { ...result, whole: { text, keep: (whyNot) => words(rendered(r, timeout, whyNot ? `[the whole output (${text.length.toLocaleString('en-US')} characters) is in no file: ${whyNot}]` : savedNote(r, sessionId))) } };
+}
+
+/** Puts the whole of a long output into a file; the line that says where */
 function savedNote(r: ShellRun, sessionId: string): string | null {
-  if (r.stdout.length + r.stderr.length <= OUTPUT_BUDGET) return null;
   const whole = joined(r.stdout, r.stderr, r.code, null);
   const size = `${whole.length.toLocaleString('en-US')} characters, ${whole.split('\n').length.toLocaleString('en-US')} lines`;
   try {
@@ -278,19 +288,18 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       const from = envOf(ctx.config);
       // What the repository makes of a command that only reads: switched off (repo.env), or on the card (repo.starts)
       const repo = await repoPrograms(judged, ctx.cwd, there ? {} : { from, PATH: buildPath(from) });
-      // In a space also whose name a commit carries: set again after the login profile, and it goes along to another machine
-      const env = { ...spaceGitEnv(), ...repo.env };
+      // Whose command it is, and in a space whose name a commit carries: set again after the login profile, and it goes along to another machine
+      const env = { ...agentEnv(ctx.sessionId), ...spaceGitEnv(), ...repo.env };
       const starts = repo.starts.length ? { starts: repo.starts } : {};
       const approval = await ctx.approve('bash', judged, undefined, args.outside === true ? { ...starts, outside: true } : starts);
       if (!approval.ok) return { content: approval.message };
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
       if (there) {
         const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env });
-        return { content: rendered(r, timeout, savedNote(r, ctx.sessionId)), exit: r.code };
+        return resultOf(r, timeout, ctx.sessionId);
       }
       if (start !== path.resolve(cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
-      /** The result the model gets, a long output saved first */
-      const told = (r: ShellRun) => ({ content: rendered(r, timeout, savedNote(r, ctx.sessionId)), exit: r.code });
+      const told = (r: ShellRun, words?: (output: string) => string) => resultOf(r, timeout, ctx.sessionId, words);
       const outside = async () => told(await runShell(command, start, { timeout, signal: ctx.signal, from, env }));
       const plan = approval.sandbox;
       if (!plan) return outside();
@@ -310,12 +319,12 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       if (block && !site) block = detectBlock(inside.code, inside.stdout, inside.stderr, await plan.baseline().catch(() => []));
       if (!block || ctx.signal?.aborted) return { ...told(inside), sandbox: mark({}) };
       const blocked = { kind: block.kind, line: block.line };
-      if (plan.readOnly) return { content: `${told(inside).content}\n${PLAN_SANDBOX_NOTE}`, exit: inside.code, sandbox: mark({ blocked }) };
+      if (plan.readOnly) return { ...told(inside, (output) => `${output}\n${PLAN_SANDBOX_NOTE}`), sandbox: mark({ blocked }) };
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
       const again = await ctx.approve('bash', judged, undefined, { ...starts, sandboxBlock: blocked });
-      if (!again.ok) return { content: `${again.message}\n\n[the run in the sandbox]\n${told(inside).content}`, sandbox: { blocked } };
+      if (!again.ok) return { ...told(inside, (output) => `${again.message}\n\n[the run in the sandbox]\n${output}`), exit: undefined, sandbox: { blocked } };
       const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env });
-      return { content: `${rerunNote(block.line)}\n${told(out).content}`, exit: out.code, sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
+      return { ...told(out, (output) => `${rerunNote(block.line)}\n${output}`), sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };
 }
