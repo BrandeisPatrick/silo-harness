@@ -34,7 +34,7 @@ export function setText(s: PluginSet, wide = s.key.length): string {
   const by = wide + 4;
   const now = s.yours ? '(yours is used)' : s.before === undefined ? '' : `(now ${s.before ? s.before.split('\n').join(', ') : 'not set'})`;
   const many = s.after.includes('\n');
-  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ' (you said yes)' : ''}`] : [])].join(`\n${' '.repeat(by)}`);
+  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ` (${s.by ? 'your organisation' : 'you'} said yes)` : ''}`] : [])].join(`\n${' '.repeat(by)}`);
 }
 
 function setLines(sets: PluginSet[]): string[] {

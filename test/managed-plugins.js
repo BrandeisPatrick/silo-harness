@@ -26,6 +26,7 @@ console.warn = () => {};
 const dist = (f) => require(path.join(root, 'dist/main', f));
 const { Plugins } = dist('plugins/index.js');
 const { setupPlugins } = dist('plugins/setup.js');
+const { setText } = dist('plugins/terminal.js');
 const { setupSettings } = dist('config/setup.js');
 const { policy, settingsLayer } = dist('config/index.js');
 const { readRecords, pluginsDir } = dist('workspace/index.js');
@@ -70,6 +71,10 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   const sets = () => Object.fromEntries(one('tools').sets.filter((s) => s.asks).map((s) => [s.key, !!s.agreed]));
   check('what they said yes to needs none here, and the rest waits for yours', same(sets(), { 'permissions.allow': true, 'browser.alwaysAllowed': false }) && same(Object.keys(readRecords().tools.agreed), ['permissions.allow']), sets());
   check('it is there: nothing is fetched again', (await get()) === false);
+  await svc.agree('tools', 'browser.alwaysAllowed', true);
+  const whose = async () => (await svc.report())[0].yes.map((y) => `${y.key} ${y.by}`).sort().join();
+  check('whose each yes is, in the table and in the text', (await whose()) === 'browser.alwaysAllowed you,permissions.allow organisation' && /\(your organisation said yes\)/.test(setText(one('tools').sets.find((s) => s.key === 'permissions.allow'))) && /\(you said yes\)/.test(setText(one('tools').sets.find((s) => s.key === 'browser.alwaysAllowed'))), await whose());
+  await svc.agree('tools', 'browser.alwaysAllowed', false);
 
   const KEEP = 'Your organisation requires the plugin tools, so it stays, and stays on.';
   check('it is not switched off', (await no(svc.setEnabled('tools', false))) === KEEP && one('tools').enabled);

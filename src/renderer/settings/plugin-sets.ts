@@ -42,8 +42,10 @@ export function setsBlocks(p: PluginFacts, answer: (key: string, yes: boolean, t
     tick.checked = !open.length;
     tick.addEventListener('change', () => answer(rows[0].key, tick.checked, tick, (open[0] ?? rows[0]).after));
     const waits = open.length > 0 && open.every((s) => s.waits);
-    const say = waits ? 'It needs a setting of the plugin’s first.' : `Allow this: ${rows[0].asks}.`;
-    tick.disabled = waits;
+    // (nobody takes back a yes of the organisation's)
+    const theirs = rows.every((s) => s.by);
+    const say = waits ? 'It needs a setting of the plugin’s first.' : `${theirs ? 'Your organisation allows this' : 'Allow this'}: ${rows[0].asks}.`;
+    tick.disabled = waits || theirs;
     const last = value(rows[rows.length - 1]);
     last.querySelector('.trust-values')!.append(h('label', { class: 'trust-tick' }, tick, h('span', {}, say)));
     return [...rows.slice(0, -1).map(value), last];

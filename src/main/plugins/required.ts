@@ -63,7 +63,7 @@ export class Plugins extends AnyPlugins {
   /** `p` with what the organisation said yes to marked as agreed: nobody here is asked about it */
   private agreed<T extends Pick<PluginInfo, 'name' | 'sets'>>(p: T): T {
     const keys = this.entry(p.name)?.agreed;
-    return keys?.length ? { ...p, sets: p.sets.map((s) => (s.asks && keys.includes(s.key) ? { ...s, agreed: true } : s)) } : p;
+    return keys?.length ? { ...p, sets: p.sets.map((s) => (s.asks && keys.includes(s.key) ? { ...s, agreed: true, by: 'organisation' as const } : s)) } : p;
   }
 
   private look(r: PluginReview): PluginReview {

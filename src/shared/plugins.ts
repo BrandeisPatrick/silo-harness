@@ -77,6 +77,8 @@ export interface PluginSet {
   asks?: string;
   /** … which it has */
   agreed?: boolean;
+  /** The yes is the organisation's, which requires the plugin: nobody here takes it back */
+  by?: 'organisation';
   /** It is for a setting of the plugin's that has no value yet */
   waits?: boolean;
   /** You set this yourself, so yours is used */
@@ -183,7 +185,7 @@ export interface PluginReport extends PluginInfo {
   /** Files that are not as they were installed: changed in its own folder, or taken out of it. null: it cannot be told which (or its folder is a link) */
   changed: string[] | null;
   /** What loosens or sends something and has a yes: whose, and to which value */
-  yes: { key: string; value: string; by: 'you' }[];
+  yes: { key: string; value: string; by: 'you' | 'organisation' }[];
   /** … and what has none yet, so it is not used */
   waits: { key: string; value: string; asks: string }[];
 }

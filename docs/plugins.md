@@ -66,7 +66,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `local` | your own files that are used in place of the plugin's |
 | `unused` | your own files, over it or in its folder, that are not used, as your organisation allows it only [as it was signed](enterprise.md#plugins-we-signed) |
 | `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
-| `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine) |
+| `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine; `organisation`: [who requires the plugin](enterprise.md#plugins-everybody-has)) |
 | `waits` | what has none yet, so it is not used: `key`, `value`, and `asks`, why it needs one |
 | `before` | the older version kept beside it: `version`, `commit`, `hash`, `updatedAt`; absent when there is none |
 | `installedAt`, `updatedAt` | in milliseconds since 1970 |

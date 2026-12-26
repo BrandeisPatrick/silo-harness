@@ -117,7 +117,7 @@ export class Plugins {
           ...p,
           state: p.refused ? 'refused' : p.enabled ? 'on' : 'off',
           changed: await changedIn(this.dir, p.name, p.hash),
-          yes: asks.filter((s) => s.agreed).map((s) => ({ key: s.key, value: s.after, by: 'you' })),
+          yes: asks.filter((s) => s.agreed).map((s) => ({ key: s.key, value: s.after, by: s.by ?? 'you' })),
           // (one for a setting that has no value yet cannot be agreed to: a problem says so)
           waits: asks.filter((s) => !s.agreed && !s.waits).map((s) => ({ key: s.key, value: s.after, asks: s.asks! })),
         };
