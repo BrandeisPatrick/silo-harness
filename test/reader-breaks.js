@@ -148,7 +148,10 @@ async function thePrograms() {
       const { sessionId } = (await ask('session/new', { cwd: cli.cwd, mcpServers: [] })).result;
       await ask('session/set_mode', { sessionId, modeId: 'bypass' });
       const ended = await ask('session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Go' }] });
+      // (it writes its totals on its way out)
+      const gone = new Promise((resolve) => editor.once('exit', resolve));
       editor.kill();
+      await gone;
       check(`an editor, ${what}: not run, and the turn ends as any other`, ended?.result?.stopReason === 'end_turn' && out.includes('Went on.') && out.includes('could not read this line') && !fs.existsSync(path.join(cli.cwd, 'BREAK-acp')) && fs.existsSync(path.join(cli.cwd, 'fine-acp')), { ended, out: out.slice(-1500) });
       fs.rmSync(path.join(cli.cwd, 'fine-acp'), { force: true });
       state.replies = flows;
