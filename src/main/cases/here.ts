@@ -102,7 +102,8 @@ export function whyNever(flow: FlowInfo, name: string, expected: CaseValue): str
     return said === undefined ? '' : `The step "${step.name}" gives one of ${listed(oneOf)}, never "${String(said)}".`;
   }
   if (step.gives) return typeof expected === 'number' ? '' : `The step "${step.name}" gives a list. Expect how many entries it has (a number), or a field of them ("${step.name}.${step.gives.list[0]}").`;
-  if (step.back || step.kind === 'command') return ['approved', 'not approved'].includes(String(expected)) ? '' : `The step "${step.name}" gives approved or not approved.`;
+  // (what runs side by side is judged together: "if not approved" is written once, above them)
+  if (step.back || step.kind === 'command' || flow.steps.some((s) => s.back && s.steps?.includes(step))) return ['approved', 'not approved'].includes(String(expected)) ? '' : `The step "${step.name}" gives approved or not approved.`;
   return `The step "${step.name}" gives a text and no word that can be expected. Use contains, or let the step give one of a few words (gives: one of …).`;
 }
 

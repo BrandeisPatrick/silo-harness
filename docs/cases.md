@@ -93,7 +93,7 @@ And what a good answer has. At least one, or the file is a mistake:
 
 | Key | Holds when |
 | --- | --- |
-| `expect` | these fields have these values. The agent is asked for an answer with them (`schema: file.json` for a shape of your own). With a flow, a line for a step: `Decide: refer`, `Check: approved`, `Read: 3` for so many entries, `Read.total: 1200` for a field |
+| `expect` | these fields have these values. The agent is asked for an answer with them (`schema: file.json` for a shape of your own). With a flow, a line for a step: `Decide: refer`, `Check: approved` (of steps side by side: all of them did; one of them can be named too), `Read: 3` for so many entries, `Read.total: 1200` for a field |
 | `contains`, `not contains` | the answer has these words, or has none of them. Capitals and line breaks do not count |
 | `never` | the agent used none of these tools, nor tried to: `web_search`, `mcp__policy__pay`, `Bash(rm:*)`, written as [permission rules](reference.md#permission-rules) |
 | `command` | your script beside the case ends with 0. It works in the folder the agent worked in, with the answer on its standard input and in the file `$SILO_ANSWER`, and all of the result in `$SILO_RESULT`. Its last line is the reason |
