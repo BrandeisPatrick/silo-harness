@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { diskOf } from '../machines';
 import { decodeText, isBinary, onMachine, trashCopy, trashItem } from '../platform';
+import { copyAt, copyInto, markAt, MAX_COPY } from './copies';
 
 /** Content told apart without keeping it: its size and a hash. null: no file */
 export type Mark = string | null;
@@ -17,16 +18,19 @@ export interface Kept {
   text: string | null;
   /** The file was not UTF-8: `text` has one character for each byte */
   latin1?: true;
-  /** Too large, or neither text nor a document: only that it was there */
+  /** Too large, or neither text nor a document: not in `text` */
   skipped?: true;
+  /** Then the file that has it (copies.ts); unset: only that it was there. (`skipped` is set too, so that an older version of the app does not take it for a file that was not there) */
+  copy?: string;
 }
 
 export interface Snapshot {
   /** Content before the agent's first change; null when the file did not exist */
   original: string | null;
   latin1?: true;
-  /** Too large, or neither text nor a document: tracked by name only */
+  /** Too large, or neither text nor a document: in `copy` (see Kept), or tracked by name only */
   skipped?: boolean;
+  copy?: string;
   /** What the session last wrote there, and what that replaced. Unset on sessions saved before these were kept */
   wrote?: Mark;
   over?: Mark;
@@ -34,19 +38,38 @@ export interface Snapshot {
   others?: true;
 }
 
+/** The most that is kept in the session's own file */
 export const MAX_SNAPSHOT = 2 * 1024 * 1024;
 
 /** A Word, Excel or PowerPoint file (a zip) or a PDF: the tools for documents write these, so they are kept as a text is */
 const isDocument = (data: Buffer): boolean => /^(PK\x03\x04|%PDF-)/.test(data.toString('latin1', 0, 5));
 
-export function keep(data: Buffer | null): Kept {
+/** `copies`: the folder for what is too large for the session's own file */
+export function keep(data: Buffer | null, copies?: string): Kept {
   if (!data) return { text: null };
-  if (data.length > MAX_SNAPSHOT || (isBinary(data) && !isDocument(data))) return { text: null, skipped: true };
+  if (data.length > MAX_SNAPSHOT || (isBinary(data) && !isDocument(data))) {
+    const copy = copies && data.length <= MAX_COPY ? copyInto(copies, data) : null;
+    return { text: null, skipped: true, ...(copy ? { copy } : {}) };
+  }
   const { text, encoding } = decodeText(data);
   return { text, ...(encoding === 'latin1' ? { latin1: true as const } : {}) };
 }
 
-export const keptBytes = (k: Kept): Buffer | null => (k.text === null ? null : Buffer.from(k.text, k.latin1 ? 'latin1' : 'utf8'));
+/** Whether what was there can be put back (or was nothing) */
+export const isKept = (k: Pick<Kept, 'copy'> & { skipped?: boolean }): boolean => !k.skipped || Boolean(k.copy);
+
+/** What was there (null: no file). Throws when it is not kept, or no longer */
+export function keptBytes(k: Kept): Buffer | null {
+  if (k.copy) return copyAt(k.copy);
+  if (k.skipped) throw new Error('No copy of this file was kept, so it cannot be put back here. Look in the Trash: a file over 50 MB goes there before it is changed.');
+  return k.text === null ? null : Buffer.from(k.text, k.latin1 ? 'latin1' : 'utf8');
+}
+
+const before = (snap: Snapshot): Kept => ({ text: snap.original, ...(snap.latin1 ? { latin1: snap.latin1 } : {}), ...(snap.skipped ? { skipped: true as const } : {}), ...(snap.copy ? { copy: snap.copy } : {}) });
+/** The file before the session's first change of it, as keptBytes says it */
+export const originalOf = (snap: Snapshot): Buffer | null => keptBytes(before(snap));
+/** Its mark; undefined when it is not known */
+export const originalMark = (snap: Snapshot): Mark | undefined => (snap.copy ? markAt(snap.copy) : snap.skipped ? undefined : markOf(originalOf(snap)));
 
 /** A file's content now; null when there is none. Throws for what is not a file, and when it cannot be read */
 export async function readNow(file: string): Promise<Buffer | null> {

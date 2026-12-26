@@ -12,7 +12,7 @@ import type { App, Disposer } from '../app';
 import type { AuditService, HistoryService } from '../app';
 import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
-import { pruneTurnTimes, readNotes } from '../sessions';
+import { dropCopies, pruneTurnTimes, readNotes } from '../sessions';
 import { inUse, overdue } from './expire';
 import { HistoryLog, safeId } from './log';
 import { activeModel } from '../providers';
@@ -266,6 +266,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       if (trashDays() <= 0) {
         fs.rmSync(log.file(id), { force: true });
         fs.rmSync(artifactsDir(id), { recursive: true, force: true });
+        // (once the store has let go of the session)
+        queueMicrotask(sweepCopies);
         return;
       }
       trash.put(s, { log: log.file(id), artifacts: artifactsDir(id) }, now());
@@ -550,9 +552,13 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     return s;
   }
 
+  /** The copies of large files that no session has a use for go with it, and those no crash left a use for */
+  const sweepCopies = () => dropCopies(store, () => trash.texts());
+
   function sweep(): string[] {
     const gone = trash.sweep(trashDays(), now());
     for (const id of gone) index.drop(`trash:${id}`);
+    sweepCopies();
     return gone;
   }
 
@@ -688,6 +694,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     purge: (id) => {
       for (const e of trash.list(trashDays())) if (id === undefined || e.id === id) audit({ event: 'session.delete', session: e.id, change: 'removed for good' });
       trash.purge(id);
+      sweepCopies();
       if (id === undefined) index.clear();
       else index.drop(`trash:${id}`);
       return trash.list(trashDays());

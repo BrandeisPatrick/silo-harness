@@ -117,6 +117,7 @@ async function replaced(ctx: ToolContext, disk: Disk, file: string): Promise<str
   throw new Error(`Not written: this replaces the whole workbook ${file}, and you have not read ${sheets.join(', ')}${left.length > 20 ? ` and ${left.length - 20} more sheets` : ''}. ${instead}`);
 }
 
+const lostOf = (ctx: ToolContext, key: string, size = 0): string => ctx.lostNote?.(key, size) ?? '';
 const openWarning = (app: string): string => (app ? `Open in ${app}: saving it there would undo this change.` : '');
 const tellOpen = (app: string): string => (app ? `The file is open in ${app}. Tell the user to close it there without saving and to open it again, or this change is lost.` : '');
 
@@ -192,11 +193,12 @@ export const writeDocument: Tool = {
     }
 
     const app = await openIn(disk, file);
+    const lost = lostOf(ctx, key, (await disk.stat(file))?.size);
     const what = { docx: 'Word document', xlsx: 'Excel workbook', pdf: 'PDF' }[ext];
     // (the window shows the first two lines and the note)
     const replaces = old && `Replaces the file: ${old}.`;
     const detail = [file, `(${what}, ${formatBytes(data.length)}${template ? `, from ${template.file}` : ''})`, replaces].filter(Boolean).join('\n');
-    const approval = await ctx.approve('write_document', detail, file, { note: [replaces, openWarning(app)].filter(Boolean).join(' ') });
+    const approval = await ctx.approve('write_document', detail, file, { note: [replaces, openWarning(app), lost].filter(Boolean).join(' ') });
     if (!approval.ok) return { content: approval.message };
     // The file changed, or someone made one there, while the card waited
     const changed = await unseenError(ctx.sessionId, key, 'written');
@@ -210,6 +212,7 @@ export const writeDocument: Tool = {
       made.open?.length ? `No value was given for ${made.open.map((n) => `{{${n}}}`).join(', ')}; that is still in the text.` : '',
       ext === 'xlsx' && JSON.stringify([args.sheets ?? '', args.cells ?? '', args.values ?? '']).includes('"=') ? 'Its formulas have no results until Excel opens the file.' : '',
       tellOpen(app),
+      lost,
     ].filter(Boolean);
     return { content: `${existed ? 'Wrote' : 'Created'} ${file} (${what}, ${formatBytes(data.length)})${notes.length ? `\n${notes.join('\n')}` : ''}` };
   },
@@ -259,14 +262,16 @@ export const editDocument: Tool = {
     const track = word && args.track !== false ? { author: await userName(), date: localTime() } : undefined;
     const edits = ((args.edits ?? []) as Dict[]).map((e) => ({ old_text: String(e.old_text ?? ''), new_text: String(e.new_text ?? ''), all: e.all === true }));
     if (edits.some((e) => !e.old_text.trim())) throw new Error('Not changed: old_text must not be empty. To add a paragraph, take the one before it as old_text and give both in new_text.');
-    const made = await askOffice(file, { do: 'edit', ext: extensionOf(file).slice(1), edits, cells: args.cells, track }, [await disk.read(file)], ctx.signal);
+    const before = await disk.read(file);
+    const made = await askOffice(file, { do: 'edit', ext: extensionOf(file).slice(1), edits, cells: args.cells, track }, [before], ctx.signal);
 
     // The card shows the text or the cells, before and after
     const old = word ? edits.map((e) => e.old_text).join('\n') : (made.old ?? '');
     const next = word ? edits.map((e) => e.new_text).join('\n') : (made.next ?? '');
     const app = await openIn(disk, file);
+    const lost = lostOf(ctx, key, before.length);
     const places = made.places ?? 0;
-    const note = [places > 1 ? `Changes ${places} places.` : '', openWarning(app)].filter(Boolean).join(' ');
+    const note = [places > 1 ? `Changes ${places} places.` : '', openWarning(app), lost].filter(Boolean).join(' ');
     const approval = await ctx.approve('edit_document', `${file}\n--- old\n${truncate(old, 20_000)}\n+++ new\n${truncate(next, 20_000)}`, file, { note });
     if (!approval.ok) return { content: approval.message };
     const changed = await unseenError(ctx.sessionId, key, 'changed');
@@ -275,7 +280,7 @@ export const editDocument: Tool = {
     await disk.write(file, made.bytes!);
     await rememberChanged(ctx.sessionId, key);
     const how = word ? ` (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})` : '. Formulas have no results until Excel opens the file and works them out.';
-    return { content: [`Edited ${file}${how}`, ...(made.notes ?? []), tellOpen(app)].filter(Boolean).join('\n') };
+    return { content: [`Edited ${file}${how}`, ...(made.notes ?? []), tellOpen(app), lost].filter(Boolean).join('\n') };
   },
 };
 

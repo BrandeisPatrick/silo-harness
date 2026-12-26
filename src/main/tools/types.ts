@@ -130,6 +130,8 @@ export interface ToolContext {
   signInPagesAllowed?(): ReadonlySet<string>;
   /** Call before changing a file, with what it is about to hold, so the change can be shown, reverted and rewound */
   beforeChange(absPath: string, next: Buffer): void | Promise<void>;
+  /** What a card says when what a file of this size holds cannot be kept for Undo; '' when it is */
+  lostNote?(absPath: string, size: number): string;
   /** After each tool call. `ran`: hooks ran after it, and what they made of the file it changed (a formatter) counts as its change too */
   afterHooks?(ran: boolean): Promise<void>;
   /** Plan mode: hand the proposed plan to the user */

@@ -11,7 +11,8 @@ const { check, done, same } = require('./support/check.js');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { listChanges, changedFileCount, diffOf, revertChange, undoChangePart } = dist('workspace/changes.js');
 const { MAX_SNAPSHOT } = dist('workspace/snapshots.js');
-const { noteChange, rewindSession } = dist('sessions');
+const { copyInto, MAX_COPY } = dist('workspace/copies.js');
+const { dropCopies, lostNote, noteChange, readNotes, rewindSession, SessionStore, undoTurn } = dist('sessions');
 const { readFile } = dist('tools/fs.js');
 const { writeDocument, editDocument } = dist('tools/documents.js');
 const { Zip } = dist('office/zip.js');
@@ -65,15 +66,118 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   const saved = JSON.parse(JSON.stringify(session));
   const back = await rewindSession(saved, project, 0);
   check('2: Rewind puts the workbook back and takes the new document away, also after the session was saved', bytes('openpyxl.xlsx').equals(first.xlsx) && !fs.existsSync(at('new.docx')), back);
-  const large = Zip.read(first.docx);
-  large.set('word/media/noise.png', require('node:crypto').randomBytes(MAX_SNAPSHOT));
-  fs.writeFileSync(at('large.docx'), large.bytes());
-  await call(readFile, { path: 'large.docx' });
-  await call(editDocument, { path: 'large.docx', edits: [{ old_text: 'Pack the goods', new_text: 'x' }] });
-  list = await listChanges(session, project);
-  d = await diffOf(session, project, at('large.docx'));
-  check('2: one over 2 MB is listed, not compared, and says that it cannot be put back', of('large.docx')?.status === 'modified' && d.binary === true && d.inside === true && /too large to keep a copy of/.test(await revertChange(session, project, at('large.docx')).then(() => '', (e) => e.message)), d.binary);
-  fs.rmSync(at('large.docx'));
+
+  // ---- 2b. A file too large for the session's own file ----
+  {
+    // (the store of the app with the window; a run for a script keeps none)
+    const copies = path.join(tmp, 'sessions/copies');
+    const store = new SessionStore(path.join(tmp, 'sessions'), { copies: true });
+    const big = store.create({ cwd: project });
+    store.append(big, { role: 'user', content: 'one' });
+    big.turns = [{ at: 0, createdAt: 5, text: 'one', files: {} }];
+    const turn = () => big.turns[big.turns.length - 1];
+    const cards = [];
+    const inApp = { ...ctx, sessionId: big.id, approve: async (_n, _d, _t, o) => (cards.push(o?.note ?? ''), { ok: true }), beforeChange: (file, next) => noteChange(big, turn(), file, next, store), lostNote: (file, size) => lostNote(big, turn(), file, size, store) };
+    const inBig = (tool, args) => tool.run(args, inApp).then((r) => r.content, (e) => `Error: ${e.message}`);
+    const change = { path: 'large.docx', edits: [{ old_text: 'Pack the goods', new_text: 'Pack it all' }], track: false };
+    const large = Zip.read(first.docx);
+    large.set('word/media/noise.png', require('node:crypto').randomBytes(MAX_SNAPSHOT));
+    const before = large.bytes();
+    fs.writeFileSync(at('large.docx'), before);
+    await inBig(readFile, { path: 'large.docx' });
+    await inBig(editDocument, change);
+    list = (await listChanges(big, project)).filter((e) => e.source === 'session');
+    d = await diffOf(big, project, at('large.docx'));
+    check('2b: a document over 2 MB is compared as a smaller one is', same(list.map((e) => [e.relPath, e.status, e.additions, e.deletions]), [['large.docx', 'modified', 1, 1]]) && !d.binary && d.current.includes('Pack it all') && d.original.includes('Pack the goods'), [list, d.binary]);
+    check("2b: … its copy is a file of its own, not in the session's", fs.readdirSync(copies).length === 1 && fs.statSync(path.join(copies, fs.readdirSync(copies)[0])).size === before.length && JSON.stringify(big).length < 4000 && changedFileCount(big, project) === 1, JSON.stringify(big).length);
+    const crashed = new SessionStore(path.join(tmp, 'crash'), { copies: true });
+    const lost = crashed.create({ cwd: project });
+    lost.turns = [{ at: 0, createdAt: 6, text: 'one', files: {} }];
+    fs.writeFileSync(at('crash.docx'), before);
+    await noteChange(lost, lost.turns[0], at('crash.docx'), Buffer.from('x'), crashed);
+    const again = { ...lost, turns: undefined, changes: undefined };
+    readNotes(again, crashed);
+    check('2b: … and it is known after a crash', same([again.changes, again.turns], [lost.changes, lost.turns]) && again.turns[0].copies[at('crash.docx')].startsWith(path.join(tmp, 'crash/copies')), again.turns);
+    fs.rmSync(at('crash.docx'));
+    list = await revertChange(big, project, at('large.docx'));
+    check('2b: Revert puts it back to the byte', bytes('large.docx').equals(before) && !list.some((e) => e.source === 'session') && changedFileCount(big, project) === 0, list);
+    big.turns.push({ at: 1, createdAt: 7, text: 'two', files: {} });
+    await inBig(readFile, { path: 'large.docx' });
+    await inBig(editDocument, change);
+    const kept = JSON.parse(JSON.stringify(big));
+    let undone = await undoTurn(big, project, 1);
+    check('2b: Undo of the turn does too, and the turn has nothing left to undo', undone.undone && same(undone.restored, ['large.docx']) && !undone.skipped.length && bytes('large.docx').equals(before) && same(turn().copies, {}) && same(turn().skipped, []), undone);
+    await inBig(readFile, { path: 'large.docx' });
+    await inBig(editDocument, change);
+    undone = await rewindSession(kept, project, 1);
+    check('2b: … and Rewind, after the session was saved', same(undone.restored, ['large.docx']) && bytes('large.docx').equals(before), undone);
+
+    // Nothing is put back when the copy is gone, or holds something else
+    await inBig(readFile, { path: 'large.docx' });
+    await inBig(editDocument, change);
+    const now = bytes('large.docx');
+    const [copy] = fs.readdirSync(copies).map((n) => path.join(copies, n));
+    fs.writeFileSync(copy, 'PK');
+    const why = await revertChange(big, project, at('large.docx')).then(() => '', (e) => e.message);
+    const left = await rewindSession(JSON.parse(JSON.stringify(big)), project, 0);
+    check('2b: a file stays as it is when its copy is not what was put there', /copy from before the change is no longer there/.test(why) && same(left.skipped, ['large.docx']) && !left.deleted.length && bytes('large.docx').equals(now), { why, left });
+    fs.rmSync(copy);
+    check('2b: … or is gone', /no longer there/.test(await revertChange(big, project, at('large.docx')).then(() => '', (e) => e.message)) && (await diffOf(big, project, at('large.docx'))).binary === true && bytes('large.docx').equals(now));
+
+    // Together they have a limit: those used last stay
+    const few = path.join(tmp, 'few');
+    const put = (n) => copyInto(few, Buffer.alloc(1000, n), 2500);
+    const three = [1, 2, 3].map((n) => {
+      const file = put(n);
+      fs.utimesSync(file, n, n);
+      return file;
+    });
+    put(2);
+    put(4);
+    check('2b: over their limit the ones used longest ago go', same(three.map((f) => fs.existsSync(f)), [false, true, false]) && fs.readdirSync(few).length === 2, fs.readdirSync(few));
+
+    // They go with the last session that has a use for them
+    await noteChange(big, null, at('large.docx'), Buffer.from('x'), store);
+    fs.writeFileSync(at('other.bin'), Buffer.alloc(3_000_000, 7));
+    await noteChange(big, turn(), at('other.bin'), Buffer.from('x'), store);
+    const used = () => fs.readdirSync(copies).length;
+    const fork = store.fork(big.id);
+    fs.writeFileSync(path.join(copies, '5-abc'), 'nobody');
+    dropCopies(store, () => []);
+    const [mine] = [used()];
+    store.delete(big.id);
+    dropCopies(store, () => []);
+    const forked = used();
+    const text = JSON.stringify(fork);
+    store.delete(fork.id);
+    dropCopies(store, () => [text]);
+    const trashed = used();
+    dropCopies(store, () => []);
+    check('2b: a copy goes when no session has a use for it, a fork or one in the trash neither', mine >= 1 && forked === mine && trashed === mine && used() === 0, [mine, forked, trashed, used()]);
+
+    // Over 50 MB: to the Trash before it is changed, and the user is told
+    const huge = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.alloc(MAX_COPY, 1)]);
+    fs.writeFileSync(at('huge.docx'), huge);
+    const third = store.create({ cwd: project });
+    const first3 = { at: 0, createdAt: 9, text: 'x', files: {} };
+    third.turns = [first3];
+    const said = lostNote(third, first3, at('huge.docx'), huge.length, store);
+    await noteChange(third, first3, at('huge.docx'), Buffer.from('new'), store);
+    const inTrash = fs.readdirSync(process.env.SILO_HARNESS_TRASH_DIR).filter((n) => n.startsWith('huge.docx'));
+    check('2b: one over 50 MB goes to the Trash first, and the card says so', said === 'Too large to undo here (over 50 MB): the file from before the change goes to the Trash.' && inTrash.length === 1 && fs.statSync(path.join(process.env.SILO_HARNESS_TRASH_DIR, inTrash[0])).size === huge.length && same(third.turns[0].skipped, [at('huge.docx')]), { said, inTrash });
+    check('2b: … once in a turn, and never of a small one', lostNote(third, first3, at('huge.docx'), huge.length, store) === '' && lostNote(third, first3, at('small.docx'), 9999, store) === '' && lostNote(third, first3, at('b.docx'), huge.length) === '');
+    check('2b: … Revert says where it is', /Look in the Trash/.test(await revertChange(third, project, at('huge.docx')).then(() => '', (e) => e.message)));
+    const trashDir = process.env.SILO_HARNESS_TRASH_DIR;
+    process.env.SILO_HARNESS_TRASH_DIR = at('huge.docx');
+    const refused = await noteChange(third, { at: 0, createdAt: 10, text: 'x', files: {} }, at('huge.docx'), Buffer.from('new'), store).then(() => '', (e) => e.message);
+    process.env.SILO_HARNESS_TRASH_DIR = trashDir;
+    check('2b: … and when it cannot go there, it is not changed', /^Not written: no copy of huge\.docx could be kept/.test(refused), refused);
+    // A run for a script: as before, by name only
+    const alone = { id: 'r', messages: [], turns: [{ at: 0, createdAt: 1, text: '', files: {} }] };
+    await noteChange(alone, alone.turns[0], at('large.docx'), Buffer.from('x'), new SessionStore(path.join(tmp, 'run')));
+    check('2b: a run for a script keeps no copies', same(Object.values(alone.changes), [{ original: null, skipped: true, wrote: alone.changes[at('large.docx')].wrote, over: alone.changes[at('large.docx')].over }]) && /No copy of this file was kept/.test(await revertChange(alone, project, at('large.docx')).then(() => '', (e) => e.message)), alone.changes);
+    for (const n of ['large.docx', 'huge.docx', 'other.bin']) fs.rmSync(at(n));
+  }
 
   // ---- 3. What git sees ----
   const repo = path.join(tmp, 'repo');
