@@ -7,7 +7,7 @@ import type { HooksInfo } from '../../shared/hooks';
 import { hookRefused, settingsLayer, SettingsHooks } from '../config';
 import { tally } from '../parts';
 import { folderNamed } from '../platform';
-import { withHook, withoutHook } from './edit';
+import { changedHook, newName, withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
 
 export type { HookEngine } from './engine';
@@ -46,6 +46,14 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
     const here = cwd();
     return { hooks: engine.entries(here), runs: engine.recentRuns(), disabled: engine.disabled(here), problems: settings.problems(here) };
   }
+  /** One that is off is off by its name: it stays off by the new one */
+  function stillOff(was: string, now: string): void {
+    const renamed = (names: string[]) => names.map((n) => (n === was ? now : n));
+    if (was === now || !app.config().hooksOff?.includes(was)) return;
+    app.updateConfig((c) => ({ ...c, hooksOff: renamed(c.hooksOff ?? []) }));
+    // (the list may be your settings.json's)
+    if (app.config().hooksOff?.includes(was)) files().edit('user', (data) => Array.isArray(data.hooksOff) && (data.hooksOff = renamed(data.hooksOff)));
+  }
   const disposers = [
     app.provide('hooks', engine),
     app.rpc.handle('hooks.info', () => info()),
@@ -56,6 +64,12 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
     app.rpc.handle('hooks.add', (hook) => {
       const change = withHook(hook, (h) => hookRefused(h, hook.scope === 'project' ? 'project' : 'user'));
       const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change, folderNamed(hook.folder));
+      return { info: info(), applied };
+    }),
+    app.rpc.handle('hooks.change', (was, hook) => {
+      const scope = hook.scope === 'project' ? 'project' : 'user';
+      const { applied } = files().edit(scope, changedHook({ name: String(was?.name), ...(was?.if ? { if: String(was.if) } : {}) }, hook, (h) => hookRefused(h, scope)), folderNamed(hook.folder));
+      stillOff(String(was.name), newName(hook));
       return { info: info(), applied };
     }),
     app.rpc.handle('hooks.remove', (scope, name, folder) => {

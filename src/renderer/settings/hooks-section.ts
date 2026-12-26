@@ -1,6 +1,6 @@
 // Settings → Hooks: the commands and addresses that run before and after the agent acts (docs/hooks.md), each with when
 // it runs, whose file it is in, how its last run went and a switch (hooksOff, in your own settings); a form that adds
-// one to your settings.json or the project's; and the runs of this app session.
+// one to your settings.json or the project's, or changes one of theirs; and the runs of this app session.
 
 import type { HookEntryInfo, HookEvent, HookRunInfo, HooksInfo, NewHook } from '../../shared/hooks';
 import { h } from '../dom.js';
@@ -9,7 +9,7 @@ import { projectName, tilde } from '../home.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
 import { formField, type FormPanel, formPanel, kept, whoseField } from './form.js';
-import { HOOK_EVENTS, hookEntryLine, hookResult, hookRunLine } from './model.js';
+import { HOOK_EVENTS, hookEntryLine, hookKeeps, hookResult, hookRunLine, hookWhen } from './model.js';
 import { button, card, cardAction, chip, iconButton, labelControls, note, redraw, row, sectionTitle, selectControl, switchControl, textControl, type Row } from './ui.js';
 
 const WHOSE: Record<string, string> = { managed: 'Organisation', mod: 'Mod', plugin: 'Plugin', project: 'This project', user: 'Yours' };
@@ -26,7 +26,7 @@ export function hooksSection(ctx: Ctx): Section {
   const runsCard = card('Recent hook runs');
   el.append(tools.el, formEl, listEl, runsCard);
 
-  let rows: { entry: HookEntryInfo; input: HTMLInputElement; row: Row }[] = [];
+  let rows: { entry: HookEntryInfo; input: HTMLInputElement; row: Row; open?: HTMLElement }[] = [];
   const off = (): string[] => ctx.config().hooksOff ?? [];
 
   /** The switches follow the config; a settings.json that has the list locks them. An organisation's own hooks stay on, and what it does not allow or turned off stays off */
@@ -45,24 +45,51 @@ export function hooksSection(ctx: Ctx): Section {
 
   // ---------- The form ----------
 
-  const unsaved = kept<Required<NewHook>>('hook');
+  /** `was`: the one it changes; a new one without */
+  const unsaved = kept<{ hook: Required<NewHook>; was?: HookEntryInfo }>('hook');
   const here = (): string => ctx.config().workingDirectory;
-  let form: { el: FormPanel; folder: string } | null = null;
+  let form: { el: FormPanel; folder: string; was?: HookEntryInfo } | null = null;
+  const formRow = () => {
+    const was = form?.was;
+    return was && (was.source === 'user' || form!.folder === here()) ? rows.find(({ entry: e }) => e.source === was.source && e.name === was.name && e.if === was.if) : undefined;
+  };
 
   function closeForm(): void {
+    const at = form?.was ? formRow()?.open : add;
+    form?.el.remove();
     form = null;
-    add.disabled = false;
-    formEl.replaceChildren();
+    place();
+    at?.focus();
+  }
+
+  /** The open form is under the hook it changes, or at the top: for a new one, and when its hook is gone from the list */
+  function place(): void {
+    const at = formRow();
+    add.disabled = form !== null && !form.was;
+    for (const r of rows) {
+      r.row.el.classList.toggle('editing', r === at);
+      r.open?.setAttribute('aria-expanded', String(r === at));
+    }
+    if (!form) return;
+    form.el.classList.toggle('plain', Boolean(at));
+    if (at) at.row.el.after(form.el);
+    else formEl.replaceChildren(form.el);
   }
 
   /** `left`: what was typed in it before a reload or a quit */
-  function showForm(left?: Required<NewHook>): void {
-    add.disabled = true;
+  function showForm(was?: HookEntryInfo, left?: Required<NewHook>): void {
+    // What was typed in the one that is open is not thrown away by a click elsewhere
+    if (form?.el.typed()) {
+      form.el.problem('Save this one or cancel it first.');
+      form.el.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    form?.el.remove();
     const folder = left?.folder ?? here();
-    let event: HookEvent = left?.event ?? 'PreToolUse';
-    let scope = left?.scope ?? ctx.scope();
-    const which = textControl({ value: left?.matcher ?? '', placeholder: 'All', mono: true, id: 'hook-matcher', width: 260, onCommit: () => undefined });
-    const run = textControl({ value: left?.run ?? '', placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460, onCommit: () => undefined });
+    const start = left ?? { event: was?.event ?? ('PreToolUse' as const), matcher: was?.matcher ?? '', run: was?.command ?? '', scope: was ? (was.source === 'project' ? ('project' as const) : ('user' as const)) : ctx.scope() };
+    let { event, scope } = start;
+    const which = textControl({ value: start.matcher, placeholder: 'All', mono: true, id: 'hook-matcher', width: 260, onCommit: () => undefined });
+    const run = textControl({ value: start.run, placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460, onCommit: () => undefined });
     const when = selectControl(HOOK_EVENTS.map((e) => ({ value: e.event, label: `${e.when} (${e.event})` })), event, (v) => {
       event = v;
       follow();
@@ -78,20 +105,18 @@ export function hooksSection(ctx: Ctx): Section {
     const value = (): Required<NewHook> => ({ event, matcher: only.el.hidden ? '' : which.input.value, run: run.input.value, scope, folder });
     const el = formPanel(
       {
-        label: 'Add hook',
+        label: was ? `Edit ${was.command}` : 'Add hook',
         id: 'hook-form',
-        save: 'Add',
+        save: was ? 'Save' : 'Add',
         confirm: ctx.confirm,
-        draft: { keep: () => unsaved.set(value()), drop: unsaved.drop, typed: Boolean(left) },
-        onCancel() {
-          closeForm();
-          add.focus();
-        },
+        draft: { keep: () => unsaved.set({ hook: value(), was }), drop: unsaved.drop, typed: Boolean(left) },
+        onCancel: closeForm,
         async onSave() {
-          const { info, applied } = await ctx.call('hooks.add', value());
+          const now = value();
+          const { info, applied } = was ? await ctx.call('hooks.change', { name: was.name, if: was.if }, now) : await ctx.call('hooks.add', now);
           closeForm();
-          add.focus();
           render(info);
+          if (was) rows.find(({ entry: e }) => e.source === was.source && e.event === now.event && e.command === now.run.trim() && e.if === was.if)?.open?.focus();
           // It is not in the list when the project's file waits for a yes, or another project is on screen by now: said
           const name = projectName(folder);
           const elsewhere = scope === 'project' && folder !== here();
@@ -100,12 +125,12 @@ export function hooksSection(ctx: Ctx): Section {
       },
       formField('When', when),
       only,
-      formField('Command', run, 'Or an http address. It is given what happens as JSON; a command that exits with 2 stops it.'),
-      whoseField(scope, folder, (v) => (scope = v)),
+      formField('Command', run, `Or an http address. It is given what happens as JSON; a command that exits with 2 stops it.${was && hookKeeps(was).length ? ` It keeps what else its file says: ${hookKeeps(was).join(', ')}.` : ''}`),
+      ...(was ? [] : [whoseField(scope, folder, (v) => (scope = v))]),
     );
-    form = { el, folder };
-    formEl.replaceChildren(el);
-    if (!left) when.select.focus();
+    form = { el, folder, was };
+    place();
+    if (!left) (was ? run.input : when.select).focus();
   }
 
   // ---------- The list ----------
@@ -123,9 +148,12 @@ export function hooksSection(ctx: Ctx): Section {
       const text = h('div', { class: `sp-hook-last${res.bad ? ' bad' : ''}`, title: last.stderr ?? '', html: res.bad ? icon('circle-alert', 13) : '' }, h('span', {}, `Last run: ${res.text}`));
       r.descEl.after(text);
     }
+    let open: HTMLElement | undefined;
     if (e.source === 'user' || e.source === 'project') {
       const scope = e.source;
+      open = iconButton('pencil', `Edit ${e.command}`, () => (form?.was && formRow()?.entry === e && !form.el.typed() ? closeForm() : showForm(e)));
       r.control.append(
+        open,
         iconButton('trash', `Remove ${e.command}`, async () => {
           const folder = here();
           if (!(await ctx.confirm({ title: 'Remove this hook?', description: `It is taken out of ${tilde(e.sourceLabel)}.`, confirmLabel: 'Remove', danger: true }))) return;
@@ -145,13 +173,13 @@ export function hooksSection(ctx: Ctx): Section {
       });
       labelControls(input, r.titleId, r.descEl.id);
       r.control.append(input);
-      rows.push({ entry: e, input, row: r });
+      rows.push({ entry: e, input, row: r, open });
     }
     return r.el;
   }
 
   function runRow(run: HookRunInfo): HTMLElement {
-    const r = row({ id: `hook-run-${run.id}`, title: `${run.event}${run.target ? ` · ${run.target}` : ''}`, desc: hookRunLine(run), keywords: `hook run ${run.event} ${run.target} ${run.decision} recent runs log history exit code` });
+    const r = row({ id: `hook-run-${run.id}`, title: `${hookWhen(run.event)}${run.target ? ` · ${run.target}` : ''}`, desc: hookRunLine(run), keywords: `hook run ${run.event} ${run.target} ${run.decision} recent runs log history exit code` });
     r.el.classList.add('sp-hook-run');
     r.descEl.title = hookRunLine(run);
     const bad = run.decision === 'error' || run.decision === 'timeout' || run.decision === 'skipped';
@@ -186,7 +214,10 @@ export function hooksSection(ctx: Ctx): Section {
       p.problem(info.problems.map((x) => `${x.key}: ${x.message}`).join('; '));
       out.push(p.el);
     }
-    redraw(listEl, () => listEl.replaceChildren(out.length ? card(null, ...out) : note('No hooks yet.')));
+    redraw(listEl, () => {
+      listEl.replaceChildren(out.length ? card(null, ...out) : note('No hooks yet.'));
+      place();
+    });
     // Recent runs: only when there are any
     const runs = [...info.runs].reverse().slice(0, 50);
     runsCard.body.replaceChildren(...runs.map(runRow));
@@ -210,7 +241,7 @@ export function hooksSection(ctx: Ctx): Section {
       render(await ctx.call('hooks.info'));
       if (form && form.folder !== here() && !form.el.typed()) closeForm();
       const left = form ? null : unsaved.get();
-      if (left && (left.scope === 'user' || left.folder === here())) showForm(left);
+      if (left && (left.hook.scope === 'user' || left.hook.folder === here())) showForm(left.was, left.hook);
     } catch (err) {
       if (ctx.isUnknown(err)) return 'absent';
       listEl.replaceChildren(note(`The hooks could not be read: ${ctx.cleanError(err)}`, 'error'));

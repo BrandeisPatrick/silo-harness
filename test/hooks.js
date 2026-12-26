@@ -734,6 +734,28 @@ const script = (dir, name, body) => {
     check('I: taken out: what this app does not run stays', JSON.stringify(data.hooks.PreToolUse) === JSON.stringify([{ matcher: 'Bash', hooks: [{ type: 'prompt', prompt: 'Fine?' }] }]), data.hooks);
     withoutHook('Stop http://localhost:9/done')(data);
     check('I: … and an event with nothing left is gone', !('Stop' in data.hooks) && data.theme === 'dark');
+
+    // One changed where it stands: what the form does not show stays
+    const { changedHook } = dist('hooks/edit.js');
+    const file = () => ({ hooks: { PreToolUse: [
+      { matcher: 'Bash', note: 'ours', hooks: [{ type: 'command', command: 'a', if: 'Bash(rm *)', timeout: 5, failClosed: true }, { type: 'command', command: 'a' }, { type: 'command', command: 'b' }] },
+      { matcher: 'Edit', hooks: [{ type: 'command', command: 'fmt', args: ['-w', 'x y'], statusMessage: 'Formatting' }] },
+    ] } });
+    const change = (was, hook, d = file()) => { changedHook(was, { event: 'PreToolUse', matcher: 'Bash', scope: 'user', ...hook })(d); return d.hooks; };
+    const A = { name: 'PreToolUse(Bash) a' };
+    let h = change({ ...A, if: 'Bash(rm *)' }, { run: 'a --strict' });
+    check('I: a hook is changed where it stands, with all the form does not show', JSON.stringify(h.PreToolUse[0].hooks[0]) === JSON.stringify({ type: 'command', command: 'a --strict', if: 'Bash(rm *)', timeout: 5, failClosed: true }) && h.PreToolUse[0].hooks[1].command === 'a' && h.PreToolUse[0].note === 'ours', h.PreToolUse[0]);
+    h = change(A, { run: 'c' });
+    check('I: … and of two that differ in their "if", the one that was opened', h.PreToolUse[0].hooks.map((x) => x.command).join() === 'a,c,b', h.PreToolUse[0].hooks);
+    h = change({ name: 'PreToolUse(Bash) b' }, { matcher: 'Edit', run: 'b' });
+    check('I: for other tools: it moves to their group', h.PreToolUse.map((g) => g.hooks.map((x) => x.command).join()).join('|') === 'a,a|fmt,b', h);
+    h = change({ name: 'PreToolUse(Edit) fmt -w x y' }, { matcher: 'Edit|Write', run: 'fmt -w x y' });
+    check('I: one alone in its group: the group changes, and its arguments stay as they are', JSON.stringify(h.PreToolUse[1]) === JSON.stringify({ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'fmt', args: ['-w', 'x y'], statusMessage: 'Formatting' }] }), h.PreToolUse[1]);
+    h = change({ name: 'PreToolUse(Edit) fmt -w x y' }, { event: 'Stop', matcher: '', run: 'http://localhost:9/x' });
+    check('I: at another time, and an address: nothing of the command is left', JSON.stringify(h) === JSON.stringify({ PreToolUse: [file().hooks.PreToolUse[0]], Stop: [{ hooks: [{ type: 'http', url: 'http://localhost:9/x', statusMessage: 'Formatting' }] }] }), h);
+    const no = (was, hook, re) => { const d = file(); try { change(was, hook, d); return 'went through'; } catch (e) { return (re.test(e.message) && JSON.stringify(d) === JSON.stringify(file())) || e.message; } };
+    const refusals = [no({ name: 'PreToolUse(Bash) gone' }, { run: 'x' }, /no longer in the file/), no({ name: 'PreToolUse(Bash) b' }, { run: 'a' }, /there already/), no(A, { run: '' }, /command/), no({ ...A, if: 'Bash(rm *)' }, { event: 'Stop', matcher: '', run: 'a' }, /"if"/)];
+    check('I: one that is gone, there twice, empty, or that would never run again is refused, and the file stays', refusals.every((r) => r === true), refusals);
     check('I: one that is not there is refused', (() => { try { withoutHook('Stop x')(data); } catch (e) { return /no longer/.test(e.message); } })() === true);
   }
 

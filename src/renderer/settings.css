@@ -393,7 +393,7 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 
 /* ---------- Agents: a click opens the form under the row ---------- */
 .sp-agent > .sp-row-text { cursor: pointer; }
-.sp-card .sp-row.sp-agent.editing { border-bottom-color: transparent; }
+.sp-card .sp-row:is(.sp-agent, .sp-hook).editing { border-bottom-color: transparent; }
 .sp-agent-missing { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-agent-missing[hidden] { display: none; }
 .sp-agent-form textarea { resize: vertical; }

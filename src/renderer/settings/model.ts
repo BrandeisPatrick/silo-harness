@@ -386,14 +386,24 @@ export const HOOK_EVENTS: { event: HookEvent; when: string; only?: string }[] = 
   { event: 'SessionEnd', when: 'A session ends', only: 'deleted, quit or other' },
 ];
 
-/** "PreToolUse · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json": what is as usual is not said */
-export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
-  const parts: string[] = [...(e.refused ? [e.refused] : []), e.event];
-  if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
+/** "Before a tool runs": the same words in the list, the form and the runs */
+export const hookWhen = (event: HookEvent): string => HOOK_EVENTS.find((e) => e.event === event)?.when ?? event;
+
+/** What a hook has that the form does not show, in words; what is as usual is not said */
+export function hookKeeps(e: HookEntryInfo): string[] {
+  const parts: string[] = [];
   if (e.if) parts.push(`if ${e.if}`);
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
   if (e.type !== 'mod' && e.timeout !== (e.event === 'UserPromptSubmit' ? 30 : e.event === 'SafetyCheck' ? 60 : 600)) parts.push(`${e.timeout} s`);
+  return parts;
+}
+
+/** "Before a tool runs · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json" */
+export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
+  const parts: string[] = [...(e.refused ? [e.refused] : []), hookWhen(e.event)];
+  if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
+  parts.push(...hookKeeps(e));
   parts.push(e.source === 'managed' ? 'your organisation' : e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
 }
