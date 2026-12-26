@@ -776,6 +776,20 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   background: linear-gradient(90deg, var(--text-400) 0 35%, var(--text-100) 50%, var(--text-400) 65% 100%) 0 0 / 300% 100%;
   -webkit-background-clip: text; background-clip: text; animation: shimmer 2s linear infinite;
 }
+/* A command that runs for a while: its last lines under its line, and a quiet way to let it go on in the background at
+   the line's end (live-output.ts). The words take the room between them. */
+:is(.tool, .tool-group) > summary.has-live { flex-wrap: wrap; height: auto; min-height: 24px; row-gap: 4px; -webkit-mask-image: none; mask-image: none; container: live-line / inline-size; }
+summary.has-live > :is(.tool-arg, .group-arg) { flex: 1 1 0; }
+.live-out {
+  order: 3; flex: 0 0 100%; min-width: 0; padding: 0 0 4px 24px; overflow: hidden;
+  font: var(--fs-code)/var(--lh-code) var(--mono); color: var(--text-400); white-space: pre;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent);
+}
+.live-leave { order: 2; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; border-radius: var(--r-control); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
+.live-leave:hover { color: var(--text-100); }
+.live-leave kbd { font: inherit; opacity: 0.8; }
+@container live-line (max-width: 340px) { .live-leave kbd { display: none; } }
+.out.live pre { max-height: 376px; color: var(--text-400); }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
   .tool-group.live > summary :is(.group-verb, .group-arg) { animation: none; color: var(--text-400); background: none; }

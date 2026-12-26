@@ -57,6 +57,8 @@ export interface CoreRpc {
    * Takes back the file changes of the turn a message (by its checkpoint) started; the conversation stays. Only between
    * runs, and only for the newest turn that changed files. A file something else changed since stays, unless `agreed` names it
    */
+  /** Lets a running command go on in a tab of the Terminal pane while the agent goes on: the one of this call, or every one of the session; whether any did */
+  'sessions.toBackground': (session: string, call?: string) => boolean;
   'sessions.undoTurn': (session: string, turn: number, agreed?: string[]) => Pick<RewindResult, 'restored' | 'deleted' | 'skipped' | 'changed' | 'trashed'> & { undone: boolean };
   /** What a rewind of the session to this checkpoint, or an undo of that turn, would do to the files */
   'sessions.filesBack': (session: string, turn: number) => FilesBack;

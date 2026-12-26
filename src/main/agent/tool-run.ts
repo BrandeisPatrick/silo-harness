@@ -21,6 +21,7 @@ import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
 import type { SkillUse } from './skill-use';
 import { untilStop } from './hooks';
+import { LiveOutput, resultIsHooked } from './live-output';
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('plan', true), ...allTools('plan', 'sites'), ...allTools('plan', 'there')]);
@@ -43,6 +44,8 @@ export interface ToolRunHost extends DecisionHost {
   readonly together: Together;
   shownArgs: Map<string, Record<string, unknown>>;
   lane: Promise<void>;
+  /** The commands that run now, by their call's id: what they print, and whether they can go to the background */
+  readonly commands: Map<string, LiveOutput>;
   readonly getConfig: () => AppConfig;
   readonly emit: (ev: AgentEvent) => void;
   readonly mcp: McpTools | null;
@@ -307,6 +310,11 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
         }
       };
     }
+    if (name === 'bash' && opts.row !== false && !resultIsHooked(host.hookEngine(), { cwd: ctx.cwd, ...seen().opts })) {
+      const live = new LiveOutput(call.id, host.emit);
+      host.commands.set(call.id, live);
+      timedCtx.live = (leave) => live.run(leave);
+    }
     const started = Date.now();
     const elapsed = () => Math.max(0, Date.now() - started - waited);
     let result: ToolResult;
@@ -317,6 +325,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       result.content = truncate(result.content);
     } catch (err) {
       result = { content: `Error: ${errorMessage(err)}`, notAllowed: refusalIn(err) };
+    } finally {
+      host.commands.delete(call.id);
     }
     if (result.notAllowed) host.decisions.note(call.id, { ok: false, by: 'organisation', rule: policy.key(result.notAllowed) });
     timing?.ran();

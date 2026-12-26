@@ -65,6 +65,7 @@ export function remoteLive(live: LiveState): RemoteLive {
   return {
     ...live,
     approvals: live.approvals.map(phoneChange),
+    tools: live.tools.map(({ output: _output, ...call }) => call),
     queue: live.queue.map((q) => ({ id: q.id, text: q.text, images: q.attachments?.length ?? 0, createdAt: q.createdAt })),
   };
 }
@@ -100,6 +101,8 @@ export function remoteEvent(ev: AgentEvent): unknown | null {
     case 'input_progress':
     case 'stream_idle':
     case 'check_status':
+    // (what a command prints while it runs is the desktop row's; the phone gets the result)
+    case 'tool_output':
       return null;
     default:
       return ev;

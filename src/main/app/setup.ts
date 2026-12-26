@@ -267,6 +267,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return { transcript: toTranscript(s), session: meta, ...out };
   });
   app.rpc.handle('approval.undo', (id) => runtime.undoAnswer(String(id)));
+  app.rpc.handle('sessions.toBackground', (id, call) => runtime.toBackground(named(id).id, typeof call === 'string' ? call : undefined));
   app.rpc.handle('sessions.undoTurn', async (id, turn, agreed) => {
     const s = named(id);
     refuseRunning(s.id, 'changed back');

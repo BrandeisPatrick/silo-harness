@@ -14,6 +14,7 @@ import { icon, isIconName, type IconName } from '../icons.js';
 import { activityWords, CHANGES, fileName, splitRun } from './tool-activity.js';
 import { createAnswers } from './answers.js';
 import { mcpParts } from './labels.js';
+import { showPrinted } from './live-output.js';
 import { createToolCard, type ToolCard } from './tool-card.js';
 import { mcpFoldWords } from '../mcp/index.js';
 import { escapeHtml } from '../dom.js';
@@ -34,9 +35,11 @@ export interface ToolGroupsDeps {
    * null. Its element is not a .tool, so it never folds into a run of calls; the approval card attaches to it as usual.
    */
   ownRow?(name: string, args: unknown): ToolCard | null;
+  /** Lets the running command of this call go on in the background */
+  toBackground(call: string): void;
 }
 
-export function createToolGroups({ messages: messagesEl, config, running, addNode, endAssistant, finishThinking, scrollToBottom, ownRow }: ToolGroupsDeps) {
+export function createToolGroups({ messages: messagesEl, config, running, addNode, endAssistant, finishThinking, scrollToBottom, ownRow, toBackground }: ToolGroupsDeps) {
   /** The rows of the calls in flight, by call id */
   const toolCards = new Map<string, ToolCard>();
   let lastToolCard: ToolCard | null = null;
@@ -121,6 +124,7 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
       arg.classList.remove('mono');
     }
     group.classList.toggle('live', live);
+    showPrinted(group.querySelector<HTMLElement>(':scope > summary')!, now?.printed);
     // The icon of the call in flight while the run goes on, then the first kind's
     const iconOf = (c: ToolCard | undefined) => c?.el.dataset.icon ?? '';
     const want = flight ? iconOf(flight) : iconOf(cards[0]);
@@ -298,9 +302,26 @@ export function createToolGroups({ messages: messagesEl, config, running, addNod
     scrollToBottom();
   }
 
+  /** What a running command prints (tool_output), and whether it can go to the background by now */
+  function notePrinted(ev: { id: string; text: string; background?: true }): void {
+    const card = toolCards.get(ev.id);
+    if (!card?.notePrinted) return;
+    card.notePrinted({ text: ev.text, ...(ev.background ? { toBackground: () => toBackground(ev.id) } : {}) });
+    updateGroup(card.el.closest('.tool-group'));
+    scrollToBottom();
+  }
+
+  /** ⌃B: how every running command that can goes to the background; undefined when there is none */
+  function leaving(): (() => void) | undefined {
+    const ways = [...toolCards.values()].flatMap((c) => c.printed?.toBackground ?? []);
+    return ways.length ? () => ways.forEach((go) => go()) : undefined;
+  }
+
   return {
     summaryMode,
     foldable,
+    notePrinted,
+    leaving,
     settleRun,
     refoldAll,
     endLiveRun,

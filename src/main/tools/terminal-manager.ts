@@ -11,9 +11,11 @@ import type { TerminalTabInfo } from '../../shared/types';
 import { programsOf } from '../permissions';
 import { machine, quoted } from '../machines';
 import { AGENT_SESSION, agentEnv, agentSession, onMachine, shownPath, spaceGitEnv, tilde } from '../platform';
+import type { RunningCommand } from './running';
 import { isPlainShell, markedLine, shellAtPrompt } from './terminal-mark';
 
-type IPty = import('node-pty').IPty;
+/** What a tab needs of its program: a pseudo-terminal, or a command that bash started (adopt) */
+type IPty = Pick<import('node-pty').IPty, 'pid' | 'write' | 'resize' | 'kill' | 'onData' | 'onExit'>;
 
 export interface TerminalManagerOptions {
   /** Where the zsh startup shim lives (userData/zsh); created on first use */
@@ -62,6 +64,9 @@ interface Pending {
   quietTimer?: NodeJS.Timeout;
 }
 
+/** What tells a command's output from the rest of its tab */
+type Ran = Pick<Pending, 'command' | 'startedAt' | 'promptRow'>;
+
 /** How an agent's command carries its session in a tab of the user's (terminal-mark.ts); its own tab has it already */
 type Mark = 'hook' | 'line' | 'has it';
 
@@ -75,6 +80,8 @@ interface Tab {
   integration: boolean;
   /** A tab of the user's with zsh: the file that names the session of an agent's command about to be typed (terminal-mark.ts) */
   typed?: string;
+  /** A command that bash started and that goes on here: the tab is its own and ends with it, and no marker in its output counts */
+  adopted?: string;
   /** Row where the running command's output starts (OSC 133;C) */
   outputStart: IMarker | undefined;
   /** A title the running program set (OSC 0/2) */
@@ -83,7 +90,7 @@ interface Tab {
   waiters: Set<() => void>;
   pending: Pending | null;
   /** The command run() left running, until it ends */
-  left: { run: Pending; tell: (end: CommandEnd | null) => void } | null;
+  left: { run: Ran; tell: (end: CommandEnd | null) => void } | null;
   /** Resolves at the shell's first prompt (zsh marker), or shortly after its first output for other shells */
   ready: Promise<void>;
   markReady: () => void;
@@ -233,15 +240,61 @@ export class TerminalManager extends EventEmitter {
     const named = Object.entries({ ...spaceGitEnv(), ...(session ? agentEnv(session) : {}) }).map(([k, v]) => `export ${k}=${quoted(v)} && `).join('');
     const [program, args] = there ? ['ssh', machine(there.host).argv([`${named}cd ${quoted(there.dir)} && exec "$SHELL" -l`], true)] : [shellPath, ['-l']];
     const pty = loadPty().spawn(program, args, { name: 'xterm-256color', cols: size.cols, rows: size.rows, cwd: there ? os.homedir() : cwd, env });
+    // (its connection would be closed after a while without an agent's command)
+    if (there) pty.onExit(machine(there.host).hold());
+    return this.open({ id, title: there?.host ?? shell, cwd: shownPath(cwd), shell: there ? `ssh ${there.host}` : shell, pid: pty.pid, agent, createdAt: Date.now() }, pty, size, typed ? { typed } : {});
+  }
+
+  /**
+   * Gives a command that bash started a tab of its own, with what it printed so far. It has no keyboard, so of what is
+   * typed there only Ctrl-C reaches it. `ended`: as RunResult's.
+   */
+  adopt(command: string, cwd: string, run: RunningCommand): { id: string; ended: Promise<CommandEnd | null> } {
+    const id = `tab-${++this.seq}`;
+    const size = this.lastSize ?? { cols: 120, rows: 30 };
+    const lines = (text: string): string => text.replace(/\r?\n/g, '\r\n');
+    const pty: IPty = {
+      pid: run.pid,
+      write: (data) => {
+        if (!String(data).includes('\x03')) return;
+        run.signal('SIGINT');
+        // (what a script put in the background with & does not hear a Ctrl-C, and there is no prompt here to go back to)
+        setTimeout(() => run.signal('SIGTERM'), 3000).unref();
+      },
+      resize: () => undefined,
+      kill: () => {
+        run.signal('SIGTERM');
+        setTimeout(() => run.signal('SIGKILL'), 2000).unref();
+      },
+      onData: (take) => {
+        // eslint-disable-next-line no-control-regex
+        take(`\x1b[2m$ ${lines(command.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''))}\x1b[22m\r\n`);
+        if (run.printed) take(lines(run.printed));
+        run.onData((text) => take(lines(text)));
+        return { dispose: () => undefined };
+      },
+      onExit: (told) => {
+        run.onExit((exitCode) => told({ exitCode }));
+        return { dispose: () => undefined };
+      },
+    };
+    const info = { id, title: programName(command), cwd: shownPath(cwd), shell: path.basename(this.opts.shell ?? process.env.SHELL ?? '/bin/zsh'), pid: run.pid, agent: true, createdAt: Date.now(), running: command };
+    this.open(info, pty, size, { adopted: command, integration: true });
+    const tab = this.tabs.get(id)!;
+    tab.markReady();
+    const ran: Ran = { command, startedAt: run.startedAt, promptRow: tab.screen.registerMarker(0) };
+    return { id, ended: new Promise((tell) => (tab.left = { run: ran, tell })) };
+  }
+
+  private open(info: TerminalTabInfo, pty: IPty, size: { cols: number; rows: number }, more: Partial<Tab>): TerminalTabInfo {
     const screen = new HeadlessTerminal({ cols: size.cols, rows: size.rows, scrollback: SCROLLBACK, allowProposedApi: true });
     const tab: Tab = {
-      info: { id, title: there?.host ?? shell, cwd: shownPath(cwd), shell: there ? `ssh ${there.host}` : shell, pid: pty.pid, agent, createdAt: Date.now() },
+      info,
       pty,
       screen,
       history: [],
       historyBytes: 0,
       integration: false,
-      ...(typed ? { typed } : {}),
       outputStart: undefined,
       osTitle: '',
       lastOutputAt: 0,
@@ -251,13 +304,12 @@ export class TerminalManager extends EventEmitter {
       ready: Promise.resolve(),
       markReady: () => undefined,
       seenOutput: false,
+      ...more,
     };
     tab.ready = new Promise<void>((resolve) => {
       tab.markReady = resolve;
     });
-    // (its connection would be closed after a while without an agent's command)
-    if (there) pty.onExit(machine(there.host).hold());
-    this.tabs.set(id, tab);
+    this.tabs.set(info.id, tab);
     this.wire(tab);
     this.emitTabs();
     return { ...tab.info };
@@ -443,7 +495,7 @@ export class TerminalManager extends EventEmitter {
       return true;
     });
     screen.parser.registerOscHandler(633, (data) => {
-      if (data.startsWith('E;')) {
+      if (data.startsWith('E;') && !tab.adopted) {
         try {
           const line = Buffer.from(data.slice(2), 'base64').toString('utf8').trim();
           const agents = tab.pending?.command.trim();
@@ -499,7 +551,7 @@ export class TerminalManager extends EventEmitter {
       this.refreshTitle(tab);
       void this.settle(tab).then(() => {
         this.settlePending(tab, { finished: true, exitCode });
-        this.settleLeft(tab, { exitCode });
+        this.settleLeft(tab, tab.adopted && exitCode === 130 ? null : { exitCode });
         this.emit('exit', info.id, exitCode);
         this.emitTabs();
       });
@@ -507,6 +559,7 @@ export class TerminalManager extends EventEmitter {
   }
 
   private onMarker(tab: Tab, data: string): void {
+    if (tab.adopted) return;
     const [kind, arg] = data.split(';');
     if (kind === 'A') {
       // Prompt start: idle. (A D is missed when the shell was restarted mid-command.)
@@ -539,7 +592,8 @@ export class TerminalManager extends EventEmitter {
 
   private refreshTitle(tab: Tab): void {
     const { info } = tab;
-    info.title = info.exitCode !== undefined ? info.shell : info.running ? tab.osTitle || programName(info.running) || info.shell : tab.osTitle || info.shell;
+    if (tab.adopted) info.title = programName(tab.adopted);
+    else info.title = info.exitCode !== undefined ? info.shell : info.running ? tab.osTitle || programName(info.running) || info.shell : tab.osTitle || info.shell;
   }
 
   private emitTabs(): void {
@@ -605,7 +659,7 @@ export class TerminalManager extends EventEmitter {
   }
 
   /** Screen lines from the start of the command's output to the cursor. */
-  private capture(tab: Tab, p: Pending, finished: boolean, quiet: boolean): string {
+  private capture(tab: Tab, p: Ran, finished: boolean, quiet: boolean): string {
     const buf = tab.screen.buffer.active;
     let from: number;
     if (tab.outputStart && !tab.outputStart.isDisposed) from = tab.outputStart.line;

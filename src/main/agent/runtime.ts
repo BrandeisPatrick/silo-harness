@@ -423,6 +423,10 @@ export class SessionRuntime {
     this.agents.get(id)?.stop();
   }
 
+  toBackground(id: string, call?: string): boolean {
+    return this.agents.get(id)?.toBackground(call) ?? false;
+  }
+
   /** SessionEnd for every session that started in this app session (the app quits); resolves when their hooks are done. */
   async endSessions(reason: 'quit' | 'deleted' = 'quit'): Promise<void> {
     await Promise.all([...this.agents.values()].map((a) => a.endSession(reason).catch(() => undefined)));

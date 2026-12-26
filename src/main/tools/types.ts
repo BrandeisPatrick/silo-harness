@@ -4,6 +4,7 @@ import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
 import type { BrowserCard, Site } from '../browser';
 import type { Skill } from '../workspace';
+import type { LiveRun } from './running';
 import type { TerminalManager } from './terminal-manager';
 import type { App } from '../app';
 import type { GroupId } from './groups';
@@ -158,6 +159,11 @@ export interface ToolContext {
   setTasks(tasks: TaskItem[]): void;
   /** ask_user: show the questions and wait for the answers, one per question (null: the user skipped them) */
   askUser?(questions: UserQuestion[]): Promise<QuestionAnswer[] | null>;
+  /**
+   * bash: a run of the command begins. What it prints goes to the call's row while it runs, and `leave` lets it go on
+   * without the call, when it can. Not there when nobody is to see the output yet: a hook looks at it first.
+   */
+  live?(leave?: () => void): LiveRun;
   /** The calls of the same tool that come after this one in the reply, with their arguments as the model wrote them */
   others?(): { id: string; args: unknown }[];
 }

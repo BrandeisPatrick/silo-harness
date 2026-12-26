@@ -50,7 +50,7 @@ import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueue
 import { SkillUse, type SkillOffer } from './skill-use';
 import { openRequest, overLimit, raiseIt, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
-import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
+import { inLane, outcomeOf, prepareTool, shareable, storedCalls, type ToolRunHost } from './tool-run';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { concurrencyLimit, runSchedule } from './schedule';
 import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
@@ -221,6 +221,7 @@ export class Agent {
   refusedLast: { callId?: string; action: RefusedAction } | null = null;
   /** What the run's tool calls work with */
   private callContext: ToolContext | null = null;
+  readonly commands: ToolRunHost['commands'] = new Map();
   /** What let each call run or not, until it ends */
   readonly decisions = new Decisions();
   /** The calls of the reply at work, and a card's answer for several of them */
@@ -387,6 +388,11 @@ export class Agent {
 
   hasQueued(id: string): boolean {
     return hasQueued(this, id);
+  }
+
+  /** The user puts a running command in the background, or every one that can go there; whether any did */
+  toBackground(call?: string): boolean {
+    return [...this.commands].filter(([id]) => !call || id === call).map(([, live]) => live.toBackground()).some(Boolean);
   }
 
   /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). `why`: not the user (the app closes) */

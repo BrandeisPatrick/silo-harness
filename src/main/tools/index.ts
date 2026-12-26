@@ -1,5 +1,5 @@
 // The Tool contract (types.ts), the tool groups loaded when needed (groups.ts) and the agent's own tools: files (fs.ts; what the rules leave out of a search, closed.ts),
-// the shell (shell.ts), long output kept in files (saved-output.ts), plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
+// the shell (shell.ts) and what a command prints while it runs (running.ts), long output kept in files (saved-output.ts), plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
 // (terminal-manager.ts), with the names of the tools that make a dream's proposals (proposals.ts).
 export { askUser, cleanAnswers } from './ask-user';
 export { askToRead, leftOutNote } from './closed';
@@ -12,6 +12,7 @@ export { NEXT_STEP_NUDGE, nextStep, nextStepOrNull, SHOWN } from './next-step';
 export { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, schemaProblem } from './answer';
 export { submitPlan } from './plan';
 export { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './proposals';
+export { type LiveRun, OutputTail } from './running';
 export { cleanSavedOutput, cleanSpaceOutput, safeSegment, savedOutputDir, saveOutput } from './saved-output';
 export { bash, bashThere, COMMAND_OUTPUT, keepSecretsFromCommands, OUTPUT_BUDGET, runShell, sandboxBash, sitesBash } from './shell';
 export { updateTasks } from './tasks';

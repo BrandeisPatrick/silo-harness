@@ -7,7 +7,7 @@ import type { TerminalTabInfo } from '../../shared/types';
 import { repoPrograms, signsForPerson } from '../permissions';
 import { agentEnv, envOf, tilde } from '../platform';
 import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
-import type { Tool } from './types';
+import type { Tool, ToolContext } from './types';
 import { truncateMiddle } from './types';
 
 /** What a result keeps of a tab's output: its start and its end, as bash's */
@@ -51,6 +51,16 @@ function state(t: TerminalTabInfo): string {
   return t.running ? `running: ${t.running}` : 'idle';
 }
 
+/** Has the session told when a command that was left running ends; whether anybody is there to do that */
+export function followEnd(ctx: ToolContext, tabId: string, ended: Promise<CommandEnd | null>): boolean {
+  const ends = typeof ctx.app?.service === 'function' ? ctx.app.service<{ follow(sessionId: string, tab: string, ended: Promise<CommandEnd | null>): void }>('command-ends') : undefined;
+  ends?.follow(ctx.sessionId, tabId, ended);
+  return !!ends;
+}
+
+/** What the model can do about a command that goes on in a tab */
+export const goesOn = (tabId: string, told: boolean): string => `${told ? 'a message will tell you when it ends; ' : ''}terminal_read ${tabId} shows what it prints next; terminal_stop ${tabId} interrupts it`;
+
 export const terminalRun: Tool = {
   name: 'terminal_run',
   group: 'terminal',
@@ -85,12 +95,11 @@ export const terminalRun: Tool = {
     const r = await tm.run(tabId, command, timeout, { session: ctx.sessionId, only: signs });
     const t = tm.get(tabId);
     const head = `[terminal ${tabId} (${t?.shell ?? 'shell'})]`;
-    const ends = r.ended && typeof ctx.app?.service === 'function' ? ctx.app.service<{ follow(sessionId: string, tab: string, ended: Promise<CommandEnd | null>): void }>('command-ends') : undefined;
-    if (r.ended) ends?.follow(ctx.sessionId, tabId, r.ended);
+    const told = !!r.ended && followEnd(ctx, tabId, r.ended);
     let tail: string;
     if (t?.exitCode !== undefined) tail = `[the shell exited with code ${t.exitCode}; this tab takes no more commands]`;
     else if (r.finished) tail = `[exit code: ${r.exitCode ?? 'unknown'}]`;
-    else if (r.integration) tail = `[still running after ${seconds(r.elapsedMs)} — ${ends ? 'a message will tell you when it ends; ' : ''}terminal_read ${tabId} shows what it prints next; terminal_stop ${tabId} interrupts it]`;
+    else if (r.integration) tail = `[still running after ${seconds(r.elapsedMs)} — ${goesOn(tabId, told)}]`;
     else tail = `[output stopped; exit code unknown (no shell integration for ${t?.shell ?? 'this shell'})]`;
     const output = truncateMiddle(r.output, OUTPUT_BUDGET);
     return { content: `${head}\n${output}${output ? '\n' : ''}${tail}` };

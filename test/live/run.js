@@ -98,6 +98,7 @@ const SCRIPTS = [
   { name: 'slash-commands' },
   { name: 'file-change' },
   { name: 'card-keys' },
+  { name: 'live-output' },
   { name: 'customize' },
   { name: 'settings-forms' },
   { name: 'hooks', shots: 'env', packaged: true },

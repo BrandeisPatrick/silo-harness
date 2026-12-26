@@ -25,6 +25,11 @@ export type AgentEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'thinking_done' }
   | { type: 'tool_start'; id: string; name: string; args: unknown; mcp?: McpCallNames }
+  /**
+   * What a command prints while it runs: the last lines so far, in place of those of the event before; a few times a
+   * second, and none in the first. `background`: the user can let it go on in the background now (sessions.toBackground).
+   */
+  | { type: 'tool_output'; id: string; text: string; background?: true }
   /** `halted`, when it was not its own doing that it did not go through. refused: the user, a rule, a hook, Auto mode's check or a flow's `may` said no. stopped: a stop ended it on its way. skipped: a stop came before it ran */
   /**
    * `decided`: what let it run or kept it from running; none when it never came to that (bad arguments, an unknown tool).
@@ -164,7 +169,8 @@ export interface LiveState {
   text: string;
   thinking: string;
   /** Tool calls that have started and not finished */
-  tools: { id: string; name: string; args: unknown; mcp?: McpCallNames }[];
+  /** `output`: what a command has printed so far (tool_output) */
+  tools: { id: string; name: string; args: unknown; mcp?: McpCallNames; output?: { text: string; background?: true } }[];
   /** Approval cards waiting for an answer */
   approvals: Extract<AgentEvent, { type: 'approval_request' }>[];
   /** Question cards (ask_user) waiting for an answer; missing from an older main process */

@@ -321,7 +321,7 @@ const turnFold = createTurnFold({
 const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), openRun: (id) => pane.showRun(id), addUserRow: transcript.addUserRow });
 
 // Tool rows, and the runs of them that fold into one line (tool-groups.ts)
-const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow });
+const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow, toBackground: (call) => void rpc('sessions.toBackground', currentSessionId(), call) });
 const { summaryMode, foldable, settleRun, refoldAll, endLiveRun, addToolCard, finishToolCard } = toolGroups;
 
 // Pull request and document cards under the replies (chat-cards.ts)
@@ -719,6 +719,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       addToolCard(ev.name, ev.args, ev.id);
       break;
     }
+    case 'tool_output':
+      toolGroups.notePrinted(ev);
+      break;
     case 'tool_end': {
       const id = ev.id ?? ev.name;
       chatCards.toolEnded(ev.name, callArgs.get(id), ev.result, ev.ok);
@@ -990,6 +993,10 @@ document.addEventListener('keydown', (e) => {
     startTitleEdit();
   } else if (!meta) {
     return;
+  } else if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && k === 'b' && deeds.background.can?.()) {
+    // (⌃B is ⌘B's other key, but not while a command runs that can go to the background)
+    e.preventDefault();
+    deeds.background.run();
   } else if (e.altKey && e.code === 'KeyI' && !e.shiftKey) {
     // ⌥⌘I with the browser's chrome focused: the page's DevTools (elsewhere the View menu's, for the app's own window)
     if (!pane.browserFocused()) return;
@@ -1025,6 +1032,7 @@ const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   fork: { can: hasTurns, run: () => void forkSession(currentSessionId()) },
   'copy-reply': { can: () => !dialogOpen(), run: () => void copyLastReply() },
   stop: { can: running, run: () => void oc.abort(currentSessionId()) },
+  background: { can: () => onSession() && !!toolGroups.leaving(), run: () => toolGroups.leaving()?.() },
   rewind: { can: hasTurns, run: () => rewindLatest() },
   voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
   sidebar: { run: toggleSidebar },

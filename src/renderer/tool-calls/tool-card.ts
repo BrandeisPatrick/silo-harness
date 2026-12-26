@@ -8,6 +8,7 @@ import { langFromPath } from '../highlight.js';
 import { icon } from '../icons.js';
 import { cleanTasks, taskProgress, taskSnapshot } from './tasks.js';
 import { argsBlock, clip, cmdBlock, codeView, fileLines, outBlock, rowDiff } from './blocks.js';
+import { showPrinted, showPrintedIn, type Printed } from './live-output.js';
 import { terminalBody, terminalMeta, terminalRunParts } from './terminal-rows.js';
 import { agentApproval, agentArgFromApproval, agentArgFromResult, agentBrief, agentToolMeta, browserApproval, isDeniedResult, plural, short, type BrowserCardRef } from './tool-labels.js';
 import { mcpProblem, problemText, type McpProblem } from '../mcp/index.js';
@@ -57,6 +58,9 @@ export interface ToolCard {
   problem?: McpProblem;
   /** write_file made a new file */
   created?: boolean;
+  /** bash: what the command has printed so far, while it runs */
+  printed?: Printed;
+  notePrinted?(p: Printed): void;
   finish(res: ToolResult): void;
   /** The run ended before this tool reported back */
   interrupt(): void;
@@ -89,7 +93,10 @@ function mcpProblemLine(p: McpProblem): HTMLElement {
   return line;
 }
 
-function bashParts(result: string): { output: string; code: string | null } {
+/** What a command printed, and its exit code; or the tab it goes on in, once the user put it in the background */
+function bashParts(result: string): { output: string; code: string | null; tab?: string } {
+  const left = /\n?\[the user moved it to the background: it goes on in terminal (tab-\d+) [^\n]*\]\s*$/.exec(result);
+  if (left) return { output: result.slice(0, left.index), code: null, tab: left[1] };
   const m = /\n?\[exit code: ([^\]]+)\]\s*$/.exec(result);
   const output = m ? result.slice(0, m.index) : result;
   return { output, code: m ? m[1] : null };
@@ -161,7 +168,11 @@ function metaHtml(name: string, a: Args, res: ToolResult, diff?: { added: number
         break;
       }
       case 'bash': {
-        const { output, code } = bashParts(r);
+        const { output, code, tab } = bashParts(r);
+        if (tab) {
+          parts.push('in the background');
+          break;
+        }
         const n = output.trim() ? output.replace(/\n$/, '').split('\n').filter((l) => l !== '[stderr]').length : 0;
         if (code !== null && code !== '0') parts.push(`<span class="meta-err">exit ${escapeHtml(short(code, 24))}</span>`);
         else parts.push(`exit 0${n ? ` · ${n} line${n === 1 ? '' : 's'}` : ''}`);
@@ -310,8 +321,21 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
     if (text) body.insertAdjacentHTML('beforeend', `<div class="tool-note">${escapeHtml(text)}</div>`);
   };
 
+  /** What the running command printed: under the row's words while it is shut, in its body while it is open */
+  const drawPrinted = () => {
+    showPrinted(summary, card.printed, !el.open);
+    showPrintedIn(body, el.open ? card.printed : undefined);
+  };
+  if (name === 'bash') el.addEventListener('toggle', () => card.running && drawPrinted());
+
   /** The answer to this call's approval card, once given */
   let decided: { text: string; ok: boolean } | null = null;
+  const over = () => {
+    card.running = false;
+    if (!card.printed) return;
+    card.printed = undefined;
+    drawPrinted();
+  };
   const card: ToolCard = {
     el,
     name,
@@ -322,6 +346,11 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
       setArg(agentArgFromApproval(name, detail));
     },
     noteChange: showChange,
+    notePrinted(p: Printed) {
+      if (!card.running) return;
+      card.printed = p;
+      drawPrinted();
+    },
     noteDecision(text: string, ok: boolean) {
       decided = { text, ok };
       body.querySelector(':scope > .tool-decision')?.remove();
@@ -332,7 +361,7 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
     },
     finish(res: ToolResult) {
       if (!card.running) return;
-      card.running = false;
+      over();
       const boxed = name === 'bash' && res.sandbox && typeof res.sandbox === 'object' ? res.sandbox : null;
       if (boxed) {
         res = { ...res, result: withoutSandboxNotes(res.result) };
@@ -415,13 +444,14 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         if (content !== undefined) files.set(key, content);
         else files.delete(key);
       } else if (name === 'bash') {
-        const { output } = bashParts(res.result);
-        const shown = output.trim() ? outBlock(clip(stripCwd(output).replace(/\n$/, ''))) : Object.assign(document.createElement('div'), { className: 'tool-note', textContent: 'No output' });
+        const { output, tab } = bashParts(res.result);
+        const shown = output.trim() ? outBlock(clip(stripCwd(output).replace(/\n$/, ''))) : Object.assign(document.createElement('div'), { className: 'tool-note', textContent: tab ? 'No output yet' : 'No output' });
         if (boxed?.outside && typeof boxed.first === 'string') {
           // Two runs: the one the sandbox blocked, then the one outside
           const label = (text: string) => Object.assign(document.createElement('div'), { className: 'tool-note tool-run-label', textContent: text });
           body.append(label('In the sandbox'), outBlock(clip(stripCwd(bashParts(boxed.first).output).replace(/\n$/, '')), 'note'), label('Outside'), shown);
         } else body.appendChild(shown);
+        if (tab) body.insertAdjacentHTML('beforeend', `<div class="tool-note">Goes on in ${tab} of the Terminal pane</div>`);
       } else if (name.startsWith('terminal_')) {
         terminalBody(name, body, res.result);
       } else if (name === 'update_tasks' && body.querySelector('.task-snapshot')) {
@@ -469,7 +499,7 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
     },
     interrupt() {
       if (!card.running) return;
-      card.running = false;
+      over();
       card.outcome = 'interrupted';
       el.hidden = false;
       const status = el.querySelector<HTMLElement>('.tool-status')!;
