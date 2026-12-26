@@ -76,6 +76,7 @@
 
 ### Improved
 
+- **What an update ends is said.** Where a new version asks for another value than the one you had agreed to, its card says what holds until you agree again ([details](docs/plugins.md#what-needs-your-yes)).
 - **A file you changed that an update changed too stays marked.** The plugin's row and `silo plugin list` say so until you look at both changes, on its page or with `silo plugin diff`, or take the plugin's own ([details](docs/plugins.md#updating-turning-off-removing)).
 - **What a space holds of flows.** `silo space show` and `silo space remove` count its runs of flows, those that wait for a signature and those that were signed, and so does the receipt; `silo flow list` names every run, and `silo flow record --all <folder>` writes the record of each ([details](docs/spaces.md#removing-one)).
 - **`silo plugin check` and a kit's cases.** A case is held against the kit's own flows and agents, as `silo cases` does it: a renamed step, an answer nobody asks for or a flow that is not there is found before a customer has the kit ([details](docs/cases.md#the-file)).

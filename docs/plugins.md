@@ -230,7 +230,7 @@ The same fields as [your own settings.json](configure.md#reference), as a layer 
 
 ### What needs your yes
 
-Looks, limits that are lower than yours, and rules that ask or refuse apply with the plugin. The rest waits until you tick that very value on the card, or later on the plugin's row. Until then the plugin works without it.
+Looks, limits that are lower than yours, and rules that ask or refuse apply with the plugin. The rest waits until you tick that very value on the card, or later on the plugin's row. Until then the plugin works without it. A yes is to one value: when an update brings another, the card says what holds until you agree to that one, and what you had agreed to: "Until you agree: Ask (you had agreed to Accept edits)".
 
 | Needs a yes of its own | Why |
 | --- | --- |

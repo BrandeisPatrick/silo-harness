@@ -2,6 +2,7 @@
 // what a check found (bin/silo.js asks the questions). First what runs, in full, then what needs a yes, then the rest.
 
 import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginInstead, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import { isPermissionMode, modeWords } from '../permissions';
 import { siloCommand, tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
 
@@ -29,12 +30,18 @@ export function settingLines(settings: PluginSetting[]): string[] {
 
 const indent = (text: string, by: number): string => text.split('\n').join(`\n${' '.repeat(by)}`);
 
+/** "Until you agree: Ask (you had agreed to Accept edits)" */
+function untilText(key: string, { holds, had }: NonNullable<PluginSet['until']>): string {
+  const word = (text: string): string => (/^(permissionMode|subagents\.mode)$/.test(key) && isPermissionMode(text) ? modeWords(text).name : text || 'not set');
+  return `Until you agree: ${word(holds).split('\n').join(', ')} (${had.includes('\n') ? 'what you had agreed to ends with this version' : `you had agreed to ${word(had)}`})`;
+}
+
 /** One value its settings.json sets: "maxTurns  90  (now 40)", and why it needs a yes */
 export function setText(s: PluginSet, wide = s.key.length): string {
   const by = wide + 4;
   const now = s.yours ? '(yours is used)' : s.before === undefined ? '' : `(now ${s.before ? s.before.split('\n').join(', ') : 'not set'})`;
   const many = s.after.includes('\n');
-  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ` (${s.by ? 'your organisation' : 'you'} said yes)` : ''}`] : [])].join(`\n${' '.repeat(by)}`);
+  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.until && !s.agreed ? [untilText(s.key, s.until)] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ` (${s.by ? 'your organisation' : 'you'} said yes)` : ''}`] : [])].join(`\n${' '.repeat(by)}`);
 }
 
 function setLines(sets: PluginSet[]): string[] {

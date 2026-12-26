@@ -8,7 +8,7 @@ import type { SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { type DiffRow, diffStats, renderDiff, statHtml } from '../widgets/index.js';
 import { settingName } from './setting-names.js';
-import { changeRow } from './trust-dialog.js';
+import { changeRow, valueWords } from './trust-dialog.js';
 import { button, disclosure, newChip, segmented, type Row } from './ui.js';
 
 const block = (title: string, ...content: (HTMLElement | null)[]): HTMLElement => h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, title), ...content);
@@ -33,6 +33,12 @@ export function setsBlocks(p: PluginFacts, answer: (key: string, yes: boolean, t
     const own = p.settings.find((o) => s.key === `userConfig.${o.key}`)?.title;
     li.dataset.key = s.key;
     li.querySelector('.trust-key')!.replaceChildren(h('span', { class: 'sp-plug-name' }, own ?? settingName(s.key), newChip(s)), h('span', { class: 'sp-plug-key' }, s.key));
+    // (what ends with an update, though nobody said no to it)
+    if (s.until && !s.agreed) {
+      const { holds, had } = s.until;
+      const ended = had.includes('\n') ? 'what you had agreed to ends with this version' : `you had agreed to ${valueWords(s.key, had)}`;
+      li.querySelector('.trust-values')!.append(h('span', { class: 'sp-plug-until' }, `Until you agree: ${valueWords(s.key, holds).split('\n').join(', ') || 'not set'} (${ended})`));
+    }
     if (s.yours) li.querySelector('.trust-values')!.append(h('span', { class: 'sp-plug-reads' }, 'yours is used'));
     return li;
   };

@@ -77,6 +77,8 @@ export interface PluginSet {
   asks?: string;
   /** … which it has */
   agreed?: boolean;
+  /** You had said yes to another value, in the version before: what holds until you say it to this one ('' for nothing), and what that was */
+  until?: { holds: string; had: string };
   /** The yes is the organisation's, which requires the plugin: nobody here takes it back */
   by?: 'organisation';
   /** It is for a setting of the plugin's that has no value yet */

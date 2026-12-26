@@ -77,6 +77,19 @@ const root = path.resolve(__dirname, '..', '..');
     await app.waitFor(`!/INSTRUCTIONS\\.md/.test(document.querySelector('${rowEl} .trust-changes').innerText)`, 5000, 'theirs in place');
     check('theirs taken: it is in place, yours is beside the plugin, and nothing waits any more', /Name the clause/.test(fs.readFileSync(path.join(config, 'plugins/claims-kit/INSTRUCTIONS.md'), 'utf8')) && /Files of yours an update replaced/.test(await text(rowEl)) && !(await app.exists(`${rowEl} .status-dot.attention`)), await text(rowEl));
     await shot('moved-taken', rowEl);
+
+    // ---------- What an update ends ----------
+    write(path.join(kit, '.claude-plugin/plugin.json'), manifest('1.2.0'));
+    write(path.join(kit, 'settings.json'), { permissionMode: 'auto' });
+    await press('Look for a newer one', rowEl);
+    const card = '.sp-plug-review';
+    await app.waitFor(`document.querySelector('${card}')`, 15_000, 'the review');
+    check('the review says what holds until you agree, by the names of the modes', /Default mode[\s\S]*Accept edits[\s\S]*Auto[\s\S]*Until you agree: Ask \(you had agreed to Accept edits\)/.test(await text(card)), await text(card));
+    await shot('until-review', `${card} .sp-plug-sets`, 'center');
+    await press('Update', card);
+    await app.waitFor(`/Updated to 1\\.2\\.0/.test(document.querySelector('${rowEl}').innerText)`, 15_000, 'the update');
+    await shot('until-row', `${rowEl} .sp-plug-sets`, 'center');
+    check('… and its row, while it waits', /1 setting waits for your yes/.test(await text(rowEl)) && /Until you agree: Ask/.test(await text(rowEl)) && (await ev(`oc.getConfig().then((c) => c.permissionMode)`)) === 'ask', await text(rowEl));
   } catch (err) {
     check('the run went through', false, err instanceof Error ? err.message : String(err));
     await app.screenshot(path.join(shots, 'failed.png')).catch(() => undefined);

@@ -15,9 +15,12 @@ function runsTitle(runs: ProjectChange[]): string {
   return n ? `Runs ${n === 1 ? 'this command' : `these ${n} commands`} on your Mac` : 'Changes which programs commands run';
 }
 
-/** "theme   system → dark"; what is added to yours has no "before". A mode goes by its name, as everywhere */
+/** A mode goes by its name, as everywhere */
+export const valueWords = (key: string, text: string): string => (/^(permissionMode|subagents\.mode)$/.test(key) && isMode(text) ? MODES[text].label : text);
+
+/** "theme   system → dark"; what is added to yours has no "before" */
 export function changeRow(c: ProjectChange): HTMLElement {
-  const words = (text: string): string => (/^(permissionMode|subagents\.mode)$/.test(c.key) && isMode(text) ? MODES[text].label : text);
+  const words = (text: string): string => valueWords(c.key, text);
   const value = (text: string, none: string, cls: string) => h('span', { class: `trust-value ${cls}${text ? '' : ' none'}` }, words(text) || none);
   const values =
     c.before === undefined
