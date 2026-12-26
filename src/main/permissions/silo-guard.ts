@@ -106,7 +106,8 @@ export function signsForPerson(command: string): boolean {
     const { words, args: named } = namingWords(c);
     const args = siloArgs(c.prog, c.argv, named);
     if (args) {
-      if (args.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
+      // (--approve$x, which is --approve where there is no x)
+      if ([...args, ...(c.bare ?? [])].some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
       // (a word that may be one of them: not the value of an option)
       if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
     }

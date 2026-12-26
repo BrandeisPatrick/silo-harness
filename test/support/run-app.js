@@ -1,12 +1,12 @@
 // The App with the mock model and hooks the suite sets as it goes, for the suites about a run's life (how it ends, what
-// comes in meanwhile, Stop): runApp(projectDir, name, config fields) -> the pieces they drive and read.
+// comes in meanwhile, Stop): runApp(projectDir, name, config fields, more for createApp) -> the pieces they drive and read.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { startMock } = require('./mock-model.js');
 const { waitFor } = require('./check.js');
 
-async function runApp(projectDir, name, fields = {}) {
+async function runApp(projectDir, name, fields = {}, more = {}) {
   const dist = (p) => require(path.join(projectDir, 'dist/main', p));
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `silo-${name}-`)));
   process.env.SILO_HARNESS_CONFIG_DIR = path.join(tmp, 'home-config');
@@ -24,7 +24,7 @@ async function runApp(projectDir, name, fields = {}) {
     portkey: { baseURL: `http://127.0.0.1:${mock.port}/v1`, apiKey: 'test', model: 'mock' },
     workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false, ...fields,
   });
-  const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c) });
+  const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => cfg, saveConfig: (c) => (cfg = c), ...more });
   const events = [];
   app.events.on((sid, ev) => events.push({ sid, ...ev }));
   /**

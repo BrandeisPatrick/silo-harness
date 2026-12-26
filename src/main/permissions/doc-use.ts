@@ -3,7 +3,7 @@
 // Kept has to be plain from the line. Whatever is not known here counts as run: the guard reads it, the audit log tells it.
 
 import path from 'node:path';
-import { argvOf, NULL_DEVICES } from './shell-words';
+import { argvOf, bare, NULL_DEVICES, programName, SHELLS } from './shell-words';
 
 /** `kept`: only words. `code`: another language runs or loads it. `commands`: a shell does, or nobody can tell */
 export type Use = 'kept' | 'code' | 'commands';
@@ -18,7 +18,7 @@ export interface Placed {
   /** How many commands of the line come before it */
   order: number;
   /** The commands it stands among, and its place there */
-  among: { list: Placed[]; outer: Placed | null; as: 'words' | 'run' };
+  among: { list: Placed[]; outer: Placed | null; as: 'words' | 'reads' | 'run' };
   at: number;
   /** The command sudo or doas runs, by its words */
   inner: string | null;
@@ -37,6 +37,8 @@ const QUIET_GIT = new Set(['add', 'status', 'diff', 'log', 'show', 'commit', 'ta
 /** Files that are read, not started, whatever comes after them */
 const PROSE = /\.(?:md|markdown|txt|rst|adoc|csv|tsv|svg|css|html?)$/i;
 const CODE = /\.(?:[cm]?[jt]sx?|json[c5]?|ya?ml|toml|ini|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|m|mm|cs|php|sql|graphql|proto|vue|svelte|scss|less|xml|tf|lua|r|jl|ipynb)$/i;
+/** True for a file that no shell reads */
+export const noScript = (file: string): boolean => PROSE.test(file) || CODE.test(file);
 /** Files something starts by itself: hooks, jobs, start-up files */
 const BY_ITSELF = /(?:^|\/)(?:\.git|\.husky|hooks|cron[^/]*|LaunchAgents|LaunchDaemons|\.(?:zsh|bash)[^/]*|\.profile|\.envrc)(?:\/|$)|^\/(?:etc|dev|proc)\//i;
 /** A command that changes what the names of others mean, or where their output goes */
@@ -45,10 +47,9 @@ const HIDES = /^[({\s]*(?:(?:do|then|else|elif|if|while|until|!)\s+)*(?:[\w.-]+\
 const NAMED_ELSEWHERE = /\$(?:_\b|\{(?:_\}|[!(]))/;
 /** The end of a group or a loop, which may read for it: done < list */
 const GROUP_ENDS = /^(?:\}|\)|done|fi|esac)/;
-const unquoted = (text: string): string => text.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
 /** Messages: the words of git commit -m, gh pr create --body */
 const writesMessage = (argv: string[]): boolean => {
-  const prog = path.basename(argv[0] ?? '');
+  const prog = programName(argv[0]);
   if (prog === 'gh') return ['pr', 'issue', 'release', 'gist', 'discussion'].includes(argv[1] ?? '');
   return prog === 'git' && ['commit', 'tag', 'notes'].includes(argv[1] ?? '');
 };
@@ -66,12 +67,10 @@ export class DocUse {
   private groups = new Map<Placed[], number>();
   private known = new Map<Placed, Use>();
 
-  constructor(
-    private all: Placed[],
-    line: string,
-  ) {
-    this.hides = NAMED_ELSEWHERE.test(line) || all.some((c) => HIDES.test(unquoted(c.text)));
-    this.loops = /(?:^|[\s;|&({])(?:while|until|for|repeat|select)\s|[^&>]&(?![&>])/.test(line);
+  constructor(private all: Placed[]) {
+    // (of its commands, not of the texts they are given: JavaScript has a for and a ${(…)} of its own)
+    this.hides = all.some((c) => NAMED_ELSEWHERE.test(c.text) || HIDES.test(bare(c.text)));
+    this.loops = all.some((c) => c.op === '&' || /(?:^|[\s;|&({])(?:while|until|for|repeat|select)\s/.test(c.text));
   }
 
   /** What becomes of a text `by` reads on its standard input */
@@ -123,7 +122,7 @@ export class DocUse {
   /** What a program makes of what it reads. `kept`: it gives it on, or files it away */
   private reads(by: Placed, deep = 0): Use {
     const argv = by.inner ? argvOf(by.inner).argv : by.argv;
-    const prog = path.basename(argv[0] ?? '');
+    const prog = programName(argv[0]);
     if (PASS_ON.has(prog) || writesMessage(argv)) return 'kept';
     if (prog === 'read') return this.inVariables(argv.slice(1).filter((a) => !a.startsWith('-')), by, deep);
     if (prog === 'kubectl' && argv.includes('exec')) return 'commands';
@@ -155,13 +154,18 @@ export class DocUse {
     const later = this.all.filter((c) => !own.has(c) && (this.loops || c.order > last));
     // (a wildcard or a variable may be its name too)
     const takes = (c: Placed): boolean => names.some((n) => c.text.includes(n)) || /[$*?[`]/.test(c.text);
+    // (timeout 100 node a.js: a language's program somewhere before the file, and no shell)
+    const loads = (c: Placed): boolean => {
+      const at = c.argv.findIndex((a) => READS_CODE.test(programName(a)));
+      return at >= 0 && files.every((f) => noScript(f)) && !c.argv.slice(0, at).some((a) => names.some((n) => a.includes(n))) && !c.argv.some((a) => SHELLS.has(programName(a)));
+    };
     const quiet = (c: Placed): boolean => QUIET.has(c.prog) || (c.prog === 'git' && QUIET_GIT.has(c.argv[1] ?? ''));
     const uses: Use[] = [];
     for (const c of later) {
       // One that only shows it, or puts it into another file: then it is what becomes of that. A loop reads it (done < list)
       if (quiet(c)) uses.push(!takes(c) || c.prog === 'git' ? 'kept' : GROUP_ENDS.test(c.text) ? 'commands' : this.printed(c, deep + 1));
-      else if (takes(c)) uses.push(READS_CODE.test(c.prog) && files.every((f) => PROSE.test(f) || CODE.test(f)) ? 'code' : 'commands');
-      else if (!files.every((f) => PROSE.test(f))) uses.push(files.every((f) => PROSE.test(f) || CODE.test(f)) ? 'code' : 'commands');
+      else if (takes(c)) uses.push(loads(c) ? 'code' : 'commands');
+      else if (!files.every((f) => PROSE.test(f))) uses.push(files.every((f) => noScript(f)) ? 'code' : 'commands');
       if (uses[uses.length - 1] === 'commands') break;
     }
     return worst(uses);
@@ -171,5 +175,5 @@ export class DocUse {
 /** The files a command that gives its input on puts it into */
 function written(by: Placed): string[] {
   const argv = by.inner ? argvOf(by.inner).argv : by.argv;
-  return [...by.writes, ...(path.basename(argv[0] ?? '') === 'tee' ? argv.slice(1).filter((a) => !a.startsWith('-')) : [])].filter((f) => !NULL_DEVICES.has(f));
+  return [...by.writes, ...(programName(argv[0]) === 'tee' ? argv.slice(1).filter((a) => !a.startsWith('-')) : [])].filter((f) => !NULL_DEVICES.has(f));
 }

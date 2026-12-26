@@ -4,8 +4,8 @@
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, oneLook, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
-import { bashAllow, compileRules, EDIT_TOOLS, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
+import { guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, oneLook, programsOf, reachesSpace, readsUnknown, ruleFileReason, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
+import { bashAllow, BASH_TOOLS, compileRules, EDIT_TOOLS, mcpRuleMatches, NOT_READ, pathAllow, type RepoProgram, UNREAD_RULE } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
 import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from '../permissions';
@@ -46,7 +46,7 @@ export const SANDBOX_REASON = 'reaches outside the sandbox';
 export type ApprovalDecision =
   | { kind: 'allow' }
   /** `by`: the flow whose step it is refuses it; else the mode does */
-  | { kind: 'refuse'; message: string; by?: 'flow' }
+  | { kind: 'refuse'; message: string; by?: 'flow' | 'rule'; rule?: string }
   | { kind: 'ask'; reason: string | null; programs: string[]; custom: boolean; firm?: boolean; /** Its reason names programs of the repository's: who said yes before did not know of them */ names?: boolean }
   | { kind: 'classify'; reason: string | null; programs: string[]; /** It runs programs of the repository's own too (ApproveOptions.starts) */ starts?: boolean }
   | { kind: 'sandbox'; readOnly: boolean };
@@ -113,7 +113,13 @@ export interface ApprovalContext {
  * Programs the repository names (opts.starts) come on top: see withPrograms.
  */
 export function decideApproval(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
-  return oneLook(() => decide(name, detail, target, opts, ctx));
+  try {
+    return oneLook(() => decide(name, detail, target, opts, ctx));
+  } catch (err) {
+    // (a line that Silo breaks on runs in no mode, Bypass included)
+    if (!BASH_TOOLS.has(name)) throw err;
+    return { kind: 'refuse', message: NOT_READ, by: 'rule', rule: UNREAD_RULE };
+  }
 }
 
 function decide(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
@@ -195,9 +201,10 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   }
   // A write to a file that holds permission rules (the user's settings.json, the app's config.json) asks in every
   // mode, Bypass and Auto included, and nothing covers it: the agent must not give itself a rule
-  if ((isEdit && target && writesRuleFile(target, cwd)) || (isCmd && commandWritesRuleFile(detail, cwd))) {
-    if (mode === 'plan') return refuse(PLAN_RULES_BLOCKED);
-    return { kind: 'ask', reason: RULE_FILE_REASON, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
+  const ruleFile = isCmd ? ruleFileReason(detail, cwd) : isEdit && target && writesRuleFile(target, cwd) ? RULE_FILE_REASON : null;
+  if (ruleFile) {
+    if (mode === 'plan') return refuse(ruleFile === RULE_FILE_REASON ? PLAN_RULES_BLOCKED : PLAN_CMD_BLOCKED);
+    return { kind: 'ask', reason: ruleFile, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
   }
   // Nor does an agent sign for a person where a flow waits for one: what is signed carries the user's name
   if (isCmd && signsForPerson(detail)) return mode === 'plan' ? refuse(PLAN_CMD_BLOCKED) : { kind: 'ask', reason: SIGN_REASON, programs: programsOf(detail), custom: true, firm: true };

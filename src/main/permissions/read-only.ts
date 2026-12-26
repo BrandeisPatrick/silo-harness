@@ -3,6 +3,8 @@ import { isAwsRead } from './aws';
 import { gitWords, leadingCd, lineFolders, searchWalk } from './paths';
 import { kept, readLine, type Simple, splitCommands } from './shell-line';
 import { spelledLine } from './shell-values';
+import { ShellReader } from './shell-commands';
+import { type Piece, type Place, trimmed } from './shell-quotes';
 import { argvOf, lex, NULL_DEVICES, substitutions } from './shell-words';
 
 const READ_ONLY_PROGRAMS = new Set([
@@ -10,6 +12,7 @@ const READ_ONLY_PROGRAMS = new Set([
   'date', 'uname', 'sw_vers', 'hostname', 'whoami', 'id', 'true', 'false', 'test', '[', 'sort', 'uniq', 'cut', 'awk', 'tr', 'diff', 'cmp', 'md5', 'shasum', 'jq', 'yq',
   'basename', 'dirname', 'realpath', 'readlink', 'column', 'nl', 'bat', 'sed', 'git', 'npm', 'pnpm', 'yarn', 'node', 'python3', 'python', 'pip', 'pip3',
   'cargo', 'go', 'rustc', 'java', 'ruby', 'php', 'perl', 'swift', 'xcodebuild', 'cmake', 'tsc', 'mdfind',
+  'comm', 'strings', 'xxd', 'unzip', 'tar',
 ]);
 const GIT_READ_ONLY = new Set(['status', 'log', 'diff', 'show', 'blame', 'rev-parse', 'ls-files', 'ls-tree', 'describe', 'shortlog', 'reflog', 'cat-file', 'grep', 'remote', 'config', 'rev-list', 'count-objects', 'branch', 'tag', 'stash', 'worktree', 'help', 'version']);
 const PKG_READ_ONLY = new Set(['ls', 'list', 'view', 'info', 'outdated', 'audit', 'why', 'explain', 'show', 'search', 'help', 'version', '-v', '--version', 'config']);
@@ -21,12 +24,25 @@ const GIT_UNSAFE_GLOBAL = /^(-c|--config-env|--exec-path|--git-dir|--work-tree)(
 /** A short-option cluster (-abc, not --long) that holds one of `letters` */
 const shortHas = (a: string, letters: string): boolean => /^-[^-]/.test(a) && [...a.slice(1)].some((c) => letters.includes(c));
 /** Options that are whole although a longer one starts with them (git diff --text, rev-list --filter) */
-const WHOLE = new Set(['--text', '--filter']);
+const WHOLE = new Set(['--text', '--filter', '--global']);
 /** An option given as `--name` or `--name=value`, or cut short as GNU's programs, git and npm take it: --outp=x for --output */
 const longIs = (a: string, ...names: string[]): boolean => {
   const given = a.split('=')[0];
   return given.length > 2 && given.startsWith('--') && names.some((n) => n === given || (n.startsWith(given) && !WHOLE.has(given)));
 };
+
+/** Where a [ ] of a pattern ends: [^]a], [[:alpha:]b]; at the end of the text when nothing closes it */
+function afterSet(s: string, from: number): number {
+  let i = from + 1;
+  if (s[i] === '^') i++;
+  if (s[i] === ']') i++;
+  while (i < s.length && s[i] !== ']') {
+    const end = s[i] === '[' && /[:.=]/.test(s[i + 1] ?? '') ? s.indexOf(']', i + 2) : i;
+    if (end < 0) return s.length;
+    i = end + 1;
+  }
+  return Math.min(i + 1, s.length);
+}
 
 /**
  * True when a sed script only prints or edits the stream: no w/W/e/r/R commands, no s///w or s///e flag. Anything it
@@ -35,10 +51,19 @@ const longIs = (a: string, ...names: string[]): boolean => {
 export function sedScriptReadOnly(script: string): boolean {
   const s = script;
   let i = 0;
-  // Skips a delimited part from i (at the delimiter) and returns the index after its closing delimiter
-  const delimited = (from: number, delim: string): number => {
+  let unsure = false;
+  // Skips a delimited part from i (at the delimiter) and returns the index after its closing delimiter. `pattern`: what
+  // is in [ ] is no end of it, which not every sed reads alike
+  const delimited = (from: number, delim: string, pattern = true): number => {
     let j = from + 1;
-    while (j < s.length && s[j] !== delim) j += s[j] === '\\' ? 2 : 1;
+    while (j < s.length && s[j] !== delim) {
+      if (pattern && s[j] === '[') {
+        const from = j;
+        j = afterSet(s, from);
+        const set = s.slice(from, j);
+        unsure ||= set.includes(delim) || set.includes('\n');
+      } else j += s[j] === '\\' ? 2 : 1;
+    }
     return j + 1;
   };
   while (i < s.length) {
@@ -63,8 +88,8 @@ export function sedScriptReadOnly(script: string): boolean {
     if (cmd === 's' || cmd === 'y') {
       const delim = s[i + 1];
       if (!delim || delim === '\\' || delim === '\n') return false;
-      i = delimited(i + 1, delim) - 1;
-      i = delimited(i, delim);
+      i = delimited(i + 1, delim, cmd === 's') - 1;
+      i = delimited(i, delim, false);
       if (cmd === 's') {
         const flags = /^[gpiImMe0-9w]*/.exec(s.slice(i))?.[0] ?? '';
         if (/[we]/.test(flags)) return false;
@@ -90,7 +115,7 @@ export function sedScriptReadOnly(script: string): boolean {
     }
     return false; // w W e r R, or something this does not know
   }
-  return true;
+  return !unsure;
 }
 
 /** True when an awk program text only reads: no system(), pipes, output redirection or getline, no other file or extension, no function called by a name it makes up. */
@@ -105,18 +130,14 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
   const targets = args.filter((a) => !a.startsWith('-'));
   switch (prog) {
     case 'sed': {
-      if (flags.some((f) => longIs(f, '--in-place', '--file') || shortHas(f, 'if'))) return false;
+      // (-l takes a number on Linux and none on a Mac, so that it does not show which word is the script)
+      if (flags.some((f) => longIs(f, '--in-place', '--file', '--line-length') || shortHas(f, 'ifIl'))) return false;
       const scripts: string[] = [];
       let sawE = false;
       for (let i = 0; i < args.length; i++) {
-        const e = args[i].split('=')[0];
-        if (e !== '--expression' && longIs(e, '--expression')) return false;
-        if (args[i] === '-e' || args[i] === '--expression') {
+        if (longIs(args[i], '--expression') || /^-[^-]*e$/.test(args[i]) || args[i] === '-e') {
           sawE = true;
-          scripts.push(args[++i] ?? '');
-        } else if (args[i].startsWith('--expression=')) {
-          sawE = true;
-          scripts.push(args[i].slice('--expression='.length));
+          scripts.push(args[i].includes('=') ? args[i].slice(args[i].indexOf('=') + 1) : (args[++i] ?? ''));
         } else if (/^-[^-]*e./.test(args[i])) {
           sawE = true;
           scripts.push(args[i].slice(args[i].indexOf('e') + 1));
@@ -131,6 +152,14 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       return args.every(awkTextReadOnly);
     case 'sort':
       return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program', '--files0-from'));
+    // (a second name is where it writes to)
+    case 'xxd':
+      return !flags.some((f) => /r/.test(f)) && args.filter((a, i) => !a.startsWith('-') && !/^-(?:l|len|s|seek|skip|c|cols|g|groupsize|o|offset|n|name)$/.test(args[i - 1] ?? '')).length < 2;
+    // What is in an archive, not the files out of it. One with a : is on another machine, and tar starts a shell there
+    case 'unzip':
+      return flags.length > 0 && flags.every((f) => /^-(?:[lv]|Z[12sml]?)$/.test(f)) && args[0] === flags[0];
+    case 'tar':
+      return /^-?[zjJvf]*t[zjJvf]*$/.test(args[0] ?? '') && flags.every((f) => /^-[tzjJvf]+$/.test(f)) && !targets.some((t) => t.includes(':'));
     // (a file that names the files it reads: nobody can tell which)
     case 'wc':
     case 'du':
@@ -255,7 +284,16 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
  * The whole line, the cd included, has to be plain for the shell first.
  */
 export function isReadOnlyCommand(command: string): boolean {
-  const raw = command.trim();
+  try {
+    return onlyReads(command);
+  } catch {
+    // (what cannot be read is no plain read)
+    return false;
+  }
+}
+
+function onlyReads(command: string): boolean {
+  const raw = trimmed(command);
   if (!raw) return false;
   if (!plainForShell(raw)) return false;
   const cd = leadingCd(raw);
@@ -269,8 +307,11 @@ export function isReadOnlyCommand(command: string): boolean {
  * check. So does one that sets a variable there, which bash forgets.
  */
 export function isReadOnlyCall(name: string, command: string): boolean {
-  if (name !== 'bash') return !leadingCd(command) && isReadOnlyCommand(command);
-  return isReadOnlyCommand(command) || readsWithItsOwn(command);
+  try {
+    return name !== 'bash' ? !leadingCd(command) && onlyReads(command) : onlyReads(command) || readsWithItsOwn(command);
+  } catch {
+    return false;
+  }
 }
 
 /** Variables that mean something to the shell itself, to what it starts or to how it finds it */
@@ -285,9 +326,9 @@ const PLAIN_VALUE = /^(?:[\w@%+:,./-]*|'[\w@%+:,./ -]*'|"[\w@%+:,./ -]*")$/;
  * F=src/a.ts; cat $F. One that is there for programs already would reach them, one of the shell's own changes how it reads.
  */
 function readsWithItsOwn(command: string): boolean {
-  const raw = command.trim();
-  const { parts } = readLine(raw);
-  if (!parts[0]?.assigns || !plainForShell(raw)) return false;
+  const raw = trimmed(command);
+  const { parts, unread } = readLine(raw);
+  if (unread || !parts[0]?.assigns || !plainForShell(raw)) return false;
   const { ways } = spelledLine(raw);
   let reads = 0;
   for (const p of parts) {
@@ -360,8 +401,10 @@ function opensUnknown({ text, argv, prog, lexed }: Simple, lost: boolean): boole
 function readOnlyLine(raw: string): boolean {
   if (!plainForShell(raw)) return false;
   if (substitutions(raw).found) return false;
-  for (const simple of splitCommands(raw)) {
-    const { argv, assigns, lexed } = argvOf(simple);
+  const { parts, commands, unread } = readLine(raw);
+  // (a command inside another: printf -v 'a[$(rm x)]')
+  if (unread || commands.length !== parts.length) return false;
+  for (const { text: simple, argv, assigns, lexed } of parts) {
     if (assigns) return false;
     if (lexed.writes.some((t) => !NULL_DEVICES.has(t))) return false;
     const prog = path.basename(argv[0] ?? '');
@@ -394,69 +437,46 @@ function readOnlyLine(raw: string): boolean {
  * False too for an unclosed quote and a trailing backslash.
  */
 export function plainForShell(s: string): boolean {
-  let dq = false;
-  for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    const code = s.charCodeAt(i);
-    if ((code < 0x20 && c !== '\t' && c !== '\n') || code === 0x7f) return false;
-    if (c === '\\') {
-      if (i + 1 >= s.length) return false;
-      i++;
-      continue;
-    }
-    if (c === "'" && !dq) {
-      const end = s.indexOf("'", i + 1);
-      if (end < 0) return false;
-      i = end;
-      continue;
-    }
-    if (c === '"') {
-      dq = !dq;
-      continue;
-    }
-    if (c === '`') return false;
-    if (c === '$') {
-      const rest = s.slice(i + 1);
-      const name = /^[A-Za-z_][A-Za-z0-9_]*/.exec(rest);
-      if (name) {
-        if (rest[name[0].length] === '[') return false;
-        i += name[0].length;
-        continue;
-      }
-      const braced = /^\{[A-Za-z_][A-Za-z0-9_]*\}/.exec(rest);
-      if (braced) {
-        i += braced[0].length;
-        continue;
-      }
-      if (/^[0-9?$#@*!-]/.test(rest)) {
-        i++;
-        continue;
-      }
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(s)) return false;
+  let plain = true;
+  new ShellReader(s).walk((p, place) => {
+    plain &&= p.closed && plainPiece(s, p, place);
+    return plain;
+  });
+  return plain;
+}
+
+/** The longest {word} that is looked at */
+const LONG_BRACE = 200;
+
+function plainPiece(s: string, p: Piece, place: Place): boolean {
+  const written = s.slice(p.at, p.end);
+  switch (p.kind) {
+    case 'single':
+      return true;
+    case 'double':
+      return written[0] === '"';
+    case 'escape':
+      return written.length === 2;
+    case 'name':
+      return s[p.end] !== '[' || !/^\$[A-Za-z_]/.test(written);
+    case 'param':
+      return /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(written);
+    case 'sum':
       // Arithmetic on numbers alone ($((1 + 2))): no name in it, so nothing is looked up or evaluated twice
-      const sum = /^\(\([0-9\s+*/%()-]*\)\)/.exec(rest);
-      if (sum) {
-        i += sum[0].length;
-        continue;
-      }
-      // What is left either starts an expansion this does not read, or is a $ that stands for itself ("a$|b")
-      if (/^[([{'~=^+]/.test(rest) || (!dq && rest[0] === '"')) return false;
-      continue;
-    }
-    if (dq) continue;
-    if (c === '(' || c === ')' || c === '}') return false;
-    if (c === '{') {
-      const literal = /^\{[A-Za-z0-9_^~./-]*\}/.exec(s.slice(i));
-      if (!literal || literal[0].includes('..')) return false;
-      i += literal[0].length - 1;
-      continue;
-    }
-    if (c === '#' && (i === 0 || /[\s;|&]/.test(s[i - 1]))) return false;
-    if (c === '<' && s[i + 1] === '<') {
-      if (s[i + 2] !== '<') return false;
-      i += 2;
-    }
+      return /^\$\(\([0-9\s+*/%()-]*\)\)$/.test(written);
+    case 'text':
+      // A $ starts an expansion this does not read, or stands for itself ("a$|b")
+      if (written === '$') return !/['~=^+]/.test(s[p.end] ?? '');
+      if (place !== 'code') return true;
+      if (/[()]/.test(written)) return false;
+      if (written === '{') return /^\{(?![^}]*\.\.)[A-Za-z0-9_^~./-]*\}/.test(s.slice(p.at, p.at + LONG_BRACE));
+      if (written === '}') return /\{[A-Za-z0-9_^~./-]*$/.test(s.slice(Math.max(0, p.at - LONG_BRACE), p.at));
+      if (written === '#') return p.at > 0 && !/[\s;|&]/.test(s[p.at - 1]);
+      return !(written === '<' && s[p.end] === '<' && s[p.end + 1] !== '<' && s[p.at - 1] !== '<');
+    default:
+      return false;
   }
-  return !dq;
 }
 
 /** Programs no file name can turn against the user: none of their options writes a file or runs a program */
@@ -473,51 +493,25 @@ const HONOURS_DASH_DASH = new Set(['sort', 'sed', 'rg', 'git', 'diff', 'awk']);
  */
 function writtenWords(simple: string): { text: string; glob: boolean; prefix: string; open: boolean }[] {
   const out: { text: string; glob: boolean; prefix: string; open: boolean }[] = [];
-  let i = 0;
-  while (i < simple.length) {
-    if (/\s/.test(simple[i])) {
-      i++;
+  const r = new ShellReader(simple);
+  let word: (typeof out)[number] | null = null;
+  const add = (w: (typeof out)[number], p: Piece, place: Place): void => {
+    if (p.kind === 'double') for (const q of r.pieces(p.from, p.to, 'double')) add(w, q, 'double');
+    else if (['name', 'param', 'command', 'tick', 'process', 'sum'].includes(p.kind)) w.open ||= p.kind !== 'name' || /^[A-Za-z_0-9@*]/.test(simple.slice(p.from, p.to));
+    else {
+      const wild = p.kind === 'text' && place === 'code' ? simple.slice(p.at, p.end).search(/[*?[]/) : -1;
+      if (!w.glob) w.prefix += wild < 0 ? r.value(p, place) : simple.slice(p.at, p.at + wild);
+      w.glob ||= wild >= 0;
+    }
+  };
+  for (const p of r.pieces(0, simple.length, 'code')) {
+    if (p.kind === 'text' && /\s/.test(simple[p.at])) {
+      word = null;
       continue;
     }
-    const start = i;
-    let glob = false;
-    let prefix = '';
-    let open = false;
-    let quote: string | null = null;
-    for (; i < simple.length; i++) {
-      const c = simple[i];
-      if (quote === "'") {
-        if (c === "'") quote = null;
-        else if (!glob) prefix += c;
-        continue;
-      }
-      if (c === '\\' && i + 1 < simple.length) {
-        if (!glob) prefix += simple[i + 1];
-        i++;
-        continue;
-      }
-      if (c === '$') {
-        const name = /^\$(?:[A-Za-z_][A-Za-z0-9_]*|\{[A-Za-z_][A-Za-z0-9_]*\})/.exec(simple.slice(i));
-        open ||= !!name || /^\$[({0-9@*]/.test(simple.slice(i));
-        if (name) {
-          i += name[0].length - 1;
-          continue;
-        }
-      }
-      if (quote === '"') {
-        if (c === '"') quote = null;
-        else if (!glob) prefix += c;
-        continue;
-      }
-      if (c === '"' || c === "'") {
-        quote = c;
-        continue;
-      }
-      if (/\s/.test(c)) break;
-      if (c === '*' || c === '?' || c === '[') glob = true;
-      else if (!glob) prefix += c;
-    }
-    out.push({ text: simple.slice(start, i), glob, prefix, open });
+    if (!word) out.push((word = { text: '', glob: false, prefix: '', open: false }));
+    word.text += simple.slice(p.at, p.end);
+    add(word, p, 'code');
   }
   return out;
 }
@@ -526,7 +520,7 @@ function writtenWords(simple: string): { text: string; glob: boolean; prefix: st
  * False when a wildcard could hand a read-only program something other than the file names it looks like it names:
  * a word whose wildcard has no fixed text before it, or only text that starts with - (sort *, sort -*, sort ?x),
  * for any program with an option that writes or runs something, unless the program reads every word after -- as a
- * name and the word comes after one; and any wildcard at all for uniq, whose second file name is the file it writes.
+ * name and the word comes after one; and any wildcard at all for uniq and xxd, whose second file name is the file they write.
  */
 function namesStayNames(prog: string, simple: string): boolean {
   if (NAME_SAFE_PROGRAMS.has(prog)) return true;
@@ -536,7 +530,7 @@ function namesStayNames(prog: string, simple: string): boolean {
       if (w.text === '--' && HONOURS_DASH_DASH.has(prog)) namesOnly = true;
       continue;
     }
-    if (prog === 'uniq') return false;
+    if (prog === 'uniq' || prog === 'xxd') return false;
     // (--include=*.ts stays what it is: the option's name is fixed before the wildcard)
     if (!namesOnly && (w.prefix === '' || (w.prefix.startsWith('-') && !/^--[A-Za-z0-9-]+=/.test(w.prefix)))) return false;
   }

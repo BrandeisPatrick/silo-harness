@@ -5,6 +5,8 @@ import path from 'node:path';
 
 /** Links that lead to links, before it is a circle */
 const MAX_LINKS = 40;
+/** No system opens a path of more than 4,096, nor starts from a folder whose own is longer */
+const LONGEST = 8192;
 /** The system's own: /dev/stdin leads to a pipe, by a name that is no file's */
 const SYSTEM = /^\/(dev|proc)\//;
 
@@ -15,6 +17,7 @@ const SYSTEM = /^\/(dev|proc)\//;
  */
 export function realPlace(p: string): string {
   let cur = path.resolve(p);
+  if (cur.length > LONGEST) return cur;
   const rest: string[] = [];
   let links = 0;
   for (;;) {

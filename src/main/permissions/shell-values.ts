@@ -4,8 +4,9 @@
 // out once (spelledLine), with one budget: the app does nothing else meanwhile.
 
 import os from 'node:os';
-import { kept, type Line, printedText, readLine, readNew, type Simple } from './shell-line';
-import { ASSIGNMENT, LEADERS, lex, WRAPPERS } from './shell-words';
+import { kept, type Line, printedText, readAll, readLine, readNew, type Simple } from './shell-line';
+import { spend, within } from './shell-quotes';
+import { ASSIGNMENT, isWrapper, LEADERS, lex, type Variable, variablesIn } from './shell-words';
 
 /** What a line may put into one variable */
 interface LineValue {
@@ -37,7 +38,7 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
   const raw = simple.lexed.raw.slice();
   const sets: { name: string; src: string[]; adds: boolean }[] = [];
   const set = (written: string) => {
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?(\+?)=/.exec(written);
+    const m = /^([A-Za-z_][A-Za-z0-9_]*|\d+)(?:\[[^\]]*\])?(\+?)=/.exec(written);
     if (m) sets.push({ name: m[1], src: listed(written.slice(m[0].length)), adds: m[2] === '+' });
   };
   // A subshell or a group: (S=x; cat $S)
@@ -47,7 +48,7 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
     words[0] = words[0].replace(/^[({]+/, '');
   }
   const last = raw.length - 1;
-  if (last >= 0 && ASSIGNMENT.test(words[last]) && /[^(]*\)$/.test(raw[last]) && !raw[last].includes('(')) raw[last] = raw[last].replace(/\)+$/, '');
+  if (last >= 0 && ASSIGNMENT.test(words[last]) && raw[last].endsWith(')') && !raw[last].includes('(')) raw[last] = raw[last].replace(/(?<!\))\)+$/, '');
   let i = 0;
   while (i < words.length && (LEADERS.has(words[i]) || !words[i])) i++;
   const led = i > 0;
@@ -59,7 +60,7 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
   while (i < words.length && ASSIGNMENT.test(words[i])) set(raw[i++]);
   let only = i === words.length;
   // (what env, time and the like are given before the program)
-  while (i < words.length && (WRAPPERS.has(words[i]) || words[i].startsWith('-') || ASSIGNMENT.test(words[i]))) {
+  while (i < words.length && (isWrapper(words[i]) || words[i].startsWith('-') || ASSIGNMENT.test(words[i]))) {
     if (ASSIGNMENT.test(words[i])) set(raw[i]);
     i++;
   }
@@ -74,7 +75,7 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
     for (const name of names) if (NAME.test(name ?? '')) sets.push({ name, src, adds: false });
   }
   // ${S:=x} sets it too
-  for (const m of simple.text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?=([^{}]*)\}/g)) sets.push({ name: m[1], src: [m[2]], adds: false });
+  if (/\$\{\w+:?=/.test(simple.text)) for (const v of variablesIn(simple.text)) if (v.op?.endsWith('=')) sets.push({ name: v.name, src: [v.word!], adds: false });
   return { sets, only: only && !led && !grouped };
 }
 
@@ -103,7 +104,7 @@ function lineValues(line: string): LineValues {
   let plain = true;
   const used = new Set<string>();
   parts.forEach((p, k) => {
-    for (const m of p.text.matchAll(/\$\{?[^A-Za-z_\s]?([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]);
+    for (const m of p.text.matchAll(/\$\{?[^A-Za-z_\s\d]?([A-Za-z_][A-Za-z0-9_]*|\d+)/g)) used.add(m[1]);
     if (p.op !== '&&') plain = ['', ';', '\n'].includes(p.op);
     const { sets, only } = setIn.get(p) ?? setBy(p);
     const next = parts[k + 1]?.op;
@@ -120,44 +121,8 @@ const WAYS_OF_ALL = 200;
 const ROUNDS = 8;
 /** The longest command that values are put into */
 const LONGEST = 20_000;
-
-/** The $NAME, ${NAME}, ${NAME[1]} or ${NAME:-word} at `i`, or null; `word`: what stands in for it when it is empty */
-function variableAt(s: string, i: number): { name: string; end: number; word?: string } | null {
-  const plain = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(s.slice(i, i + 80));
-  if (plain) return { name: plain[1], end: i + plain[0].length };
-  const open = /^\$\{([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?(:?[-=+])?/.exec(s.slice(i, i + 120));
-  if (!open) return null;
-  let depth = 1;
-  let j = i + open[0].length;
-  for (; j < s.length; j++) {
-    if (s[j] === '}' && --depth === 0) break;
-    if (s[j] === '{') depth++;
-  }
-  const inner = s.slice(i + open[0].length, j);
-  // (${S%x}, ${S/a/b} and the like: what comes out is not worked out)
-  if (!open[3] && inner) return null;
-  return { name: open[1], end: j + 1, ...(open[3] ? { word: inner } : {}) };
-}
-
-/** Calls `at` for each variable the shell puts a value in for: not in single quotes, not after a backslash */
-function eachVariable(text: string, at: (v: { name: string; start: number; end: number; quoted: boolean; word?: string }) => void): void {
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '\\') i++;
-    else if (c === '"') quoted = !quoted;
-    else if (c === "'" && !quoted) {
-      const end = text.indexOf("'", i + 1);
-      if (end < 0) return;
-      i = end;
-    } else if (c === '$') {
-      const v = variableAt(text, i);
-      if (!v) continue;
-      at({ ...v, start: i, quoted });
-      i = v.end - 1;
-    }
-  }
-}
+/** Steps (shell-quotes.ts) that all of that may take, for one line */
+const MAX_STEPS = 1_000_000;
 
 /** What stands where the shell puts a value in: outside quotes bash makes several words of one with spaces in it, zsh one: both */
 function formsOf(v: LineValue): { src: string; value: string }[] {
@@ -176,17 +141,12 @@ interface Budget {
 
 /** `text` with one more of its variables put in, once for each value; null when it has none the line sets. `room`: how many ways it may make */
 function putIn(text: string, line: LineValues, room: number, budget: Budget): string[] | null {
-  let name = '';
-  let word: string | undefined;
-  const at: { start: number; end: number; quoted: boolean }[] = [];
-  eachVariable(text, (v) => {
-    if (!name && (line.has(v.name) || v.word !== undefined)) {
-      name = v.name;
-      word = v.word;
-    }
-    if (v.name === name) at.push(v);
-  });
-  if (!name) return null;
+  spend(text.length);
+  const all: Variable[] = variablesIn(text);
+  const first = all.find((v) => line.has(v.name) || v.word !== undefined);
+  if (!first) return null;
+  const { name, word } = first;
+  const at = all.filter((v) => v.name === name && v.start >= first.start);
   const set = line.get(name);
   const unknown = { src: NOT_SHOWN, value: NOT_SHOWN };
   let values = [...(set ? formsOf(set) : []), ...(word === undefined ? [] : formsOf({ src: new Set([word]), sure: true })), ...(set?.sure ? [] : [unknown])];
@@ -230,6 +190,20 @@ function spelled(simple: string, line: LineValues, budget: Budget): string[] {
   return [...out];
 }
 
+/** A simple command with a value nobody knows for each variable of the line; nothing when it uses none, or is longer than Silo reads */
+function unknownIn(simple: string, line: LineValues, budget: Budget): Line[] {
+  let out = '';
+  let from = 0;
+  for (const v of variablesIn(simple)) {
+    if (!line.has(v.name)) continue;
+    budget.without.add(v.name);
+    out += simple.slice(from, v.start) + NOT_SHOWN;
+    from = v.end;
+  }
+  const read = from ? readNew(out + simple.slice(from)) : null;
+  return read && read.unread?.why !== 'many' ? [read] : [];
+}
+
 /** A line as it runs */
 export interface Spelled {
   /** Every command it runs (shell-line.ts), those inside others and after sudo too, with the line's own variables put in */
@@ -251,9 +225,10 @@ export const spelledLine = kept((line: string): Spelled => {
   const shown = new Map<string, boolean>();
   for (const { text, kept } of all) shown.set(text, kept && shown.get(text) !== false);
   const own = new Set<string>();
+  const steps = { left: MAX_STEPS };
   for (const simple of all) {
     if (out.ways.has(simple.text)) continue;
-    const ways = spelled(simple.text, values, budget).map((w) => readNew(w));
+    const ways = within(steps, () => spelled(simple.text, values, budget).map((w) => readAll(w)), null) ?? unknownIn(simple.text, values, budget);
     out.ways.set(simple.text, ways);
     for (const c of ways.flatMap((w) => w.parts)) {
       c.kept = shown.get(simple.text)!;
@@ -266,7 +241,8 @@ export const spelledLine = kept((line: string): Spelled => {
     // (one inside another has its own ways, and is not there again with each of the other's)
     for (const w of ways) for (const c of w.all) if (w.parts.includes(c as Line['parts'][0]) || !own.has(c.text)) out.commands.push(w.parts.includes(c as Line['parts'][0]) ? c : { ...c, kept: false });
   }
-  out.distinct = new Set(out.commands);
+  const once = new Map(out.commands.map((c) => [[c.kept, c.runsLoaded, c.text, ...c.lexed.words, '', ...c.given].join('\0'), c]));
+  out.distinct = new Set(once.values());
   out.loose = [...budget.without].flatMap((name) => [...(values.get(name)?.src ?? [])].flatMap((src) => lex(src).words));
   return out;
 });

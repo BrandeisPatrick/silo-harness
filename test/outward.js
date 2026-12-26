@@ -84,6 +84,9 @@ stays(
   fs.rmSync(at, { recursive: true, force: true });
 }
 // Named by a variable, in a loop or after an apostrophe
+// More files than Silo looks up: nobody can tell of the last ones where they are
+outward(`rm ${Array.from({ length: 6000 }, (_, k) => `a${k}`).join(' ')}`);
+stays(`rm ${Array.from({ length: 1000 }, (_, k) => `a${k}`).join(' ')}`);
 outward('D=$(mktemp -p /etc); echo x > $D', 'x=mail; $x -s hi a@example.com < f', 'P=push; git $P origin main', 'U=https://api.example.com; curl -d a=1 $U', 'for h in a b; do ssh $h ls; done', 'D=/etc; echo x > $D/hosts', "# don't\nmail a@example.com");
 stays('F=out.txt; echo x > $F', 'U=http://localhost:3000; curl -d a=1 $U/items', 'T=$(mktemp); echo x > $T', 'D=$(mktemp -d); echo x > $D/a', 'echo x > "$TMPDIR/a"', "cat > a.md <<'END'\nsend it with mail, or git push\nEND");
 stays(

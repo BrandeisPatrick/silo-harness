@@ -344,7 +344,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
   };
   const allowedPath = (): PermissionPath => (before ? 'allowed_before' : mode !== 'bypass' && (name === 'bash' || name === 'terminal_run') && isReadOnlyCall(name, detail) ? 'read_only' : 'rule');
   const settle = async (d: ApprovalDecision, auto = level()): Promise<ApprovalResult> => {
-    if (d.kind === 'refuse') return done('refused', { ok: false, message: d.message }, d.by ?? 'mode');
+    if (d.kind === 'refuse') return done('refused', { ok: false, message: d.message }, d.by ?? 'mode', d.rule);
     if (d.kind === 'sandbox') {
       const plan = await host.sandboxPlan(cfg, d.readOnly);
       // (a profile that cannot be built: decided again as without the sandbox)
