@@ -304,7 +304,7 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
       check(`openSettings('${target}') lands on Models, row ${row}, on screen`, at.section === 'model' && at.row === row && at.visible, at);
     }
     await land('provider-files');
-    check('… to add a provider: its form is open, the focus in it', (await shown('#provider-add-form')) && (await app.evaluate(`document.querySelector('#provider-add-form').contains(document.activeElement)`)));
+    check('… to add a provider: its form is open, the focus in it', Boolean(await until(async () => (await shown('#provider-add-form')) && app.evaluate(`document.querySelector('#provider-add-form').contains(document.activeElement)`))));
     await app.evaluate(`document.querySelector('#provider-add-form .btn:not(.primary)').click()`);
     check("… a row inside Connection opens it", await app.evaluate(`document.querySelector('#sp-sec-model .sp-connection').classList.contains('open')`));
 
