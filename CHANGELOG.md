@@ -80,6 +80,7 @@
 
 ### Fixed
 
+- **Your own variables stay.** `silo` started from inside a space for another one took out a variable your script or shell profile had set, when the space's settings set one of that name; now only one that still has their value goes ([details](docs/spaces.md#what-is-apart)).
 - **Fewer false alarms.** `gh pr review --repo acme/silo --approve` no longer counts as signing a flow, nor a commit message, a search or an `echo` that mentions a space's folder as reaching into it; `silo space list` and other programs' `--space` do not ask. `F=a.txt; cat $F` is a read again in Auto and Plan mode ([details](docs/spaces.md#what-is-apart)).
 - **Long scripts no longer hold the app up.** Judging a command with loops, variables or a long here-document takes milliseconds; it could stop every window for seconds.
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.

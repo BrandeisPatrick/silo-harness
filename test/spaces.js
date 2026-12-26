@@ -362,6 +362,13 @@ const silo = (args, { env = {}, input } = {}) => {
   check('… nor does yours reach a space\'s', outside.OPENAI_API_KEY === 'sk-MINE-env' && !into.includes('MINE'), into);
   const opened = withEnv(inAcme, () => inSpace('acme', () => P.outsideSpaces()));
   check('… nor the environment of another window; what every program needs stays', opened.OPENAI_API_KEY === undefined && opened.ACME_HOST === undefined && !!opened.PATH && opened.HOME === home, [opened.OPENAI_API_KEY, opened.ACME_HOST, opened.PATH]);
+  // … one that a script or a shell's profile has set since is the person's own
+  const mineSince = await keysSent(['--space', 'globex', 'run', 'hello'], { ...inAcme, OPENAI_API_KEY: 'sk-MINE-exported' });
+  const since = withEnv({ ...inAcme, ACME_HOST: 'mine.example', OPENAI_API_KEY: '' }, () => P.outsideSpaces());
+  check('a variable of the same name that was set to something else since then stays', mineSince === 'Bearer sk-MINE-exported' && since.ACME_HOST === 'mine.example' && since.OPENAI_API_KEY === '' && since.SILO_SETTINGS_ENV === undefined, [mineSince, since.ACME_HOST, since.OPENAI_API_KEY]);
+  check('… and what is told of them has no value in it', /OPENAI_API_KEY/.test(inAcme.SILO_SETTINGS_ENV) && !/sk-ACME|acme\.example/.test(inAcme.SILO_SETTINGS_ENV), inAcme.SILO_SETTINGS_ENV);
+  const older = withEnv({ ...inAcme, SILO_SETTINGS_ENV: 'ACME_HOST,OPENAI_API_KEY', ACME_HOST: 'x' }, () => P.outsideSpaces());
+  check('… a list of names alone, from an older Silo, takes them all', older.ACME_HOST === undefined && older.OPENAI_API_KEY === undefined, [older.ACME_HOST, older.OPENAI_API_KEY]);
   for (const [f, text] of Object.entries(files)) text === null ? fs.unlinkSync(f) : fs.writeFileSync(f, text);
   for (const r of fs.readdirSync(inBox('data/runs'))) if (!runsBefore.includes(r)) fs.rmSync(path.join(inBox('data/runs'), r), { recursive: true });
   await mock.close();

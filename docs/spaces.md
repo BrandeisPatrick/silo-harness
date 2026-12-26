@@ -55,7 +55,7 @@ Words alone do not count: a commit message, what `grep` looks for, or an `echo` 
 
 What runs outside every space is held the same way from all of them.
 
-A variable that the `env` or `network` block of a space's `settings.json` sets, such as a key, is there for every program started in the space. `silo` takes them out again when it is started from there for another space, for none, or to open another window; `SILO_SETTINGS_ENV` holds their names. Only what no program runs without stays, such as `PATH`.
+A variable that the `env` or `network` block of a space's `settings.json` sets, such as a key, is there for every program started in the space. `silo` takes them out again when it is started from there for another space, for none, or to open another window; `SILO_SETTINGS_ENV` holds their names, each with a hash of its value. One that a script or your shell's profile has set to something else since is yours, and stays. Only what no program runs without stays, such as `PATH`.
 
 ## What is not apart
 

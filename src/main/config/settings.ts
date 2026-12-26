@@ -171,6 +171,8 @@ export class SettingsLayer {
       if (was === undefined) delete env[name];
       else env[name] = was;
     }
+    // (what only the other project's file had set is what it was before any file: the person's own)
+    if (this.projectEnv.size) noteSettingsEnv(settingsEnv(env).filter((n) => !this.projectEnv.has(n) || env[n] !== this.envSaved.get(n)), env);
     const applyEnv = (entries: [string, string][]) => {
       for (const [name, v] of entries) env[name] = expandEnvRefs(v, env);
       noteSettingsEnv([...settingsEnv(env), ...entries.map(([name]) => name)], env);

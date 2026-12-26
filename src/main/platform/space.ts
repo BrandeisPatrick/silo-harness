@@ -7,6 +7,7 @@
 //
 // Without a space nothing here changes where anything is.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,26 +128,37 @@ const gitVars = (git: SpaceGit | undefined): Record<string, string> => ({
 /** Whose name a commit carries in this process's space, as git reads it from its environment: before any config, and in none */
 export const spaceGitEnv = (): Record<string, string> => gitVars(currentSpace()?.git);
 
-/** The variables a settings file set in this process, by name: every program it starts gets this one too */
+/** The variables a settings file set in this process, each as name:hash of its value: every program it starts gets this one too */
 const SETTINGS_ENV = 'SILO_SETTINGS_ENV';
 /** What no program does without stays, whoever set it: none of them is a key */
 const EVERY_PROGRAM = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TERM', 'LANG']);
 
-/** Writes into `env` which of its variables come from a settings file (its `env` and `network` blocks) */
+/** Tells whether a variable still has the value the settings gave it, without saying the value */
+const valueHash = (name: string, value: string): string => createHash('sha256').update(`${name}=${value}`).digest('hex').slice(0, 16);
+
+/** Writes into `env` which of its variables come from a settings file (its `env` and `network` blocks), as they are now */
 export function noteSettingsEnv(names: Iterable<string>, env: NodeJS.ProcessEnv = process.env): void {
   const set = [...new Set(names)].filter((n) => n !== SETTINGS_ENV && env[n] !== undefined);
-  if (set.length) env[SETTINGS_ENV] = set.sort().join(',');
+  if (set.length) env[SETTINGS_ENV] = set.sort().map((n) => `${n}:${valueHash(n, env[n]!)}`).join(',');
   else delete env[SETTINGS_ENV];
 }
 
-export const settingsEnv = (env: NodeJS.ProcessEnv = process.env): string[] => (env[SETTINGS_ENV] ?? '').split(',').filter(Boolean);
+/** (an older Silo wrote names alone) */
+const noted = (env: NodeJS.ProcessEnv): { name: string; hash?: string }[] =>
+  (env[SETTINGS_ENV] ?? '').split(',').filter(Boolean).map((one) => {
+    const [, name, hash] = /^(.*):([0-9a-f]{16})$/.exec(one) ?? [];
+    return hash ? { name, hash } : { name: one };
+  });
+
+export const settingsEnv = (env: NodeJS.ProcessEnv = process.env): string[] => noted(env).map((n) => n.name);
 
 /**
  * Takes the variables out of `env` that the settings of the Silo this process was started from set there: they may be
  * another space's, and what is this one's own its own settings set again. Each start of Silo does so before it reads any.
+ * One that has another value by now was set by the person since, in a script or a shell's profile, and stays.
  */
 export function dropSettingsEnv(env: NodeJS.ProcessEnv = process.env): void {
-  for (const name of settingsEnv(env)) if (!EVERY_PROGRAM.has(name)) delete env[name];
+  for (const { name, hash } of noted(env)) if (!EVERY_PROGRAM.has(name) && (!hash || hash === valueHash(name, env[name] ?? ''))) delete env[name];
   delete env[SETTINGS_ENV];
 }
 
