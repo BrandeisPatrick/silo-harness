@@ -1714,6 +1714,8 @@ img.shot.openable:hover { filter: brightness(1.03); }
 .attachment:hover .attach-remove, .attachment:focus-within .attach-remove { opacity: 1; }
 .attach-remove:hover { background: var(--text-200); }
 .attach-remove:focus-visible { outline-offset: 1px; }
+/* The words of a search result, marked for a moment where it opened (found-text.ts) */
+::highlight(found-text) { background-color: color-mix(in srgb, var(--accent) 28%, transparent); }
 /* Sent, and its images are still being made smaller */
 .msg.user.waits .bubble { opacity: 0.65; }
 .msg.user.waits .spinner { display: block; margin-top: 6px; }

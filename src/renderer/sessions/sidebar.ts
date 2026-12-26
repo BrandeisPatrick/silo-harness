@@ -12,6 +12,7 @@ import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widget
 import { bus } from '../bus.js';
 import { activeProvider } from '../bars/index.js';
 import { onPush, rpc } from '../rpc.js';
+import type { FoundText } from '../transcript/index.js';
 import { ancestorsOf, groupOf, leadFor, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Indicator, type Row, type SearchResult } from './sidebar-model.js';
 
 export interface SidebarDeps {
@@ -20,7 +21,8 @@ export interface SidebarDeps {
   sessions(): SessionMeta[];
   currentId(): string;
   status(id: string): SessionStatus;
-  open(id: string): Promise<unknown>;
+  /** `found`: the text a search result quotes, to show in the conversation */
+  open(id: string, found?: FoundText): Promise<unknown>;
   fork(id: string): Promise<unknown>;
   remove(id: string): Promise<unknown>;
   /** Renames; shows its own error next to `anchor`; true when it worked */
@@ -683,7 +685,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
 
   function openResult(id: string): Promise<unknown> | void {
     if (!id) return;
-    return d.open(id);
+    const quoted = results.find((r) => r.id === id)?.snippet;
+    return d.open(id, quoted ? { query: query(), ...quoted } : undefined);
   }
 
   searchRow.addEventListener('click', () => openSearch());
