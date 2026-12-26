@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, spaceDataDir, spaceName, tempDir } from '../platform';
+import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, realPlace, spaceDataDir, spaceName, tempDir } from '../platform';
 import { entriesOf, lookedUp, namedIn, onceEach } from './disk';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { spelledLine } from './shell-values';
@@ -549,25 +549,8 @@ export function setAppDataDir(dir: string | null): void {
   appDataDir = dir ? path.resolve(dir) : null;
 }
 
-/** The real path of `p`, or of its nearest existing folder with the rest appended */
-export const realish = (p: string): string => lookedUp('real', p, () => realOf(p));
-
-function realOf(p: string): string {
-  let cur = p;
-  const rest: string[] = [];
-  for (let i = 0; i < 64; i++) {
-    try {
-      // (native: on a Mac's disk, where .ENV is .env, the name comes back as it is there)
-      return path.join(fs.realpathSync.native(cur), ...rest.reverse());
-    } catch {
-      const up = path.dirname(cur);
-      if (up === cur) return p;
-      rest.push(path.basename(cur));
-      cur = up;
-    }
-  }
-  return p;
-}
+/** Where `p` really is, or would be made (platform/real-place.ts) */
+export const realish = (p: string): string => lookedUp('real', p, () => realPlace(p));
 
 /**
  * The files that hold permission rules: the user's settings.json (under every name the config folder has had) and

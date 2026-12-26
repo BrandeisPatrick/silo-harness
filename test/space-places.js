@@ -96,7 +96,7 @@ const PLACES = {
   'platform/network.ts': ['home', TILDE],
   'platform/paths.ts': ['config home outer silo work', PLACE],
   'platform/plugin-options.ts': ['home', TILDE],
-  'permissions/outward.ts': ['tmp', 'the temp folder, named to tell what a command writes there'],
+  'permissions/outward-places.ts': ['home tmp', 'the temp folder and a folder by its short name, named to tell where a command writes'],
   'platform/space.ts': ['data home outer temp tmp user', PLACE],
   'platform/trash.ts': ['tmp', GONE],
   'platform/worktree-path.ts': ['tool', 'a name inside a project'],

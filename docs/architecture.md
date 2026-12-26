@@ -21,7 +21,7 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
+               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), where a path really is or would be made (real-place.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
                to the network, for every request the app makes: which proxy, for which host, and `offline` (network.ts), whose
                certificates count (network-tls.ts), the connections and `netFetch` (network-fetch.ts), what Git is told
                (network-git.ts), the words of what went wrong (network-words.ts); it imports nothing else in src/main
@@ -42,7 +42,7 @@ machines/      other machines over SSH, for a session whose folder is on one (pl
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
                git here and there (git.ts), and the programs a repository's config can name: the keys, which command starts each, what keeps it from starting (git-programs.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-words.ts (the words of a command), shell-line.ts (a whole line, read once), here-docs.ts and doc-use.ts (here-documents and what becomes of them), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
+               (command-guard.ts over shell-words.ts (the words of a command), shell-line.ts (a whole line, read once), here-docs.ts and doc-use.ts (here-documents and what becomes of them), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts, outward-places.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
@@ -361,8 +361,10 @@ where the conversation is kept, which project the copy is of, and the app before
 what was agreed to for the project hold in the copy as long as it says the same, and a rule with the project's path hold
 there too; records count for the project. What acts outside is switched off by the service `tool-swap`
 (agent/tool-pool.ts), which every session of that app asks for its tools: cases/outside.ts puts a tool that says "not made",
-or a stand-in, in the place of an MCP tool that is not read-only, and holds each command against `actsOutward`
-(permissions/outward.ts). It only takes away: rules, hooks and a flow's wall hold as before. The result is a file that is
+or a stand-in, in the place of an MCP tool that is not read-only and of every tool it does not know, lets the file tools
+write only where the real path is in the copy, and holds each command against `actsOutward` (permissions/outward.ts, with
+outward-places.ts for where a line writes and works). It only takes away: rules and a flow's wall hold as before, and the
+hooks that call nobody (`HookEngine.inTry`). The result is a file that is
 written after each try, so a stop loses nothing. test/cases-*.js hold it; docs/cases.md's example is test/cases-doc.js.
 
 `scripts/cli-package.js` (`npm run cli`) packs that command alone as release/silo-cli-<version>.tgz: bin, dist/main,
