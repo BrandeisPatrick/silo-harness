@@ -127,6 +127,15 @@ asks('… for a secret and a write too', ['env -C ~/.aws cat credentials', 'cat 
 asks('… and a delete', ['env -C ~ rm -rf .', "env -S 'rm -rf' ~"]);
 check('… so they run in no mode without a word', ['env -C ~/.silo-harness cat spaces/globex/a', 'env -C ~/.aws cat credentials', 'cd ~ && git grep --no-index x', 'cat ~/.silo-harness/[[:alpha:]]paces/globex/a', 'file -f list', 'wc --files0-from=list', 'sort --files0-from list'].every((c) => decide(c).kind !== 'allow'), ['file -f list', 'wc --files0-from=list', 'sort --files0-from list'].map((c) => decide(c).kind));
 
+// ---------- A line that reads with a variable of its own ----------
+const modes = (c, tool = 'bash') => ['auto', 'plan'].map((mode) => decideApproval(tool, c, undefined, {}, { mode, auto: 'check', cwd, mcp: () => undefined, allowed: none }).kind).join(' ');
+const plainOnes = ['F=src/a.ts; cat $F', 'F=src/a.ts; sed -n 1,5p "$F"', 'N=5; head -n $N package.json', 'S=src; grep -rn foo $S | head -3', 'B=main; git diff $B...HEAD', "A='a b' B=c; echo \"$A\" && ls $B", 'F=a.ts\ncat $F\nwc -l $F'];
+check('a line that sets a variable of its own and only reads is a read', plainOnes.every((c) => modes(c) === 'allow allow'), plainOnes.map((c) => [c, modes(c)]));
+check('… in a terminal tab the variable stays', modes(plainOnes[0], 'terminal_run') === 'classify refuse');
+const odd = ['F=$X; cat $F', 'F=~/x; cat $F', 'F=$(ls); cat $F', 'cat $F; F=a', 'F=-delete; find . $F', 'F="a b"; cat $F > c', 'PATH=.; cat a', 'IFS=/; cat a', 'GIT_DIR=x; git log', 'LD_PRELOAD=x; ls', 'HOME=x; ls ~', 'F=a cat $F', 'F=a; rm $F', 'F=rm; $F a', 'F=a || cat $F', 'F=a & cat $F', 'F=(a b); cat $F', 'F=a; F+=b; cat $F', 'F=a; if x; then F=b; fi; cat $F', 'F="*"; cat $F', 'F=a', 'NODE_OPTIONS=x; node --version', 'BASH_ENV=x; ls', 'fpath=x; ls', 'process=1; F=a; cat $G'];
+check('… any other keeps its check', odd.filter((c) => c !== 'NODE_OPTIONS=x; node --version').every((c) => !modes(c).includes('allow')), odd.map((c) => [c, modes(c)]).filter(([, m]) => m.includes('allow')));
+check('… and one that reaches a secret its reason', guardCommand('F=.ssh/id_rsa; cat ../../$F', cwd) === 'reads secrets' && !modes('F=.ssh/id_rsa; cat ../../$F').includes('allow'));
+
 // ---------- What is said, and what is done ----------
 quiet('a repository, a folder or a branch named silo signs nothing', [
   'gh pr review 12 --repo acme/silo --approve', 'gh pr review 12 -R me/silo-harness --approve', 'cd ../silo && gh pr review --approve', 'gh pr review silo --approve', 'glab mr approve 3 -R acme/silo', 'my-review --repo acme/silo --approve', 'git -C ../silo log', 'docker run silo --approve', 'cp -r ../silo x', 'npm test -- silo --approve', 'node review.js silo --approve', 'grep -rn "silo run --resume x --approve" docs', "rg -e 'silo --approve' docs", "sed -n '/silo run --approve/p' docs/flows.md", "awk '/silo run --approve/' docs/flows.md",

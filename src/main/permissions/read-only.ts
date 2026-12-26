@@ -266,11 +266,43 @@ export function isReadOnlyCommand(command: string): boolean {
  * isReadOnlyCommand for a tool call. A leading cd is seen through only for bash, whose shell this app starts itself:
  * not interactive, with no cd search path (shell.ts), and back in its own folder on the next call. In a terminal tab
  * (terminal_run) a cd moves the user's own shell, which may search cdpath or run hooks on it, so that line keeps its
- * check.
+ * check. So does one that sets a variable there, which bash forgets.
  */
 export function isReadOnlyCall(name: string, command: string): boolean {
-  if (name !== 'bash' && leadingCd(command)) return false;
-  return isReadOnlyCommand(command);
+  if (name !== 'bash') return !leadingCd(command) && isReadOnlyCommand(command);
+  return isReadOnlyCommand(command) || readsWithItsOwn(command);
+}
+
+/** Variables that mean something to the shell itself, to what it starts or to how it finds it */
+const SHELL_VARIABLE = /^(?:IFS|.*PATH|.*path|ENV|BASH.*|Z.*|PS\d|R?PROMPT.*|SPROMPT|.*NULLCMD|TMP.*|HOME|PWD|OLDPWD|HIST.*|hist.*|FIGNORE|GLOB.*|LC_.*|LANG.*|LD_.*|DYLD_.*|GIT_.*|[A-Z]*GID|E?UID|USERNAME|SHLVL|SECONDS|RANDOM|LINENO|OPT.*|WORDCHARS|KEYTIMEOUT|TMOUT|TRAP.*|POSTEDIT|DIRSTACK.*|FUNC.*|CHAR.*|psvar|argv|status|pipestatus|signals|options|.*aliases|functions.*|commands|builtins|modules|parameters|reswords|reply|REPLY|match|mbegin|mend|M(?:ATCH|BEGIN|END)|userdirs|nameddirs|widgets|keymaps|jobstates|jobdirs|jobtexts|history|historywords|watch|WATCH.*|LOG.*|TERM.*|COLUMNS|LINES|STTY|CPUTYPE|HOST|MACHTYPE|OSTYPE|VENDOR|ERRNO|PPID|CORRECT.*|READNULLCMD|SAVEHIST|LISTMAX|MAIL.*|REPORT.*)$/;
+/** A value that is a plain word: nothing in it is put in or opened up */
+const PLAIN_VALUE = /^(?:[\w@%+:,./-]*|'[\w@%+:,./ -]*'|"[\w@%+:,./ -]*")$/;
+
+/**
+ * True for a line that sets variables of its own to plain words and else only reads, with those words put in too:
+ * F=src/a.ts; cat $F. One that is there for programs already would reach them, one of the shell's own changes how it reads.
+ */
+function readsWithItsOwn(command: string): boolean {
+  const raw = command.trim();
+  const { parts } = readLine(raw);
+  if (!parts[0]?.assigns || !plainForShell(raw)) return false;
+  const { ways } = spelledLine(raw);
+  let reads = 0;
+  for (const p of parts) {
+    if (p.op && !['&&', ';', '\n', '|'].includes(p.op)) return false;
+    if (p.assigns && !p.argv.length) {
+      const plain = p.op !== '|' && p.lexed.words.length > 0 && p.lexed.raw.every((r) => {
+        const [name, ...value] = r.split('=');
+        return /^[A-Za-z_]\w*$/.test(name) && !SHELL_VARIABLE.test(name) && process.env[name] === undefined && PLAIN_VALUE.test(value.join('='));
+      });
+      if (!plain || p.lexed.writes.length) return false;
+      continue;
+    }
+    const put = (ways.get(p.text) ?? []).map((w) => w.parts.map((c) => c.text));
+    if (![p.text, ...put.flat()].every(isReadOnlyCommand) || put.some((w) => w.length !== 1)) return false;
+    reads++;
+  }
+  return reads > 0;
 }
 
 /** Programs on the list that open none of the files their words may name */
