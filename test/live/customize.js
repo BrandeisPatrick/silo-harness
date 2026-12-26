@@ -156,9 +156,12 @@ const write = (file, text) => {
   await until(`document.activeElement.matches('.sp-file-text')`, 'the editor');
   await app.fill('.sp-file-text', '# This project\n\nSpaces, two of them.\n');
   await press('Escape');
-  check('7: with something typed it goes to Cancel, and the text stays', await ev(`document.activeElement.textContent === 'Cancel' && /two of them/.test(document.querySelector('.sp-file-text').value)`));
+  await until(`document.querySelector('#confirm-dialog').open`, 'the question');
+  await press('Escape');
+  await until(`!document.querySelector('#confirm-dialog').open`, 'the question to go');
+  check('7: with something typed it asks, and Escape there goes back to the text', await ev(`document.activeElement.matches('.sp-file-text') && /two of them/.test(document.activeElement.value)`));
   await shoot('7-instructions');
-  await press('Tab');
+  await press('Tab', 2);
   await press('Enter');
   await until(`!document.querySelector('.sp-file-text')`, 'saved');
   check('7: saved into the file', fs.readFileSync(path.join(project, 'AGENTS.md'), 'utf8') === '# This project\n\nSpaces, two of them.\n' && (await files())[1] === 'AGENTS.md | This project · 36 B', await files());

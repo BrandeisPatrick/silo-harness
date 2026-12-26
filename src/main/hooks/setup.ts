@@ -6,6 +6,7 @@ import type { App, SettingsFilesService } from '../app';
 import type { HooksInfo } from '../../shared/hooks';
 import { hookRefused, settingsLayer, SettingsHooks } from '../config';
 import { tally } from '../parts';
+import { folderNamed } from '../platform';
 import { withHook, withoutHook } from './edit';
 import { HookEngine } from './engine';
 
@@ -54,11 +55,11 @@ export function setupHooks(app: App, opts: { userFile?: () => string } = {}): Ho
     }),
     app.rpc.handle('hooks.add', (hook) => {
       const change = withHook(hook, (h) => hookRefused(h, hook.scope === 'project' ? 'project' : 'user'));
-      const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change);
+      const { applied } = files().edit(hook.scope === 'project' ? 'project' : 'user', change, folderNamed(hook.folder));
       return { info: info(), applied };
     }),
-    app.rpc.handle('hooks.remove', (scope, name) => {
-      files().edit(scope === 'project' ? 'project' : 'user', withoutHook(String(name)));
+    app.rpc.handle('hooks.remove', (scope, name, folder) => {
+      files().edit(scope === 'project' ? 'project' : 'user', withoutHook(String(name)), folderNamed(folder));
       return info();
     }),
     // The folder or a trust decision changed: the hooks in effect may have too.

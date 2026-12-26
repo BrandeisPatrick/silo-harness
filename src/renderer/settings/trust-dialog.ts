@@ -3,7 +3,7 @@
 // tick of its own, off until you set it: without it the rest applies and that provider is not used.
 
 import type { ProjectChange, ProjectChanges, ProjectSend } from '../../shared/settings-info';
-import { h } from '../dom.js';
+import { closeOutside, h } from '../dom.js';
 import { shortDir } from '../home.js';
 
 const isVariable = (r: ProjectChange): boolean => r.key.startsWith('env.');
@@ -78,9 +78,7 @@ export function askProjectTrust(changes: ProjectChanges): Promise<string[] | nul
       dlg.close();
     };
     cancel.onclick = () => dlg.close();
-    dlg.addEventListener('click', (e) => {
-      if (e.target === dlg) dlg.close();
-    });
+    closeOutside(dlg);
     dlg.addEventListener('close', () => {
       dlg.remove();
       resolve(answer);

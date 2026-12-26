@@ -118,8 +118,7 @@ export async function missingModels(app: App): Promise<Record<string, string>> {
  * A new session of the user's that runs as an agent, to try it: in the folder on screen, or in a worktree when its file
  * asks for one. Its file may loosen the mode only when it is the user's own, as with /agent, since no card asks here.
  */
-export async function tryAgent(app: App, name: string): Promise<string> {
-  const cwd = app.config().workingDirectory;
+export async function tryAgent(app: App, name: string, cwd = app.config().workingDirectory): Promise<string> {
   const as = await prepareAgent(app, app.runtime.foregroundId(), cwd, name);
   const why = as.worktree ? await whyNoAgentWorktree(as, cwd) : null;
   if (why) throw new Error(why);

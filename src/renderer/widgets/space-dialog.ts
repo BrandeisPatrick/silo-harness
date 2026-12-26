@@ -2,6 +2,7 @@
 // agents and instructions. What is wrong with a name is said here, where it can be corrected.
 
 import type { SpaceColour } from '../../shared/spaces';
+import { closeOutside } from '../dom.js';
 import { closeMenu } from './popover.js';
 
 export interface SpaceDialogDeps {
@@ -57,9 +58,7 @@ export function openSpaceDialog(d: SpaceDialogDeps): void {
       name.focus();
     }
   });
-  dlg.addEventListener('click', (e) => {
-    if (e.target === dlg) dlg.close();
-  });
+  closeOutside(dlg);
   dlg.addEventListener('close', () => {
     dlg.remove();
     d.afterClose();

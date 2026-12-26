@@ -144,7 +144,9 @@ What the prompt says of permissions and of text from outside stays, whatever the
 Every agent of the project on screen, yours, your plugins' and the app's own, with the model it runs on, a switch, and what is wrong with its file.
 
 - **New agent** asks for a name, when to use it, the instructions, the tools, the model, the permission mode and whether it works in a worktree of its own, and writes the file: for you into `~/.silo-harness/agents`, for this project beside the agents it has (else into `.silo-harness/agents`).
-- **A click on one** opens the same form. Only the lines you changed are written; what the form does not show (`effort`, `skills`, `hooks`, comments) stays in the file. A file that somebody changed meanwhile is not overwritten.
+- **A click on one** opens the same form. Only the lines you changed are written; what the form does not show (`effort`, `skills`, `hooks`, comments) stays in the file. A file that somebody changed meanwhile is not overwritten, and one that is not UTF-8 keeps its encoding.
+- **For** names the project an agent belongs to. A form you left open is saved there, also when another project is on screen by then.
+- **What you typed** stays when Settings closes, the window reloads or the app quits. Cancel and Escape ask before they throw it away.
 - **Copy** makes one of your own from any of them, also from one of the app or a plugin, which cannot be changed in place.
 - **Try it** saves what you typed and opens a new session that runs as the agent, in this folder, or in a worktree when its file asks for one. As with `/agent`, only your own file may loosen the permission mode.
 

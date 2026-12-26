@@ -1,6 +1,6 @@
 // The keyboard shortcuts sheet (⌘/ and the top bar's keyboard button): the list of shortcuts and the dialog around it.
 
-import { byId, escapeHtml } from '../dom.js';
+import { byId, closeOutside, escapeHtml } from '../dom.js';
 import { closeMenu } from './popover.js';
 
 /** Label, keys, and an alternative (shown as "⌘↑ / ⌘↓") */
@@ -68,9 +68,7 @@ export function createShortcutsSheet({ dialog: shortcutsDialog, dialogOpen, hide
   }
   byId('shortcuts-btn').onclick = openShortcuts;
   byId('shortcuts-close').onclick = () => shortcutsDialog.close();
-  shortcutsDialog.addEventListener('click', (e) => {
-    if (e.target === shortcutsDialog) shortcutsDialog.close();
-  });
+  closeOutside(shortcutsDialog);
   shortcutsDialog.addEventListener('close', afterClose);
 
   return { openShortcuts };

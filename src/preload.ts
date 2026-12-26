@@ -24,7 +24,7 @@ const api: SiloHarnessApi = {
   context: (session: string): Promise<ContextInfo> => ipcRenderer.invoke('chat:context', session),
   mcp: {
     list: (): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:list'),
-    add: (name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:add', name, spec, scope, env ?? {}, headers ?? {}),
+    add: (name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>, folder?: string): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:add', name, spec, scope, env ?? {}, headers ?? {}, folder),
     remove: (name: string, scope: McpScope): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:remove', name, scope),
     setEnabled: (name: string, scope: McpScope, enabled: boolean): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:set-enabled', name, scope, enabled),
     reconnect: (name: string, scope: McpScope): Promise<McpServerInfo[]> => ipcRenderer.invoke('mcp:reconnect', name, scope),
@@ -50,7 +50,7 @@ const api: SiloHarnessApi = {
   rules: {
     list: (): Promise<ProjectRules> => ipcRenderer.invoke('rules:list'),
     remove: (kind: RuleList | 'reason', value: string): Promise<ProjectRules> => ipcRenderer.invoke('rules:remove', kind, value),
-    add: (list: RuleList, text: string): Promise<ProjectRules> => ipcRenderer.invoke('rules:add', list, text),
+    add: (list: RuleList, text: string, folder?: string): Promise<ProjectRules> => ipcRenderer.invoke('rules:add', list, text, folder),
     check: (list: RuleList, text: string): Promise<string | null> => ipcRenderer.invoke('rules:check', list, text),
   },
   onAgentEvent: (cb: (ev: AgentEvent, sessionId: string) => void): (() => void) => {

@@ -98,6 +98,27 @@ const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'u
   const l = await rpc('agents.open', 'linked');
   check("3: a link in the project that leads out of it is not written through", /link to a file outside this project/.test(await fails('agents.save', { ...l, description: 'x' }, { edit: 'linked', was: l.raw })) && /L\./.test(read(outside)));
   fs.rmSync(path.join(project, '.claude/agents/linked.md'));
+  const old = path.join(project, '.claude/agents/prüfer.md');
+  const bytes = (text) => Buffer.from(text, 'latin1');
+  fs.writeFileSync(old, bytes('---\nname: pruefer\ndescription: Prüft.\n---\nGrüße.\n'));
+  const p = await rpc('agents.open', 'pruefer');
+  await rpc('agents.save', { ...p, model: 'haiku' }, { edit: 'pruefer', was: p.raw });
+  check('3: a file that is not UTF-8 is read as it is meant, and keeps its bytes', p.instructions === 'Grüße.' && fs.readFileSync(old).equals(bytes('---\nname: pruefer\ndescription: Prüft.\nmodel: haiku\n---\nGrüße.\n')), p);
+  fs.rmSync(old);
+
+  // ---------- 2bb. A form left open while another project comes on screen ----------
+  const second = path.join(tmp, 'customer-b');
+  const b = path.join(second, '.silo-harness/agents/newer.md');
+  write(b, '---\nname: newer\n---\nOf B.\n');
+  const here = await rpc('agents.open', 'newer');
+  app.updateConfig({ workingDirectory: second });
+  const there = await rpc('agents.save', { ...here, instructions: 'Of A.' }, { edit: 'newer', was: here.raw }, project);
+  check('3: a change goes to the project its form was opened in, not to the one on screen', /Of A\./.test(read(theirs)) && read(b) === '---\nname: newer\n---\nOf B.\n' && there.agents.find((a) => a.name === 'newer').path === b, there.agents);
+  await rpc('agents.save', draft({ name: 'acme-only' }), { scope: 'project' }, project);
+  check('3: … a new one too, and a session that tries it starts there', fs.existsSync(path.join(project, '.claude/agents/acme-only.md')) && !fs.existsSync(path.join(second, '.silo-harness/agents/acme-only.md')) && app.store.get(await rpc('agents.try', 'acme-only', project)).cwd === project);
+  check('3: … and one whose project is gone is refused', /gone is not there any more\. Nothing was written/.test(await fails('agents.save', draft({ name: 'x' }), { scope: 'project' }, path.join(tmp, 'gone'))));
+  app.updateConfig({ workingDirectory: project });
+  fs.rmSync(path.join(project, '.claude/agents/acme-only.md'));
 
   // ---------- 2c. The app's own, and copies ----------
   const explore = await rpc('agents.open', 'Explore');

@@ -371,6 +371,7 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 /* ---------- A form in a section (form.ts): labels at the left, controls at the right ---------- */
 .sp-ff-panel { display: flex; flex-direction: column; gap: 14px; margin: 14px 0 4px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-card-lg); }
 .sp-ff-panel.plain { margin: 0 0 -1px; padding: 0 16px 14px; gap: 10px; border: none; border-bottom: 1px solid var(--border-subtle); border-radius: 0; }
+.sp-form-top > .sp-ff-panel.plain { margin-top: 14px; }
 .sp-content.searching .sp-ff-panel { display: none; }
 .sp-ff { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 16px; }
 .sp-ff[hidden] { display: none; }
@@ -379,6 +380,7 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-ff-control > .sp-text { max-width: 100%; }
 .sp-ff-control > .sp-seg { align-self: flex-start; margin: 0; }
 .sp-title + .sp-note + .sp-toolbar-row { margin-top: 10px; }
+.sp-ff-text { padding-top: 5px; font-size: var(--fs-ui); line-height: var(--lh-ui); overflow-wrap: anywhere; }
 .sp-ff-hint { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-ff-problem { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--danger); overflow-wrap: anywhere; }
 .sp-ff-panel:not(.plain) > .sp-ff-problem { padding-left: 132px; }

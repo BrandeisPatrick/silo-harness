@@ -10,7 +10,7 @@ import type { App, ModsService } from '../app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
 import type { AppConfig } from '../../shared/types';
 import { policy } from '../config';
-import { configDir, projectConfigDir, projectFolder } from '../platform';
+import { configDir, mustBeHere, projectConfigDir, projectFolder } from '../platform';
 import { trashItem } from '../platform';
 import { type InstalledPlugin, installedPlugins, loadSkills, pluginsOn } from '../workspace';
 import { ModRegistry } from './registry';
@@ -362,6 +362,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.create', (input) => {
       if (!isRecord(input)) throw new Error('mods.create needs { id, name, seat, scope }.');
       const scope = input.scope === 'project' ? 'project' : 'user';
+      if (scope === 'project') mustBeHere(input.folder, app.config().workingDirectory);
       const root = scope === 'project' ? path.join(projectConfigDir(projectFolder(app.config().workingDirectory)), 'mods') : userRoot();
       const id = String(input.id ?? '');
       if (registry.list().some((m) => m.id === id && (m.scope === scope || (scope === 'user' && m.scope === 'bundled')))) throw new ManageError(`A mod with the id "${id}" already exists.`);

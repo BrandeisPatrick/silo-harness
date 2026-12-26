@@ -6,7 +6,7 @@ import type { InstructionFileInfo, InstructionsInfo } from '../../shared/instruc
 import { formatBytes, h } from '../dom.js';
 import { onPush } from '../rpc.js';
 import type { Ctx, Section } from './ctx.js';
-import { formPanel } from './form.js';
+import { type Kept, formPanel, kept } from './form.js';
 import { pluginRowId } from './model.js';
 import { button, card, chip, note, redraw, row, sectionTitle, type Row } from './ui.js';
 
@@ -35,21 +35,27 @@ export function instructionsSection(ctx: Ctx): Section {
   });
   el.append(intro, listEl, card(null, extra));
   const editors = new Map<string, Editor>();
+  /** What was typed in the editor of a file, and the text it was opened with */
+  const unsaved = (path: string): Kept<{ text: string; opened: string }> => kept(`instructions:${path}`);
 
-  async function edit(f: InstructionFileInfo, r: Row): Promise<void> {
+  /** `left`: what was typed in it before a reload or a quit */
+  async function edit(f: InstructionFileInfo, r: Row, left?: { text: string; opened: string }): Promise<void> {
     try {
-      const opened = await ctx.call('instructions.read', f.path);
+      const opened = left ? left.opened : await ctx.call('instructions.read', f.path);
       const field = h('textarea', { class: 'sp-input mono sp-file-text', spellcheck: 'false', 'aria-label': f.label, placeholder: f.scope === 'user' ? 'What you want in every project…' : 'What everyone who works in this project should know…' });
-      field.value = opened;
+      field.value = left?.text ?? opened;
       const box = formPanel(
         {
           label: `Edit ${f.label}`,
           plain: true,
           save: 'Save',
+          confirm: ctx.confirm,
+          draft: { keep: () => unsaved(f.path).set({ text: field.value, opened }), drop: unsaved(f.path).drop, typed: Boolean(left) },
           onCancel: () => close(f.path),
           async onSave() {
             const info = await ctx.call('instructions.write', f.path, field.value, opened);
             editors.delete(f.path);
+            unsaved(f.path).drop();
             render(info);
             rowOf(f.path)?.querySelector<HTMLElement>('button')?.focus();
           },
@@ -59,7 +65,7 @@ export function instructionsSection(ctx: Ctx): Section {
       editors.set(f.path, { el: box, field });
       r.el.after(box);
       r.el.classList.add('editing');
-      field.focus();
+      if (!left) field.focus();
     } catch (err) {
       r.problem(ctx.cleanError(err));
     }
@@ -90,6 +96,8 @@ export function instructionsSection(ctx: Ctx): Section {
       c.title = 'All the files together are more than is sent. Those further up give way first.';
       r.el.querySelector('.sp-row-title')!.append(c);
     }
+    const left = editors.has(f.path) || f.plugin || f.shared ? null : unsaved(f.path).get();
+    if (left) void edit(f, r, left);
     const open = editors.get(f.path);
     r.el.classList.toggle('editing', Boolean(open));
     return open ? [r.el, open.el] : [r.el];

@@ -93,6 +93,7 @@ const SCRIPTS = [
   { name: 'dreaming' },
   { name: 'pages' },
   { name: 'customize' },
+  { name: 'settings-forms' },
   { name: 'hooks', shots: 'env', packaged: true },
   { name: 'approval-keys' },
   { name: 'questions' },

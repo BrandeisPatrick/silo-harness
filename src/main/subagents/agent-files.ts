@@ -2,6 +2,7 @@
 
 import type { App } from '../app';
 import { agentInfo, loadAgents, openAgent, saveAgent } from '../workspace';
+import { folderNamed } from '../platform';
 import { missingModels, tryAgent } from './agents';
 
 export function setupAgentFiles(app: App): void {
@@ -9,8 +10,8 @@ export function setupAgentFiles(app: App): void {
   const list = () => loadAgents(here()).map(agentInfo);
   app.rpc.handle('agents.list', list);
   app.rpc.handle('agents.open', (name) => openAgent(here(), String(name)));
-  app.rpc.handle('agents.save', async (draft, to) => {
-    const { name } = await saveAgent(here(), draft, to);
+  app.rpc.handle('agents.save', async (draft, to, folder) => {
+    const { name } = await saveAgent(folderNamed(folder) ?? here(), draft, to);
     if ('edit' in to && to.edit !== name) renamed(app, to.edit, name);
     app.parts.changed();
     return { name, agents: list() };
@@ -20,8 +21,8 @@ export function setupAgentFiles(app: App): void {
   // The sessions made to try one that nothing was said in yet. One that is left so is gone, and with it the worktree
   // that was made for it (app/worktrees.ts drops that).
   const untold = new Set<string>();
-  app.rpc.handle('agents.try', async (name) => {
-    const id = await tryAgent(app, String(name));
+  app.rpc.handle('agents.try', async (name, folder) => {
+    const id = await tryAgent(app, String(name), folderNamed(folder));
     untold.add(id);
     return id;
   });

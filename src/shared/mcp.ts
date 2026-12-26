@@ -96,7 +96,7 @@ export interface McpApi {
    * Rejects with a message when the name is taken, the spec cannot be read, or a project file cannot be written.
    * Returns the new list.
    */
-  add(name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>): Promise<McpServerInfo[]>;
+  add(name: string, spec: string, scope: McpScope, env?: Record<string, string>, headers?: Record<string, string>, folder?: string): Promise<McpServerInfo[]>;
   remove(name: string, scope: McpScope): Promise<McpServerInfo[]>;
   /** User servers: the disabled flag. Project servers: enabled=true trusts the server for this working directory (status blocked → connecting). */
   setEnabled(name: string, scope: McpScope, enabled: boolean): Promise<McpServerInfo[]>;

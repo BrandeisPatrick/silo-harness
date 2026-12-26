@@ -32,7 +32,7 @@ import {
 } from '../mods/index.js';
 import { lookTab, type LookTab } from './look-tab.js';
 import { actions, button, card, chip, newMenu, offNote, row, sectionTitle, segmented, selectControl, switchControl, textControl, type Row } from './ui.js';
-import { tilde } from '../home.js';
+import { projectName, tilde } from '../home.js';
 import type { Ctx, Section } from './ctx.js';
 
 /** The look tabs, which Settings → Appearance shows: its tab strip and panel, and the Section-like hooks for them */
@@ -163,6 +163,8 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   );
   seatSel.select.setAttribute('aria-label', 'What it adds');
   let scope: 'user' | 'project' = 'user';
+  /** The project on screen when the form was opened: a mod is made there or, once another is, not at all */
+  let folder = '';
   const scopeSeg = segmented<'user' | 'project'>(
     [
       { value: 'user', label: 'Yours' },
@@ -182,7 +184,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     if (!validModId(id)) return formProblem(createProblem, 'Use 2 to 40 lower-case letters, digits or -, starting with a letter.');
     b.disabled = true;
     try {
-      const made = await ctx.call('mods.create', seat.startsWith('look:') ? { id, name, look: seat.slice(5) as ModLookTarget, scope } : { id, name, seat: seat as Exclude<NewModKind, `look:${string}`>, scope });
+      const made = await ctx.call('mods.create', seat.startsWith('look:') ? { id, name, look: seat.slice(5) as ModLookTarget, scope, folder } : { id, name, seat: seat as Exclude<NewModKind, `look:${string}`>, scope, folder });
       formProblem(createProblem, null);
       nameInput.set('');
       idInput.set('');
@@ -229,6 +231,8 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     elp.innerHTML = message ? `${icon('circle-alert', 14)}<span>${escapeHtml(message)}</span>` : '';
   }
   function closeForms(): void {
+    folder = ctx.config().workingDirectory;
+    scopeSeg.lastElementChild!.lastElementChild!.textContent = projectName(folder);
     installForm.hidden = true;
     createForm.hidden = true;
     newBtn.classList.remove('active');

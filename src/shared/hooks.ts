@@ -91,14 +91,16 @@ export interface NewHook {
   /** A command line, or an http(s) address that is sent the event */
   run: string;
   scope: 'user' | 'project';
+  /** The project the form was opened in, whose settings.json gets it; without it, the one on screen */
+  folder?: string;
 }
 
 export interface HooksRpc {
   'hooks.info': () => HooksInfo;
   /** Writes a hook into your settings.json or the project's. `applied` false: the project's file still waits for your approval */
   'hooks.add': (hook: NewHook) => { info: HooksInfo; applied: boolean };
-  /** Takes a hook of a settings.json out of it, by its name */
-  'hooks.remove': (scope: 'user' | 'project', name: string) => HooksInfo;
+  /** Takes a hook of a settings.json out of it, by its name; `folder` as in NewHook */
+  'hooks.remove': (scope: 'user' | 'project', name: string, folder?: string) => HooksInfo;
   'hooks.clearRuns': () => HooksInfo;
   /** A mod view answered a hook request (the window relays it): `result` is the output object or null */
   'mods.hookResult': (id: string, reply: { result?: unknown; error?: string; skipped?: string }) => void;

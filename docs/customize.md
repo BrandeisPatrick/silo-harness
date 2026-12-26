@@ -37,6 +37,9 @@ last has the last word. **Show** goes to the plugin a file is from ([plugins.md]
 **Edit** opens a file under its row, and **Write** starts one that is not there yet; a save goes to the file, and to
 nothing else. When the files together are more than the 32 KB that are sent, those further up are shortened or left out,
 and their rows say so. A file that somebody changed while you were writing is not overwritten.
+What you typed stays until you save it or say it can go, also over a quit; the forms for an agent and a hook do the same.
+A file keeps its encoding, its byte order mark and its line ends. One in UTF-16 is shown as not editable: save it as UTF-8
+in your editor first.
 
 The **Extra system prompt** under them is part of your settings (`systemPromptExtra`) and goes with every request.
 

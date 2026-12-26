@@ -145,7 +145,7 @@ export interface RulesApi {
   /** Removes one of the project's rules (a rule string, or a reason). Returns the rules left. */
   remove(kind: RuleList | 'reason', value: string): Promise<ProjectRules>;
   /** Adds a rule to one of the project's lists; throws with the reason when it does not parse. */
-  add(list: RuleList, text: string): Promise<ProjectRules>;
+  add(list: RuleList, text: string, folder?: string): Promise<ProjectRules>;
   /** Why a rule would be refused, or null when it parses */
   check(list: RuleList, text: string): Promise<string | null>;
 }

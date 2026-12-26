@@ -2,14 +2,17 @@
 // model it runs on, a switch, and what is wrong with its file. A click opens the form (agent-form.ts) under the row; New
 // agent and Copy open it at the top. One form at a time, and it stays while the list is read again.
 
+import type { AgentOpened } from '../../shared/agents';
 import type { AgentInfo, PermissionMode } from '../../shared/types';
 import { allProviders, MODES } from '../bars/index.js';
 import { dirname, h } from '../dom.js';
+import { projectName } from '../home.js';
 import { icon } from '../icons.js';
-import { type AgentForm, agentForm, type AgentFormOptions, MODE_ORDER } from './agent-form.js';
+import { type AgentForm, agentForm, type AgentFormOptions, type AgentTyped, MODE_ORDER } from './agent-form.js';
 import { agentModelLists } from './agent-models.js';
 import type { Ctx, Section } from './ctx.js';
 import { firstSentence } from './feature-sections.js';
+import { kept } from './form.js';
 import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
 import { agentModelChoices, agentModelWords, cutId } from './models-model.js';
 import { picker, type Picker } from './picker.js';
@@ -21,6 +24,15 @@ const GROUPS: { source: AgentInfo['source']; title: string }[] = [
   { source: 'plugin', title: 'From plugins' },
   { source: 'builtin', title: 'Built-in' },
 ];
+
+/** A form that was typed in, as it is kept over a reload */
+interface Unsaved {
+  how: AgentFormOptions['how'];
+  agent?: AgentInfo;
+  opened?: AgentOpened;
+  folder: string;
+  typed: AgentTyped;
+}
 
 interface AgentRow {
   agent: AgentInfo;
@@ -39,7 +51,7 @@ export function agentsSection(ctx: Ctx): Section {
   const folderBtn = button('Open agents folder', () => void ctx.call('app.reveal', 'agents').catch((err) => tools.problem(ctx.cleanError(err))), { icon: 'folder' });
   const tools = row({ id: 'agents-folder', title: 'New agent', keywords: 'custom agents subagents new create add edit copy folder path where .claude/agents open reveal', bare: true }, h('div', { class: 'sp-actions' }, add, folderBtn));
   tools.el.classList.add('sp-toolbar-row');
-  const formEl = h('div', {});
+  const formEl = h('div', { class: 'sp-form-top' });
   const listEl = h('div', {});
   const limits = SUB_SESSION_LIMITS.map(({ key, title, desc, most }) =>
     ctx.textField({ id: `subagents-${key}`, inputId: `subagents-${key}`, title, desc, keywords: 'sub-session subagent limit parallel concurrent nested depth', field: `subagents.${key}`, type: 'number', width: 72, parse: (t) => parseInteger(t, 1, most) }),
@@ -138,28 +150,33 @@ export function agentsSection(ctx: Ctx): Section {
 
   // ---------- The form ----------
 
+  const unsaved = kept<Unsaved>('agent');
+  const here = (): string => ctx.config().workingDirectory;
   const rowOf = (name: string) => rows.find((r) => same(r.agent.name, name));
+  /** The row the open form is under. One of a project's is under none while another project is on screen, though that may have an agent of the same name */
+  const formRow = () => (form?.at && (form.el.scope() === 'user' || form.el.folder === here()) ? rowOf(form.at) : undefined);
 
   function closeForm(): void {
-    const at = form?.at ?? '';
+    const at = form?.at ? formRow()?.open : add;
     form?.el.model.close();
     form?.el.remove();
     form = null;
     mark();
-    (at ? rowOf(at)?.open : add)?.focus();
+    at?.focus();
   }
 
   /** The row of the open form, or New agent's button, says that it is open */
   function mark(): void {
     add.disabled = form !== null && !form.at;
     for (const r of rows) {
-      const its = Boolean(form?.at) && same(form!.at, r.agent.name);
+      const its = r === formRow();
       r.row.el.classList.toggle('editing', its);
       r.open.setAttribute('aria-expanded', String(its));
     }
   }
 
-  async function showForm(how: AgentFormOptions['how'], a?: AgentInfo): Promise<void> {
+  /** `left`: what was typed in one before a reload or a quit; it comes back where it was, and nothing moves to it */
+  async function showForm(how: AgentFormOptions['how'], a?: AgentInfo, left?: Unsaved): Promise<void> {
     // What was typed in the one that is open is not thrown away by a click elsewhere
     if (form?.el.typed()) {
       form.el.problem('Save this one or cancel it first.');
@@ -168,7 +185,8 @@ export function agentsSection(ctx: Ctx): Section {
       return;
     }
     try {
-      const opened = a && (await ctx.call('agents.open', a.name));
+      const opened = left ? left.opened : a && (await ctx.call('agents.open', a.name));
+      const folder = left?.folder ?? here();
       form?.el.remove();
       const box = agentForm({
         ctx,
@@ -177,6 +195,9 @@ export function agentsSection(ctx: Ctx): Section {
         agent: a,
         opened,
         picked: a && pickedFor(a.name),
+        folder,
+        typed: left?.typed,
+        onKeep: (typed) => (typed ? unsaved.set({ how, agent: a, opened, folder, typed }) : unsaved.drop()),
         onClose: closeForm,
         onCopy: () => void showForm('copy', a),
         onReveal: () => void reveal(a!),
@@ -187,7 +208,9 @@ export function agentsSection(ctx: Ctx): Section {
           box.remove();
           render(agents);
           void askMissing();
-          const r = rowOf(name);
+          const elsewhere = box.scope() === 'project' && folder !== here();
+          tools.problem(elsewhere ? `${name} is saved in ${projectName(folder)}, which is not the project on screen.` : null);
+          const r = elsewhere ? undefined : rowOf(name);
           r?.open.focus();
           r?.row.saved();
         },
@@ -195,7 +218,8 @@ export function agentsSection(ctx: Ctx): Section {
       form = { el: box, at: how === 'edit' || how === 'read' ? a!.name : '' };
       place();
       mark();
-      (form.at ? rowOf(form.at)!.row.el : box).scrollIntoView({ block: 'start' });
+      if (left) return;
+      (formRow()?.row.el ?? box).scrollIntoView({ block: 'start' });
       box.first.focus({ preventScroll: true });
     } catch (err) {
       (a && rowOf(a.name) ? rowOf(a.name)!.row : tools).problem(ctx.cleanError(err));
@@ -204,10 +228,14 @@ export function agentsSection(ctx: Ctx): Section {
 
   function place(): void {
     if (!form) return;
-    const r = form.at ? rowOf(form.at) : undefined;
-    // (its agent is gone from the list: what was typed is kept, at the top)
+    const r = formRow();
+    // (its agent is gone from the list, or is another project's: what was typed is kept, at the top)
     if (r) r.row.el.after(form.el);
-    else formEl.replaceChildren(form.el);
+    else if (form.el.folder === here() || form.el.typed()) formEl.replaceChildren(form.el);
+    else {
+      form.el.remove();
+      form = null;
+    }
   }
 
   async function reveal(a: AgentInfo): Promise<void> {
@@ -226,7 +254,7 @@ export function agentsSection(ctx: Ctx): Section {
       name = saved;
     }
     try {
-      ctx.openSession(await ctx.call('agents.try', name));
+      ctx.openSession(await ctx.call('agents.try', name, box.scope() === 'project' ? box.folder : undefined));
     } catch (err) {
       const message = ctx.cleanError(err);
       if (form) form.el.problem(message);
@@ -242,7 +270,7 @@ export function agentsSection(ctx: Ctx): Section {
     const model = modelPicker(a, id, () => r);
     model.button.addEventListener('click', () => model.isOpen() && lists.ask());
     const yours = (a.source === 'user' && !a.shared) || a.source === 'project';
-    const toggle = () => (form?.at && same(form.at, a.name) && !form.el.typed() ? closeForm() : void showForm(yours ? 'edit' : 'read', a));
+    const toggle = () => (formRow()?.agent === a && !form!.el.typed() ? closeForm() : void showForm(yours ? 'edit' : 'read', a));
     const open = iconButton(yours ? 'pencil' : 'eye', `${yours ? 'Edit' : 'Show'} ${a.name}`, toggle);
     const input = switchControl(true, (on) => {
       const rest = off().filter((n) => !same(n, a.name));
@@ -289,6 +317,8 @@ export function agentsSection(ctx: Ctx): Section {
       try {
         render(await ctx.call('agents.list'));
         void askMissing();
+        const left = form ? null : unsaved.get();
+        if (left && (left.typed.scope === 'user' || left.folder === here())) await showForm(left.how, left.agent, left);
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
         listEl.replaceChildren(note(`Couldn't list the agents: ${ctx.cleanError(err)}`, 'error'));

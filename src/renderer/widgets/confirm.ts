@@ -2,7 +2,7 @@
 // answered with a promise.
 
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { byId, escapeHtml } from '../dom.js';
+import { byId, closeOutside, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
 import { closeMenu } from './popover.js';
 
@@ -80,9 +80,7 @@ export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterC
     });
   }
   confirmDialog.addEventListener('close', afterClose);
-  confirmDialog.addEventListener('click', (e) => {
-    if (e.target === confirmDialog) confirmDialog.close();
-  });
+  closeOutside(confirmDialog);
 
   return { confirmAction };
 }
