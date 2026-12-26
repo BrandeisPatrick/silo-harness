@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { leadsToSecret } from '../permissions';
 import { diskOf, MachineError } from '../machines';
-import { configDir, currentSpace, onMachine, outerConfigDir, spaceFolder, tilde } from '../platform';
+import { configDir, currentSpace, decodeText, onMachine, outerConfigDir, spaceFolder, textLike, textOf, tilde } from '../platform';
 import { byNeeds, fillPluginText, type PluginParts, pluginsDir, pluginsOn, pluginText } from './plugins';
 
 /**
@@ -121,7 +121,7 @@ function realpath(p: string): string {
 function readText(file: string): string | null {
   try {
     if (!fs.statSync(file).isFile()) return null;
-    return fs.readFileSync(file, 'utf8').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+    return decodeText(fs.readFileSync(file)).text.replace(/^﻿/, '').replace(/\r\n?/g, '\n');
   } catch {
     return null;
   }
@@ -289,7 +289,7 @@ async function readThere(cwd: string): Promise<void> {
   const git = await Promise.all(up.map((d) => disk.stat(path.posix.join(d, '.git'))));
   const root = git.map(Boolean).lastIndexOf(true);
   const dirs = root < 0 ? [at] : up.slice(root);
-  const text = async (file: string): Promise<string | null> => ((await disk.stat(file))?.kind === 'file' && !leadsToSecret(file, '/', await disk.real(file)) ? (await disk.read(file, 256 * 1024)).toString('utf8').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim() : null);
+  const text = async (file: string): Promise<string | null> => ((await disk.stat(file))?.kind === 'file' && !leadsToSecret(file, '/', await disk.real(file)) ? decodeText(await disk.read(file, 256 * 1024)).text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim() : null);
   const found = await Promise.all(
     dirs.map(async (dir) => {
       const texts = await Promise.all([...SHARED_NAMES, ...OWN_NAMES].map(async (name) => ({ name, text: await text(path.posix.join(dir, name)) })));
@@ -337,14 +337,10 @@ export async function appendInstruction(cwd: string, text: string): Promise<{ pa
   const kinds = await Promise.all(INSTRUCTION_FILES.map(async (name) => (await disk.stat(path.join(at, name)))?.kind));
   let label = INSTRUCTION_FILES.find((_, i) => kinds[i] === 'file');
   const file = path.join(at, label ?? INSTRUCTION_FILES[0]);
-  let current = '';
-  if (label) current = (await disk.read(file)).toString('utf8');
-  else {
-    label = INSTRUCTION_FILES[0];
-    current = '# Project instructions\n\nNotes for the agent working in this project.\n';
-  }
-  const sep = current.endsWith('\n') ? '' : '\n';
-  await disk.write(file, `${current}${sep}- ${line}\n`);
+  const before = label ? await disk.read(file) : null;
+  label ??= INSTRUCTION_FILES[0];
+  const current = before ? textOf(before, label) : '# Project instructions\n\nNotes for the agent working in this project.\n';
+  await disk.write(file, textLike(before, `${current}${current.endsWith('\n') ? '' : '\n'}- ${line}\n`, label));
   return { path: disk.full(file), label };
 }
 
