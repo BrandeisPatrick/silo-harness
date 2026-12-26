@@ -101,7 +101,9 @@ A flow that is turned off is not in the `/` menu, and neither you, the agent nor
 
 ## In the sidebar
 
-A run is one row with the name of its flow: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu stops the run, or deletes the sessions of its steps.
+A run is one row, called by its flow and what you started it with: "claim · 1042". Those few words, the first answers on one short line, stand wherever a run is named: here, in the Flow tab, in a notification, on your phone, in the [record](#the-record-of-a-run) and the audit log. An answer whose name says that it is a password, a key or a token is never among them. Two runs that would be called the same say when they began too. The search finds a run by its answers.
+
+Under the name stands how it goes: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu stops the run, or deletes the sessions of its steps.
 
 A run that waits, is stuck or paused has the amber dot, and so has the session that started it: both are on top of the list, under **Waiting for you**, unless one of them is on screen. The Flow tab of every other session of the project has the dot too, and lists the run first, so you can open and sign it from there.
 

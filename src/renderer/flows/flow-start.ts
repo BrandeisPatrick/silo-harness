@@ -7,6 +7,7 @@ import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
 import { limitsText, markOf, outsideText, RUN_WORDS } from './flow-model.js';
 import { markHtml } from './flow-graph.js';
+import { runNames } from './run-names.js';
 
 export const mistakesOf = (f: FlowInfo): number => f.problems.filter((p) => !p.warning).length;
 
@@ -39,20 +40,22 @@ export function createFlowList({ openFlow, openRun, openTree }: ListDeps) {
     b.onclick = run;
     return b;
   }
-  const runRow = (r: FlowRunSummary, now: number): HTMLElement =>
-    row('', markHtml(markOf(r.state)), r.name, r.at && r.state !== 'done' ? `${RUN_WORDS[r.state]} at ${r.at}` : RUN_WORDS[r.state], relativeTime(r.startedAt, now), false, () => openRun(r.id));
+  const runRow = (r: FlowRunSummary, name: string, now: number): HTMLElement =>
+    row('', markHtml(markOf(r.state)), name, r.at && r.state !== 'done' ? `${RUN_WORDS[r.state]} at ${r.at}` : RUN_WORDS[r.state], relativeTime(r.startedAt, now), false, () => openRun(r.id));
 
   return {
     el,
     /** `beside`: runs of the project's other sessions that wait for the user */
     draw(flows: FlowInfo[], { own: runs, beside }: { own: FlowRunSummary[]; beside: FlowRunSummary[] }, subSessions: number, now: number): void {
+      const names = runNames([...runs, ...beside], now);
+      const name = (r: FlowRunSummary): string => names.get(r.id) ?? r.name;
       const rows = [
         ...(subSessions ? [() => row('', icon('sub-session', 16), 'Sub-sessions', '', String(subSessions), false, openTree)] : []),
-        ...runs.map((r) => () => runRow(r, now)),
+        ...runs.map((r) => () => runRow(r, name(r), now)),
       ];
-      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, r.name, r.state, r.at, relativeTime(r.startedAt, now)]);
+      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, name(r), r.state, r.at, relativeTime(r.startedAt, now)]);
       const when = facts(runs);
-      part('beside', beside.length ? JSON.stringify(facts(beside)) : '', () => (beside.length ? [h('h3', {}, `Waiting for you in ${beside.length > 1 ? 'other sessions' : 'another session'}`), ...beside.map((r) => runRow(r, now))] : []));
+      part('beside', beside.length ? JSON.stringify(facts(beside)) : '', () => (beside.length ? [h('h3', {}, `Waiting for you in ${beside.length > 1 ? 'other sessions' : 'another session'}`), ...beside.map((r) => runRow(r, name(r), now))] : []));
       part('session', JSON.stringify([subSessions, when]), () => (rows.length ? [h('h3', {}, 'In this session'), ...rows.map((make) => make())] : []));
       const from = { project: 'this project', user: 'yours', plugin: 'from a plugin' };
       part('flows', JSON.stringify([rows.length + beside.length > 0, flows.map((f) => [f.name, f.description, f.source, mistakesOf(f)])]), () => [

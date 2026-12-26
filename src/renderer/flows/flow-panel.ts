@@ -15,6 +15,7 @@ import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type P
 import { createSignForm } from './flow-sign.js';
 import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
 import { createFlowList, createStartPage, mistakesOf } from './flow-start.js';
+import { runName } from './run-names.js';
 
 export interface FlowPaneDeps {
   root: HTMLElement;
@@ -136,7 +137,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const hasTree = (): boolean => treeOf(rootOf(session, metas), metas).length > 1;
   const waitsAt = (r: FlowRun): string | undefined => r.steps.find((s) => s.state === 'waiting')?.step ?? r.steps.find((s) => s.state === 'running')?.step;
 
-  const lineOf = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: waitsAt(r) });
+  const lineOf = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, about: r.about, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: waitsAt(r) });
 
   /** Runs of the project's other sessions that wait: nothing else in this session says so */
   let beside: FlowRunSummary[] = [];
@@ -482,7 +483,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     else picture = null;
 
     back.hidden = at === 'list';
-    text(title, shown ? shown.flow.name : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
+    text(title, shown ? runName({ name: shown.flow.name, about: shown.about }) : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
+    if (title.title !== title.textContent) title.title = title.textContent ?? '';
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
     text(words, shown ? (exported === shown.id ? 'Exported' : RUN_WORDS[shown.state]) : working ? `${working} running` : '');
     openFile.hidden = !flow;

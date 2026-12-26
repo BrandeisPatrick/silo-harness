@@ -1512,11 +1512,12 @@
     if (S.localMeta && !list.some((s) => s.id === S.localMeta.id)) list.unshift(S.localMeta);
     if (!list.length) el.list.append(h('li', 'session-empty', 'No sessions yet.'));
     // What waits for the reader comes first
+    const names = flowNames();
     for (const w of S.flows) {
       const li = h('li');
       const b = h('button');
       b.type = 'button';
-      b.append(markEl('waiting'), h('span', 's-main', `<span class="s-title">${esc(w.flow)}</span><span class="s-sub"><span class="waiting">${waitWords(w)}</span>${esc(w.step)}</span>`), h('span', 'badge', 'Flow'));
+      b.append(markEl('waiting'), h('span', 's-main', `<span class="s-title">${esc(names.get(w.run))}</span><span class="s-sub"><span class="waiting">${waitWords(w)}</span>${esc(w.step)}</span>`), h('span', 'badge', 'Flow'));
       b.addEventListener('click', () => {
         closeSheet();
         openSign(w);
@@ -1564,6 +1565,14 @@
   // names what was shown (its hash); when that changed meanwhile, the new text is shown and nothing was signed.
   // ---------------------------------------------------------------------------------------------------------------
 
+  /** "claim · 1042", as the window names a run; two that would be called the same say when they began too */
+  const flowName = (w) => (w.about ? `${w.flow} · ${w.about}` : w.flow);
+  function flowNames() {
+    const twice = (w) => S.flows.filter((x) => flowName(x) === flowName(w)).length > 1;
+    const day = (d) => (d.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' });
+    const began = (d) => d.toLocaleString(undefined, { ...day(d), hour: 'numeric', minute: '2-digit' });
+    return new Map(S.flows.map((w) => [w.run, twice(w) ? `${flowName(w)} · ${began(new Date(w.startedAt))}` : flowName(w)]));
+  }
   const waitWords = (w) => (w.why ? 'Needs a decision' : 'Waits for your signature');
   /** After the text changed under the finger, a tap meant for what stood there before is not taken */
   const SETTLE_MS = 700;
@@ -1588,7 +1597,7 @@
     el.waits.hidden = !first;
     el.waits.textContent = '';
     if (!first) return;
-    const b = h('button', '', `${icon('flow', 15)}<b>${esc(more.length ? `${more.length + 1} flows` : first.flow)}</b><span class="what">${more.length ? 'wait for you' : waitWords(first).toLowerCase()}</span><span class="chev">${icon('chevron', 14)}</span>`);
+    const b = h('button', '', `${icon('flow', 15)}<b>${esc(more.length ? `${more.length + 1} flows` : flowName(first))}</b><span class="what">${more.length ? 'wait for you' : waitWords(first).toLowerCase()}</span><span class="chev">${icon('chevron', 14)}</span>`);
     b.type = 'button';
     b.addEventListener('click', () => (more.length ? openSheet() : openSign(first)));
     el.waits.append(b);
@@ -1597,7 +1606,7 @@
   function openSign(w) {
     lastFocus = document.activeElement;
     sign = { run: w.run, shown: null, busy: false, over: false, at: 0 };
-    $('sign-title').textContent = w.flow;
+    $('sign-title').textContent = flowNames().get(w.run) ?? flowName(w);
     $('sign-step').textContent = `${w.step} · ${waitWords(w).toLowerCase()}`;
     $('sign-body').innerHTML = '<span class="spinner sm"></span>';
     $('sign-note').value = '';

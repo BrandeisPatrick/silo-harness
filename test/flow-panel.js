@@ -13,13 +13,26 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
 (async () => {
   // The renderer's files are ES modules without a package.json that says so: a copy with one can be imported here
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-flow-model-'));
-  for (const f of ['flows/flow-model.js', 'dom.js', 'icons.js']) {
+  for (const f of ['flows/flow-model.js', 'flows/run-names.js', 'dom.js', 'icons.js']) {
     fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
     fs.copyFileSync(path.join(projectDir, 'dist/renderer', f), path.join(dir, f));
   }
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   const M = await import(pathToFileURL(path.join(dir, 'flows/flow-model.js')).href);
+  const { runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
   fs.rmSync(dir, { recursive: true, force: true });
+
+  // ---------- What a run is called ----------
+  {
+    const at = (h, d = 26) => new Date(2026, 11, d, h, 5).getTime();
+    const one = (id, about, startedAt = at(14), name = 'claim') => ({ id, name, ...(about ? { about } : {}), startedAt });
+    const names = (...runs) => [...runNames(runs, at(18)).values()];
+    check('a run is called by its flow and its answers', runName(one('a', '1042')) === 'claim · 1042' && names(one('a', '1042'), one('b', '1043'), one('c')).join('|') === 'claim · 1042|claim · 1043|claim', names(one('a', '1042'), one('b', '1043'), one('c')));
+    const [first, second, other] = names(one('a'), one('b', '', at(16)), one('c', '', at(14), 'report'));
+    check('two of one name say when they began, and no other does', /^claim · 0?2:05/.test(first) && /^claim · 0?4:05|16:05/.test(second) && other === 'report', [first, second, other]);
+    const [old] = names(one('a', '1042', at(14, 24)), one('b', '1042'));
+    check('… with the day, when that was not today', /^claim · 1042 · .*24.*:05/.test(old), old);
+  }
 
   const NOW = 1_000_000_000;
   const cards = (pic) => pic.rows.flatMap((r) => ('card' in r ? [r.card] : r.cards));

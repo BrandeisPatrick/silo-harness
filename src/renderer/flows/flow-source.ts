@@ -45,7 +45,7 @@ export const appFlows: FlowSource = {
   },
 };
 
-const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: r.steps.find((s) => s.state === 'waiting' || s.state === 'running')?.step });
+const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, about: r.about, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: r.steps.find((s) => s.state === 'waiting' || s.state === 'running')?.step });
 
 /** The stand-in: flows and runs in memory. It runs nothing; the check pushes each state of a run itself. */
 export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {

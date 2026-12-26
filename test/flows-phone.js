@@ -52,7 +52,7 @@ function lists(base) {
   const text = '## Write\nWrite.\n\n## Sign-off\n- person: Ada\n- gets: Write\n- if not approved: back to Write\nMay this go out?\n\n## Send\n- gets: Write\nSend it.';
   const run = await t.start('letters', text);
   const at = await t.until(run, 'waiting');
-  check('it is in the list of the page, without the text', await eventually(() => same(phone.got.at(-1), [{ run, flow: 'letters', step: 'Sign-off', hash: at.signoff.hash }])), phone.got);
+  check('it is in the list of the page, without the text', await eventually(() => same(phone.got.at(-1), [{ run, flow: 'letters', startedAt: at.startedAt, step: 'Sign-off', hash: at.signoff.hash }])), phone.got);
   const first = await get(`signoff?run=${run}`);
   check('the page gets what is to be signed, whole', first.status === 200 && first.person === 'Ada' && first.text === 'May this go out?' && same(first.shows, at.signoff.shows) && first.hash === at.signoff.hash && first.cut === undefined, first);
   check('and nothing of where it is on the Mac', !JSON.stringify([first, phone.got]).includes(t.tmp), first);

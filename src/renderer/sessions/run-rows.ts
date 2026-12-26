@@ -9,7 +9,9 @@ import type { SessionMeta, SessionStatus } from '../../shared/types';
 /** What a run's row knows of its run */
 export interface RunRow {
   id: string;
+  /** Of its flow; the row's title says too what the run was started with */
   name: string;
+  about?: string;
   /** null: its record is gone, only the sessions are left */
   state: FlowRunState | null;
   /** The step it is at */
@@ -44,20 +46,25 @@ export function runWord(state: FlowRunState): string {
 /** The second line of a run that goes or wants the user: its state, and the step it is at. "Waits for you: Send" */
 export const runLine = (run: Pick<RunRow, 'state' | 'at'>): string | null => (run.state && (run.state === 'running' || wantsYou(run.state)) ? `${runWord(run.state)}${run.at ? `: ${run.at}` : ''}` : null);
 
-/** A step's title without the name of its flow, which the row above it says: "report: Check (round 3)" */
-const stepTitle = (m: SessionMeta, flow: string): string => (m.title.startsWith(`${flow}: `) ? m.title.slice(flow.length + 2) : m.title);
+/** A step's title without the name of its run, which the row above it says: "claim · 1042: Check (round 3)" */
+function stepTitle(m: SessionMeta, flow: string): string {
+  const at = m.title.startsWith(flow) ? m.title.indexOf(`: ${m.flow!.step}`, flow.length) : -1;
+  return at < 0 ? m.title : m.title.slice(at + 2);
+}
 
 export interface RunOptions {
   /** The run came to rest, and the user has not seen it */
   unseen?: (runId: string) => boolean;
   status?: (sessionId: string) => SessionStatus | undefined;
+  /** What the runs of one list are called, by id; default: as their flows */
+  names?: (runs: Pick<FlowRunSummary, 'id' | 'name' | 'about' | 'startedAt'>[]) => Map<string, string>;
 }
 
 /**
  * The session list with its runs: a row for each run that a listed session does a step of, that still goes or wants
  * something, or that is `unseen`. A run the list of runs does not know (its record was removed) is named by its steps.
  */
-export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen = () => false, status = () => undefined }: RunOptions = {}): SideMeta[] {
+export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen = () => false, status = () => undefined, names = () => new Map() }: RunOptions = {}): SideMeta[] {
   const steps = new Map<string, SessionMeta[]>();
   const listed = new Map<string, SessionMeta>();
   for (const m of metas) {
@@ -91,14 +98,24 @@ export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen 
       origin: 'flow',
       ...(starter && listed.has(starter) ? { parentId: starter } : {}),
       status: { running: state === 'running', ...(waits ? { attention: 'approval' as const } : {}), ...(unread ? { unread: true } : {}) },
-      run: { id, name, state, ...(r?.at ? { at: r.at } : {}), ...(starter ? { starter } : {}), steps: own.map((m) => m.id) },
+      run: { id, name, ...(r?.about ? { about: r.about } : {}), state, ...(r?.at ? { at: r.at } : {}), ...(starter ? { starter } : {}), steps: own.map((m) => m.id) },
     });
   }
+  const called = names([...rows.values()].map(({ run, createdAt }) => ({ id: run!.id, name: run!.name, about: run!.about, startedAt: createdAt })));
+  for (const row of rows.values()) row.title = called.get(row.run!.id) ?? row.title;
   const out: SideMeta[] = metas.map((m) => {
     const row = m && doesStep(m) ? rows.get(m.flow!.run) : undefined;
-    return row ? { ...m, title: stepTitle(m, row.title), parentId: row.id } : m;
+    return row ? { ...m, title: stepTitle(m, row.run!.name), parentId: row.id } : m;
   });
   return [...out, ...rows.values()];
+}
+
+/** What was found, where a run was found by its name: a step of it that has only that name in its title says nothing more */
+export function withoutSteps<T extends { id: string; snippet: unknown }>(found: T[], metas: SessionMeta[]): T[] {
+  const runs = new Set(found.filter((r) => isRunRow(r.id)).map((r) => r.id));
+  if (!runs.size) return found;
+  const steps = new Set(metas.filter((m) => doesStep(m) && runs.has(rowOfRun(m.flow!.run))).map((m) => m.id));
+  return found.filter((r) => r.snippet || !steps.has(r.id));
 }
 
 /** The session a click on a run's row brings up: the one that started it, else the step at work, else the last one */

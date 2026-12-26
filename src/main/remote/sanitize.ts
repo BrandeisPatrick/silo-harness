@@ -105,6 +105,7 @@ export interface RemoteWait {
   flow: string;
   /** FlowRun.about */
   about?: string;
+  startedAt: number;
   step: string;
   why?: FlowSignoff['why'];
   hash: string;
@@ -121,7 +122,7 @@ export interface RemoteSignoff extends RemoteWait, FlowFiles {
 }
 
 export function remoteWait(run: FlowRun, { step, why, hash }: FlowSignoff): RemoteWait {
-  return { run: run.id, flow: run.flow.name, ...(run.about ? { about: run.about } : {}), step, ...(why ? { why } : {}), hash };
+  return { run: run.id, flow: run.flow.name, ...(run.about ? { about: run.about } : {}), startedAt: run.startedAt, step, ...(why ? { why } : {}), hash };
 }
 
 /** The changed files as the window tells of them */
