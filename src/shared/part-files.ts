@@ -2,7 +2,7 @@
 // own, agents.ts.) Types only.
 
 import type { AgentOpened } from './agents';
-import type { FlowInfo } from './flows';
+import type { FlowInfo, FlowProblem } from './flows';
 
 /**
  * Where a save goes: over the file of the one named `edit`, or into a new one, for you or the project. A skill's other
@@ -30,6 +30,8 @@ export interface PartFilesRpc {
   'flows.all': (sessionId: string) => FlowInfo[];
   'flows.text': (name: string, folder?: string) => string;
   'flows.save': (raw: string, to: PartTarget, folder?: string) => string;
+  /** What a text that is not saved says: who does each step, and its mistakes. `file`: the file it is of */
+  'flows.look': (raw: string, folder?: string, file?: string) => { who: string; problems: FlowProblem[] };
   'flows.import': () => Brought | null;
   'agents.import': () => AgentOpened | null;
 }

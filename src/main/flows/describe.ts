@@ -26,6 +26,12 @@ function stepLine(s: FlowStep, flow: FlowInfo): string {
   return `${s.name}: ${parts.join('; ')}`;
 }
 
+/** "Fix: agent · Review: reviewer · Sign: a person", for under the text while it is written: a setting that is not read shows there */
+export function whoLine(flow: FlowInfo): string {
+  const who = (s: FlowStep): string => (s.kind === 'person' ? `a person${s.person && !/^(you|me)$/i.test(s.person) ? ` (${s.person})` : ''}` : s.kind === 'command' ? 'a command' : (s.agent ?? 'agent'));
+  return flow.steps.map((s) => (s.steps ? `${s.name}: ${s.steps.map((k) => `${k.name}: ${who(k)}`).join(', ')}` : `${s.name}: ${who(s)}`)).join(' · ');
+}
+
 export function stepLines(flow: FlowInfo): string[] {
   return flow.steps.flatMap((s, i) => [`${i + 1}. ${stepLine(s, flow)}`, ...(s.steps ?? []).map((k) => `   - ${stepLine(k, flow)}`)]);
 }

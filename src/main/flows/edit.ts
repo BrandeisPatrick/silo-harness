@@ -3,10 +3,12 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { FlowProblem } from '../../shared/flows';
 import type { PartTarget } from '../../shared/part-files';
 import type { App } from '../app';
 import { configDir, onMachine, parseFrontmatter } from '../platform';
 import { saveOwn } from '../workspace';
+import { whoLine } from './describe';
 import { bareName, type FlowFile, findFlow, placeFor, projectFlows, readFlow } from './files';
 import type { Flows } from './service';
 import { elsewhere } from './tools';
@@ -18,6 +20,12 @@ function named(flows: Flows, cwd: string, name: string): FlowFile {
 }
 
 export const flowText = (flows: Flows, cwd: string, name: string): string => named(flows, cwd, name).raw;
+
+/** What a text says while it is written */
+export function lookAt(app: App, cwd: string, raw: string, file?: string): { who: string; problems: FlowProblem[] } {
+  const { info } = readFlow(app, cwd, raw, file ?? path.join(projectFlows(cwd), 'new.md'), 'project');
+  return { who: whoLine(info), problems: info.problems };
+}
 
 /** Saves the text; throws, in words for the user, when it cannot. The name it has. */
 export async function saveFlow(app: App, flows: Flows, cwd: string, raw: string, to: PartTarget): Promise<string> {

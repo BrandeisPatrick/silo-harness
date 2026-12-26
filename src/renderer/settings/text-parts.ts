@@ -27,7 +27,9 @@ export interface TextPartsOptions {
   /** What a new one starts from */
   starter: string;
   /** Under the text: how such a file is written */
-  hint: string;
+  hint: string | (string | HTMLElement)[];
+  /** What the text says as it stands, for the line under it, and what is wrong with it. `file`: the one it is of */
+  look?(raw: string, folder: string, file?: string): Promise<{ says: string; wrong: string }>;
   /** `folder`: the project on screen when the form was opened, which is where a project's file is */
   read(name: string, folder: string): Promise<string>;
   /** Gives the name it has now */
@@ -85,6 +87,29 @@ export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextP
     const text = h('textarea', { class: 'sp-input sp-file-text', id: `${o.what}-form-text`, spellcheck: 'false', 'aria-label': its ? `The file of ${its.name}` : `The new ${o.what}`, 'aria-describedby': `${o.what}-form-hint` });
     text.value = typed?.text ?? raw;
     text.readOnly = how === 'read';
+    const [says, wrong] = [note('', 'sp-file-says'), note('', 'error')];
+    wrong.setAttribute('role', 'status');
+    /** What is wrong is said of a text one has stopped typing in */
+    let pause: ReturnType<typeof setTimeout> | undefined;
+    const look = async (): Promise<void> => {
+      const now = text.value;
+      const got = await o.look!(now, folder, how === 'edit' ? its!.file : undefined).catch(() => ({ says: '', wrong: '' }));
+      if (now !== text.value) return;
+      says.textContent = got.says;
+      says.hidden = !got.says;
+      // (what is wrong with the saved one stands on its row)
+      const news = its && now === raw ? '' : got.wrong;
+      wrong.textContent = news;
+      wrong.hidden = !news;
+    };
+    says.hidden = wrong.hidden = true;
+    if (o.look) {
+      void look();
+      text.addEventListener('input', () => {
+        clearTimeout(pause);
+        pause = setTimeout(() => void look(), 700);
+      });
+    }
     let scope: 'user' | 'project' = its ? (its.whose === 'project' ? 'project' : 'user') : (typed?.scope ?? ctx.scope());
     const target = (): PartTarget => (how === 'edit' ? { edit: its!.name, was: raw } : { scope, ...(like ? { like } : {}), ...(brought?.id ? { brought: brought.id } : {}) });
     const box = formPanel(
@@ -113,7 +138,8 @@ export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextP
       ...(how === 'read' ? [note(its!.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${its!.whose === 'plugin' ? `the plugin ${its!.plugin ?? its!.name.split(':')[0]}` : 'the app'}. Copy it to change it.`)] : []),
       ...(its ? (o.facts?.(its.name) ?? []) : []),
       text,
-      h('p', { class: 'sp-note', id: `${o.what}-form-hint` }, o.hint),
+      ...(o.look ? [says, wrong] : []),
+      h('p', { class: 'sp-note', id: `${o.what}-form-hint` }, ...[o.hint].flat()),
       ...(brought?.files.length ? [note(`Comes along: ${listed(brought.files)}.`)] : []),
       ...(!its ? [whoseField(scope, folder, (v) => (scope = v))] : how === 'edit' && scope === 'project' ? [projectField(folder)] : []),
     ) as PartForm;

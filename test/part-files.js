@@ -92,6 +92,8 @@ const flow = (name, more = '') => `---\nname: ${name}\ndescription: Two steps.\n
   const flowWhy = (text, scope = 'user') => fails('flows.save', text, { scope });
   check('3: no name, a name that does not do, one that is taken', /Give it a name/.test(await flowWhy('## Write\nWrite it.')) && /does not do/.test(await flowWhy(flow('../up'))) && /a flow named monthly already/.test(await flowWhy(flow('monthly'))));
   check('3: one with mistakes is saved, and its row says so', (await rpc('flows.save', flow('odd', 'limits: lots\n'), { scope: 'project' })) === 'odd' && (await rpc('flows.all', session)).find((f) => f.name === 'odd').problems.some((p) => /limits/.test(p.text)));
+  const look = await rpc('flows.look', '---\nname: x\ndescription: y\n---\n## Fix\nf\n## Both\n### A\n- agent: reviewer\na\n### B\nb\n## Test\n- run: npm test\n## Sign\n- a person signs\n## Read\n- person: you\n## Lead\n- person: head of sales');
+  check('3: while it is written: who does each step, and what is wrong with it', look.who === 'Fix: agent · Both: A: reviewer, B: agent · Test: a command · Sign: agent · Read: a person · Lead: a person (head of sales)' && look.problems.some((p) => p.line === 16 && /Did you mean "person: you"/.test(p.text)), look);
   check('3: … and goes before one of yours', /goes before yours/.test(await flowWhy(flow('odd'))));
   const outside = path.join(tmp, 'elsewhere');
   fs.mkdirSync(outside);

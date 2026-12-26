@@ -139,7 +139,7 @@ subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessi
                sessions and reports (messages.ts, below), started as a custom agent (agents.ts; agent-files.ts is Settings → Agents: saving and trying one), the permission mode one
                works in and who may loosen it (mode.ts); setup.ts: setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
-flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
+flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure; meant.ts, what a line without its colon was meant as), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
                over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts),
