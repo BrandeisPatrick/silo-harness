@@ -1541,9 +1541,13 @@ const PLUGIN_WAIT_MS = { run: 60_000, acp: 20_000 };
 /** Gets the plugins an organisation requires that are not here; what could not be had is said, and the run goes on (or is refused: policy.why) */
 async function requiredPlugins(waitMs) {
   const { policy } = load('config/index.js');
-  if (!policy.current()?.required.plugins.length) return;
+  const wanted = policy.current()?.required.plugins.length;
+  if (!wanted && !load('workspace/index.js').recordsProblem()) return;
   // (loaded in any case: it is what says whether they are there)
   const { svc } = openPlugins();
+  const broken = svc.note();
+  if (broken) process.stderr.write(`silo: ${broken}\n`);
+  if (!wanted) return;
   if (svc.due()) await noted(() => svc.getRequired((text) => void process.stderr.write(`silo: ${text}\n`), { waitMs }));
   svc.close();
 }
@@ -1579,7 +1583,8 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
       const plugins = await svc.report();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins });
+      const broken = svc.note();
+      return emit([...(broken ? [broken] : []), ...(plugins.length ? [listText(plugins)] : broken ? [] : ['No plugins. Add one: silo plugin install <link>'])].join('\n'), { plugins, ...(broken ? { note: broken } : {}) });
     }
     if (sub === 'new') {
       only(1, 'one folder');
@@ -1692,6 +1697,9 @@ async function pluginCmd(sub, args, flags) {
       return emit(`Removed ${name}. Its files are in ${path.dirname(aside())}; the app moves them to the Trash.`, { name, removed: true });
     }
   } finally {
+    // (the list says it itself)
+    const broken = sub !== 'list' && svc.note();
+    if (broken) process.stderr.write(`silo: ${broken}\n`);
     svc.close();
   }
   fail(`unknown command "plugin ${sub}" (see: silo plugin --help)`, 2);

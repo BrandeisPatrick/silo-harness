@@ -129,18 +129,34 @@ export function pluginData(name: string, dir = pluginsDir()): string {
 
 export const recordsFile = (dir = pluginsDir()): string => path.join(dir, '.installed.json');
 
+/** What of the record cannot be read: null for nothing, or why all of it, or whose entries */
+export function recordsProblem(dir = pluginsDir()): { why: string } | { entries: string[] } | null {
+  let raw: unknown;
+  try {
+    raw = readJson(recordsFile(dir));
+  } catch (err) {
+    return { why: err instanceof Error ? err.message : String(err) };
+  }
+  if (raw === undefined) return null;
+  if (!isRecord(raw) || !isRecord(raw.plugins)) return { why: 'It is JSON, but has no "plugins"' };
+  const entries = Object.entries(raw.plugins).filter(([name, r]) => !isEntry(name, r)).map(([name]) => name);
+  return entries.length ? { entries } : null;
+}
+
+const isEntry = (name: string, r: unknown): r is Record<string, unknown> => isPluginName(name) && isRecord(r) && typeof r.source === 'string';
+
+/** The plugins that are installed, by name; what cannot be read counts for nothing (recordsProblem says what) */
 export function readRecords(dir = pluginsDir()): PluginRecords {
   let raw: unknown;
   try {
     raw = readJson(recordsFile(dir));
   } catch {
-    console.warn(`[plugins] ${recordsFile(dir)} is not JSON: no plugin is loaded`);
     return {};
   }
   const out: PluginRecords = {};
   if (!isRecord(raw) || !isRecord(raw.plugins)) return out;
   for (const [name, r] of Object.entries(raw.plugins)) {
-    if (!isPluginName(name) || !isRecord(r) || typeof r.source !== 'string') continue;
+    if (!isEntry(name, r)) continue;
     out[name] = {
       ...versionIn(r),
       installedAt: Number(r.installedAt) || 0,
@@ -179,8 +195,28 @@ function versionIn(r: Record<string, unknown>): Omit<PluginVersion, 'version'> {
   };
 }
 
-export function writeRecords(records: PluginRecords, dir = pluginsDir()): void {
-  writeJsonAtomic(recordsFile(dir), { version: 1, plugins: records }, { mode: 0o600, space: 2 });
+/** Writes the record. One that could not be read is kept beside it, as somebody may put it right: gives where, or null. */
+export function writeRecords(records: PluginRecords, dir = pluginsDir()): string | null {
+  const file = recordsFile(dir);
+  let aside: string | null = null;
+  if (recordsProblem(dir)) {
+    aside = freeName(`${file}.broken-${dayOf(Date.now())}`);
+    fs.renameSync(file, aside);
+    fs.chmodSync(aside, 0o600);
+  }
+  writeJsonAtomic(file, { version: 1, plugins: records }, { mode: 0o600, space: 2 });
+  return aside;
+}
+
+/** "2026-12-26" */
+export const dayOf = (at: number): string => {
+  const d = new Date(at);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
+};
+
+/** The path, or with "-2", "-3" where something is there */
+export function freeName(at: string): string {
+  for (let n = 1; ; n++) if (!fs.existsSync(n > 1 ? `${at}-${n}` : at)) return n > 1 ? `${at}-${n}` : at;
 }
 
 /** A path with its links followed, as a plugin's own processes would see it */

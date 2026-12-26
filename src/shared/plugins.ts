@@ -221,6 +221,8 @@ export type PluginFetched = { review: PluginReview } | { catalog: PluginCatalog 
 export interface PluginsRpc {
   /** The installed plugins, by name */
   'plugins.list': () => PluginInfo[];
+  /** What is wrong with the file that says which are installed, or where it was put aside; null for nothing */
+  'plugins.note': () => string | null;
   /** Fetches a link or a folder. Nothing of it runs and nothing is installed */
   'plugins.fetch': (source: string) => PluginFetched;
   /** One plugin of a catalog */

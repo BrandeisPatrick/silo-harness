@@ -551,6 +551,39 @@ const trashed = () => (fs.existsSync(path.join(tmp, 'trash')) ? fs.readdirSync(p
   check('10: … to the Trash, by the app', !!(await eventually(() => trashed().filter((n) => n.startsWith('fmt-')).length >= 2 && !fs.readdirSync(path.join(config, 'plugins', '.removed')).length, 8000)), trashed());
   check('10: wrong use', silo().code === 2 && silo('install').code === 2 && silo('frob').code === 2 && silo('remove', 'none').code === 1);
 
+  // ---------- 11. The record of what is installed, broken by hand ----------
+  const record = path.join(config, 'plugins', '.installed.json');
+  const asides = () => fs.readdirSync(path.join(config, 'plugins')).filter((n) => n.startsWith('.installed.json.broken-'));
+  silo('install', 'acme/fmt', '--yes');
+  check('11: a record that can be read has no note', (await rpc('plugins.note')) === null && !asides().length);
+  await eventually(() => mod(), 8000);
+  await rpc('mods.setEnabled', mod().key, true);
+  const granted = mod().key;
+  noted.length = 0;
+  const right = fs.readFileSync(record, 'utf8');
+  const broken = right.replace('"version": 1,', '"version": 1');
+  write(record, broken);
+  const NOTE = /\.installed\.json cannot be read, so none of your plugins is used\. .*(JSON|position|line).*install them again/s;
+  s = silo('list');
+  check('11: not JSON: the list says so, once, and what to do', s.code === 0 && NOTE.test(s.out) && s.out.split('cannot be read').length === 2 && !/installed\.json/.test(s.err) && NOTE.test(silo('list', '--json').json().note), s);
+  check('11: … and so does the page, which hears of it', NOTE.test(await rpc('plugins.note')) && !!(await eventually(() => pushed.filter(([ch]) => ch === 'plugins:changed').at(-1)[1].length === 0, 8000)));
+  check('11: looking at it changes nothing', fs.readFileSync(record, 'utf8') === broken && !asides().length);
+  check('11: … and nobody takes the plugins for removed', !!app.config().mods.enabled[granted] && !noted.length, [app.config().mods.enabled, noted]);
+  write(record, right);
+  check('11: put right, all is as it was', !!(await eventually(() => mod()?.state === 'on', 8000)) && (await rpc('plugins.note')) === null && !noted.length, [mod(), noted]);
+  write(record, broken);
+  s = silo('install', 'acme/market', '--pick', 'in', '--yes');
+  check('11: the next change keeps it, and says where', s.code === 0 && same(asides().map((n) => fs.readFileSync(path.join(config, 'plugins', n), 'utf8')), [broken]) && /could not be read\. It is kept as \S*\.installed\.json\.broken-\d{4}-\d\d-\d\d/.test(s.out + s.err) && Object.keys(readRecords()).join() === 'in', [s, asides()]);
+  check('11: … and that is that', !/installed\.json/.test(silo('list').out) && (await rpc('plugins.note')) === null);
+  check('11: the file is for you alone still', (fs.statSync(path.join(config, 'plugins', asides()[0])).mode & 0o77) === 0);
+  write(record, { version: 1, plugins: { in: readRecords().in, fmt: { from: 'somewhere' } } });
+  check('11: one entry that cannot be read: it is named, and the others are used', /The entry of fmt in \S*\.installed\.json cannot be read, so that plugin is not used/.test(silo('list').out) && /^in +on/m.test(silo('list').out), silo('list'));
+  await rpc('plugins.setEnabled', 'in', false);
+  check('11: … kept too when the app changes something, and the page says where', asides().length === 2 && /could not be read\. It is kept as /.test(await rpc('plugins.note')) && !readRecords().in.enabled, [asides(), await rpc('plugins.note')]);
+  write(record, '[]');
+  check('11: another shape is no record either', /cannot be read, so none/.test(silo('list').out));
+  fs.rmSync(record);
+
   await app.mcp.close();
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

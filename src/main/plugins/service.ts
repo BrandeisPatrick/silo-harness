@@ -7,9 +7,9 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
-import { agreeTo, belowPlugin, policy, type SettingsLayer } from '../config';
+import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
-import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, signedBy, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
@@ -73,11 +73,22 @@ export class Plugins {
   private readonly open = new Map<string, Fetching>();
   /** Fetches wait for nothing; what writes the folders does so one at a time */
   private writing: Promise<unknown> = Promise.resolve();
+  /** Where a record that could not be read was put aside, by a change made here */
+  private aside: string | null = null;
 
   constructor(private readonly o: PluginsOptions) {}
 
   get dir(): string {
     return this.o.dir ?? pluginsDir();
+  }
+
+  /** What to say of the record of what is installed: that it, or a part of it, cannot be read, or that it was put aside */
+  note(): string | null {
+    const file = tilde(recordsFile(this.dir));
+    const wrong = recordsProblem(this.dir);
+    if (!wrong) return this.aside && `${file} could not be read. It is kept as ${tilde(this.aside)}, and a new one was begun: what stood in it is used again once you put it right and back, or install it again.`;
+    if ('entries' in wrong) return `The entry of ${plain(wrong.entries.join(' and of '))} in ${file} cannot be read, so ${wrong.entries.length > 1 ? 'those plugins are' : 'that plugin is'} not used. Put it right, or install it again: the file as it is now is kept beside the new one.`;
+    return `${file} cannot be read, so none of your plugins is used. ${plain(wrong.why).replace(/\.?$/, '.')} Put it right, or install them again: the file as it is now is kept beside the new one.`;
   }
 
   list(): PluginInfo[] {
@@ -524,7 +535,7 @@ export class Plugins {
   /** Writes one plugin's record, and leaves the others as they are now; null takes it out */
   private put(name: string, record: PluginRecord | null): void {
     const { [name]: _was, ...others } = readRecords(this.dir);
-    writeRecords(record ? { ...others, [name]: record } : others, this.dir);
+    this.aside = writeRecords(record ? { ...others, [name]: record } : others, this.dir) ?? this.aside;
   }
 
   private must(token: string): Fetching {

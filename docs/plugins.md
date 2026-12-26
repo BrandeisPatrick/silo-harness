@@ -109,6 +109,8 @@ One that [your organisation requires](enterprise.md#plugins-everybody-has) has a
 
 `~/.silo-harness/plugins/`: a folder for each plugin, `local/<plugin>` (your files over its own), `.installed.json` (where each came from, at which commit, on or off, what you agreed to), `.files/` (what each file was as installed), `.versions/` (each plugin as it came, and the version before) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
 
+When `.installed.json` cannot be read, after an edit by hand for example, no plugin in it is used, and the page, `silo plugin list` and `silo run` say why. Put it right, and all is as it was. The next plugin you install or change begins a new one, and the old one is kept beside it as `.installed.json.broken-<date>`.
+
 ## Making one
 
 ```bash

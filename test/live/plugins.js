@@ -232,6 +232,17 @@ const root = path.resolve(__dirname, '..', '..');
     for (const name of ['db-guard', 'deploy-kit']) await ev(`oc.rpc('plugins.remove', '${name}')`);
     await app.waitFor(`!document.querySelector('#sp-row-plugin-deploy-kit')`, 10_000, 'both to go');
 
+    // ---------- The record of them cannot be read ----------
+    const record = path.join(path.dirname(folder), '.installed.json');
+    const right = fs.readFileSync(record, 'utf8');
+    fs.writeFileSync(record, right.replace('"version": 1,', '"version": 1'));
+    await app.waitFor(`/cannot be read, so none of your plugins is used/.test(document.querySelector('#sp-sec-plugins').innerText)`, 10_000, 'the note');
+    check('a broken record: the page says so once, and lists none', (await ev(`document.querySelector('#sp-sec-plugins').innerText.split('cannot be read').length - 1`)) === 1 && !(await ev(`!!document.querySelector('#sp-row-plugin-format-tools')`)) && !(await ev(`/No plugins yet/.test(document.querySelector('#sp-sec-plugins').innerText)`)));
+    await app.screenshotThemes(path.join(shots, 'plugins-broken-record'));
+    fs.writeFileSync(record, right);
+    await app.waitFor(`!!document.querySelector('#sp-row-plugin-format-tools') && !/cannot be read/.test(document.querySelector('#sp-sec-plugins').innerText)`, 10_000, 'the plugins again');
+    check('… put right, they are back', true);
+
     // ---------- Off, and removed ----------
     await ev(`document.querySelector('#sp-row-plugin-format-tools input[type=checkbox]').click()`);
     await app.waitFor(`oc.rpc('plugins.list').then((l) => l[0].enabled === false)`, 5000, 'the switch');

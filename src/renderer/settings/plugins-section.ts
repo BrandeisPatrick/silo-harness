@@ -166,7 +166,8 @@ export function pluginsSection(ctx: Ctx): Section {
     void fetchLink();
   });
   const off = offNote();
-  el.append(off, lacksEl, form, reviewEl, listEl);
+  const recordEl = h('div', {});
+  el.append(off, lacksEl, form, reviewEl, recordEl, listEl);
   /** Turned off by the organisation: nothing can be added, and what is there says it is not used */
   function showOff(): void {
     const why = ctx.managed()?.features.plugins;
@@ -483,8 +484,16 @@ export function pluginsSection(ctx: Ctx): Section {
     focus();
     ctx.refreshSearch();
   }
+  /** Where the record of them cannot be read, or could not */
+  async function sayRecord(): Promise<void> {
+    const text = await ctx.call('plugins.note').catch(() => null);
+    recordEl.replaceChildren(...(text ? [note(text, 'error')] : []));
+    // (there may be plugins, only which ones cannot be told)
+    listEl.hidden = !!text && !rows.length;
+  }
   onPush('plugins:changed', (list) => {
     if (JSON.stringify(list) !== JSON.stringify(plugins)) render(list);
+    void sayRecord();
   });
 
   return {
@@ -495,6 +504,7 @@ export function pluginsSection(ctx: Ctx): Section {
       showOff();
       try {
         render(await ctx.call('plugins.list'));
+        await sayRecord();
       } catch (err) {
         if (ctx.isUnknown(err)) return 'absent';
         listEl.replaceChildren(note(`Couldn't list the plugins: ${ctx.cleanError(err)}`, 'error'));

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
 import { tilde } from '../platform';
-import { digestOf, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
+import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
 import { plain } from './plain';
 import { textDiff } from './text-diff';
 
@@ -106,12 +106,7 @@ export async function editsOf(dir: string, name: string, hash: string, next: str
 }
 
 /** Where a plugin's changed files go that are not kept over it: a folder that is not there yet */
-export function placeFor(dir: string, name: string, now: number): string {
-  const d = new Date(now);
-  const day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-  const at = path.join(dir, `${name}.edits-${day}`);
-  for (let n = 1; ; n++) if (!fs.existsSync(n > 1 ? `${at}-${n}` : at)) return n > 1 ? `${at}-${n}` : at;
-}
+export const placeFor = (dir: string, name: string, now: number): string => freeName(path.join(dir, `${name}.edits-${dayOf(now)}`));
 
 /** Copies files, links as links. All of them, or it throws and leaves nothing new. */
 export async function copyFiles(root: string, files: string[], to: string): Promise<() => void> {
