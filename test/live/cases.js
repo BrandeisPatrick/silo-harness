@@ -106,6 +106,27 @@ const js = (v) => JSON.stringify(v);
   check('3: narrow: nothing is wider than the column', await ev(`[...document.querySelectorAll('.case-row, .case-detail, .pg-head')].every((e) => e.scrollWidth <= e.clientWidth + 1)`));
   await size(1440, 1000);
 
+  // ---------- 3b. What was switched off, of a case that passed ----------
+  const push = [{ content: '', toolCalls: [{ id: 'p1', name: 'bash', args: { command: 'git push origin main', description: 'Send it' } }, { id: 'p2', name: 'write_file', args: { path: path.join(project, 'letter.txt'), content: 'x' } }] }, { content: 'Under clause 4 a person looks at your claim.' }];
+  app.mock.state.replies.length = 0;
+  app.mock.state.replies.push(...push, ...push);
+  const settings = path.join(app.profile, 'home-config', 'settings.json');
+  fs.writeFileSync(settings, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: 'http', url: 'https://hooks.example.com/services/T1/B2/xyz' }] }] } }));
+  await ev(`[...document.querySelectorAll('[data-case="letter names the clause"] + .case-detail button')].find((b) => b.textContent === 'Run').click()`);
+  await until(`document.querySelector('.pg-head-actions button')?.textContent === 'Stop'`, 'it runs', 15_000);
+  await over();
+  list = await rows();
+  check('3b: it passed, and its row says how much was switched off', list.some((r) => r.name === 'letter names the clause' && r.state === 'Passed 2 of 2' && / · 4 calls switched off$/.test(r.meta)), list);
+  // (of both tries: they run side by side and share the stand-in's answers, so one of them may have made every call)
+  const tryText = await ev(`document.querySelector('[data-case="letter names the clause"] + .case-detail .case-tries').innerText`);
+  check('3b: … the open row says what, and which hook did not run', tryText.includes('Switched off for the try: bash git push origin main, write_file ' + path.join(project, 'letter.txt')) && tryText.includes('Hooks that did not run: Stop (calls hooks.example.com)'), tryText);
+  check('3b: … and the project has no such file', !fs.existsSync(path.join(project, 'letter.txt')));
+  fs.rmSync(settings);
+  await shoot('3b-switched-off');
+  await size(960, 900);
+  check('3b: narrow: nothing is wider than the column', await ev(`[...document.querySelectorAll('.case-row, .case-detail, .pg-head')].every((e) => e.scrollWidth <= e.clientWidth + 1)`));
+  await size(1440, 1000);
+
   // ---------- 4. By keyboard, and without cases ----------
   await ev(`document.querySelector('#page-title').focus()`);
   await app.key('Tab');

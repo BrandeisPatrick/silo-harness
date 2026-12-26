@@ -98,6 +98,12 @@ const err = (t, list) => parse(t, list).error;
   check('symlink: … and covers it when both do', pa(rs(['Edit(link/**)', `Edit(//${outside.slice(1)}/**)`]), 'Edit', viaLink).any);
   check('symlink: a deny rule applies when either matches', v(rs([], [], [`Edit(//${outside.slice(1)}/**)`]), 'write_file', { path: 'link/secret.txt' })?.list === 'deny' && v(rs([], [], ['Edit(link/**)']), 'write_file', { path: viaLink })?.list === 'deny');
   check('symlink: an ask rule too', v(rs([], [`Read(//${outside.slice(1)}/**)`]), 'read_file', { path: 'link/secret.txt' })?.list === 'ask');
+  // A link to a file that is not there yet: a write makes the file it leads to
+  fs.symlinkSync(path.join(outside, 'later.txt'), path.join(cwd, 'later.txt'));
+  fs.symlinkSync('later.txt', path.join(cwd, 'round.txt'));
+  fs.symlinkSync('circle.txt', path.join(cwd, 'circle.txt'));
+  check('symlink: one that leads to nothing yet is what it leads to, by another link too', v(rs([], [], [`Edit(//${outside.slice(1)}/**)`]), 'write_file', { path: 'later.txt' })?.list === 'deny' && v(rs([], [], [`Edit(//${outside.slice(1)}/**)`]), 'write_file', { path: 'round.txt' })?.list === 'deny');
+  check('symlink: … so an allow rule for the project alone does not cover it, and one that leads to itself is what it is', !pa(rs(['Edit(/**)']), 'Edit', path.join(cwd, 'later.txt')).any && pa(rs(['Edit(/**)']), 'Edit', path.join(cwd, 'circle.txt')).any);
   check('a Read deny rule also refuses writing the path', v(rs([], [], ['Read(.env)']), 'write_file', { path: '.env' })?.list === 'deny' && v(rs([], ['Read(.env)']), 'write_file', { path: '.env' }) === null);
   check('ask/deny: secrets/** matches a nested secrets folder; as allow it does not', v(rs([], [], ['Read(secrets/**)']), 'read_file', { path: 'a/secrets/k' })?.list === 'deny' && !pa(rs(['Read(secrets/**)']), 'Read', path.join(cwd, 'a/secrets/k')).any);
   check('grep and glob are matched by their folder', v(rs([], [], ['Read(src/**)']), 'grep', { pattern: 'x', path: 'src' })?.list === 'deny');

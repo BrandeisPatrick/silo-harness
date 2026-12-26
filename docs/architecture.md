@@ -21,25 +21,28 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
+               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), where a path really is or would be made (real-place.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
                to the network, for every request the app makes: which proxy, for which host, and `offline` (network.ts), whose
                certificates count (network-tls.ts), the connections and `netFetch` (network-fetch.ts), what Git is told
                (network-git.ts), the words of what went wrong (network-words.ts); it imports nothing else in src/main
 office/        Word, Excel and PowerPoint files, with nothing but Node: the zip (zip.ts) and XML (xml.ts) they are made
                of, reading (docx-read.ts, xlsx-read.ts, pptx-read.ts, csv.ts; parts.ts is what they share, cells.ts
-               numbers, dates and addresses), a page to look at (preview.ts), writing (markdown.ts, docx-write.ts,
-               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing: docx-edit.ts, with
-               docx-check.ts (reads the text back before it is written), docx-fields.ts (forms and the data behind
-               them) and docx-copies.ts (where the same words stand twice); xlsx-edit.ts, with formulas.ts (takes a
-               formula apart), functions.ts (Excel's own) and recalc.ts (which results may be wrong now). The files
-               come from strangers, so whatever opens one runs in a process of its own (child.ts, which run.ts starts
-               with limits and without the app's environment)
+               numbers, dates and addresses), a page to look at (preview.ts), the lines the Diff pane compares
+               (docx-lines.ts: which pieces of a line are tracked changes goes beside the text), writing (markdown.ts,
+               docx-write.ts, xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing:
+               docx-edit.ts, with docx-marks.ts (what read_file shows among the words and is no text), docx-rows.ts (a
+               row of a table as an edit names it), docx-check.ts (reads the text back before it is written),
+               docx-fields.ts (forms and the data behind them), docx-codes.ts (fields that Word works out itself) and
+               docx-copies.ts (where the same words stand twice); xlsx-edit.ts, with xlsx-tables.ts (tables that grow),
+               formulas.ts (takes a formula apart), functions.ts (Excel's own) and recalc.ts (which results may be wrong
+               now). The files come from strangers, so whatever opens one runs in a process of its own (child.ts, which
+               run.ts starts with limits and without the app's environment)
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
                git here and there (git.ts), and the programs a repository's config can name: the keys, which command starts each, what keeps it from starting (git-programs.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-quotes.ts (the one place that knows where a quote, a $(…) or a ${…} ends in zsh and in bash), shell-commands.ts (a text as commands and here-documents), shell-words.ts (the words of a command), shell-line.ts (a whole line with what runs inside it, read once, or why it must not run), doc-use.ts (what becomes of here-documents), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
+               (command-guard.ts over shell-quotes.ts (the one place that knows where a quote, a $(…) or a ${…} ends in zsh and in bash), shell-commands.ts (a text as commands and here-documents), shell-words.ts (the words of a command), shell-line.ts (a whole line with what runs inside it, read once, or why it must not run), doc-use.ts (what becomes of here-documents), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts, outward-places.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
@@ -48,9 +51,9 @@ tools/         the Tool contract (types.ts), the tool groups loaded when needed 
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
                engine (engine.ts), Claude Code's tool names (tools.ts), a plugin's hooks in the open format (portable.ts), writing one into a settings.json (edit.ts); setup.ts
                wires the engine into the app
-workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts),
+workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts; writing one: skill-edit.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
-               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
+               agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), a file of the user's own to import (bring-in.ts) or to save (own-file.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
                for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts, a large one: copies.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
@@ -104,6 +107,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                skill-use.ts (the skills a run is using: the tools they ask for that the user agreed to, the notes that offer
                a skill with a file it is for),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
+               together.ts (one card for several calls of a reply, and its answer for those still to come),
                turn-guards.ts (what the model is told when a reply went wrong in a way it can mend, and how often), titles.ts (session titles),
                spending.ts (what a request may cost: which runs belong to one request, and when it reached the limit; its
                calls are summed in providers/cost.ts),
@@ -139,7 +143,7 @@ flows/         several agents working together after a file (docs/flows.md): the
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
                over with (finish.ts), signatures (signature.ts), limits.ts and clock.ts, the files and consent to them (files.ts),
-               the way to start one for everybody (service.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
+               the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
                message to the agent that started it (tell.ts), a run for `silo run --flow` (unattended.ts), what is kept of one
                (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.
                What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
@@ -165,7 +169,7 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                (audit-print.ts) and what the other silo commands change (command.ts); the logs of removed spaces that an
                organisation keeps (kept-logs.ts, which `silo space remove` calls through spaces/remove.ts); setup.ts: setupRecords.
                What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
-               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts), and what
+               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and its export (usage-export.ts), `silo usage` (usage-print.ts), and what
                each space came to in a month (space-cost.ts).
                lock.ts: one writer at a time, since the app and a script's run write to the same files. How long things are kept
                (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts).
@@ -358,8 +362,10 @@ where the conversation is kept, which project the copy is of, and the app before
 what was agreed to for the project hold in the copy as long as it says the same, and a rule with the project's path hold
 there too; records count for the project. What acts outside is switched off by the service `tool-swap`
 (agent/tool-pool.ts), which every session of that app asks for its tools: cases/outside.ts puts a tool that says "not made",
-or a stand-in, in the place of an MCP tool that is not read-only, and holds each command against `actsOutward`
-(permissions/outward.ts). It only takes away: rules, hooks and a flow's wall hold as before. The result is a file that is
+or a stand-in, in the place of an MCP tool that is not read-only and of every tool it does not know, lets the file tools
+write only where the real path is in the copy, and holds each command against `actsOutward` (permissions/outward.ts, with
+outward-places.ts for where a line writes and works). It only takes away: rules and a flow's wall hold as before, and the
+hooks that call nobody (`HookEngine.inTry`). The result is a file that is
 written after each try, so a stop loses nothing. test/cases-*.js hold it; docs/cases.md's example is test/cases-doc.js.
 
 `scripts/cli-package.js` (`npm run cli`) packs that command alone as release/silo-cli-<version>.tgz: bin, dist/main,
@@ -623,17 +629,18 @@ server serves the viewer and the kit it needs by flat name, and the build copies
 in cascade order. The rest is twelve modules, one folder each with an `index.ts` front door, listed in their order:
 
 ```
-widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
+widgets/          popover.ts (menus and tooltips), whose.ts (This project, Yours, Plugins, Built in), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
                   card of a file: tile, title, "Document · MD", for documents and artifacts), tracked-text.ts (a Word
                   document's tracked changes in a diff), folder-row.ts, space-dialog.ts, card-keys.ts (when a key may answer a card),
                   shortcuts.ts (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
                   icon-only tools, icon-only pages; pure, test/strip-fit.js)
 composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
-                  voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret)
-mcp/              the MCP panel (mcp.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
+                  voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret), drop-files.ts
+mcp/              the MCP panel (mcp.ts), the /mcp card (mcp-card.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
 tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
                   tool-groups.ts (the runs that fold into one line: settleRun, updateGroup, refoldAll; the rows still running);
-                  approvals.ts (the approval card and the question card, and which one waits), questions.ts, answers.ts (the
+                  approvals.ts (the approval card and the question card, and which one waits; approval-list.ts: one about several
+                  things), questions.ts, answers.ts (the
                   answers in the conversation), tasks.ts, artifacts.ts
 transcript/       transcript.ts (following new content, user and system bubbles, the streaming reply and the thinking block,
                   the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), turn-changes.ts
@@ -665,13 +672,18 @@ side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Termi
                   (Diff), diff-comments.ts (the comments on its lines; diff-comments-model.ts: where one sits after the file
                   changed, and the message they make), diff-undo.ts (Undo on one change; diff-undo-model.ts: its lines),
                   commit-form.ts (Commit: app/commit.ts does it)
-sessions/         sidebar.ts (+ sidebar-model.ts), sessions-view.ts (the session list and statuses, the session on screen
-                  (showSession), new/delete/fork, title editing)
+sessions/         sidebar.ts (+ sidebar-model.ts; the rows' elements in sidebar-rows.ts), run-rows.ts and sidebar-runs.ts (a run
+                  of a flow as one row, its steps under it), work-rows.ts and sidebar-work.ts (a sub-session's line of work,
+                  written in place from its events; `sessions.work` gives what was before), child-cards.ts (the cards its
+                  sub-sessions wait for, over the chat bar), sessions-view.ts (the session list and statuses, the session on
+                  screen (showSession), new/delete/fork, title editing)
 mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), ask-frames.ts (hooks and tool calls handed to
                   a mod's views), logic.ts (its pure parts), model.ts (the mod
                   and look model Settings → Mods and Appearance show)
 settings/         settings-page.ts (the page around the sections), the sections (…-section(s).ts, look-tab.ts, look-preview.ts,
                   browser-section.ts is Settings → Browser), model.ts and models-model.ts (pure), rules.ts (the rules panel), form.ts (a form in a section; agent-form.ts is an agent's),
+                  parts-page.ts (the one page that Agents, Skills, Flows, Mods, MCP servers and Plugins are: the head with New ⌄,
+                  the list by whose, the editor under a row), text-parts.ts (the editor of a skill or a flow), settings-mock.ts (stands in for the main process, for the tests),
                   auto-blocked.ts (Auto mode's blocked actions), project-notice.ts (a project's settings.json waits), plugin-sets.ts (what a plugin sets and
                   changes, on its card, and the line on a row whose field it sets)
 pages/            pages.ts (the host, below), customize-page.ts (the list of parts), cases-page.ts (behind its row Cases; case-dialog.ts: "Save as a case…"), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and

@@ -355,6 +355,8 @@ export function agentApproval(name: string, detail: string): AgentApproval | nul
   const named = (re: RegExp) => re.exec(first)?.[1] ?? '';
   switch (name) {
     case 'session_spawn': {
+      const n = named(/^Start (\d+) sub-sessions$/);
+      if (n) return { title: `Start ${n} sub-sessions?`, subject: `start ${n} sub-sessions`, icon: 'sub-session' };
       const t = named(/^Start sub-session "(.*)"$/);
       return { title: t ? `Start the sub-session ${quote(t)}?` : 'Start a sub-session?', subject: t ? `start sub-session ${quote(short(t, 60))}` : 'start a sub-session', icon: 'sub-session' };
     }

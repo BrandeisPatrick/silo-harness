@@ -9,7 +9,7 @@ import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
-import { exitOf, shownFor } from './material';
+import { exitOf, shownFor, toldFiles } from './material';
 import type { Shown } from './signature';
 import { apply, replay, runOf, type RunState } from './state';
 
@@ -65,10 +65,19 @@ export interface RecordAnswer {
   askedAt: string;
   /** What was on the screen, by its title; `round`: of that step */
   shown: { title: string; round?: number }[];
+  /** The changed files as the page told of them: these by name (`how`: the ones that were new or deleted) … */
   files: string[];
+  how?: Record<string, 'new' | 'deleted'>;
+  /** … of these folders, which git ignores, how many, and so many `more` that the page only counted */
+  folders?: { folder: string; files: number }[];
+  more?: number;
+  /** Folders that were not looked at, when `uncovered` does not name all of them */
+  left?: number;
+  /** Files git ignores that whoever signed left out: what is in them is not signed for */
+  leftOut?: { file: string; at: string; by?: string; via?: 'phone' }[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
-  /** Of the results and changed files that were shown, and of `uncovered` */
+  /** Of the results and changed files that were shown, of the names in `leftOut` and of `uncovered` */
   hash: string;
   answer: 'approved' | 'sent back' | 'not answered';
   at?: string;
@@ -130,7 +139,7 @@ export interface FlowRecord {
 const PROVES = [
   'Silo Harness wrote this from the journal the run kept on the computer it ran on.',
   'A name here is that of the user account of that computer. That the person at the keyboard was its owner is not checked.',
-  'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. That a program took the variable away before is not noticed.',
+  'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. A program that takes the variable away is not noticed, nor is a script that an agent starts in a terminal the person opened on another machine or in a shell other than zsh, bash or sh.',
   'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
   'It does not cover what a command changed outside the project, or in folders of installed packages and of caches (node_modules, .venv, .cache and the like). What else it does not cover stands beside it.',
@@ -322,6 +331,7 @@ const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent
 
 function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
+  const { out, mayLeave: _, ...told } = toldFiles(e);
   return {
     step,
     what: why === 'sign' ? 'signature' : 'decision',
@@ -329,7 +339,9 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     question: text,
     askedAt: stamp(e.at),
     shown: shows.map(({ title }) => ({ title, ...(state.steps.has(title) ? { round: state.steps.get(title)!.round } : {}) })),
-    files: e.files ?? [],
+    files: [],
+    ...told,
+    ...(out ? { leftOut: out.map((x) => ({ file: x.name, at: stamp(x.at), ...(x.by ? { by: x.by } : {}), ...(x.via ? { via: x.via } : {}) })) } : {}),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',

@@ -225,7 +225,7 @@ export const editDocument: Tool = {
       path: { type: 'string', description: 'A .docx or .xlsx file' },
       edits: {
         type: 'array',
-        description: 'Word: texts to replace, all or nothing. old_text as read_file shows it, within one paragraph; each line of new_text is a paragraph, and "" takes the text out',
+        description: 'Word: texts to replace, all or nothing. old_text as read_file shows it, within one paragraph, or a whole row of a table, for which new_text is the row with its new cells; each line of new_text is a paragraph, and "" takes the text out',
         items: { type: 'object', properties: { old_text: { type: 'string' }, new_text: { type: 'string' }, all: { type: 'boolean', description: 'Every place, not just one' } }, required: ['old_text', 'new_text'] },
       },
       track: { type: 'boolean', description: "Word: as tracked changes in the user's name, to accept or reject in Word (default true); false only if the user wants it changed at once" },

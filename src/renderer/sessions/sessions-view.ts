@@ -7,6 +7,7 @@ import { bus, type NoticeKind } from '../bus.js';
 import type { ComposerDrafts } from '../composer/index.js';
 import { byId } from '../dom.js';
 import { onPush, rpc } from '../rpc.js';
+import { doesStep } from './run-rows.js';
 
 export interface SessionsViewDeps {
   api: SiloHarnessApi['sessions'];
@@ -66,10 +67,14 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
   function trackStatus(id: string, ev: AgentEvent, onScreen: boolean): void {
     const before = statusOf(id);
     let next: SessionStatus | null = null;
+    // Its report is in the session it belongs to now: that one is the news
+    if (ev.type === 'user_message' && ev.origin === 'session' && ev.from && statusOf(ev.from).unread && sessions.some((m) => m.id === ev.from && m.origin === 'spawn' && m.parentId === id)) statuses.set(ev.from, { ...statusOf(ev.from), unread: undefined, failed: undefined });
+    // A step of a flow is no news either: its run is, when it rests (the main process says so when it was the user who wrote there)
+    const step = sessions.some((m) => m.id === id && doesStep(m));
     if (ev.type === 'run_start') next = { running: true, unread: onScreen ? undefined : before.unread };
     // Cut by "Send now": the session runs on with the next message
     else if (ev.type === 'run_end' && ev.continued) return;
-    else if (ev.type === 'run_end') next = { running: false, attention: ev.reason === 'plan' ? 'plan' : undefined, unread: onScreen ? undefined : true, failed: ev.reason === 'error' ? (ev.message ?? '') : undefined };
+    else if (ev.type === 'run_end') next = { running: false, attention: ev.reason === 'plan' ? 'plan' : undefined, unread: onScreen || step ? undefined : true, failed: ev.reason === 'error' ? (ev.message ?? '') : undefined };
     else if (ev.type === 'approval_request') next = { ...before, attention: 'approval' };
     else if (ev.type === 'approval_resolved' && before.attention === 'approval') next = { ...before, attention: undefined };
     else if (ev.type === 'question_request') next = { ...before, attention: before.attention === 'approval' ? 'approval' : 'question' };
@@ -321,6 +326,18 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     }
   }
 
+  /** Deletes several sessions the user agreed to; the one on screen gives way to the newest that is left */
+  async function deleteSessions(ids: string[]): Promise<void> {
+    let next: SessionMeta | null = null;
+    try {
+      for (const id of ids) if (!statusOf(id).running) next = await api.delete(id);
+    } catch (err) {
+      addSystemMessage(cleanError(err), 'error');
+    }
+    if (next && ids.includes(currentSessionId)) await showSession(next.id);
+    else await refreshSessions();
+  }
+
   async function forkSession(id: string): Promise<void> {
     if (statusOf(id).running) return;
     try {
@@ -372,6 +389,7 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     switchSession,
     newSession,
     deleteSession,
+    deleteSessions,
     forkSession,
   };
 }

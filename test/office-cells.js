@@ -132,6 +132,9 @@ async function values() {
     return new RegExp(`numFmtId="${xf}" formatCode="([^"]*)"`).exec(looks)?.[1] ?? xf;
   };
   check('3: a date keeps the look of a date that the cell has', formatOf('D2') === '[Red]yyyy-mm-dd' && formatOf('G2') === 'd mmm yy', [formatOf('D2'), formatOf('G2')]);
+  const early = await edit(xlsx({ S: `<row r="1">${cell('A1', '<v>1</v>')}</row>` }, { mac: true }), [{ cell: 'A1', value: '1903-05-06' }, { cell: 'A2', value: '2026-03-04' }]);
+  const [first, second] = [cellsOf(early.bytes).A1, cellsOf(early.bytes).A2];
+  check('3: a workbook that counts its days from 1904 has none before that: the date stays a text', first.type === 's' && first.value === '1903-05-06' && second.value === 46085 - 1462, [first, second]);
   check('3: in the look of money, or beside the word "day", it gets one of its own', ['E2', 'F2', 'H2'].every((c) => /^(14|22)$/.test(formatOf(c))) && r.cells.D2.value === 46085, ['E2', 'F2', 'H2'].map(formatOf));
 
   const made = await work({ do: 'xlsx', title: 'x', author: 'a', date: '2026-01-01T00:00:00Z', sheets: [{ name: 'A', rows: [['Year', '2025', '2026'], ['North', '10', 20], ['South', '30.5', '']], columns: [null, null, { format: '0.0' }] }, { name: 'B', rows: [['Nr', 'Sum'], ['0012', '=A!B2'], ['13', '=SUM(A!B2:B3)']] }] }, []);
@@ -367,7 +370,136 @@ async function many() {
   check(`5: ${(ROWS * 5).toLocaleString('en-US')} formulas: all of their results go, and it is said`, got.unworked === ROWS * 5 && got.bytes?.length > 0, got.error ?? got.unworked);
 }
 
+// ---------- Tables ----------
+
+/** Head and rows of a table from A1 on, and what stands under it; numbers, texts and "=formula|its result" */
+const sheetOf = (rows) =>
+  rows
+    .map((row, i) => {
+      const cells = row.map((v, c) => {
+        const at = `${letter(c + 1)}${i + 1}`;
+        if (v === null) return '';
+        if (typeof v === 'number') return cell(at, `<v>${v}</v>`);
+        if (v === '<look>') return `<c r="${at}" s="1"/>`;
+        const f = /^=(.*)\|(.*)$/.exec(v);
+        return f ? cell(at, `<f>${esc(f[1])}</f><v>${f[2]}</v>`) : text(at, v);
+      });
+      return cells.join('') ? `<row r="${i + 1}">${cells.join('')}</row>` : '';
+    })
+    .join('');
+const tableXml = (id, name, ref, columns, more = '') => `<table xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" id="${id}" name="${name}" displayName="${name}" ref="${ref}"${more}><autoFilter ref="${ref}"/><tableColumns count="${columns.length}">${columns.map((c, i) => `<tableColumn id="${i + 1}" name="${c}"/>`).join('')}</tableColumns></table>`;
+
+async function tables() {
+  const HEAD = [['Region', 'Amount'], ['North', 10], ['South', 20]];
+  const book = (under, more = {}) => xlsx({ Sales: { data: sheetOf([...(more.head ?? HEAD), ...under]), rels: [1, ...(more.second ? [2] : [])] }, Other: sheetOf([[1]]) }, { names: more.names, formats: ['0.0'], tables: { 1: tableXml(1, 'Sales1', more.ref ?? 'A1:B3', (more.head ?? HEAD)[0], more.attrs), ...(more.second ? { 2: more.second } : {}) } });
+  const refsOf = (bytes) => {
+    const z = dist('office/zip.js').Zip.read(bytes);
+    return [1, 2].map((n) => /<table [^>]*? ref="([^"]*)"/.exec(z.has(`xl/tables/table${n}.xml`) ? z.text(`xl/tables/table${n}.xml`) : '')?.[1]).filter(Boolean).join(' ');
+  };
+  const total = '=SUM(Sales1[Amount])';
+  const TRIES = [
+    // [what, the rows under the table, the change, the table after it, what is said]
+    ['the total is called something else', [['Total', `${total}|30`]], [{ cell: 'A4', value: 'Total 2026' }], 'A1:B3', []],
+    ['the look of the total', [['Total', `${total}|30`]], [{ cell: 'B4', value: total, format: '#,##0.00' }], 'A1:B3', []],
+    ['a row before the total, which moves down', [['Total', `${total}|30`]], [{ cell: 'A4', rows: [['East', 30], ['Total', total]] }], 'A1:B3', [/^Row 4 is not in the table Sales1, since it held something before/]],
+    ['… of a total that names the cells', [['Total', '=SUM(B2:B3)|30']], [{ cell: 'A4', rows: [['East', 30], ['Total', '=SUM(B2:B4)']] }], 'A1:B3', [/^Row 4 is not in the table/]],
+    ['a total where nothing was', [], [{ cell: 'A4', rows: [['Total', total]] }], 'A1:B3', []],
+    ['… that names the cells', [], [{ cell: 'A4', rows: [['Total', '=SUM(B2:B3)']] }], 'A1:B3', []],
+    ['… or all of the table', [], [{ cell: 'A4', rows: [['Rows', '=COUNTA(Sales1)']] }], 'A1:B3', []],
+    ['… or a name for its column', [], [{ cell: 'A4', rows: [['Total', '=SUM(Amounts)']] }], 'A1:B3', [], { names: { Amounts: 'Sales1[Amount]' } }],
+    ['… or another cell that has the total', [[null, null, null, `${total}|30`]], [{ cell: 'A4', rows: [['Total', '=D4*2']] }], 'A1:B3', []],
+    ['a row and the total', [], [{ cell: 'A4', rows: [['East', 30], ['Total', total]] }], 'A1:B4', [/^The table Sales1 grew to A1:B4/]],
+    ['one row', [], [{ cell: 'A4', rows: [['East', 30]] }], 'A1:B4', [/^The table Sales1 grew to A1:B4/]],
+    ['… where cells have a look and nothing in them', [['<look>', '<look>']], [{ cell: 'A4', rows: [['East', 30]] }], 'A1:B4', [/grew/]],
+    ['three rows, with cells beside the table', [], [{ cell: 'A4', rows: [['East', 30, 'x'], ['West', 40], ['Hill', 50]] }], 'A1:B6', [/grew to A1:B6/]],
+    ['a row that is not right under it', [], [{ cell: 'A5', rows: [['East', 30]] }], 'A1:B3', []],
+    ['a note under a row that is there', [['Note', null]], [{ cell: 'B4', value: 5 }], 'A1:B3', []],
+    ['one emptied', [['Note', null]], [{ cell: 'A4', value: null }], 'A1:B3', []],
+    ['the second table begins right under it: its head', [['Name', 'Age'], ['Ann', 3]], [{ cell: 'A4', value: 'Full name' }], 'A1:B3 A4:B5', [], { second: tableXml(2, 'Ages', 'A4:B5', ['Name', 'Age']) }],
+    ['the second table begins one row further on', [[null, null], ['Name', 'Age'], ['Ann', 3]], [{ cell: 'A4', rows: [['East', 30]] }, { cell: 'A6', value: 'Bob' }], 'A1:B4 A5:B6', [/The table Sales1 grew to A1:B4/], { second: tableXml(2, 'Ages', 'A5:B6', ['Name', 'Age']) }],
+    ['a table with a row for totals', [['Total', `${total}|20`]], [{ cell: 'A5', rows: [['East', 30]] }], 'A1:B4', [], { attrs: ' totalsRowCount="1"', ref: 'A1:B4' }],
+  ];
+  for (const [what, under, cells, ref, says, more] of TRIES) {
+    const got = await tried(book(under, more), cells);
+    const now = got.error ?? refsOf(got.bytes);
+    check(`7: ${what}: ${now}`, now === ref && got.notes.length === says.length && says.every((w, i) => w.test(got.notes[i])), { now, notes: got.notes });
+  }
+  // What the answer tells to do for a row before the total does it
+  const before = [{ cell: 'A4', rows: [['East', 30], ['Total', total]] }];
+  const empty = await edit(book([['Total', `${total}|30`]]), [{ cell: 'A4', rows: [[null, null], [null, null]] }]);
+  const again = await edit(empty.bytes, before);
+  check('7: … emptied and written again, the row is in the table and the total is not', refsOf(again.bytes) === 'A1:B4' && cellsOf(again.bytes).B5.formula === 'SUM(Sales1[Amount])', refsOf(again.bytes));
+  // A column that is worked out goes on in the new row, also one that reads the column as a whole
+  const WIDE = [['Nr', 'Amount', 'Share', 'Sum'], [1, 10, '=Sales1[[#This Row],[Amount]]/SUM(Sales1[Amount])|0.5', '=SUM(B$2:B2)|10'], [2, 10, '=Sales1[[#This Row],[Amount]]/SUM(Sales1[Amount])|0.5', '=SUM(B$2:B3)|20']];
+  const wide = (row) => tried(book([], { head: WIDE, ref: 'A1:D3' }), [{ cell: 'A4', rows: [row] }]);
+  let got = await wide([3, 20, '=Sales1[@Amount]/SUM(Sales1[Amount])', '=SUM(B$2:B4)']);
+  check('7: a share of the total and a sum up to the row are part of it', got.error === undefined && refsOf(got.bytes) === 'A1:D4' && cellsOf(got.bytes).C4.formula === 'Sales1[[#This Row],[Amount]]/SUM(Sales1[Amount])', got.error ?? refsOf(got.bytes));
+  got = await wide([3, 20, '=[@Amount]/40', '=D3+B4']);
+  check('7: a cell of its own row without the name of the table, the sum of the row before', got.error === undefined && refsOf(got.bytes) === 'A1:D4', got.error ?? refsOf(got.bytes));
+  got = await wide(['=MAX(Sales1[Nr])+1', 20]);
+  check('7: a number counted on from its own column would count itself', got.error === undefined && refsOf(got.bytes) === 'A1:D3', got.error ?? refsOf(got.bytes));
+
+  // Made at random: a table never takes in a row that held something, nor a cell that reads itself then
+  const off = [];
+  let [grew, stayed] = [0, 0];
+  for (let seed = FIRST; seed < FIRST + MANY; seed++) {
+    let state = seed * 7919 + 17;
+    const upTo = (n) => (state = (state * 48271) % 2147483647) % n;
+    const pick = (list) => list[upTo(list.length)];
+    const value = (r) => pick([1 + upTo(50), 'text', null, total, `=SUM(B2:B${r - 1})`, `=B${r}*2`, `=D${r}`, `=B${r - 1}+1`, '=SUM(Sales1[Region])', '=COUNTA(Sales1)', '=Rate', `=IF(B${r}>1,D5,1)`]);
+    const old = Array.from({ length: 5 }, (_, i) => (upTo(3) ? [null, null] : [value(4 + i), value(4 + i)]).concat([null, pick([null, null, `${total}`, '=D4+1', 7])]));
+    const shown = (v) => (typeof v === 'string' && v[0] === '=' ? `${v}|0` : v);
+    const cells = Array.from({ length: 1 + upTo(3) }, () => {
+      const at = 4 + upTo(3);
+      return { cell: `${pick(['A', 'A', 'B'])}${at}`, rows: Array.from({ length: 1 + upTo(3) }, (_, i) => [value(at + i), value(at + i)].slice(0, 1 + upTo(2))) };
+    });
+    const got = await tried(book(old.map((r) => r.map(shown)), { names: { Rate: pick(['Sales1[Amount]', 'Sales!$D$4', 'Other!$A$1']) } }), cells);
+    if (got.error) {
+      off.push([seed, got.error]);
+      continue;
+    }
+    const last = Number(/^A1:B(\d+)$/.exec(refsOf(got.bytes))[1]);
+    if (last > 3) grew++;
+    else stayed++;
+    for (let r = 4; r <= last; r++) if (old[r - 4]?.slice(0, 2).some((v) => v !== null)) off.push([seed, 'took in a row that held something', r, old, cells]);
+    if (got.notes.some((n) => /grew/.test(n)) !== last > 3) off.push([seed, 'does not say that it grew', got.notes, last]);
+    // What each cell reads now, with the table as large as it is
+    const now = cellsOf(got.bytes);
+    const rate = /<definedName name="Rate">([^<]*)</.exec(dist('office/zip.js').Zip.read(got.bytes).text('xl/workbook.xml'))[1];
+    const column = (c, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${c}${from + i}`);
+    const reads = (f) => [
+      ...(/Sales1\[Amount\]/.test(f) ? column('B', 2, last) : []),
+      ...(/Sales1\[Region\]/.test(f) ? column('A', 2, last) : []),
+      ...(/COUNTA\(Sales1\)/.test(f) ? [...column('A', 2, last), ...column('B', 2, last)] : []),
+      ...(/\bRate\b/.test(f) ? (rate.includes('Sales1') ? column('B', 2, last) : rate.includes('$D$4') ? ['D4'] : []) : []),
+      ...[...f.replace(/Sales1\[\w+\]/g, '').matchAll(/\b([A-D])(\d+)(?::[A-D](\d+))?/g)].flatMap((m) => column(m[1], Number(m[2]), Number(m[3] ?? m[2]))),
+    ];
+    // (a circle that was in the workbook or the change without the table is not the table's)
+    const circle = (big) => {
+      const from = (at, seen) => (now[at]?.formula ? reads(big ? now[at].formula : now[at].formula.replace(/Sales1\[(\w)\w+\]/g, (_, x) => (x === 'A' ? 'B2:B3' : 'A2:A3')).replace('COUNTA(Sales1)', 'A2:B3').replace(/\bRate\b/, rate.includes('Sales1') ? 'B2:B3' : 'Rate')) : []).some((x) => x === seen[0] || (!seen.includes(x) && from(x, [...seen, x])));
+      return Object.keys(now).some((at) => /^[AB]/.test(at) && Number(at.slice(1)) > 3 && Number(at.slice(1)) <= last && from(at, [at]));
+    };
+    if (circle(true) && !circle(false)) off.push([seed, 'took in a cell that reads itself', last, old, cells]);
+  }
+  check(`7: ${MANY} changes under a table made at random (${grew} grew, ${stayed} stayed)`, !off.length && grew > MANY / 10 && stayed > MANY / 10, off.slice(0, 4));
+}
+
 async function speed() {
+  // The total by way of more cells than are followed: whether the row would count itself is not known, so it stays out
+  const FAR = 210_000;
+  const chain = [`<row r="1">${text('A1', 'Region')}${text('B1', 'Amount')}${cell('D1', '<f>D2</f><v>10</v>')}</row>`, `<row r="2">${text('A2', 'North')}${cell('B2', '<v>10</v>')}${cell('D2', '<f>D3</f><v>10</v>')}</row>`];
+  for (let r = 3; r <= FAR; r++) chain.push(`<row r="${r}">${cell(`D${r}`, r < FAR ? `<f>D${r + 1}</f><v>10</v>` : '<f>SUM(Far[Amount])</f><v>10</v>')}</row>`);
+  const far = xlsx({ S: { data: chain.join(''), rels: [1] } }, { tables: { 1: tableXml(1, 'Far', 'A1:B2', ['Region', 'Amount']) } });
+  const [stays, goes] = [await tried(far, [{ cell: 'A3', rows: [['Total', '=D1']] }]), await tried(far, [{ cell: 'A3', rows: [['South', 20]] }])];
+  check('6: a cell that reads more than can be followed does not make a table grow, a plain row does', stays.notes?.length === 0 && /grew to A1:B3/.test(goes.notes?.[0]), [stays.error ?? stays.notes, goes.error ?? goes.notes]);
+
+  // A long table that grows by many rows, with a sum up to the row and a share of all in each
+  const HIGH = 40_000;
+  let long = `<row r="1">${['Qty', 'Price', 'Sum', 'Part'].map((h, i) => text(`${letter(i + 1)}1`, h)).join('')}</row>`;
+  for (let r = 2; r <= HIGH; r++) long += `<row r="${r}">${cell(`A${r}`, '<v>1</v>')}${cell(`B${r}`, `<f>A${r}*2</f><v>2</v>`)}${cell(`C${r}`, `<f>N(C${r - 1})+B${r}</f><v>1</v>`)}${cell(`D${r}`, `<f>Long[[#This Row],[Price]]/SUM(Long[Price])</f><v>1</v>`)}</row>`;
+  const t0 = Date.now();
+  const grown = await tried(xlsx({ S: { data: long, rels: [1] } }, { tables: { 1: tableXml(1, 'Long', `A1:D${HIGH}`, ['Qty', 'Price', 'Sum', 'Part']) } }), [{ cell: `A${HIGH + 1}`, rows: Array.from({ length: 5000 }, (_, i) => [1, `=A${HIGH + 1 + i}*2`, `=N(C${HIGH + i})+B${HIGH + 1 + i}`, '=[@Price]/SUM(Long[Price])']) }]);
+  check(`6: a table of ${HIGH.toLocaleString('en-US')} rows grows by 5,000 with three formulas each: ${Date.now() - t0} ms`, grown.notes?.length === 1 && grown.notes[0].includes(`A1:D${HIGH + 5000}`) && Date.now() - t0 < 15_000, grown.error ?? grown.notes);
   const [ROWS, MOST] = [100_000, 10_000];
   let data = '';
   for (let r = 1; r <= ROWS; r++) data += `<row r="${r}">${[1, 2, 3, 4].map((c) => `<c r="${letter(c)}${r}"><v>${r * c}</v></c>`).join('')}<c r="E${r}"><f>A${r}+SUM(B${Math.max(1, r - 30)}:B${r})</f><v>1</v></c></row>`;
@@ -387,6 +519,7 @@ async function speed() {
   await random();
   await results2();
   await many();
+  await tables();
   await speed();
   done();
 })();

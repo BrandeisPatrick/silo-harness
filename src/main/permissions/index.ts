@@ -7,7 +7,7 @@ export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUT
 export { commandWritesRuleFile, guardCommand, guardWrite } from './command-guard';
 export { isPermissionMode, looser, modeNamed, modeWords, narrower } from './modes';
 export { actsOutward } from './outward';
-export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SIGN_REASON, SPACE_REASON, writesRuleFile } from './paths';
+export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsOut, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SIGN_REASON, SPACE_REASON, writesRuleFile } from './paths';
 export { isReadOnlyCall, isReadOnlyCommand, readsUnknown } from './read-only';
 export { signsForPerson } from './silo-guard';
 export { type ReadRules, readRules } from './read-rules';

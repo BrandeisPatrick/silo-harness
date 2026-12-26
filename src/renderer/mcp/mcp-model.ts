@@ -1,5 +1,5 @@
 // What a server's row in Settings → MCP servers (and the /mcp card) says and offers, by status: one set of words, one
-// colour per meaning, one primary action, the rest in a menu, a one-line reason, and what trusting a project server
+// colour per meaning, one primary action, the rest when it is open, a one-line reason, and what trusting a project server
 // lets it do. Pure and types only, so test/mcp-ui.js loads it as is; mcp.ts draws it.
 
 import type { McpServerInfo, McpStatus, McpToolInfo } from '../../shared/types';
@@ -77,10 +77,10 @@ export function reasonLine(s: Pick<McpServerInfo, 'status' | 'error' | 'transpor
   return safeLine(lines[0]);
 }
 
-export type PrimaryKind = 'sign-in' | 'cancel' | 'retry' | 'trust' | 'tools';
+export type PrimaryKind = 'sign-in' | 'cancel' | 'retry' | 'trust';
 
 /** The one action a row offers before its switch, chosen by status; null when there is none. */
-export function primaryAction(s: Pick<McpServerInfo, 'status' | 'tools' | 'offTools'>): { kind: PrimaryKind; label: string } | null {
+export function primaryAction(s: Pick<McpServerInfo, 'status'>): { kind: PrimaryKind; label: string } | null {
   switch (s.status) {
     case 'needs-auth':
       return { kind: 'sign-in', label: 'Sign in' };
@@ -90,8 +90,6 @@ export function primaryAction(s: Pick<McpServerInfo, 'status' | 'tools' | 'offTo
       return { kind: 'retry', label: 'Retry' };
     case 'blocked':
       return { kind: 'trust', label: 'Trust' };
-    case 'connected':
-      return s.tools.length || s.offTools?.length ? { kind: 'tools', label: plural(s.tools.length, 'tool') } : null;
     default:
       return null;
   }
@@ -99,7 +97,7 @@ export function primaryAction(s: Pick<McpServerInfo, 'status' | 'tools' | 'offTo
 
 export type MenuKind = 'reconnect' | 'sign-out' | 'log' | 'copy' | 'remove';
 
-/** The row's … menu, in order; Remove is always last (the menu sets it apart). A plugin's server goes with its plugin. */
+/** What an open row offers, in order; Remove is always last (it stands apart). A plugin's server goes with its plugin. */
 export function menuActions(s: Pick<McpServerInfo, 'status' | 'transport' | 'signedIn' | 'scope'>): MenuKind[] {
   const out: MenuKind[] = [];
   if (!['disabled', 'blocked', 'needs-auth', 'authorizing'].includes(s.status)) out.push('reconnect');
@@ -270,4 +268,22 @@ export function parseHeaders(text: string): { headers: Record<string, string>; e
     headers[m[1]] = m[2];
   }
   return { headers };
+}
+
+/**
+ * The servers in another app's file (.mcp.json, claude_desktop_config.json, VS Code's mcp.json), as the form takes them.
+ * Throws, in words for the user, when it has none.
+ */
+export function importedServers(text: string): string {
+  const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+  let file: unknown;
+  try {
+    file = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch {
+    throw new Error("That file doesn't parse as JSON.");
+  }
+  const top = isMap(file) ? file : {};
+  const found = [top.mcpServers, top.servers, isMap(top.mcp) ? top.mcp.servers : undefined].find((v) => isMap(v) && Object.keys(v).length);
+  if (!found) throw new Error('That file names no MCP servers.');
+  return JSON.stringify({ mcpServers: found }, null, 2);
 }

@@ -243,13 +243,6 @@ export function modChip(m: Pick<ModInfo, 'state' | 'problems'>): { label: string
   return null;
 }
 
-export const MOD_GROUPS: { scope: ModInfo['scope']; title: string }[] = [
-  { scope: 'bundled', title: 'Built-in' },
-  { scope: 'user', title: 'Yours' },
-  { scope: 'plugin', title: 'From plugins' },
-  { scope: 'project', title: 'This project' },
-];
-
 /**
  * What turning a mod's switch on (or resuming it) grants, as lines for the confirmation, and the warnings that go with
  * them. Its looks are not part of it: they ask at their first Use (useSheet).
@@ -277,9 +270,4 @@ export function useSheet(m: Pick<ModInfo, 'state' | 'manifest' | 'wants' | 'appr
 
 export function validModId(id: string): boolean {
   return /^[a-z][a-z0-9-]{1,39}$/.test(id);
-}
-
-/** A built-in icon name a manifest may use, else null (an SVG file in the mod is shown as an image instead). */
-export function modIconFile(icon: string | undefined): string | null {
-  return icon && /\.svg$/i.test(icon) && !icon.includes('..') ? icon : null;
 }

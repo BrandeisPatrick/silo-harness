@@ -441,8 +441,12 @@ const silo = (args, { env = {}, input } = {}) => {
   const taken = path.join(tmp, 'taken');
   while (running2 && !fs.existsSync(taken)) {
     const [n] = fs.existsSync(asides) ? fs.readdirSync(asides) : [];
-    if (n) fs.renameSync(path.join(asides, n), taken);
-    else await new Promise((r) => setTimeout(r, 1));
+    try {
+      if (n) fs.renameSync(path.join(asides, n), taken);
+    } catch {
+      // (the command itself was quicker: what it moved is looked at below)
+    }
+    if (!n) await new Promise((r) => setTimeout(r, 1));
   }
   const ended2 = await over;
   const there = fs.existsSync(taken) ? taken : path.join(trash, fs.readdirSync(trash).find((n) => n.startsWith('hooli')));

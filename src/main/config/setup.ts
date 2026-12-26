@@ -25,6 +25,9 @@ import { backToPlugin } from './plugin-settings';
 import { settingsLayer, type SettingsLayer } from './settings';
 import { stampOf } from './settings-file';
 
+/** The folders of yours that Settings → Agents, Skills, Flows, Mods and Plugins open */
+const LISTS = new Set<string>(['skills', 'agents', 'flows', 'mods', 'plugins']);
+
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
   layer?: SettingsLayer;
@@ -207,8 +210,8 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     }),
     app.rpc.handle('app.info', () => appInfo(app)),
     app.rpc.handle('app.reveal', async (which) => {
-      // skills, agents: your own folder of them (made when it is not there yet, so the button always opens something)
-      const dir = which === 'userData' ? app.userData : which === 'project' ? app.config().workingDirectory : which === 'skills' || which === 'agents' ? path.join(configDir(), which) : configDir();
+      // skills, agents …: your own folder of them (made when it is not there yet, so the button always opens something)
+      const dir = which === 'userData' ? app.userData : which === 'project' ? app.config().workingDirectory : LISTS.has(which) ? path.join(configDir(), which) : configDir();
       fs.mkdirSync(dir, { recursive: true });
       const err = await openPath(dir);
       if (err) throw new Error(`Could not open ${dir}: ${err}`);

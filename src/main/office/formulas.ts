@@ -30,6 +30,8 @@ export interface Formula {
   areas: Area[];
   names: string[];
   tables: string[];
+  /** What it asks of each of these tables, as it says it: "Amount", "@Amount", "[#Headers],[Amount]" */
+  asked: string[];
   /** Functions that Excel does not have, and nobody told us of */
   unknown: string[];
   /** Reads what cannot be told from its text */
@@ -63,6 +65,7 @@ export class Reader {
   private readonly areas: Area[] = [];
   private readonly names: string[] = [];
   private readonly tables: string[] = [];
+  private readonly asked: string[] = [];
   private readonly unknown: string[] = [];
   private untold = false;
   private list = false;
@@ -81,7 +84,7 @@ export class Reader {
     this.space();
     if (this.at < this.s.length) this.stop();
     this.out.push(this.s.slice(this.done));
-    return { text: this.out.join(''), areas: this.areas, names: this.names, tables: this.tables, unknown: this.unknown, untold: this.untold, list: this.list };
+    return { text: this.out.join(''), areas: this.areas, names: this.names, tables: this.tables, asked: this.asked, unknown: this.unknown, untold: this.untold, list: this.list };
   }
 
   private bad(why: string): never {
@@ -341,6 +344,7 @@ export class Reader {
     this.at++;
     const inside = this.s.slice(open + 1, this.at - 1);
     this.tables.push(word);
+    this.asked.push(inside);
     if (!this.around) return 'cells';
     const h = this.home;
     const t = word ? this.around.tables.find((x) => x.name.toLowerCase() === word.toLowerCase()) : this.around.tables.find((x) => h && x.sheet === h.sheet && h.c >= x.at.c1 && h.c <= x.at.c2 && h.r >= x.at.r1 && h.r <= x.at.r2);

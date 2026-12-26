@@ -81,6 +81,8 @@ export interface CaseTry {
   /** Calls that were not made because they would act outside, and those that a stand-in answered */
   off?: { tool: string; what: string }[];
   stoodIn?: string[];
+  /** The user's hooks that did not run, since they would have called or sent to somebody: "Stop (calls hooks.example.com)" */
+  leftOut?: string[];
   /** What the run said besides (a server that is not there) */
   notes?: string[];
   /** Where its conversation is, below the folder of the results, and the session to open; gone with old results */
@@ -157,8 +159,8 @@ export interface CaseListed {
   critical: boolean;
   /** It does not run until they are put right */
   problems: CaseProblem[];
-  /** `edited`: the case was changed since */
-  last?: { at: number; id: string; state: CaseState; passed: number; tries: number; why?: string; edited?: true };
+  /** `edited`: the case was changed since. `off`: so many calls of its tries were not made, since they act outside */
+  last?: { at: number; id: string; state: CaseState; passed: number; tries: number; why?: string; edited?: true; off?: number };
   /** It is one of those that run now: so many of its tries are done */
   now?: { done: number; of: number };
 }
@@ -187,6 +189,8 @@ export interface CaseDetail {
     usd?: number;
     /** What was switched off, a line each */
     off: string[];
+    /** The hooks that did not run */
+    leftOut: string[];
     /** Its conversation is kept still: cases.openTry */
     opens: boolean;
   }[];

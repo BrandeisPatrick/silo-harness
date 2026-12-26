@@ -70,7 +70,7 @@ dialog.dialog.settings-dialog {
 .sp-off-note[hidden] { display: none; }
 .sp-managed-locks { margin: 2px 0 0; padding: 0; list-style: none; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
 .sp-group > .sp-note { margin: 0; padding: 14px 0; border-top: 1px solid var(--border-subtle); }
-.sp-title + .sp-group > .sp-note:first-child, .sp-toolbar + .sp-form + div > .sp-group > .sp-note:first-child { border-top: none; }
+.sp-title + .sp-group > .sp-note:first-child { border-top: none; }
 
 /* ---------- A row: title and description on the left (24px apart), one control at the right; a hairline between rows ---------- */
 .sp-row { position: relative; display: flex; align-items: center; gap: 24px; min-height: 68px; padding: 12px 0; border-top: 1px solid var(--border-subtle); }
@@ -205,8 +205,7 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-empty p { margin: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); }
 .sp-empty .icon { width: 20px; height: 20px; }
 
-/* Toolbars, inline forms and status lines */
-.sp-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+/* Inline forms and status lines */
 .sp-form { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 8px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-pop); background: var(--bg-100); }
 .sp-form-title { font-size: var(--fs-ui); line-height: var(--lh-ui); font-weight: 500; }
 .sp-form-hint { margin: -8px 0 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
@@ -295,11 +294,6 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-form-actions { display: flex; gap: 8px; margin-left: 112px; }
 
 /* ---------- Mods ---------- */
-.sp-row.sp-mod { row-gap: 0; align-items: center; }
-.sp-mod .sp-row-control { max-width: none; }
-.sp-mod-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--r-card); background: var(--sp-selected); color: var(--text-200); }
-.sp-mod-icon img { display: block; }
-.sp-mod-detail { display: flex; flex-direction: column; gap: 14px; padding: 12px 0 4px; }
 .sp-detail-block { display: flex; flex-direction: column; gap: 6px; }
 .sp-detail-title { font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 500; color: var(--text-200); }
 .sp-detail-line { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -327,7 +321,7 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .rules-for { margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-panel-row { padding-top: 12px; }
 .sp-panel-row > .sp-row-text { display: none; }
-.mcp-panel .mcp-add { margin-top: 8px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-pop); background: var(--bg-100); }
+.mcp-panel .mcp-add { margin-top: 14px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: var(--r-pop); background: var(--bg-100); }
 .mcp-panel .field input, .mcp-panel .field textarea, .mcp-panel .select select { border-radius: var(--r-card); }
 
 @media (max-width: 1100px) {
@@ -390,9 +384,34 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-ff-control > input.switch { margin: 6px 0; }
 .sp-ff-panel > .sp-note { margin: 0; }
 
-/* ---------- Agents: a click opens the form under the row ---------- */
-.sp-agent > .sp-row-text { cursor: pointer; }
-.sp-card .sp-row.sp-agent.editing { border-bottom-color: transparent; }
+/* ---------- The pages that list what a person can add (parts-page.ts): the head, the rows, what opens ---------- */
+.sp-row.sp-parts-head { align-items: flex-start; min-height: 0; margin-top: 14px; padding: 0; border: none; }
+.sp-parts-head .sp-title { margin: 0; }
+.sp-parts-forms > .sp-form, .sp-parts-forms > .sp-ff-panel { margin: 14px 0 0; scroll-margin-top: 88px; }
+/* While searching, the title of a page with a match stays though the head itself is none */
+.sp-content.searching .sp-row.sp-parts-head:not(.hit) { display: flex !important; }
+.sp-content.searching .sp-parts-head:not(.hit) :is(.sp-row-desc, .sp-row-control, .sp-row-plugin) { display: none; }
+.sp-row.sp-part { flex-wrap: wrap; column-gap: 24px; row-gap: 0; scroll-margin-top: 48px; }
+.sp-part > .sp-row-text > .sp-row-desc { max-width: none; }
+.sp-part > .sp-row-text { flex: 1 1 0; padding-left: 20px; cursor: pointer; }
+.sp-part > .sp-row-text > .sp-problem span { white-space: pre-line; }
+.sp-open { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: -20px; text-align: left; color: inherit; border-radius: 4px; }
+.sp-open .icon { flex: none; color: var(--text-400); transition: transform 0.12s; }
+.sp-open[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.sp-part > .sp-row-text:hover .sp-open .icon { color: var(--text-100); }
+.sp-part-aside { min-width: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sp-part-aside[hidden] { display: none; }
+.sp-part-detail { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 12px 0 6px 20px; }
+.sp-part-detail[hidden] { display: none; }
+.sp-part-waits { display: inline-flex; align-items: center; gap: 6px; color: var(--text-200); }
+.sp-part-waits .status-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--attention); }
+.sp-card .sp-row.sp-part.editing { border-bottom-color: transparent; }
+.sp-card .sp-part + .sp-ff-panel.plain { padding-left: 36px; }
+.sp-content.searching .sp-part-detail { display: none; }
+/* The servers' own panel has its lists in it (mcp/mcp.ts) */
+.sp-parts-forms + .sp-row.sp-panel-row { padding: 0; border: none; }
+
+/* ---------- Agents ---------- */
 .sp-agent-missing { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-agent-missing[hidden] { display: none; }
 .sp-agent-form textarea { resize: vertical; }
@@ -443,7 +462,6 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-menu-wrap { position: relative; display: inline-flex; }
 .sp-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; min-width: 200px; padding: 4px; background: var(--bg-000); border: 1px solid var(--border); border-radius: var(--r-pop); box-shadow: var(--shadow-pop); }
 /* The Mods toolbar's New ⌄ sits at the left of the page: its menu opens to the right */
-.sp-toolbar .sp-menu { left: 0; right: auto; }
 .sp-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px; border-radius: var(--r-control); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); white-space: nowrap; }
 .sp-menu-item .icon { color: var(--text-200); }
 .sp-menu-item:hover, .sp-menu-item:focus-visible { background: var(--hover); outline: none; }
@@ -465,26 +483,17 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-looks { margin-top: 20px; }
 
 /* ---------- Mods: one line each; the icon and the name open a row ---------- */
-.sp-mods > .sp-toolbar { margin: 16px 0 0; }
-.sp-row.sp-mod { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; }
-.sp-mod .sp-row-control { grid-column: 3; }
-.sp-mod > .sp-row-text { cursor: pointer; }
-.sp-mod .sp-mod-detail { grid-column: 2 / 4; }
-button.sp-mod-icon { cursor: pointer; }
-button.sp-mod-icon:hover { color: var(--text-100); }
-button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .sp-mod-about { color: var(--text-200); }
 
-/* ---------- Skills: a line each; a long description opens on a click ---------- */
+/* ---------- Skills: what its file asks for, above the text ---------- */
 .sp-toolbar-row { border: none; min-height: 0; padding: 4px 0 0; }
-.sp-skill.sp-expandable > .sp-row-text { cursor: pointer; }
-.sp-skill-full { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; max-width: 600px; }
-.sp-skill.open > .sp-row-text > .sp-row-desc { display: none; }
-.sp-skill-fact { display: flex; gap: 8px; margin-top: 8px; }
+.sp-skill-facts { display: flex; flex-direction: column; gap: 8px; }
+.sp-skill-facts[hidden] { display: none; }
+.sp-skill-fact { display: flex; gap: 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); }
 .sp-skill-label { flex: none; width: 56px; color: var(--text-400); }
 .sp-skill-values { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 0; }
 .sp-skill-values code { font-family: var(--mono); overflow-wrap: anywhere; }
-.sp-skill-agreed { display: flex; align-items: center; gap: 10px; margin: 4px 0 0 64px; color: var(--text-400); }
+.sp-skill-agreed { display: flex; align-items: center; gap: 10px; margin: -4px 0 0 64px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 
 /* ---------- Remote control and lists ---------- */
 .sp-link-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-micro); color: var(--text-400); }
@@ -500,7 +509,6 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug-origin { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-plug-about { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
 .sp-plug-kept { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
-.sp-plug-version { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); font-variant-numeric: tabular-nums; }
 .sp-plug-block { display: flex; flex-direction: column; gap: 4px; }
 .sp-plug-aside { margin-left: 8px; font-weight: 400; color: var(--text-400); }
 .sp-plug-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -520,7 +528,7 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug-open { flex: 1; min-width: 0; }
 .btn.sp-plug-waits { height: auto; padding: 0; border: none; background: none; box-shadow: none; text-align: left; font-weight: 400; color: var(--text-200); }
 .btn.sp-plug-waits:hover { background: none; color: var(--text-100); text-decoration: underline; }
-.sp-plug-done { display: flex; flex: 0 0 100%; align-items: center; gap: 12px; min-width: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); }
+.sp-plug-done { display: flex; flex: 0 0 calc(100% - 20px); box-sizing: border-box; align-items: center; gap: 12px; min-width: 0; margin: 10px 0 0 20px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); }
 .sp-plug-done:focus { outline: none; }
 .sp-plug-done:focus-visible { border-radius: var(--r-card); outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .sp-plug-review .sp-note { margin: 0; }
@@ -532,18 +540,13 @@ button.sp-mod-icon:focus-visible { outline: 2px solid var(--focus-ring); outline
 .sp-plug-told:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .sp-plug-file .diff-head { display: none; }
 .sp-plug-file .diff-stat { margin-left: 4px; }
-.sp-plug-file > .sp-disclosure-row, .sp-plug-detail .sp-inner-fold > .sp-disclosure-row { padding: 0; border: none; }
+.sp-plug-file > .sp-disclosure-row, .sp-part-detail .sp-inner-fold > .sp-disclosure-row { padding: 0; border: none; }
 .sp-plug-file .sp-disclosure { height: auto; min-height: 24px; text-align: left; overflow-wrap: anywhere; }
 .sp-plug-plainfile { padding: 2px 2px 2px 22px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }
 .sp-plug-plainfile span { margin-left: 8px; color: var(--text-400); }
 .sp-plug-mine { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-small); line-height: var(--lh-small); }
 .sp-row-plugin { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-plug-catalog > .sp-row:first-child { border-top: none; }
-.sp-plug.sp-expandable > .sp-row-text { cursor: pointer; }
-.sp-row.sp-plug { flex-wrap: wrap; row-gap: 12px; }
-.sp-plug > .sp-row-text { flex: 1 1 0; }
-.sp-plug-detail { flex: 0 0 100%; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; padding: 4px 0 8px; }
-.sp-plug-detail[hidden] { display: none; }
 
 /* ---------- The question before a project's settings.json applies (settings/trust-dialog.ts) ---------- */
 dialog.dialog.trust-dialog { width: 560px; }

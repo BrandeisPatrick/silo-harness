@@ -5,7 +5,7 @@ import type { ToolCall, Usage } from '../providers';
 import { allGroupsUpFront, essentialToolsOnly } from '../providers';
 import type { McpTools } from '../mcp';
 import { builtInToolNames } from './tool-set';
-import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
+import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type OneCard, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
 import { sandboxPlan } from './sandbox-plan';
 import { actionKey, EDIT_TOOLS, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
 import { groupsForMessage, mcpGroupsForMessage, TerminalManager, type GroupId } from '../tools';
@@ -43,6 +43,7 @@ import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups,
 import { madeCall } from './flow-wall';
 import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type Allowed, type ApprovalOutcome, type PendingApproval } from './approvals';
 import { Decisions } from './decided';
+import { Together } from './together';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
@@ -222,6 +223,8 @@ export class Agent {
   private callContext: ToolContext | null = null;
   /** What let each call run or not, until it ends */
   readonly decisions = new Decisions();
+  /** The calls of the reply at work, and a card's answer for several of them */
+  readonly together = new Together();
   /** The model and API of the run's own calls, which their usage is charged to (cost.ts) */
   private costSource: CallSource | null = null;
   /** The checkpoint that file changes are recorded on during a run (the latest user message) */
@@ -485,8 +488,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
@@ -882,6 +885,7 @@ export class Agent {
         const timers = new Map<number, ToolTimer>();
         /** The screenshots the calls returned: nothing may come between the results of one reply, so they go in after them */
         const images: Msg[] = [];
+        this.together.begin(toolCalls);
         await runSchedule<ToolCall, PreparedTool, CallResult>(toolCalls, limit, {
           candidate: (call) => loads.results.has(call.id) || cutWhileWriting(reply, call.function.arguments) || this.shareable(call.function.name, parseArgs(call.function.arguments), tools, ctx.cwd),
           prepare: async (call, i) => {

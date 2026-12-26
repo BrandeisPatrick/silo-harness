@@ -10,6 +10,7 @@ import { agreed, type CaseFile, loadCases, withAgreed } from './files';
 import { type ReadyCase, readyCase } from './here';
 import { casesRoot, lastOf, stateOf } from './results';
 import { type CasesPlan, runCases } from './runner';
+import { switchedOff } from './terminal';
 
 /** From worst to best */
 const ORDER: CaseState[] = ['failed', 'some', 'not run', 'passed'];
@@ -76,6 +77,7 @@ export class Cases {
       const worst = l && worstFirst(l.outcomes)[0].outcome;
       const runs = info.flow ? `flow ${info.flow}` : info.agent ? `agent ${info.agent}` : undefined;
       const why = worst?.tries.find((t) => t.state !== 'passed')?.why;
+      const off = worst ? switchedOff(worst).length : 0;
       return {
         name: info.name,
         file: info.file,
@@ -84,7 +86,7 @@ export class Cases {
         ...(runs ? { runs } : {}),
         critical: info.critical,
         problems: broken.get(info.name) ?? [],
-        ...(l && worst ? { last: { at: l.result.at, id: l.result.id, state: stateOf(worst), passed: worst.tries.filter((t) => t.state === 'passed').length, tries: worst.tries.length, ...(why ? { why } : {}), ...(worst.hash !== hash ? { edited: true as const } : {}) } } : {}),
+        ...(l && worst ? { last: { at: l.result.at, id: l.result.id, state: stateOf(worst), passed: worst.tries.filter((t) => t.state === 'passed').length, tries: worst.tries.length, ...(why ? { why } : {}), ...(worst.hash !== hash ? { edited: true as const } : {}), ...(off ? { off } : {}) } } : {}),
       };
     });
   }

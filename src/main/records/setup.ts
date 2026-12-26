@@ -12,6 +12,7 @@ import { auditOn } from './audit-on';
 import { applyRetention, keepWithin } from './retention';
 import { setupTelemetry } from './telemetry';
 import { countUsage } from './usage';
+import { type ChooseUsage, exportUsage } from './usage-export';
 
 const versionIn = (appRoot: string): string => {
   try {
@@ -29,12 +30,14 @@ export interface AuditOptions {
   project?: string;
   /** A file that gets this app's lines too (`silo run --audit <file>`) */
   copy?: string;
+  /** Where an export of the usage goes; else the save dialog asks */
+  chooseUsage?: ChooseUsage;
 }
 
 /** Called first of the features: the last to quit, so the ends of the runs a quit stops are in them. */
 export function setupRecords(app: App, o: AuditOptions): void {
   setupAudit(app, o);
-  countUsage(app, o.project);
+  exportUsage(app, countUsage(app, o.project), o.chooseUsage);
   setupTelemetry(app, versionIn(app.appRoot), o.source);
   if (o.source === 'app') keepWithin(app);
 }

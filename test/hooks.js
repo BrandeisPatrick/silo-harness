@@ -271,6 +271,26 @@ const script = (dir, name, body) => {
     out = await pre(from([['user', post({ onFailure: 'block' })]], { refuses }));
     check('F: … which refuses when it fails closed', /that address is not on the list/.test(out.block ?? ''), out);
 
+    // where something is only tried out (a case): some are left out, and the others can tell
+    {
+      const left = [];
+      const inTry = (sets) => {
+        const e = from(sets);
+        e.inTry({ leaves: (at, source) => (source === 'managed' ? null : 'url' in at ? 'calls somebody' : /send/.test(at.line) ? 'sends' : null), left: (event, why) => left.push(`${event} ${why}`) });
+        return e;
+      };
+      const seen = path.join(dir, 'try.txt');
+      out = await pre(inTry([['user', post(), cmd('echo send'), cmd(`echo "$SILO_CASE" > ${seen}; grep -o '"silo_case":true' >> ${seen}`)]]));
+      check('F: in a try a hook that is left out does not run and is told of, with no notice of a mistake', left.join() === 'PreToolUse calls somebody,PreToolUse sends' && out.ran === 1 && out.failed && !out.block && !out.notices.length, [left, out]);
+      check('F: … and the others find SILO_CASE and silo_case', fs.readFileSync(seen, 'utf8') === '1\n"silo_case":true\n', fs.readFileSync(seen, 'utf8'));
+      out = await pre(inTry([['user', post({ onFailure: 'block' })]]));
+      check('F: … one that is to refuse when it cannot run refuses', /calls somebody/.test(out.block ?? ''), out);
+      out = await pre(inTry([['managed', post()]]));
+      check("F: … and an organisation's runs", out.ran === 1 && left.length === 3, [out, left]);
+      out = await pre(from([['user', cmd(`echo "x$SILO_CASE" > ${seen}; grep -c silo_case >> ${seen}`)]]));
+      check('F: elsewhere neither is there', fs.readFileSync(seen, 'utf8') === 'x\n0\n', fs.readFileSync(seen, 'utf8'));
+    }
+
     // parallel, timeout, onFailure, async
     groups = [{ event: 'PreToolUse', matcher: '', handlers: [cmd('sleep 0.6'), cmd('sleep 0.6; true')] }];
     let t0 = Date.now();

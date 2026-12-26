@@ -166,7 +166,7 @@ export interface SettingsRpc {
   /** Takes back the user's agreement to what a skill's `allowed-tools` list (SkillInfo.path); the skills as they are then */
   'skills.forgetTools': (path: string) => SkillInfo[];
   /** Shows a folder in Finder */
-  'app.reveal': (which: 'userData' | 'configDir' | 'project' | 'skills' | 'agents') => void;
+  'app.reveal': (which: 'userData' | 'configDir' | 'project' | 'skills' | 'agents' | 'flows' | 'mods' | 'plugins') => void;
 }
 
 export interface SettingsEvents {

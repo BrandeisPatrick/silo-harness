@@ -143,4 +143,6 @@ export interface UsageTotals {
 export interface RecordsRpc {
   /** What the last `days` days took, over all sessions, deleted ones too */
   'usage.totals': (days: number) => UsageTotals;
+  /** The same days as `silo usage --csv` writes them, into a file the user picks: its path, or null when they closed the dialog */
+  'usage.export': (days: number) => string | null;
 }

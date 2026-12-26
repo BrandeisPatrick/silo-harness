@@ -8,12 +8,13 @@ import type { Around, Formula } from './formulas';
 import { Package } from './package';
 import { macroNames } from './parts';
 import { MOST_FORMULAS, readable, Results } from './recalc';
-import { attr, attrIn, type El, els, escapeXml, first, isEl, parse, scan, setAttr, type Tag, textIn } from './xml';
+import { attr, attrIn, els, escapeXml, first, isEl, parse, scan, setAttr, type Tag, textIn } from './xml';
 import { type Sheet, Workbook } from './xlsx-read';
+import { Tables } from './xlsx-tables';
 import { areNames, type CellEdit, type Desk, isId, Lists, Looks, Notes, STYLES, Texts, TYPE, type Value, written, X } from './xlsx-write';
 import { OfficeError, Zip } from './zip';
 
-interface Change {
+export interface Change {
   c: number;
   r: number;
   value: Value;
@@ -102,7 +103,11 @@ export function editXlsx(bytes: Buffer, main: string, edits: { sheet?: string; l
     const changes = perSheet.get(s);
     if (xml && (changes || /<(?:\w+:)?f[\s>/]/.test(xml))) grids.set(s, gridOf(xml, s.name, !changes));
   }
-  for (const [s, changes] of perSheet) for (const r of file.rels(s.part)) if (r.type === 'table' && !r.external) editTable(file, r.target, changes);
+  const notes = new Notes();
+  if ([...perSheet.keys()].some((s) => file.rels(s.part).some((r) => r.type === 'table'))) {
+    const tables = new Tables(file, aroundOf(file, book, main), new Map([...grids].map(([s, grid]) => [s.name, { grid, changes: perSheet.get(s) }])));
+    for (const s of perSheet.keys()) for (const r of file.rels(s.part)) if (r.type === 'table' && !r.external) for (const say of tables.edit(r.target, s.name)) notes.add(say, '');
+  }
 
   const stylesPart = file.rels(main).find((r) => r.type === 'styles')?.target;
   const looks = new Looks(stylesPart ? file.tree(stylesPart) : parse(STYLES));
@@ -113,7 +118,6 @@ export function editXlsx(bytes: Buffer, main: string, edits: { sheet?: string; l
   const texts = new Texts(there);
   const lists = new Lists(file, main);
   const { around, stands } = aroundOf(file, book, main);
-  const notes = new Notes();
   const desk: Desk = { around, notes, string: (t) => texts.number(t) };
 
   const heads = new Map<Sheet, Range[]>();
@@ -223,32 +227,7 @@ const prefixOf = (raw: string): string => (raw.includes(':') ? `${raw.split(':')
 const unescaped = (s: string): string => s.replace(/&(lt|gt|quot|apos|amp);/g, (_, n: string) => ({ lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' })[n]!);
 const plainValue = (v: Value | undefined): string | undefined => (v === undefined ? undefined : v === null ? '' : String(v).replace(/^'/, ''));
 
-/** A table grows by the rows that are written right under it, as in Excel, and its columns are called what its head says */
-function editTable(file: Package, part: string, changes: Map<string, Change>): void {
-  const root = file.tree(part);
-  const ref = rangeOf(attr(root, 'ref') ?? '');
-  if (!ref) return;
-  let { r2 } = ref;
-  const columns = els(first(root, 'x:tableColumns'));
-  for (const { c, r, value } of changes.values()) {
-    if (r !== ref.r1 || c < ref.c1 || c > ref.c2 || attr(root, 'headerRowCount') === '0') continue;
-    const name = typeof value === 'string' ? value.replace(/^'/, '') : '';
-    if (!name || name.startsWith('=') || columns.some((k, i) => i !== c - ref.c1 && attr(k, 'name')?.toLowerCase() === name.toLowerCase())) throw new OfficeError(`was not changed: ${address(c, r)} is the name of a column of a table, which has to be a text of its own`);
-    // Excel changes the formulas that name the column along with it; here they would point to nothing
-    const old = attr(columns[c - ref.c1], 'name') ?? '';
-    if (old.toLowerCase() !== name.toLowerCase() && file.zip.names().some((n) => /^xl\/(worksheets|tables|charts)\/[^/]+\.xml$|^xl\/workbook\.xml$/i.test(n) && file.zip.text(n)?.includes(`[${escapeXml(old)}]`))) throw new OfficeError(`was not changed: formulas use the column "${old}" by its name, so only Excel can rename it (${address(c, r)})`);
-    setAttr(columns[c - ref.c1], 'name', name.replace(/\n/g, '_x000a_'));
-  }
-  const grows = (r: number) => Array.from({ length: ref.c2 - ref.c1 + 1 }, (_, i) => changes.get(address(ref.c1 + i, r))).some((x) => x && x.value !== null);
-  if (!Number(attr(root, 'totalsRowCount') ?? 0)) while (grows(r2 + 1)) r2++;
-  const next = `${address(ref.c1, ref.r1)}:${address(ref.c2, r2)}`;
-  setAttr(root, 'ref', next);
-  const filter = first(root, 'x:autoFilter');
-  if (filter && r2 !== ref.r2) setAttr(filter, 'ref', next);
-  file.put(part, root);
-}
-
-interface Found {
+export interface Found {
   tag: Tag;
   /** After its end */
   to: number;
@@ -265,7 +244,7 @@ interface Row {
   cells: Found[];
 }
 /** Where everything is in a sheet's text */
-interface Grid {
+export interface Grid {
   prefix: string;
   data: { tag: Tag; end: number; to: number };
   rows: Row[];
@@ -383,7 +362,10 @@ function changeCells(grid: Grid, changes: Map<string, Change>, desk: Desk, looks
     let look = has ? lookOf(has) : ch.r - 1 > headRow ? (done.get(address(ch.c, ch.r - 1)) ?? (above ? lookOf(above) : 0)) : 0;
     const format = ch.format ?? looks.formatOf(look);
     const asText = typeof ch.value === 'string' && (Boolean(ch.name) || format === '@' || heads.some((x) => within(x, ch.c, ch.r)) || names(has ?? above));
-    const w = written(ch.value, { sheet: name, c: ch.c, r: ch.r }, desk, asText);
+    const at = { sheet: name, c: ch.c, r: ch.r };
+    let w = written(ch.value, at, desk, asText);
+    // (days counted from 1904 have none before it)
+    if (w.date && book.from1904 && Number(/>([\d.]+)</.exec(w.inner)![1]) < 1462) w = written(`'${ch.value as string}`, at, desk);
     if (w.text !== undefined && /\d/.test(w.text) && has && numeric(has, looks.formatOf(look))) desk.notes.add('A text is now in %, where a number was. If it is meant as one, write it as a number: 1200.5, without quotes, signs or spaces.', `${name}!${where}`);
     if (ch.format) look = looks.with(look, ch.format);
     else if (w.date && !/[yd]/i.test(bare(looks.formatOf(look)))) look = looks.with(look, w.date);

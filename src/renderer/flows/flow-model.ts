@@ -22,6 +22,8 @@ export interface Card {
   id: string;
   name: string;
   who: string;
+  /** The line a command's step runs */
+  code?: string;
   note: string;
   /** The note says what went wrong */
   bad: boolean;
@@ -110,7 +112,8 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 /** Who does a step, in a few words */
 export function whoDoes(step: FlowStep): string {
   if (step.kind === 'person') return step.person && step.person !== 'you' ? `${step.person} signs` : 'you sign';
-  if (step.kind === 'command') return `${step.command ?? 'a command'}, no model`;
+  // (its line stands next to it, in code type)
+  if (step.kind === 'command') return step.may === 'outside' ? 'Command, may act outside' : 'Command';
   if (step.kind === 'group') return plural(step.steps?.length ?? 0, 'step');
   const agent = step.agent ?? 'agent';
   const may = step.may === 'files' ? ', may change files' : step.may === 'commands' ? ', may run commands' : step.may === 'outside' ? ', may act outside' : '';
@@ -236,11 +239,12 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   const time = ran ? clock((st.state === 'running' ? now : (st.endedAt ?? now)) - st.startedAt!) : '';
   const used = [st?.tokens ? `${formatCount(st.tokens)} tokens` : '', st?.usd ? `$${st.usd.toFixed(2)}` : ''].filter(Boolean).join(' · ');
   const back = loops.filter((l) => l.from === step.name).map((l) => `goes back to ${l.to} when it is not approved${l.max ? `, ${l.used} of ${l.max} used` : ''}`);
-  const words = [step.name, st ? stateWords : '', note, st && st.round > 1 ? `round ${st.round}` : '', who, time, used, ...back];
+  const words = [step.name, st ? stateWords : '', note, st && st.round > 1 ? `round ${st.round}` : '', who, step.command, time, used, ...back];
   return {
     id: step.name,
     name: step.name,
     who,
+    ...(step.command ? { code: step.command } : {}),
     note,
     bad: markOf(state) === 'failed',
     time,

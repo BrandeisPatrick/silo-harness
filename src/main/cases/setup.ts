@@ -149,6 +149,7 @@ export function setupCases(app: App, opts: CasesOptions): Cases {
         seconds: t.seconds,
         ...(t.usd === undefined ? {} : { usd: t.usd + (t.judgeUsd ?? 0) }),
         off: (t.off ?? []).map((x) => `${x.tool} ${x.what}`.trim()),
+        leftOut: t.leftOut ?? [],
         opens: talkOf(last!.result.id, t) !== null,
       })),
     };

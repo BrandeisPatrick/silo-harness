@@ -1,7 +1,7 @@
 // A Word document as text, a line for each paragraph: headings with #, lists with the numbers Word shows, tables, and in
 // the text the marks for what was added and deleted, for comments, notes and pictures.
 
-import { asMarked, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
+import { asMarked, changed, dayOf, drawnText, flatRow, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
 import { attr, below, els, first, isEl, textIn, type El } from './xml';
 import type { Zip } from './zip';
 
@@ -177,6 +177,24 @@ function oldFieldText(fldChar: El): string {
 export const SIGNS: Record<string, string> = { FC: '✓', FB: '✗', A8: '☐', FE: '☑', FD: '☒', B7: '•', A7: '▪', E0: '→' };
 const ON = (el: El | undefined): boolean => Boolean(el) && !/^(0|false|off)$/.test(attr(el, 'val') ?? '');
 
+/** A cell; `under`: it is one with the cell above it. A wide one is shown with empty cells behind it */
+export interface TableCell {
+  tc: El;
+  under: boolean;
+  wide: number;
+}
+/** Also those that a content control or a tracked change is around */
+const inTable = (el: El, tag: string): El[] => els(el).flatMap((k) => (k.tag === tag ? [k] : /^w:(sdt|sdtContent|ins|del|customXml|tr)$/.test(k.tag) ? inTable(k, tag) : []));
+export const rowsOf = (table: El): TableCell[][] =>
+  inTable(table, 'w:tr').map((tr) =>
+    inTable(tr, 'w:tc').map((tc) => {
+      const down = first(tc, 'w:tcPr', 'w:vMerge');
+      return { tc, under: Boolean(down) && attr(down, 'val') !== 'restart', wide: Math.max(1, Math.min(100, Number(attr(first(tc, 'w:tcPr', 'w:gridSpan'), 'val') ?? 1) || 1)) };
+    }),
+  );
+/** One column is a frame around text, and is shown as the text */
+export const isTable = (rows: TableCell[][]): boolean => rows.some((r) => r.length > 1);
+
 export interface DocxText {
   /** What to know of the document as a whole, a line each */
   head: string[];
@@ -186,7 +204,8 @@ export interface DocxText {
   editors: string[];
 }
 
-export function readDocx(zip: Zip, main: string): DocxText {
+/** `signs`: with those that no text can hold (parts.ts) where a model reads ~~, {++, {-- and the lines of a table */
+export function readDocx(zip: Zip, main: string, signs = false): DocxText {
   const doc = tree(zip, main);
   const rels = relsOf(zip, main);
   const styles = new Styles(related(zip, rels, 'styles'));
@@ -196,7 +215,8 @@ export function readDocx(zip: Zip, main: string): DocxText {
   const notes = { footnote: related(zip, rels, 'footnotes'), endnote: related(zip, rels, 'endnotes') };
   const noteRels = { footnote: relsOf(zip, rels.find((r) => r.type === 'footnotes')?.target ?? '-'), endnote: relsOf(zip, rels.find((r) => r.type === 'endnotes')?.target ?? '-') };
   const editors = new Set<string>();
-  for (const c of below(doc, 'w:ins', 'w:del', 'w:moveFrom', 'w:moveTo')) if (attr(c, 'author')) editors.add(attr(c, 'author')!);
+  const others = rels.filter((r) => /^(header|footer|footnotes|endnotes)$/.test(r.type) && !r.external).map((r) => tree(zip, r.target));
+  for (const root of [doc, ...others]) for (const c of root ? below(root, 'w:ins', 'w:del', 'w:moveFrom', 'w:moveTo') : []) if (attr(c, 'author')) editors.add(attr(c, 'author')!);
   const open = new Set<string>();
   let noteCount = 0;
   /** What comes on lines of its own after the paragraph it is about: comments, notes, text boxes, charts */
@@ -206,7 +226,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
     const out: Piece[] = [];
     const add = (text: string) => {
       if (!text) return;
-      if (change !== 'del') for (const id of open) if (comments.has(id)) comments.get(id)!.on += asMarked(text);
+      if (change !== 'del') for (const id of open) if (comments.has(id)) comments.get(id)!.on += asMarked(text, signs);
       const last = out[out.length - 1];
       if (last && last.change === change && last.by === by) last.text += text;
       else out.push({ change, by, text });
@@ -338,17 +358,21 @@ export function readDocx(zip: Zip, main: string): DocxText {
   };
 
   const joined = (list: Piece[]): string => {
-    let out = '';
-    for (const [i, p] of list.entries()) {
-      if (!p.change) {
-        out += p.text;
-        continue;
-      }
-      const same = (q: Piece | undefined) => q?.change === p.change && q.by === p.by;
-      const [a, b] = p.change === 'ins' ? ['{++', '++}'] : ['{--', '--}'];
-      out += `${same(list[i - 1]) ? '' : a}${p.text}${same(list[i + 1]) ? '' : `${b}${editors.size > 1 ? `(${p.by || 'somebody'})` : ''}`}`;
+    const own: Piece[] = [];
+    for (const p of list) {
+      const last = own[own.length - 1];
+      if (last?.change === p.change && last.by === p.by) last.text += p.text;
+      else own.push({ ...p });
     }
-    return asMarked(out);
+    return own
+      .map(({ change, by, text }) => {
+        const out = asMarked(text, signs);
+        if (!change) return out;
+        if (signs) return changed(out, change, [...editors].indexOf(by));
+        const mark = change === 'ins' ? '++' : '--';
+        return `{${mark}${out}${mark}}${editors.size > 1 ? `(${by || 'somebody'})` : ''}`;
+      })
+      .join('');
   };
 
   const paragraph = (p: El, from: Rel[]): string[] => {
@@ -367,24 +391,19 @@ export function readDocx(zip: Zip, main: string): DocxText {
   };
 
   const table = (t: El, from: Rel[]): string[] => {
-    const rows = below1(t, 'w:tr').map((tr) => below1(tr, 'w:tc'));
-    if (rows.every((r) => r.length <= 1)) return rows.flatMap((r) => r.flatMap((c) => blocks(c, from)));
+    const rows = rowsOf(t);
+    if (!isTable(rows)) return rows.flatMap((r) => r.flatMap(({ tc }) => blocks(tc, from)));
     const extra: string[] = [];
     const cells = rows.map((r) =>
-      r.flatMap((c) => {
-        const lines = blocks(c, from).filter((l) => l.trim());
+      r.flatMap(({ tc, under, wide }) => {
+        const lines = blocks(tc, from).filter((l) => l.trim());
         const own = lines.filter((l) => !/^(> \[comment|\[\^\d+\]: )/.test(l));
         extra.push(...lines.filter((l) => !own.includes(l)));
-        const down = first(c, 'w:tcPr', 'w:vMerge');
-        const wide = Math.min(100, Number(attr(first(c, 'w:tcPr', 'w:gridSpan'), 'val') ?? 1));
-        return [down && attr(down, 'val') !== 'restart' ? '' : own.join('\n'), ...Array.from({ length: Math.max(0, wide - 1) }, () => '')];
+        return [under ? '' : own.join('\n'), ...Array.from({ length: wide - 1 }, () => '')];
       }),
     );
-    return cells.length ? ['', ...tableText(cells), '', ...extra] : [];
+    return cells.length ? ['', ...tableText(cells, signs), '', ...extra] : [];
   };
-
-  /** Rows and cells also where a content control or a tracked change is around them */
-  const below1 = (el: El, tag: string): El[] => els(el).flatMap((k) => (k.tag === tag ? [k] : /^w:(sdt|sdtContent|ins|del|customXml|tr)$/.test(k.tag) && k.tag !== tag ? below1(k, tag) : []));
 
   const blocks = (el: El, from: Rel[]): string[] =>
     els(el).flatMap((k) => {
@@ -413,7 +432,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
   const edges = (['header', 'footer'] as const).flatMap((type) => {
     const texts = rels.filter((r) => r.type === type && !r.external).map((r) => {
       const root = tree(zip, r.target);
-      return root ? oneLine(blocks(root, relsOf(zip, r.target)).join(' ')) : '';
+      return root ? oneLine(blocks(root, relsOf(zip, r.target)).filter((l) => l !== '\x06').map(flatRow).join(' ')) : '';
     });
     return [...new Set(texts.filter(Boolean))].map((t) => `${type === 'header' ? 'Header' : 'Footer'}: ${t}`);
   });

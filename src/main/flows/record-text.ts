@@ -95,7 +95,10 @@ function answerText(a: RecordAnswer): string {
   const facts = [
     `A ${a.what}${a.person ? `, for ${line(a.person)}` : ''}, asked for at ${when(a.askedAt)}:${said(a.question)}`,
     shown && `Shown: ${shown}`,
-    a.files.length ? `Changed files: ${a.files.map(code).join(', ')}` : '',
+    a.files.length ? `Changed files: ${a.files.map((f) => `${code(f)}${a.how?.[f] ? ` (${a.how[f]})` : ''}`).join(', ')}` : '',
+    ...(a.folders ?? []).map((x) => `${code(x.folder)}: ${x.files} files git ignores, changed`),
+    a.more ? `… and ${a.more} more changed files, which the page only counted. The hash covers them` : '',
+    ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
     a.uncovered ? line(a.uncovered) : '',
     `Hash of what was shown: ${a.hash}`,
     a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',

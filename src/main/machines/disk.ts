@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { machinePath, onMachine, tempDir } from '../platform';
+import { machinePath, onMachine, realPlace, tempDir } from '../platform';
 import { machine, MachineError, quoted } from './ssh';
 import type { Attrs } from './sftp';
 
@@ -51,17 +51,7 @@ function readNow(p: string): Buffer | null {
 const here: Disk = {
   host: null,
   home: async () => os.homedir(),
-  async real(p) {
-    const rest: string[] = [];
-    for (let head = path.resolve(p); ; head = path.dirname(head)) {
-      try {
-        return path.join(fs.realpathSync.native(head), ...rest);
-      } catch {
-        if (path.dirname(head) === head) return path.resolve(p);
-        rest.unshift(path.basename(head));
-      }
-    }
-  },
+  real: async (p) => realPlace(p),
   stat: (p) => fs.promises.stat(p).then((s) => ({ mtimeMs: s.mtimeMs, size: s.size, kind: s.isFile() ? 'file' : s.isDirectory() ? 'dir' : 'other' }), () => null),
   async read(p, max) {
     if (max === undefined) return fs.promises.readFile(p);

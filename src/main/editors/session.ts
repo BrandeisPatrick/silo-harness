@@ -412,7 +412,7 @@ export class EditorSession {
     const call = callId ? this.calls.get(callId) : undefined;
     const toolCallId = call ? callId! : ev.id;
     const why = [ev.reason && `Why Silo asks: ${ev.reason}`, ev.note, ev.sandboxLine].filter(Boolean).join('\n\n');
-    const words = { ...this.wordsOf(ev.name, call?.args ?? {}, from, ev.mcp), ...(call ? {} : { title: `${from.by}${ev.detail.split('\n')[0]}` }) };
+    const words = { ...this.wordsOf(ev.name, call?.args ?? {}, from, ev.mcp), ...(call && !ev.list ? {} : { title: `${from.by}${ev.detail.split('\n')[0]}` }) };
     // (what the title says whole is not said again)
     const shown = call?.file ? proposedDiff(call.name, call.args, call.file) : words.title === `${from.by}${ev.detail}` ? [] : [plain(ev.detail, ev.name === 'bash' ? 'console' : '')];
     const content = [...(why ? [{ type: 'content', content: { type: 'text', text: why } }] : []), ...shown];
