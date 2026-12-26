@@ -1,7 +1,7 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowConsent, FlowInfo, FlowRun } from '../../shared/flows';
+import type { FlowConsent, FlowInfo, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
@@ -120,6 +120,14 @@ export class Flows implements FlowsService {
   waiting(): FlowRun[] {
     const at = this.runs.list().filter((r) => r.state === 'waiting' || r.state === 'stuck');
     return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
+  }
+
+  /** Those that want the user, in the project of this session and started from another one. (A run in a copy of the project belongs to it.) */
+  waitingBeside(sessionId: string): FlowRunSummary[] {
+    const cwd = this.cwdOf(sessionId);
+    const own = new Set(this.runs.list(sessionId).map((r) => r.id));
+    const projectOf = (r: FlowRunSummary): string => (r.sessionId && this.app.store.get(r.sessionId) ? this.cwdOf(r.sessionId) : r.cwd);
+    return this.runs.list().filter((r) => (r.state === 'waiting' || r.state === 'stuck' || r.state === 'paused') && !own.has(r.id) && projectOf(r) === cwd);
   }
 
   sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {

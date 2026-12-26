@@ -552,6 +552,32 @@ require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep
     await allIdle();
   }
 
+  // ---------- 11b: what the sidebar shows of them: unread, and the work so far (sessions.work) ----------
+  {
+    state.replies.length = 0;
+    const work = async (id) => (await app.invokeRpc('sessions.work', [[id, 'nobody']]))[id];
+    const parent = rt.create({ cwd: dir, foreground: false }).id;
+    const [slow, asking] = [gate(), gate()];
+    reply('[W]', { content: '## Result\n\n**Two** files changed.\nMore below.', held: slow.held });
+    const child = svc.spawn(parent, { title: 'Works', prompt: 'work [W]' }).id;
+    await waitFor(() => rt.isRunning(child), 3000, 'its run');
+    let w = await work(child);
+    check('11b: one at work: since when', w.since > 0 && w.ms === 0 && !w.endedAt && !w.result, w);
+    // The parent is at work itself, so the report waits: until it is there, the sub-session is the news
+    reply('[PB]', { content: 'later', held: asking.held });
+    rt.send(parent, 'busy [PB]');
+    slow.open();
+    await idle(child);
+    check('11b: it is unread while its report is on its way', rt.status(child).unread === true, rt.status(child));
+    asking.open();
+    await allIdle();
+    check('11b: … and no more once its parent has it', notesTo(parent).length === 1 && !rt.status(child).unread && app.store.get(child).unread === false, rt.status(child));
+    w = await work(child);
+    check('11b: the first line of what came of it, without its heading', w.result === 'Two files changed.', w);
+    check('11b: … and when it ended', w.endedAt > 0 && w.since === undefined && w.tokens > 0 && w.failed === undefined, w);
+    check('11b: a session that is gone is left out', !('nobody' in (await app.invokeRpc('sessions.work', [['nobody']]))));
+  }
+
   // ---------- 12: the app quits while sub-sessions work: no parent wakes up, the reports are there after the next start ----------
   {
     state.replies.length = 0;

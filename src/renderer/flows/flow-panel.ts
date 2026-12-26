@@ -132,6 +132,18 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   const lineOf = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: waitsAt(r) });
 
+  /** Runs of the project's other sessions that wait: nothing else in this session says so */
+  let beside: FlowRunSummary[] = [];
+  /** The state each run of another session was last seen in: the list is asked for again only when one changes */
+  const besideSeen = new Map<string, FlowRun['state']>();
+  async function loadBeside(): Promise<void> {
+    const id = session;
+    const found = id ? await source.waiting(id).catch(() => []) : [];
+    if (id !== session || JSON.stringify(found) === JSON.stringify(beside)) return;
+    beside = found;
+    draw();
+  }
+
   function setRun(next: FlowRun): void {
     run = next;
     seenAt = Date.now();
@@ -181,6 +193,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   async function loadRuns(): Promise<void> {
     const mine = ++token;
+    void loadBeside();
     // Without the engine (or without a session) there are none
     const found = session ? await source.runs(session).catch(() => []) : [];
     if (mine !== token) return;
@@ -213,13 +226,20 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     if (!stays) {
       chosen = false;
       runs = [];
+      beside = [];
       show({ at: 'list' });
     } else draw();
     void loadRuns();
   }
 
   function onRun(next: FlowRun): void {
-    if (!belongs(next, session)) return;
+    if (!belongs(next, session)) {
+      if (besideSeen.get(next.id) !== next.state) void loadBeside();
+      besideSeen.set(next.id, next.state);
+      // (opened from the list of those that wait)
+      if (view.at === 'run' && view.id === next.id) setRun(next);
+      return;
+    }
     const before = runs.find((r) => r.id === next.id);
     const line = lineOf(next);
     runs = before ? runs.map((r) => (r.id === next.id ? line : r)) : [line, ...runs];
@@ -418,8 +438,9 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   function draw(): void {
     const waits = runs.some((r) => needsYou(r.state)) || (!runs.length && treeOf(rootOf(session, metas), metas).some((m) => m.id !== session && statusOf(m.id).attention));
-    if (dot.hidden === waits) dot.hidden = !waits;
-    const label = waits ? 'Flow, waiting for you' : 'Flow';
+    const waitsHere = waits || beside.length > 0;
+    if (dot.hidden === waitsHere) dot.hidden = !waitsHere;
+    const label = waits ? 'Flow, waiting for you' : beside.length ? 'Flow, one of another session waits for you' : 'Flow';
     if (tab.getAttribute('aria-label') !== label) tab.setAttribute('aria-label', label);
     if (!visible) return clocks();
 
@@ -432,7 +453,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     const shown = at === 'run' ? run : null;
     const over = !!shown && isOver(shown.state);
     const treeSize = at === 'list' ? treeOf(rootOf(session, metas), metas).length - 1 : 0;
-    const nothing = at === 'list' && !!flows && !flows.length && !runs.length && treeSize < 1;
+    const nothing = at === 'list' && !!flows && !flows.length && !runs.length && !beside.length && treeSize < 1;
 
     if (shown) picture = pictureOf(shown.flow, shown, now, session);
     else if (flow) picture = pictureOf(flow, null, now);
@@ -469,7 +490,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     empty.hidden = !nothing;
     scroller.hidden = nothing;
     list.el.hidden = at !== 'list';
-    if (at === 'list') list.draw(flows ?? [], runs, treeSize, now);
+    if (at === 'list') list.draw(flows ?? [], { own: runs, beside }, treeSize, now);
     page.el.hidden = !flow;
     if (flow) page.draw(flow, consent, busy);
     graph.el.hidden = !picture;
@@ -586,6 +607,12 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       if (visible === on) return;
       visible = on;
       draw();
+    },
+    /** The user asked for this run (its row in the sidebar) */
+    showRun(id: string): void {
+      if (!session) showSession(sessionId());
+      chosen = true;
+      show({ at: 'run', id });
     },
     debug: {
       /** Flows and runs from memory; null: the app's again */

@@ -93,6 +93,14 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 
 `/flow` lists your flows and runs, `/flow stop` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you.
 
+## In the sidebar
+
+A run is one row with the name of its flow: "Working: Check" with the step it is at, "Waits for you: Send", "Stuck: Check" or "Paused: Check" when it needs you, then Done, Failed or Stopped. It is under the session that started it, when that one is in the list, and its steps are folded under it (`→` or the arrow shows them). A click shows the run in the [Flow tab](reference.md#flow-tab). Its menu stops the run, or deletes the sessions of its steps.
+
+A run that waits, is stuck or paused has the amber dot, and so has the session that started it: both are on top of the list, under **Waiting for you**, unless one of them is on screen. The Flow tab of every other session of the project has the dot too, and lists the run first, so you can open and sign it from there.
+
+A step that did its work marks nothing unread. The run does, once, when it is over, unless it was in front of you.
+
 ## Limits
 
 A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.

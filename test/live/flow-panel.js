@@ -332,6 +332,22 @@ const js = (v) => JSON.stringify(v);
     check('back to all flows: this session\'s runs, then what it can start', /In this session[\s\S]*audit-and-fix[\s\S]*Waiting for you at Your turn[\s\S]*Start a flow/.test(await text('.flow-list')), await text('.flow-list'));
     await shoot('15-list-with-run');
 
+    // One of another session of the project waits: this session's tab says so, and the run is opened and signed from here
+    await mock([audit]);
+    const tabSays = () => ev(`(() => { const t = document.getElementById('pane-tab-flow'); return [!t.querySelector('.busy-dot').hidden, t.getAttribute('aria-label')].join(); })()`);
+    const other = (moment) => ({ ...at(moment), id: 'elsewhere', sessionId: 'another' });
+    await push(other('looking'));
+    check('a run of another session that works: no word of it', (await tabSays()) === 'false,Flow' && !/another session/.test(await text('.flow-list')), [await tabSays(), await text('.flow-list')]);
+    await push(other('signing'));
+    await sleep(80);
+    check('… it waits: the dot, the name of the tab, and a row on top of the list', (await tabSays()) === 'true,Flow, one of another session waits for you' && /^Waiting for you in another session\s+audit-and-fix\s+Waiting for you at Your turn[\s\S]*Start a flow/.test(await text('.flow-list')), [await tabSays(), await text('.flow-list')]);
+    await shoot('15b-waits-in-another-session');
+    await ev(`document.querySelector('#flow-pane .flow-part-beside .flow-row').click()`);
+    await sleep(80);
+    check('… opened from here, it can be signed', (await state()).run === 'waiting' && (await shown('.flow-sign')) && (await press('Approve')) === 'ok', await text('.flow-sign'));
+    await sleep(150);
+    check('… which goes on in front of the user, and the dot is gone', (await state()).run === 'running' && (await tabSays()) === 'false,Flow', [await state(), await tabSays()]);
+
     await mock([audit], [{ ...at('done'), id: 'older', startedAt: now - 9e6 }, at('refixing')]);
     check('of two runs the newest is on screen', (await state()).view.id === 'run-audit', (await state()).view);
 

@@ -62,7 +62,7 @@ They run on the model of the session that starts them. Turn one off, or copy it 
 - **Ask for it:** "have the code-reviewer agent look at this", or `@agent-code-reviewer`. The model knows each agent's name and description, and starts one with `session_spawn` and `agent` when the task fits. The card names the agent, its model, its tools and its permission mode.
 - **Yourself:** `/agent code-reviewer Check the parser`. `/agent` alone lists them.
 
-It is a sub-session like any other: it runs in the background, sits under its parent in the sidebar, reports back when it finishes, and counts toward the same limits, which you can change under Advanced in Settings → Agents. It knows nothing of the conversation but its brief. The Environment card names the agent of the session on screen.
+It is a sub-session like any other: it runs in the background, sits under its parent in the sidebar with [what it does](reference.md#sessions), reports back when it finishes, and counts toward the same limits, which you can change under Advanced in Settings → Agents. It knows nothing of the conversation but its brief. The Environment card names the agent of the session on screen.
 
 - **In a script:** `silo run --agent code-reviewer "review this change"` makes the run itself that agent, with its tools and model (`--model` stands over its own). An agent that `silo run` starts as a sub-session works too ([what holds for them](reference.md#silo-run)). Its file may give the run a tighter mode than `--mode`, never a looser one, and the run works in its folder even when the file asks for a worktree.
 - **In an editor's panel:** as in the app, with the same words and the same `/agent`.

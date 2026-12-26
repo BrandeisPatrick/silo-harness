@@ -690,6 +690,13 @@ export class SessionRuntime {
           this.opts.store.save(s, false);
           status = true;
         }
+        // The report of a sub-session is in its parent now: that one is the news, not the sub-session too
+        const child = ev.origin === 'session' && ev.from ? this.opts.store.get(ev.from) : undefined;
+        if (child?.unread && child.origin === 'spawn' && child.parentId === id) {
+          child.unread = false;
+          this.opts.store.save(child, false);
+          this.statusChanged(child.id);
+        }
         break;
       }
       case 'assistant_message': {
@@ -709,7 +716,9 @@ export class SessionRuntime {
         if (ev.continued) break;
         const s = this.opts.store.get(id);
         if (s) {
-          const unseen = id !== this.fg && !s.unread;
+          // A step of a flow that did what the flow told it is no news: the run is, once, when it rests
+          const step = s.origin === 'flow' && !!s.flow && l.origin !== 'user' && l.origin !== 'queue';
+          const unseen = id !== this.fg && !s.unread && !step;
           // (the usual end, after another usual one, is not worth writing the session again)
           const news = ev.reason !== 'done' || (s.lastRun?.reason ?? 'done') !== 'done';
           s.lastRun = { reason: ev.reason, ...(message ? { message } : {}), at: Date.now() };

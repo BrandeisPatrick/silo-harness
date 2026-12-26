@@ -10,6 +10,8 @@ type Answer<K extends keyof FlowsRpc> = Promise<ReturnType<FlowsRpc[K]>>;
 export interface FlowSource {
   list(sessionId: string): Answer<'flows.list'>;
   runs(sessionId: string): Answer<'flows.runs'>;
+  /** Runs of the project's other sessions that wait for the user */
+  waiting(sessionId: string): Answer<'flows.waiting'>;
   run(runId: string): Answer<'flows.run'>;
   start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
   stop(runId: string): Answer<'flows.stop'>;
@@ -25,6 +27,7 @@ export interface FlowSource {
 export const appFlows: FlowSource = {
   list: (id) => rpc('flows.list', id),
   runs: (id) => rpc('flows.runs', id),
+  waiting: (id) => rpc('flows.waiting', id),
   run: (id) => rpc('flows.run', id),
   start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
   stop: (id) => rpc('flows.stop', id),
@@ -38,7 +41,7 @@ export const appFlows: FlowSource = {
   },
 };
 
-const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt });
+const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: r.steps.find((s) => s.state === 'waiting' || s.state === 'running')?.step });
 
 /** The stand-in: flows and runs in memory. It runs nothing; the check pushes each state of a run itself. */
 export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
@@ -70,9 +73,11 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     push({ ...run, ...patch });
     return { ok: true };
   }
+  const isOf = (r: FlowRun, session: string): boolean => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session));
   const source: FlowSource = {
     list: async () => copy(flows),
-    runs: async (session) => runs.filter((r) => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session))).map(summary),
+    runs: async (session) => runs.filter((r) => isOf(r, session)).map(summary),
+    waiting: async (session) => runs.filter((r) => !isOf(r, session) && ['waiting', 'stuck', 'paused'].includes(r.state)).map(summary),
     run: async (id) => copy(find(id) ?? null),
     start: async (sessionId, name, answers, agreed) => {
       calls.push(['start', name, answers, ...(agreed ? [agreed] : [])]);

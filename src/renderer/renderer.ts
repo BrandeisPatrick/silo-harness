@@ -1519,6 +1519,8 @@ sidebarView = createSidebar({
   expand: () => {
     if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
   },
+  removeAll: sessionsView.deleteSessions,
+  showRun: pane.showRun,
 });
 Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug });
 

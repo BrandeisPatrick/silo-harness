@@ -149,7 +149,7 @@
 
 .flow-list { padding: 8px 8px 16px; }
 .flow-list h3 { margin: 0; padding: 8px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
-.flow-part-session + .flow-part-flows:not(:empty) { margin-top: 8px; }
+.flow-part-session + .flow-part-flows:not(:empty), .flow-part-beside:not(:empty) + .flow-part-session:not(:empty) { margin-top: 8px; }
 .flow-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border-radius: var(--r-card); text-align: left; transition: background-color 0.1s; }
 .flow-row:hover { background: var(--hover); }
 .flow-row:active { background: var(--pressed); }

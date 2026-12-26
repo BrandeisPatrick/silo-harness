@@ -77,6 +77,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   const id = (v: unknown): string => String(v ?? '');
   app.rpc.handle('flows.list', (sessionId) => flows.list(flows.cwdOf(id(sessionId))));
   app.rpc.handle('flows.runs', (sessionId) => runs.list(sessionId === undefined ? undefined : id(sessionId)));
+  app.rpc.handle('flows.waiting', (sessionId) => flows.waitingBeside(id(sessionId)));
   app.rpc.handle('flows.run', (runId) => runs.run(id(runId)));
   app.rpc.handle('flows.start', async (sessionId, name, answers, agreed) => {
     const session = id(sessionId);

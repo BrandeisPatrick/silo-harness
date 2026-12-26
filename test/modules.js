@@ -48,7 +48,6 @@ const BUDGETS = {
   'renderer/mcp/mcp.ts': 900,
   'main/agent/perf.ts': 850,
   'renderer/side-pane/side-pane.ts': 850,
-  'renderer/sessions/sidebar.ts': 850,
   'renderer/settings/mods-section.ts': 850,
   'renderer/tool-calls/tool-card.ts': 700,
 };

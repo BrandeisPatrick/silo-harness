@@ -126,6 +126,13 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
   await t.until(r.runId, 'done');
   check('runs by session', same((await t.rpc('flows.runs', other)).map((x) => x.id), [r.runId]) && (await t.rpc('flows.runs')).length > 3);
   check('and a session of one of its steps names the run it works in', same((await t.rpc('flows.runs', t.run(r.runId).steps[0].sessions[0].id)).map((x) => x.id), [r.runId]) && (await t.rpc('flows.runs', 'nobody')).length === 0);
+  t.flow('sign', flow('sign', '## Sign\n- person: you\nOk?'));
+  const elsewhere = (await t.rpc('flows.start', other, 'sign', {})).runId;
+  await t.until(elsewhere, 'waiting');
+  const waits = async (id) => (await t.rpc('flows.waiting', id)).map((x) => [x.id, x.at]);
+  check('a run that waits is known in the other sessions of its project, and not in its own or those of another folder', same(await waits(front), [[elsewhere, 'Sign']]) && same(await waits(other), []) && same(await waits(t.app.runtime.create({ cwd: home }).id), []), [await waits(front), await waits(other)]);
+  await t.rpc('flows.stop', elsewhere);
+  check('… until it is over', same(await waits(front), []));
   check('nonsense from outside is an answer, not an error', (await t.rpc('flows.run', 'nope')) === null && !(await t.rpc('flows.stop', undefined)).ok && !(await t.rpc('flows.sign', r.runId)).ok && !(await t.rpc('flows.resume', r.runId, 'x')).ok && !(await t.rpc('flows.start', front, undefined)).ok);
   check('flows.open makes a first flow that reads, and leaves one that is there', (await t.rpc('flows.open', front)).ok && (await list()).find((f) => f.name === 'first-flow').problems.length === 0);
   fs.appendFileSync(path.join(inProject, 'first-flow.md'), '\nMore.');
@@ -236,6 +243,23 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     check('a service for others: start, and hear how it went', r1.ok && same(rests, [['mine', 'done']]) && svc.run(r1.runId).state === 'done' && !svc.run(r1.runId).sessionId && svc.list(project).length > 5, rests);
     check('without the answers it says what is missing', /needs an answer/.test((await svc.start({ name: 'asks', cwd: project })).error));
   }
+
+  // ---------- What marks unread ----------
+  {
+    const rt = t.app.runtime;
+    t.flow('two', flow('two', '## Do\nDo it.\n\n## Sign\n- person: you\nGood?'));
+    const r = await t.rpc('flows.start', front, 'two', {});
+    await t.until(r.runId, 'waiting');
+    const step = t.step(r.runId, 'Do').sessions.at(-1)?.id;
+    check('a step that did its work, out of sight, is not unread: the run is the news', step && step !== rt.foregroundId() && !rt.status(step).unread && t.app.store.get(step).lastRun?.reason === 'done', [step, rt.status(step)]);
+    state.replies.first({ content: 'It took a minute.', when: (p) => textOf(p.messages.at(-1)).includes('How long did it take?') });
+    rt.send(step, 'How long did it take?');
+    await waitFor(() => rt.status(step).unread, 5000, 'the mark');
+    check('… its answer to the user is', rt.status(step).unread === true);
+    await t.sign(r.runId, true);
+    await t.until(r.runId, 'done');
+  }
+
   await t.end();
   done();
 })().catch((err) => {
