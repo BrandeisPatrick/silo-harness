@@ -1,7 +1,7 @@
 // A Word document as text, a line for each paragraph: headings with #, lists with the numbers Word shows, tables, and in
 // the text the marks for what was added and deleted, for comments, notes and pictures.
 
-import { asMarked, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
+import { asMarked, changed, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
 import { attr, below, els, first, isEl, textIn, type El } from './xml';
 import type { Zip } from './zip';
 
@@ -186,7 +186,8 @@ export interface DocxText {
   editors: string[];
 }
 
-export function readDocx(zip: Zip, main: string): DocxText {
+/** `signs`: with those for the preview (parts.ts) where a model reads ~~, {++ and {-- */
+export function readDocx(zip: Zip, main: string, signs = false): DocxText {
   const doc = tree(zip, main);
   const rels = relsOf(zip, main);
   const styles = new Styles(related(zip, rels, 'styles'));
@@ -196,7 +197,8 @@ export function readDocx(zip: Zip, main: string): DocxText {
   const notes = { footnote: related(zip, rels, 'footnotes'), endnote: related(zip, rels, 'endnotes') };
   const noteRels = { footnote: relsOf(zip, rels.find((r) => r.type === 'footnotes')?.target ?? '-'), endnote: relsOf(zip, rels.find((r) => r.type === 'endnotes')?.target ?? '-') };
   const editors = new Set<string>();
-  for (const c of below(doc, 'w:ins', 'w:del', 'w:moveFrom', 'w:moveTo')) if (attr(c, 'author')) editors.add(attr(c, 'author')!);
+  const others = rels.filter((r) => /^(header|footer|footnotes|endnotes)$/.test(r.type) && !r.external).map((r) => tree(zip, r.target));
+  for (const root of [doc, ...others]) for (const c of root ? below(root, 'w:ins', 'w:del', 'w:moveFrom', 'w:moveTo') : []) if (attr(c, 'author')) editors.add(attr(c, 'author')!);
   const open = new Set<string>();
   let noteCount = 0;
   /** What comes on lines of its own after the paragraph it is about: comments, notes, text boxes, charts */
@@ -206,7 +208,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
     const out: Piece[] = [];
     const add = (text: string) => {
       if (!text) return;
-      if (change !== 'del') for (const id of open) if (comments.has(id)) comments.get(id)!.on += asMarked(text);
+      if (change !== 'del') for (const id of open) if (comments.has(id)) comments.get(id)!.on += asMarked(text, signs);
       const last = out[out.length - 1];
       if (last && last.change === change && last.by === by) last.text += text;
       else out.push({ change, by, text });
@@ -338,17 +340,21 @@ export function readDocx(zip: Zip, main: string): DocxText {
   };
 
   const joined = (list: Piece[]): string => {
-    let out = '';
-    for (const [i, p] of list.entries()) {
-      if (!p.change) {
-        out += p.text;
-        continue;
-      }
-      const same = (q: Piece | undefined) => q?.change === p.change && q.by === p.by;
-      const [a, b] = p.change === 'ins' ? ['{++', '++}'] : ['{--', '--}'];
-      out += `${same(list[i - 1]) ? '' : a}${p.text}${same(list[i + 1]) ? '' : `${b}${editors.size > 1 ? `(${p.by || 'somebody'})` : ''}`}`;
+    const own: Piece[] = [];
+    for (const p of list) {
+      const last = own[own.length - 1];
+      if (last?.change === p.change && last.by === p.by) last.text += p.text;
+      else own.push({ ...p });
     }
-    return asMarked(out);
+    return own
+      .map(({ change, by, text }) => {
+        const out = asMarked(text, signs);
+        if (!change) return out;
+        if (signs) return changed(out, change, [...editors].indexOf(by));
+        const mark = change === 'ins' ? '++' : '--';
+        return `{${mark}${out}${mark}}${editors.size > 1 ? `(${by || 'somebody'})` : ''}`;
+      })
+      .join('');
   };
 
   const paragraph = (p: El, from: Rel[]): string[] => {
@@ -380,7 +386,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
         return [down && attr(down, 'val') !== 'restart' ? '' : own.join('\n'), ...Array.from({ length: Math.max(0, wide - 1) }, () => '')];
       }),
     );
-    return cells.length ? ['', ...tableText(cells), '', ...extra] : [];
+    return cells.length ? ['', ...tableText(cells, signs), '', ...extra] : [];
   };
 
   /** Rows and cells also where a content control or a tracked change is around them */

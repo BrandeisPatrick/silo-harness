@@ -235,12 +235,14 @@ In Word:
 - The document is read back before it is written. If it does not say what the change should give, nothing is written, and the agent is told.
 - Page breaks, footnotes and pictures beside the words stay, and so does what somebody else inserted or deleted.
 - A field that shows data of the document gets its data changed too. A field that is locked stays as it is.
+- Word works some fields out itself: a date, a sum, the number of a page. It would undo a change in one, so the agent is told which field it is and how to turn it into text.
 - After a word was changed everywhere, the agent is told where the file still has the old one: a comment, the name of a picture, the properties of the file, a workbook inside of it. It matters when a name has to go.
 
 In Excel:
 
 - The results of formulas that depend on a changed cell go, since they may be wrong now; the others stay. Excel works everything out when it opens the file. Until then the preview shows a formula without a result in grey.
 - A formula that Excel could not read is refused, and the agent is told what is wrong with it. One that asks the web, another program or another workbook is refused too.
+- A table grows by the rows that are written right under it, and the agent is told. A row that held something before stays out of it, and so does a total: a table that has its own total in it counts it twice.
 - A number in quotes is written as a number, but not in a cell formatted as text, nor when it is more likely a name (`0049`, `+49 30 1234`).
 
 Signed and protected files are refused. PowerPoint files can be read, not changed.

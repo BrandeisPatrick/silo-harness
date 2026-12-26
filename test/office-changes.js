@@ -17,6 +17,8 @@ const { readFile } = dist('tools/fs.js');
 const { writeDocument, editDocument } = dist('tools/documents.js');
 const { Zip } = dist('office/zip.js');
 const docs = dist('outputs/chat-cards/documents.js');
+const { work } = dist('office/child.js');
+const { docx } = require('./support/docx.js')(dist);
 const { ArtifactStore, serveArtifactRequest } = dist('outputs/artifacts.js');
 
 const FIXTURES = path.join(__dirname, 'fixtures/office');
@@ -218,11 +220,79 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   await call(editDocument, { path: 'one.docx', edits: [{ old_text: '30', new_text: '45' }] });
   p = await page(at('one.docx'));
   check('4: changes by one person alone', /<del title="Taken out by [^"]+">30<\/del><ins title="Added by [^"]+">45<\/ins>\(thirty\) days/.test(p.html) && /\d tracked changes?: /.test(p.html), body(p.html));
+  // Changes and struck-out text as the preview draws them, whatever else stands in the document
+  const xml = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const run = (t, tag = 't', look = '') => `<w:r>${look}${t.split('\n').map((l) => `<w:${tag} xml:space="preserve">${xml(l)}</w:${tag}>`).join('<w:br/>')}</w:r>`;
+  const STRUCK = '<w:rPr><w:strike/></w:rPr>';
+  let changeId = 1;
+  const by = (who, kind, t, look = '') => `<w:${kind} w:id="${changeId++}" w:author="${xml(who)}" w:date="2026-01-01T00:00:00Z">${run(t, kind === 'del' ? 'delText' : 't', look)}</w:${kind}>`;
+  const drawn = (documentBody, more) => work({ do: 'preview', ext: 'docx' }, [docx(documentBody, more)]).text;
+  const LEE = 'Lee, Ann (Legal) "x" <b>';
+  const ins = (who, t) => `<ins title="Added by ${xml(who)}">${t}</ins>`;
+  const del = (who, t) => `<del title="Taken out by ${xml(who)}">${t}</del>`;
+  let html = drawn(`<w:p>${run('One ')}${by(LEE, 'ins', 'two')}${by('Bob', 'del', 'three')}${run(' (Bob)')}</w:p>`);
+  check('4: names with brackets and quotes in them, beside another one', html.includes(`<p>One ${ins(LEE, 'two')}${del('Bob', 'three')} (Bob)</p>`) && html.includes('2 tracked changes'), html);
+  for (const [people, who] of [['one person', 'Ann'], ['two people', 'Bob']]) {
+    html = drawn(`<w:p>${run('At ')}${by('Ann', 'ins', 'Main St 1\nBerlin')}${run(' end')}</w:p><w:tbl><w:tr><w:tc><w:p>${by(who, 'del', 'old | 1\n\nold 2')}</w:p></w:tc><w:tc><w:p>${run('b')}</w:p></w:tc></w:tr></w:tbl>`);
+    check(`4: a line break in a change of ${people}, also in a table`, html.includes(`<p>At ${ins('Ann', 'Main St 1')}</p>\n<p>${ins('Ann', 'Berlin')} end</p>`) && html.includes(`<th>${del(who, 'old | 1')}<br><br>${del(who, 'old 2')}</th>`) && html.includes('2 tracked changes'), html);
+  }
+  html = drawn(`<w:p>${run('typed {++a++}(Ann) {--b--} ~~c~~ and ')}${by('Ann', 'ins', 'real {--x--}')}</w:p><w:p>${run('[a](https://e.example/')}${by('Ann', 'ins', 'x')}${run(') [image 1: ')}${by('Ann', 'ins', 'y')}${run(']')}</w:p>`);
+  check('4: signs that somebody typed beside a real change are text', html.includes(`<p>typed {++a++}(Ann) {--b--} ~~c~~ and ${ins('Ann', 'real {--x--}')}</p>`) && html.includes(`<p>[a](https://e.example/${ins('Ann', 'x')}) [image 1: ${ins('Ann', 'y')}]</p>`) && html.includes('3 tracked changes'), html);
+  const cellOf = (inside) => `<w:tc>${inside}</w:tc>`;
+  const small = `<w:tbl><w:tr>${cellOf(`<w:p>${run('in 1')}</w:p>`)}${cellOf(`<w:p>${run('in 2')}</w:p>`)}</w:tr></w:tbl>`;
+  html = drawn(`<w:tbl><w:tr>${cellOf(`<w:p>${run('a \\')}</w:p>`)}${cellOf(`<w:p>${run('b <br> | c')}</w:p>`)}</w:tr><w:tr>${cellOf(small)}${cellOf(`<w:p>${run('d')}</w:p>`)}</w:tr></w:tbl><w:p>${run('|typed|')}</w:p><w:p>${run('| --- |')}</w:p>`);
+  check('4: a table has the cells that it has, whatever is typed in them, and typed bars are none', html.includes('<th>a \\</th><th>b &lt;br&gt; | c</th>') && html.includes('<td>in 1 | in 2</td><td>d</td>') && html.includes('<p>|typed|</p>'), html);
+  html = drawn(`<w:p>${run('a ')}${run('gone\nalso gone', 't', STRUCK)}${by('Ann', 'ins', 'new', STRUCK)}</w:p>`);
+  check('4: struck-out text over two lines, and in a change', html.includes(`<p>a <s>gone</s></p>\n<p><s>also gone</s>${ins('Ann', '<s>new</s>')}</p>`), html);
+  // (no XML has these signs; a file made to fool the preview may)
+  html = drawn('<w:p><w:r><w:t>&#1;s&#2; &#3;I0&#4;made up&#x5; \x03I0\x04too\x05</w:t></w:r></w:p>');
+  check('4: a file cannot hold the signs the preview goes by', html === '<p>s I0made up I0too</p>' || /<p>s I0made up I0too<\/p>/.test(html), html);
+  const HEADER = { parts: { 'word/header1.xml': `<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p>${by('Bob', 'ins', 'Draft')}</w:p></w:hdr>` }, rels: '<Relationship Id="rId7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>', types: '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' };
+  html = drawn(`<w:p>${by('Ann', 'ins', 'x')}</w:p>`, HEADER);
+  check('4: a change in a header has the name of who made it', html.includes(`Header: ${ins('Bob', 'Draft')}`) && html.includes(`<p>${ins('Ann', 'x')}</p>`), html);
+  const told = work({ do: 'read', ext: 'docx', room: 9000 }, [docx(`<w:p>${by('Ann', 'ins', 'x')}</w:p>`, HEADER)]).text;
+  check('4: … also for the agent', told.includes('by Ann, Bob.') && told.includes('Header: {++Draft++}(Bob)') && told.includes('{++x++}(Ann)'), told);
+
+  // Paragraphs made at random: what each change and each other piece says is what is drawn, and nothing else is a change
+  const off = [];
+  let state = 11;
+  const upTo = (n) => (state = (state * 48271) % 2147483647) % n;
+  const one = (list) => list[upTo(list.length)];
+  for (let i = 0; i < 400; i++) {
+    const people = one([['Ann'], ['Ann', 'Bo (B)'], ['A) (b', 'C++}', '~~']]);
+    const pieces = Array.from({ length: 1 + upTo(6) }, () => ({ kind: one(['', '', 'ins', 'del']), who: one(people), struck: !upTo(4), t: Array.from({ length: 1 + upTo(3) }, () => one(['word', '{++', '++}', '{--x--}', '~~', '(Ann)', '[', '](https://e.example)', '\n', ' | ', '\\', '<br>', '<ins>', '&#3;'])).join('') }));
+    const inside = pieces.map((x) => (x.kind ? by(x.who, x.kind, x.t, x.struck ? STRUCK : '') : run(x.t, 't', x.struck ? STRUCK : ''))).join('');
+    const cell = upTo(2);
+    const out = drawn(cell ? `<w:tbl><w:tr><w:tc><w:p>${run('=')}${inside}${run('=')}</w:p></w:tc><w:tc><w:p>${run('b')}</w:p></w:tc></w:tr></w:tbl>` : `<w:p>${run('=')}${inside}${run('=')}</w:p>`);
+    // Each letter with who changed it and whether it is struck out, once from the pieces, once from the page
+    const want = pieces.flatMap((x) => [...x.t].filter((c) => /\S/.test(c)).map((c) => `${c}${x.kind}${x.kind ? x.who : ''}${x.struck ? '-' : ''}`));
+    const has = [];
+    let [now, who, struck] = ['', '', ''];
+    const part = cell ? /<th>([^]*?)<\/th>/.exec(out)?.[1] ?? '' : out.replace(/^<p class="off">[^]*?<\/p>/, '');
+    const plain = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+    for (const [tag, open, name, words] of [...part.matchAll(/<(\/?(?:ins|del|s|p|br|a))(?: (?:title="(?:Added|Taken out) by ([^"]*)"|href="[^"]*"[^>]*))?>|([^<]+)/g)]) {
+      if (words !== undefined) has.push(...[...plain(words)].filter((c) => /\S/.test(c)).map((c) => `${c}${now}${who}${struck}`));
+      else if (/^(ins|del)$/.test(open)) [now, who] = [open, plain(name)];
+      else if (/^\/(ins|del)$/.test(open)) [now, who] = ['', ''];
+      else if (/^\/?s$/.test(open)) struck = open === 's' ? '-' : '';
+      else if (!/^\/?(p|br|a)$/.test(open)) off.push([i, tag]);
+    }
+    // (a link that happens to be typed is drawn as one, without its signs)
+    if (/<a /.test(part)) continue;
+    if (!same(has, ['=', ...want, '='])) off.push([i, pieces, part]);
+  }
+  check('4: 400 paragraphs and cells made at random are drawn as what they are', !off.length, off.slice(0, 3));
   p = await page(path.join(FIXTURES, 'openpyxl.xlsx'));
   check('4: a workbook: each sheet as a grid, a formula at its result', p.html.includes('<h2>Sales</h2>') && p.html.includes('<th>F</th>') && p.html.includes('<td class="num">1,200.00 EUR</td>') && p.html.includes('<td class="open">=C2*D2</td>') && !p.html.includes('<h2>Rates</h2>'), body(p.html));
   check('4: … one that LibreOffice saved has the results, the formula at the pointer', /<td class="num" title="=C2\*D2">234\.00[^<]*<\/td>/.test((await page(path.join(FIXTURES, 'libreoffice.xlsx'))).html));
   p = await page(path.join(FIXTURES, 'slides.pptx'));
   check('4: slides, each with its notes', (p.html.match(/<section class="slide">/g) ?? []).length === 3 && p.html.includes('Slide 1 of 3') && p.html.includes('Say why.'), body(p.html));
+  const deck = Zip.read(fs.readFileSync(path.join(FIXTURES, 'slides.pptx')));
+  const words = (name) => [...deck.text(name).matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((m) => m[1]).find((t) => t.length > 3);
+  const [slide, said] = deck.names().filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).map((n) => [n, words(n)]).find(([, w]) => w);
+  deck.set(slide, deck.text(slide).replace(new RegExp(`<a:r>(?:(?!</a:r>)[^])*<a:t>${said.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</a:t></a:r>`), '<a:r><a:t>~~kept~~ </a:t></a:r><a:r><a:rPr strike="sngStrike"/><a:t>gone</a:t></a:r>'));
+  html = work({ do: 'preview', ext: 'pptx' }, [deck.bytes()]).text;
+  check('4: struck-out text on a slide, and what somebody typed', html.includes('~~kept~~ <s>gone</s>'), html.slice(0, 900));
   fs.writeFileSync(at('t.csv'), 'Name;Sum\n"<b>x</b>; y";12\n');
   check('4: a CSV file as a table', (await page(at('t.csv'))).html.includes('<td>&lt;b&gt;x&lt;/b&gt;; y</td><td class="num">12</td>'));
   await call(writeDocument, { path: 'bad.docx', content: 'x' });
