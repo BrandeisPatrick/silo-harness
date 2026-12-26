@@ -2,7 +2,7 @@
 // the loops between them, every text ready), and a Picture and a width become boxes and lines. Pure, so
 // test/flow-panel.js holds it. The drawing is flow-graph.ts: it measures the cards' heights and passes them in.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunState, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowInfo, FlowLater, FlowLimits, FlowRun, FlowRunState, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { SessionMeta, SessionStatus } from '../../shared/types';
 import { formatCount } from '../dom.js';
 
@@ -83,6 +83,16 @@ export const RUN_WORDS: Record<FlowRunState, string> = {
   stopped: 'Stopped',
 };
 
+/** "02:10", as the terminal and the record write it */
+const hour = (at: number): string => new Date(at).toTimeString().slice(0, 5);
+
+/** How a run stands, in a few words */
+export const runWords = (run: { state: FlowRunState; later?: FlowLater; through?: number }): string =>
+  run.state === 'running' && run.later ? `Tries again at ${hour(run.later.until)}` : `${RUN_WORDS[run.state]}${run.state === 'done' && run.through ? `, ${run.through} let through` : ''}`;
+
+/** Why nothing runs just now, though the run goes on by itself */
+export const laterWords = ({ until, why }: FlowLater): string => `Waits for the provider, tries again at ${hour(until)}. ${why}`;
+
 /** A run that is stuck or failed is not over: the user decides how it goes on */
 export const isOver = (state: FlowRunState): boolean => state === 'done' || state === 'stopped';
 export const needsYou = (state?: FlowRunState): boolean => state === 'waiting' || state === 'paused' || state === 'stuck' || state === 'failed';
@@ -154,7 +164,7 @@ export function outsideText(flow: FlowInfo): string {
 
 /** What a run has used against its limits. `seenAt`: when this state of the run came in; its time goes on since then. */
 export function meters(run: FlowRun, seenAt: number, now: number): { name: string; text: string; part: number | null }[] {
-  const minutes = run.spent.minutes + (run.state === 'running' ? Math.max(0, now - seenAt) / 60_000 : 0);
+  const minutes = run.spent.minutes + (run.state === 'running' && !run.later ? Math.max(0, now - seenAt) / 60_000 : 0);
   const time = (n: number): string => (n < 120 ? `${Math.floor(n)} min` : clock(n * 60_000));
   const part = (used: number, limit?: number): number | null => (limit ? Math.min(1, used / limit) : null);
   const { usd, tokens } = run.spent;
@@ -186,17 +196,19 @@ function entriesOf(sessions: FlowSession[], each: boolean): Entry[] {
     .map((s) => ({
       session: s.id,
       text: each ? (s.label || `${(s.entry ?? 0) + 1}`) + (rounds ? `, round ${s.round}` : '') : s.label ? `Round ${s.round}: ${s.label}` : `Round ${s.round}`,
-      state: STATE_WORDS[s.state],
+      state: s.kept ? 'kept' : STATE_WORDS[s.state],
       mark: markOf(s.state),
     }));
 }
 
 function noteOf(st: FlowStepRun): string {
-  const progress = st.progress ? `${st.progress.done} of ${st.progress.of}` : '';
+  const { done = 0, of = 0, open = 0 } = st.progress ?? {};
+  const progress = !st.progress ? '' : `${done} of ${of}${open ? `, ${open} could not be done` : ''}`;
   switch (st.state) {
     case 'todo':
       return '';
     case 'running':
+      if (st.later) return `${progress ? `${progress}, ` : ''}tries again at ${hour(st.later)}`;
       return progress || st.note || (st.round > 1 ? `round ${st.round}` : '');
     case 'waiting':
       return st.waits === 'approval' ? 'needs your approval' : st.waits === 'question' ? 'has a question' : (st.note ?? '');
@@ -218,14 +230,20 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   const state = st?.state ?? 'todo';
   /** In the middle of its work, in a run that stands still */
   const paused = run?.state === 'paused' && (state === 'running' || (state === 'waiting' && !st?.waits));
+  /** Nothing of it runs: it waits for its provider */
+  const later = !!st?.later && !st.sessions.some((s) => s.state === 'running');
+  /** It is over, and nothing of it is done */
+  const passed = state === 'done' && !!st?.through && st.through >= (st.progress?.of ?? 1);
+  /** All of it is of the run before: it took this one no time */
+  const whole = state === 'done' && !!st?.kept && st.kept >= (st.progress?.of ?? 1);
   const signs = !!run && signCard(run) === step.name;
-  const stateWords = paused ? 'paused' : STATE_WORDS[state];
+  const stateWords = paused ? 'paused' : passed ? 'let through' : STATE_WORDS[state];
   const who = whoDoes(step);
   // (why it is stuck stands in what is to be signed)
   const note = paused ? 'paused' : (signs || asked) && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
   const sessions = st?.sessions ?? [];
   // A person's step has no time of its own: it is as long as the person took. One the run only reached has none yet.
-  const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'todo' && state !== 'skipped' && !paused;
+  const ran = st?.startedAt !== undefined && step.kind !== 'person' && state !== 'todo' && state !== 'skipped' && !paused && !whole;
   const time = ran ? clock((st.state === 'running' ? now : (st.endedAt ?? now)) - st.startedAt!) : '';
   const used = [st?.tokens ? `${formatCount(st.tokens)} tokens` : '', st?.usd ? `$${st.usd.toFixed(2)}` : ''].filter(Boolean).join(' · ');
   const back = loops.filter((l) => l.from === step.name).map((l) => `goes back to ${l.to} when it is not approved${l.max ? `, ${l.used} of ${l.max} used` : ''}`);
@@ -239,7 +257,7 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
     bad: markOf(state) === 'failed',
     time,
     used,
-    mark: paused ? 'paused' : markOf(state),
+    mark: paused || later ? 'paused' : passed ? 'skipped' : markOf(state),
     signs,
     opens: !sessions.length ? (signs ? 'sign' : 'text') : sessions.length === 1 && !step.each ? { session: sessions[0].id } : { entries: entriesOf(sessions, !!step.each) },
     label: [...new Set(words.filter(Boolean))].join(', '),

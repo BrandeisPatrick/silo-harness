@@ -127,6 +127,8 @@ export interface FlowSession {
   entry?: number;
   label?: string;
   state: FlowStepState;
+  /** It is one of the run before, whose result was kept */
+  kept?: true;
 }
 
 /** How one step stands in a run */
@@ -136,6 +138,8 @@ export interface FlowStepRun {
   state: FlowStepState;
   /** Times it was started: 1 for the first; 0 before */
   round: number;
+  /** So many of its parts (entries, or the step itself) were done in the run before this one, and kept */
+  kept?: number;
   /** One line for the window: "2 problems", "48 passed", "signed by Ada", why it is stuck */
   note?: string;
   /** Of its last round, as endedAt is: the time between them is how long that round took. Work done between two rounds is not in it. */
@@ -145,8 +149,12 @@ export interface FlowStepRun {
   tokens?: number;
   /** Not there when a price is unknown */
   usd?: number;
-  /** each: entries done, and how many there are */
-  progress?: { done: number; of: number };
+  /** Parts of it (entries, or the step itself) that a person let through: they gave nothing, or a check did not approve them. They are not `done`. */
+  through?: number;
+  /** each: entries done, and how many there are. open: could not be done so far; a person is asked once the others are through */
+  progress?: { done: number; of: number; open?: number };
+  /** Its provider does not answer: when the step tries again (ms) */
+  later?: number;
   /** Newest last; none for a person */
   sessions: FlowSession[];
   /** state waiting: for a signature, for an answer to a card, or for an answer to a question (in the step's last session) */
@@ -207,6 +215,21 @@ export interface FlowFiles {
   others?: FlowOthers[];
 }
 
+/** Started at once with others, one for each file or each line of a list: which of how many, from 1. `id` is the same for all of them */
+export interface FlowBatch {
+  id: string;
+  nr: number;
+  of: number;
+}
+
+/** The provider does not answer, and the run tries again by itself */
+export interface FlowLater {
+  /** When, in ms */
+  until: number;
+  /** What the provider said, or why it could not be reached */
+  why: string;
+}
+
 /** The accounts that may sign something, and who said so */
 export interface FlowMaySign {
   who: string[];
@@ -219,10 +242,12 @@ export interface FlowSignoff extends FlowFiles {
   person: string;
   /** The question, from the step's text */
   text: string;
-  /** Not for a signature: a check that still does not approve after its last round (loop), or a step that cannot go on (stuck) */
+  /** Not for a signature: a check that still does not approve after its last round (loop), or a step, or some entries of its `each`, that could not be done (stuck) */
   why?: 'loop' | 'stuck';
   /** What is signed: the results the step gets, as Markdown, and all the files that changed */
   shows: { title: string; markdown: string }[];
+  /** What the run went on without before this, a line each: "Let through without a result: Rules: C-050, by ada". It is part of what is signed. */
+  through?: string[];
   /** Which changes to files the signature does not cover and why, in words; not there when it covers all of them */
   uncovered?: string;
   /** Another version of its plugin is installed than the run goes by, or its flow's file has changed since: in a sentence. Part of what is signed */
@@ -233,12 +258,53 @@ export interface FlowSignoff extends FlowFiles {
   twice?: string;
   /** What changed after it was shown before, in a few words: "a.csv changed" */
   since?: string;
+  /** They were asked in the run this one goes on from, and said yes then: who, when, and which steps after it keep what they gave */
+  before?: { by?: string; at: number; done?: string[] };
   /** Of all that is shown: a signature for anything else is refused, and changed files ask again */
   hash: string;
 }
 
+/** What a run keeps of a step from the run it goes on from: all of it, or so many of its entries */
+export interface FlowKept {
+  step: string;
+  entries?: { kept: number; of: number };
+}
+
+/** A yes of a person to a step of theirs, in a run before */
+export interface FlowSigned {
+  step: string;
+  by?: string;
+  at: number;
+}
+
+/** What it comes to when a run goes on with its flow as the file is now: a new run, which keeps what is as it was */
+export interface FlowGoOn {
+  /** What the flow is called now */
+  flow: string;
+  /** The file is another than the run began with */
+  changed: boolean;
+  /** The run it goes on from, and when that began */
+  run: string;
+  startedAt: number;
+  /** That one is not over: it ends when the new one starts */
+  ends?: true;
+  kept: FlowKept[];
+  /** The ## steps that are done anew, those of which some entries are kept included */
+  anew: string[];
+  /** The first step that is not kept whole, and why; `entry`: which one of its entries, by its name */
+  first?: { step: string; entry?: string; why: string };
+  /** What that run went by and what this one goes by, where that is not the same: "contracts-kit 0.1.1" and "contracts-kit 0.1.2", or a file */
+  other?: { was: string; now: string };
+  /** Signed there. None of it is kept: they are asked again */
+  signed: FlowSigned[];
+  /** What the run was started with */
+  answers: Record<string, string>;
+  /** Of all of this: the start names it, and is refused when it would keep something else by then */
+  hash: string;
+}
+
 /**
- * running; waiting: for a person; paused: a limit was reached (the run's own, or in a step the user's limit for each
+ * running (also while it waits for the provider: FlowRun.later); waiting: for a person; paused: a limit was reached (the run's own, or in a step the user's limit for each
  * request), or the app was closed in the middle of a step that acts outside: it goes on when the user says so; done; stuck: a loop ran out or a step could not go on; failed; stopped
  */
 export type FlowRunState = 'running' | 'waiting' | 'paused' | 'done' | 'stuck' | 'failed' | 'stopped';
@@ -252,6 +318,13 @@ export interface FlowRun {
   state: FlowRunState;
   /** Why it is paused, stuck or failed, in a sentence */
   reason?: string;
+  /** What a person let through, a line each, as in FlowSignoff */
+  through?: string[];
+  /** state running, and nothing is at work: it waits for the provider */
+  later?: FlowLater;
+  batch?: FlowBatch;
+  /** A run of `silo run --flow` that waits for a person. Whoever answers it here makes it a run of the app; until then its steps name no sessions */
+  command?: true;
   /** The session it was started from (a schedule's run has one of its own); none: from a script */
   sessionId?: string;
   cwd: string;
@@ -274,6 +347,10 @@ export interface FlowRun {
   reached?: keyof FlowLimits;
   /** With `reached`: that limit, as much higher as going on takes. The window's button and the printed command name the same. */
   raise?: FlowLimits;
+  /** It goes on from this run, whose flow was changed since, and keeps this of it */
+  after?: { run: string; startedAt: number; kept: FlowKept[] };
+  /** The run that went on from it with the changed flow */
+  next?: string;
 }
 
 /** A run in a list: without its flow's text */
@@ -291,6 +368,13 @@ export interface FlowRunSummary {
   endedAt?: number;
   /** The step it is at */
   at?: string;
+  /** As FlowRun.later */
+  later?: FlowLater;
+  /** So much of it was let through (FlowStepRun.through) */
+  through?: number;
+  batch?: FlowBatch;
+  /** As FlowRun.command */
+  command?: true;
 }
 
 /** What is different in a flow from the one they agreed to last, or from the file a change is written over */
@@ -342,14 +426,21 @@ export interface FlowsRpc {
    * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project or a plugin, so the
    * user sees what it runs first, and the same call with that hash as `agreed` starts it.
    */
-  'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
+  'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string, keep?: { run: string; hash: string }) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
+  /** The same for several at once: a run for each of these answers (1 to 200). `missed`: not all of them could be written down, and why */
+  'flows.startEach': (sessionId: string, name: string, each: Record<string, string>[], agreed?: string) => { ok: true; runs: string[]; batch?: string; missed?: string } | { ok: false; error: string; consent?: FlowConsent };
   /** What is at work stops, and goes on where it was with flows.resume */
   'flows.pause': (runId: string) => { ok: boolean; error?: string };
+  /**
+   * What it comes to when this run goes on with its flow as the file is now, with these answers in place of its own.
+   * flows.start with its run and hash as `keep` does it. null: the run is at work, or the flow is not there or has mistakes.
+   */
+  'flows.goOn': (sessionId: string, runId: string, answers?: Record<string, string>) => FlowGoOn | null;
   /** What the run was started with, to start the flow once more; null: it is not there any more */
   'flows.answers': (runId: string) => Record<string, string> | null;
   /** Ends the run: it cannot go on */
   'flows.stop': (runId: string) => { ok: boolean; error?: string };
-  /** Goes on after a pause; `limits` are the new limits for the ones named (not what is added), the others stay */
+  /** Goes on after a pause, or at once where it waits for the provider; `limits` are the new limits for the ones named (not what is added), the others stay */
   'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };
   /**
    * Signs, or sends back with a note. `hash` is the one that was shown: refused when something changed since. `entries`:

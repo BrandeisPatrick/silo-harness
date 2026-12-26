@@ -815,8 +815,9 @@ function rig(opts = {}) {
 
 // --- power ---------------------------------------------------------------------------
 async function powerTests() {
-  const mk = (mode, running = []) => {
+  const mk = (mode, running = [], flows = null) => {
     const h = fakeApp(tmp(), { keepAwake: mode });
+    if (flows) h.app.service = (name) => (name === 'flows' ? flows : undefined);
     running.forEach((id) => h.running.add(id));
     const b = { next: 1, active: new Set(), starts: 0, stops: 0, maxActive: 0 };
     const blocker = {
@@ -857,6 +858,16 @@ async function powerTests() {
     h.start('d');
     h.end('d');
     check('starts again on the next run', b.starts === 2 && b.stops === 2 && b.maxActive === 1);
+  }
+  {
+    // A flow whose provider does not answer goes on by itself, which a Mac asleep does not
+    let tell;
+    const { h, b } = mk('running', [], { onState: (cb) => (tell = cb) });
+    tell({ id: 'r1', state: 'running', later: { until: 1, why: 'x' } });
+    tell({ id: 'r2', state: 'running' });
+    check('a flow that waits for its provider holds it', b.active.size === 1);
+    tell({ id: 'r1', state: 'running' });
+    check('… and no longer than that', b.active.size === 0 && b.starts === 1, h.pushed('power:changed'));
   }
   {
     const { h, b } = mk('running', ['busy']);

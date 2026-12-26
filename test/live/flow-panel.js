@@ -253,9 +253,30 @@ const js = (v) => JSON.stringify(v);
     await clickStep('Read each letter');
     check('one agent for each: "7 of 30", the entries behind it, a skipped step light', /7 of 30/.test(await ev(`document.querySelector('${step('Read each letter')}').innerText`)) && (await app.count('#flow-pane .flow-entries button')) === 11 && Number(await ev(`getComputedStyle(document.querySelector('#flow-pane .flow-card[data-state="skipped"]')).opacity`)) < 0.8 && /222k of 2M/.test(await text('.flow-meters')));
     await shoot('8-each');
+    // Their provider does not answer: until when, and a way not to wait for it
+    await mock([letters], [lettersRun({ moment: 'later', now: Date.now(), session: me })]);
+    check('a provider that does not answer: why, until when, and Try now', /^Tries again at \d\d:\d\d$/.test(await text('.flow-words')) && /^Waits for the provider, tries again at \d\d:\d\d\. Acme is overloaded/.test(await text('.flow-notice p')) && !(await shown('.flow-notice.bad')) && !(await shown('.flow-mark.running')) && !(await drawnWell()).length, [await text('.flow-words'), await text('.flow-notice')]);
+    await shoot('8b-later');
+    check('… which goes on at once', (await press('Try now')) === 'ok' && js((await calls()).at(-1).slice(0, 2)) === js(['resume', 'run-letters']), (await calls()).at(-1));
+    // All are read but three
+    await mock([letters], [lettersRun({ moment: 'undone', now: Date.now(), session: me })]);
+    check('what could not be done: each by its name and why, and three answers', /3 of 30 in "Read each letter" could not be done/.test(await text('.flow-sign')) && (await ev(`document.querySelectorAll('#flow-pane .flow-result').length`)) === 3 && (await text('.flow-sign > .flow-actions')).replace(/\s+/g, ' ').trim() === 'Try these again… Go on without them End run' && !(await drawnWell()).length, [await text('.flow-sign'), await drawnWell()]);
+    await shoot('8c-undone');
+    await press('Try these again…');
+    await press('Try again');
+    await sleep(80);
+    check('… tried again without a note', js((await calls()).at(-1)) === js(['sign', 'run-letters', { step: 'Read each letter', hash: 'u1', approve: false, note: '' }]), (await calls()).at(-1));
+
+    await mock([letters], [lettersRun({ moment: 'through', now: Date.now(), session: me })]);
+    check('let through is not done: the count leaves it out, and its head says which and by whom', (await text('.flow-words')) === 'Done' && /^Let through without a result: Read each letter: Stadtwerke, meter reading, by Ada\.$/.test(await text('.flow-notice p')) && !(await shown('.flow-notice .flow-actions')) && /29 of 30, 1 let through/.test(await text('.flow-graph')) && !(await drawnWell()).length, [await text('.flow-words'), await text('.flow-notice')]);
+    await shoot('8d-through');
 
     // ---------- A signature ----------
+    await mock([audit], [at('signing', { signoff: signoff('t1', { through: ['Let through without a result: Audit tax rates, by Ada'], uncovered: 'Not covered: changes in data/ (too many files to look at).' }) })]);
+    check('what was let through stands above the buttons', (await text('.flow-through')) === 'Let through without a result: Audit tax rates, by Ada' && !(await drawnWell()).length, await text('.flow-sign'));
+    await shoot('8e-sign-through', '.flow-sign > .flow-actions');
     await mock([audit], [at('signing')]);
+    check('… and nothing does where nothing was', !(await shown('.flow-through')));
     check('the step that waits holds the results, the changed files and both answers', (await shown('.flow-sign')) && /Three problems, all fixed/.test(await text('.flow-sign')) && /5 changed files/.test(await text('.flow-sign')) && (await text('.flow-words')) === 'Waiting for you', await text('.flow-sign'));
     check('… a long result is folded, a short one is not', js(await ev(`[...document.querySelectorAll('#flow-pane .flow-result')].map((r) => r.classList.contains('folded'))`)) === '[true,false]');
     check('… it is in view', await ev(`(() => { const b = document.querySelector('#flow-pane .flow-sign .flow-approve').getBoundingClientRect(); return b.bottom <= innerHeight; })()`));
@@ -358,25 +379,25 @@ const js = (v) => JSON.stringify(v);
     await sleep(80);
     check('… and it runs on', (await text('.flow-words')) === 'Running' && !(await shown('.flow-notice')) && /of \$14/.test(await text('.flow-meters')));
     await push(at('stuck'));
-    check('stuck: why, and what there is to decide, stand once, at its step; it is not over', (await text('.flow-words')) === 'Stuck' && !(await shown('.flow-notice')) && /only an owner of the repository/.test(await text('.flow-sign')) && (await press('Start again')).startsWith('no button') && (await ev(`[...document.querySelectorAll('#flow-pane .flow-head .btn')].filter((b) => b.offsetParent).map((b) => b.innerText).join()`)) === 'End run' && (await ev(`!document.querySelector('#pane-tab-flow .busy-dot').hidden`)) && !(await drawnWell()).length, [await text('.flow-sign'), await drawnWell()]);
+    check('stuck: why, and what there is to decide, stand once, at its step; it is not over', (await text('.flow-words')) === 'Stuck' && !(await shown('.flow-notice')) && /only an owner of the repository/.test(await text('.flow-sign')) && (await press('Start again')).startsWith('no button') && (await ev(`[...document.querySelectorAll('#flow-pane .flow-head .btn')].filter((b) => b.offsetParent).map((b) => b.innerText).join()`)) === '' && (await text('.flow-sign > .flow-actions')).replace(/\s+/g, ' ').trim() === 'Try again… Go on without it End run' && (await ev(`!document.querySelector('#pane-tab-flow .busy-dot').hidden`)) && !(await drawnWell()).length, [await text('.flow-sign'), await drawnWell()]);
     await shoot('13-stuck');
-    await press('Send back…');
+    await press('Try again…');
     await app.fill('#flow-pane .flow-back textarea', 'Push to a branch of your own.');
-    await press('Send back');
+    await press('Try again');
     await sleep(80);
     check('… it is sent back with what it needs to know', js((await calls()).at(-1)) === js(['sign', 'run-audit', { step: 'Pull request', hash: 'x1', approve: false, note: 'Push to a branch of your own.' }]), (await calls()).at(-1));
     // One of those side by side is stuck: the question is about the group, and stands in its box
     const looked = at('stuck');
-    const why = '"Audit tax rates" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.';
-    await push({ ...looked, reason: why, steps: looked.steps.map((s) => (s.step === 'Look' ? { ...s, state: 'waiting' } : s.step === 'Audit tax rates' ? { ...s, state: 'stuck', note: 'The table of rates is not in the project.' } : ['Look', 'Audit cart totals', 'Security review of checkout'].includes(s.step) ? s : { step: s.step, state: 'todo', round: 0, sessions: [] })), signoff: { step: 'Look', person: 'you', text: why, shows: [{ title: 'Audit tax rates', markdown: 'The table of rates is not in the project.' }], hash: 'g1' } });
+    const why = '"Audit tax rates" could not be done. Try again, with a note if there is something it needs to know. Or go on without it.';
+    await push({ ...looked, reason: why, steps: looked.steps.map((s) => (s.step === 'Look' ? { ...s, state: 'waiting' } : s.step === 'Audit tax rates' ? { ...s, state: 'stuck', note: 'The table of rates is not in the project.' } : ['Look', 'Audit cart totals', 'Security review of checkout'].includes(s.step) ? s : { step: s.step, state: 'todo', round: 0, sessions: [] })), signoff: { step: 'Look', person: 'you', text: why, shows: [{ title: 'Audit tax rates', markdown: 'The table of rates is not in the project.' }], why: 'stuck', hash: 'g1' } });
     await sleep(200);
     check('a stuck group: the question stands in its box, below its steps, and in none of them', (await ev(`!!document.querySelector('#flow-pane .flow-group > .flow-more .flow-sign') && !document.querySelector('#flow-pane .flow-card .flow-sign')`)) && /The table of rates/.test(await text('.flow-group > .flow-more')) && !(await drawnWell()).length, [await text('.flow-sign'), await drawnWell()]);
     await shoot('13b-stuck-group');
-    await press('Send back…');
+    await press('Try again…');
     await app.fill('#flow-pane .flow-back textarea', 'It is in rates.csv.');
     for (let i = 0; i < 5 && (await drawnWell()).length; i++) await paint();
     check('… it makes room for the note', !(await drawnWell()).length, await drawnWell());
-    await press('Send back');
+    await press('Try again');
     await sleep(80);
     check('… and what is sent back is the group', js((await calls()).at(-1)) === js(['sign', 'run-audit', { step: 'Look', hash: 'g1', approve: false, note: 'It is in rates.csv.' }]), (await calls()).at(-1));
     await push(at('stuck', { state: 'failed', signoff: undefined, reason: '"Pull request" ended in an error: the model did not answer.' }));
@@ -445,7 +466,10 @@ const js = (v) => JSON.stringify(v);
     await shoot('15b-waits-in-another-session');
     await ev(`document.querySelector('#flow-pane .flow-part-beside .flow-row').click()`);
     await sleep(80);
-    check('… opened from here, it can be signed', (await state()).run === 'waiting' && (await shown('.flow-sign')) && (await press('Approve')) === 'ok', await text('.flow-sign'));
+    check('… opened from here, it can be signed', (await state()).run === 'waiting' && (await shown('.flow-sign')), await text('.flow-sign'));
+    // (a click that was meant for the run before is none)
+    await sleep(750);
+    await press('Approve');
     await sleep(150);
     check('… which goes on in front of the user, and the dot is gone', (await state()).run === 'running' && (await tabSays()) === 'false,Flow', [await state(), await tabSays()]);
 

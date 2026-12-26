@@ -52,8 +52,8 @@ class Replies extends Array {
   splice(at, n, ...more) {
     if (!this[at]?.script) return super.splice(at, n, ...more);
     const reply = this.next();
-    // (a call that fails is tried once more without streaming: that one fails too)
-    if (reply.status) super.push({ nonStream: true, status: reply.status, error: reply.error });
+    // (a call that fails is tried once more without streaming: that one fails too. One that passes is tried again as it was)
+    if (reply.status && !reply.passes) super.push({ nonStream: true, status: reply.status, error: reply.error });
     return [reply];
   }
   /** One reply, asked for before the script */
@@ -135,7 +135,8 @@ async function flowApp(name, { cfg: over = {}, places, mcp, hooks, ...more } = {
   t.end = async () => {
     await t.quit();
     mock.close?.();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // (the timing log of the last run may still be on its way to the disk)
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
   return t;
 }

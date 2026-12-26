@@ -3,17 +3,20 @@
 
 import type { FlowRun, FlowRunSummary } from '../../shared/flows';
 import { onPush, rpc } from '../rpc.js';
+import { lineOfRun } from '../flows/index.js';
 import { followRuns, type SeenRuns, showsRun } from './run-rows.js';
 
 const KEY = 'sidebar.runs';
 
 export interface RunsDeps {
   currentId(): string;
+  /** The run the Flow tab shows, '' for none */
+  shownRun(): string;
   /** A run began, or its state or the step it is at changed */
   changed(): void;
 }
 
-export function createRuns({ currentId, changed }: RunsDeps) {
+export function createRuns({ currentId, shownRun, changed }: RunsDeps) {
   let runs: FlowRunSummary[] = [];
   /** The live checks' runs, in place of the app's */
   let fake: FlowRunSummary[] | null = null;
@@ -32,7 +35,7 @@ export function createRuns({ currentId, changed }: RunsDeps) {
   }
 
   const list = (): FlowRunSummary[] => fake ?? runs;
-  const onScreen = (id: string): boolean => showsRun({ starter: list().find((r) => r.id === id)?.sessionId, steps: stepsOf(id) }, currentId());
+  const onScreen = (id: string): boolean => id === shownRun() || showsRun({ starter: list().find((r) => r.id === id)?.sessionId, steps: stepsOf(id) }, currentId());
 
   /** Which runs are unseen, after a change of the runs or of the session on screen; true when that changed */
   function look(): boolean {
@@ -61,9 +64,9 @@ export function createRuns({ currentId, changed }: RunsDeps) {
   // Up to four a second for each run: only what the row says is looked at
   onPush('flows:run', (run: FlowRun) => {
     const at = runs.find((r) => r.id === run.id);
-    const step = (run.steps.find((s) => s.state === 'waiting' || s.state === 'running') ?? run.steps.find((s) => s.state === 'stuck' || s.state === 'failed'))?.step ?? at?.at;
-    if (at && at.state === run.state && at.at === step && at.endedAt === run.endedAt) return;
-    const next: FlowRunSummary = { id: run.id, name: run.flow.name, about: run.about, state: run.state, sessionId: run.sessionId, cwd: run.cwd, startedAt: run.startedAt, endedAt: run.endedAt, at: step };
+    const line = lineOfRun(run);
+    const next = { ...line, at: line.at ?? at?.at };
+    if (at && at.state === run.state && at.at === next.at && at.endedAt === run.endedAt && at.later?.until === run.later?.until) return;
     runs = at ? runs.map((r) => (r === at ? next : r)) : [next, ...runs];
     look();
     changed();

@@ -1,5 +1,5 @@
 import type { RunEndReason } from './events';
-import type { FlowFiles, FlowRun } from './flows';
+import type { FlowBatch, FlowFiles, FlowLimits, FlowRun } from './flows';
 import type { PermissionMode } from './permissions';
 import type { DecidedBy } from './records';
 
@@ -117,24 +117,31 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
   mode?: PermissionMode;
   /** The flow to start: its name, or a file */
   flow?: string;
+  /** With an answer missing, that of the run in `keep` */
   answers?: Record<string, string>;
+  /** It goes on from this run of the flow (its name, or `last`), and keeps what did not change since */
+  keep?: string;
   /** The user agrees to what the flow of a project or a plugin runs */
   agree?: boolean;
   /** Go on with this run (its name, or `last` for the newest of this folder that is not over) */
   resume?: string;
   /** With resume: the answer to what waits, approved or sent back with a note. leaveOut: files git ignores that the signature is not for */
   sign?: { approve: boolean; note?: string; leaveOut?: string[] };
+  /** With resume: ends the run, which cannot go on then */
+  end?: boolean;
   /** With resume: raised limits, as the file writes them: "$10, 2 h" */
   limits?: string;
   /** Writes the record of the run here when it ends or rests: JSON for a name that ends in .json, else Markdown */
   record?: string;
+  /** It is one of several that one command started: none of them goes to make room for the next */
+  batch?: FlowBatch;
 }
 
 export type SiloFlowEvent =
   /** `about`: what the run was started with, in a few words */
-  | { type: 'start'; run: string; flow: string; about?: string; /** The plugin it is from, with its version: "contracts-kit 0.1.2" */ plugin?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
+  | { type: 'start'; run: string; flow: string; about?: string; /** The plugin it is from, with its version: "contracts-kit 0.1.2" */ plugin?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Where it stops */ limits?: FlowLimits; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** A step began, ended, or goes round again */
-  | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
+  | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; /** So much of it was let through: not done */ through?: number; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
   /** `warn`: a limit that was asked for does not hold (said with --json too) */
   | { type: 'notice'; text: string; warn?: true }
@@ -162,8 +169,10 @@ export interface SiloFlowResult {
   instead?: string;
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
-  waits?: { step: string; person: string; text: string; uncovered?: string; flowNow?: string; mayNot?: string; twice?: string; all?: string } & FlowFiles;
-  steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
+  waits?: { step: string; person: string; text: string; /** Not for a signature: a check that still says no (loop), or what could not be done (stuck) */ why?: 'loop' | 'stuck'; /** Who signed it in the run this one goes on from */ before?: string; uncovered?: string; flowNow?: string; mayNot?: string; twice?: string; all?: string } & FlowFiles;
+  /** What a person let through, a line each: "Let through without a result: Rules: C-050, by ada" */
+  through?: string[];
+  steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; through?: number }[];
   spent: FlowRun['spent'];
   worktree?: FlowRun['worktree'];
   refused: RefusedAction[];
@@ -173,4 +182,31 @@ export interface SiloFlowResult {
   record?: string;
   /** What was asked for and does not hold: a limit in dollars for a model whose price is not known */
   warnings?: string[];
+}
+
+/** `silo run --flow --each`: a run for each file, or for each line of a list (docs/flows.md). `record` is a folder, with a file for each. */
+export interface SiloEachOptions extends Omit<SiloFlowOptions, 'resume' | 'sign' | 'end' | 'limits' | 'batch' | 'keep'> {
+  /** "contract=contracts/*.docx", "claim=@claims.txt" (a line for each run) or "claims.csv" (its first line names what the flow asks for) */
+  each: string;
+  /** So many at once */
+  parallel?: number;
+}
+
+/** An event of one of the runs has `of`: which one it is, from 0, and what it was started with, in a few words */
+export type SiloEachEvent =
+  | { type: 'each'; starts: Record<string, string>[]; parallel: number }
+  | { type: 'notice'; text: string; warn?: true }
+  | (SiloFlowEvent & { of: { nr: number; about: string; run?: string } })
+  | ({ type: 'end' } & SiloEachResult);
+
+export interface SiloEachResult {
+  /** Every one of them is done */
+  ok: boolean;
+  flow: string;
+  folder: string;
+  /** In the order of the list */
+  runs: (SiloFlowResult & { answers: Record<string, string> })[];
+  /** With why, or without: it was stopped before their turn */
+  notStarted: { answers: Record<string, string>; error?: string }[];
+  spent: FlowRun['spent'];
 }

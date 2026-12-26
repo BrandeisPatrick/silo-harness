@@ -144,7 +144,7 @@ export type Indicator =
   /** A dream's session whose proposals (or plan) wait for the user: the attention dot */
   | { kind: 'dream'; waiting: boolean }
   /** A run of a flow: its state in a word (null: not known), and the spinner or the dot that goes with it */
-  | { kind: 'run'; state: FlowRunState | null; mark?: 'running' | 'attention' | 'unread' }
+  | { kind: 'run'; state: FlowRunState | null; through?: number; mark?: 'running' | 'attention' | 'unread' }
   | null;
 
 /** What a row shows in front of its title: a scheduled run's lightning, a dream's moon, a flow's steps (null: nothing). */
@@ -167,10 +167,10 @@ export function indicatorFor(
   const st = status ?? meta.status;
   if (meta.run) {
     // (a step's card waits for the user as the run's own signature does)
-    const { state } = meta.run;
+    const { state, through } = meta.run;
     if (st?.attention) return { kind: 'run', state, mark: 'attention' };
     if (opts.inside?.waits) return { kind: 'run', state: 'waiting', mark: 'attention' };
-    return { kind: 'run', state, ...(st?.running ? { mark: 'running' as const } : st?.unread ? { mark: 'unread' as const } : {}) };
+    return { kind: 'run', state, ...(through ? { through } : {}), ...(st?.running ? { mark: 'running' as const } : st?.unread ? { mark: 'unread' as const } : {}) };
   }
   if (meta.origin === 'dream' && (st?.attention || (meta.dream?.waiting && !st?.running))) return { kind: 'dream', waiting: true };
   if (st?.attention) return { kind: 'attention', reason: st.attention };

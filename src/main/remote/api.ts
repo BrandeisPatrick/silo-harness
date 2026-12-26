@@ -124,7 +124,7 @@ export class Api {
         const hash = str(body, 'hash');
         const approve = bool(body, 'approve');
         const note = str(body, 'note', { optional: true, max: MAX_NOTE }).trim();
-        if (!approve && !note) throw new HttpError(400, 'Say what should be different.');
+        if (!approve && !note && this.flows()!.run(run)?.signoff?.why !== 'stuck') throw new HttpError(400, 'Say what should be different.');
         if (this.signoff(run).cut && approve) throw new HttpError(409, 'This is too long to read on a phone. Approve it on your Mac.');
         const r = await this.flows()!.sign(run, { step, hash, approve, ...(note ? { note } : {}), via: 'phone' });
         json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be signed.' });

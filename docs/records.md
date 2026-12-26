@@ -29,10 +29,10 @@ silo audit --from 7d
 | A key added or removed | Its name, never the key. |
 | Plugins and MCP servers | Added, removed, on, off; updated or rolled back, with both versions (`rolled back from 0.1.2 to 0.1.1`) and the commit; each value of a plugin's settings you [said yes to](plugins.md#what-needs-your-yes). |
 | Remote control | A new link, and each address that connected with it. |
-| A flow's signature | The step, the plugin the flow is from with the version the run goes by (`plugin` in JSON and CSV; the start of each step and a run that went have it too), approved, sent back, or refused when the account [may not sign](flows.md#who-may-sign), and where: in the window, on the phone or on the command line. One that a [case](cases.md) gave in its copy says "approved by the case" (`from`: `case`): nobody signed. |
+| A flow's signature | The step, the plugin the flow is from with the version the run goes by (`plugin` in JSON and CSV; the start of each step and a run that went have it too), approved, sent back, let through (they went on without [what could not be done](flows.md#what-could-not-be-done), or with what a check refused), or refused when the account [may not sign](flows.md#who-may-sign), and where: in the window, on the phone or on the command line. One that a [case](cases.md) gave in its copy says "approved by the case" (`from`: `case`): nobody signed. |
 | A session deleted, restored, or removed for good | Its id. |
 | A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. Where your organisation keeps the log on, also where the space's own log went and the hash of its last line. |
-| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. A run of a flow has a line of its own: its name, whether somebody signed in it, and why it went. |
+| What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. A run of a flow has a line of its own: its name, whether somebody signed in it, let something through or sent it back, and why it went. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo cases`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 

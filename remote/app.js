@@ -334,7 +334,8 @@
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
     ended: /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/,
     checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
-    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)\] ([\s\S]*)$/,
+    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)(?: and \d+ more)?\] ([\s\S]*)$/,
+    many: /^(\d+ runs[^\n]*)\.\n/,
     stands: /^"([^\n]*?)" (?:waits for a signature on "([^\n]*?)" \(|(is done|waits for you|paused|stuck|ended in an error|stopped)\b)/,
     goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
@@ -359,7 +360,7 @@
       if ((m = FRAME.goal.exec(raw))) return { text: m[2].trim(), note: m[1] };
     } else if (origin === 'flow') {
       const st = (m = FRAME.flow.exec(raw)) && FRAME.stands.exec(m[3]);
-      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : undefined, sender: st ? st[1] : m[1], run: m[2] };
+      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : (FRAME.many.exec(m[3]) || [])[1], sender: st ? st[1] : m[1], run: m[2] };
     }
     return { text: raw };
   }
@@ -1752,10 +1753,15 @@
     answering($('sign-note').hidden ? '' : 'back');
   }
 
-  /** The last thing to read above the buttons: what is not covered, and who has to sign */
+  /** They signed it in the run this one goes on from (src/renderer/flows/run-names.ts has the same words) */
+  const signedBefore = ({ by, at, done }) =>
+    `${by || 'Somebody'} signed this in the run before, ${new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It is asked again, since the flow has changed.${done ? ` Done after that, and not done again: ${done.join(', ')}.` : ''}`;
+
+  /** The last to read above the buttons: who signed before, what the run went on without, what is not covered, and who has to sign */
   function signWho(s) {
-    $('sign-uncovered').textContent = [s.flowNow, s.uncovered, s.twice, s.mayNot].filter(Boolean).join(' ');
-    $('sign-uncovered').hidden = !$('sign-uncovered').textContent;
+    const last = [s.before && signedBefore(s.before), ...(s.through || []), s.flowNow, s.uncovered, s.twice, s.mayNot].filter(Boolean);
+    $('sign-uncovered').innerHTML = last.map((x) => `<span>${esc(x)}</span>`).join('');
+    $('sign-uncovered').hidden = !last.length;
     signLeave(s);
   }
 
@@ -1836,7 +1842,14 @@
     sign.ending = ending;
     $('sign-note').hidden = what !== 'back';
     $('sign-cancel').hidden = $('sign-send').hidden = !what;
-    $('sign-send').textContent = sign.ending ? 'End run' : 'Send back';
+    // What could not be done is not signed: the same two answers, by what they do here
+    const undone = !!sign.shown && sign.shown.why === 'stuck';
+    const them = undone && sign.shown.shows.length > 1;
+    $('sign-back').textContent = undone ? `Try ${them ? 'these ' : ''}again…` : 'Send back…';
+    $('sign-approve').textContent = undone ? `Go on without ${them ? 'them' : 'it'}` : 'Approve';
+    $('sign-note').placeholder = undone ? `What ${them ? 'they need' : 'it needs'} to know, if anything` : 'What should be different?';
+    $('sign-note').setAttribute('aria-label', $('sign-note').placeholder);
+    $('sign-send').textContent = sign.ending ? 'End run' : undone ? 'Try again' : 'Send back';
     $('sign-back').hidden = $('sign-end').hidden = !!what || !live;
     $('sign-approve').hidden = !!what || !live || !!sign.shown.cut || !!sign.shown.mayNot;
     signSync();
@@ -1844,7 +1857,7 @@
 
   function signSync() {
     for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), $('sign-end'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
-    $('sign-send').disabled = sign.busy || (!sign.ending && !$('sign-note').value.trim());
+    $('sign-send').disabled = sign.busy || (!sign.ending && sign.shown?.why !== 'stuck' && !$('sign-note').value.trim());
     $('sign-note').readOnly = sign.busy;
   }
 

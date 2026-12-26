@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowInfo, FlowLimits, FlowMaySign, FlowOthers } from '../../shared/flows';
+import type { FlowBatch, FlowInfo, FlowLimits, FlowMaySign, FlowOthers, FlowRelease, FlowSigned } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
 import type { FileRead } from '../tools';
@@ -35,9 +35,28 @@ export interface UnitId {
   entry?: number;
 }
 
+/** A part of a step that was done in a run before, with all that says who did it, when, and on what (reuse.ts) */
+export interface KeptUnit {
+  entry?: number;
+  label?: string;
+  out: Out;
+  /** Of all it was given then (material.ts, inputOf): it is kept only if that is the same when this run comes to it */
+  input: string;
+  /** The run it was done in */
+  run: string;
+  session: string;
+  with?: DoneBy;
+  began: number;
+  at: number;
+  /** What it read there, so that the record of this run has it when that one is gone; none: nobody wrote it down */
+  read?: FileRead[];
+}
+
 export type Fact =
-  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `reads`: the files its steps read are written down (none in a run without it says nothing) */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; reads?: true }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `reads`: the files its steps read are written down (none in a run without it says nothing). `batch`: others were started with it. `after`: it goes on from another run, after its flow was changed, and so many `kept` lines (`parts`) belong to how it began (`plugin`: what that one went by, where this one does not); `baseAt`: when `base`, which is that run's then, had been looked at */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; reads?: true; batch?: FlowBatch; after?: { run: string; startedAt: number; signed: FlowSigned[]; parts: number; plugin?: { name: string } & Partial<FlowRelease> }; baseAt?: number }
+  /** Of the run before, right after the start: what this step has of it already. `of`: how many parts it had there */
+  | { t: 'kept'; step: string; of: number; units: KeptUnit[] }
   /** copy: the worktree the run works in */
   | { t: 'copy'; path: string; branch: string; cwd: string; base: Base }
   /** The run came to this step */
@@ -49,13 +68,15 @@ export type Fact =
   /** All a session has cost so far: the last one of a session counts */
   | { t: 'spent'; session: string; tokens: number; usd?: number }
   | ({ t: 'done'; out: Out } & UnitId)
-  /** It ended in an error */
-  | ({ t: 'fail'; why: string } & UnitId)
+  /** It ended in an error. `own`: one of this entry alone, so the others go on without it */
+  | ({ t: 'fail'; why: string; own?: true } & UnitId)
+  /** The provider did not answer. The step tries again at `until`; `nth`: for the how manyth time in a row */
+  | ({ t: 'later'; why: string; until: number; nth: number } & UnitId)
   /** It was cut off (the app was closed): it starts again in its session */
   | ({ t: 'cut' } & UnitId)
-  /** What is stuck or failed starts again, with what the user says to it */
-  | { t: 'again'; step: string; note?: string }
-  /** The user lets a stuck step count as done */
+  /** What is stuck or failed starts again, with what the user says to it. `halted`: only what kept the others from starting */
+  | { t: 'again'; step: string; note?: string; halted?: true }
+  /** The user goes on without what is stuck or failed */
   | { t: 'accept'; step: string }
   /** The step is over and the run goes on, or back to an earlier step with what is wrong */
   | { t: 'go'; from: string; back?: GoBack }
@@ -75,10 +96,14 @@ export type Fact =
   | { t: 'resume'; limits?: FlowLimits; by?: string }
   /** From here on its steps work in another permission mode: the user said so */
   | { t: 'mode'; mode: PermissionMode }
+  /** It was a run of `silo run --flow`, and somebody answered it in the app: it is the app's from here on (taken.ts) */
+  | { t: 'taken'; by?: string }
   /** The agent that started it has heard */
   | { t: 'told' }
   | { t: 'stop' }
-  | { t: 'end' };
+  | { t: 'end' }
+  /** Another run went on from it, with the changed flow. After a stop or an end */
+  | { t: 'next'; run: string; by?: string };
 
 /** Who does a part of a step, and how; a command has only the mode */
 export interface DoneBy {
@@ -113,8 +138,8 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'read', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
-/** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
+const FACTS = new Set<string>(['start', 'kept', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'read', 'held', 'pause', 'resume', 'mode', 'taken', 'told', 'stop', 'end', 'next'] satisfies Fact['t'][]);
+/** Written often, and nothing is lost with the last one of them: they do not wait for the disk. (But the end of a wait does: a command that had its yes may have run) */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait', 'read']);
 
 export const runsFolder = (userData: string): string => path.join(userData, 'flows');
@@ -195,7 +220,7 @@ export class Journal {
     if (this.fd === null) throw new Error('the journal of this run is closed');
     const entry: Entry = { at, ms: Math.round(ms), ...fact };
     fs.writeSync(this.fd, `${JSON.stringify(entry)}\n`);
-    if (!LIGHT.has(fact.t)) fs.fsyncSync(this.fd);
+    if (!LIGHT.has(fact.t) || (fact.t === 'wait' && fact.on === null)) fs.fsyncSync(this.fd);
     return entry;
   }
 

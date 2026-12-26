@@ -11,7 +11,7 @@ const { parseFlow, mayStart } = at('parse.js');
 const { Journal, readJournal, newRunId, runIds } = at('journal.js');
 const { replay, apply, runOf, summaryOf } = at('state.js');
 const { nextMove } = at('next.js');
-const { handed, openProblems } = at('material.js');
+const { handed, inputOf, openProblems } = at('material.js');
 const { limitsFor, limitReached, badLimits, limitsTyped } = at('limits.js');
 const { readLimits } = at('parse.js');
 
@@ -37,7 +37,7 @@ class Play {
   /** Goes on until a person is needed, it is over, or `until` says stop */
   go(script = {}, until = () => false) {
     for (let i = 0; i < 500; i++) {
-      const move = nextMove(this.state, this.ms);
+      const move = nextMove(this.state, this.ms, this.wall);
       if (!move || until(this)) return this.run();
       if (move.write) this.add(move.write);
       else if (move.ask) {
@@ -55,7 +55,8 @@ class Play {
           const id = { step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) };
           const s = script[step.step.name];
           const out = typeof s === 'function' ? s({ entry: unit.entry, round: step.round, unit }) : s;
-          if (out && out.fail) this.add({ t: 'fail', ...id, why: out.fail });
+          if (out && out.fail) this.add({ t: 'fail', ...id, why: out.fail, ...(out.own ? { own: true } : {}) });
+          else if (out && out.later) this.add({ t: 'later', ...id, why: out.why, until: out.later, nth: out.nth });
           else this.add({ t: 'done', ...id, out: out ?? { text: `${step.step.name} ${step.round}` } });
         }
       }
@@ -200,8 +201,9 @@ const list = (n) => ({ text: 'list', value: Array.from({ length: n }, (_, i) => 
   const run = p.go({ Sort: list(0) });
   check('an empty list is no fault: the step is over, and says so', run.state === 'waiting' && same(p.step('Answer').progress, { done: 0, of: 0 }) && /the list was empty/.test(run.signoff.shows[0].markdown), run.signoff?.shows);
   const q = new Play(each);
-  const stuck = q.go({ Sort: list(5), Answer: ({ entry }) => (entry === 0 ? { text: 'no page for it', stuck: true } : { text: 'ok' }) });
-  check('one entry that is stuck: what runs beside it ends, nothing new starts, and a person decides', stuck.state === 'stuck' && q.began.filter((b) => b.step === 'Answer').length === 3 && stuck.signoff.shows[0].markdown === 'no page for it', stuck);
+  let during;
+  const stuck = q.go({ Sort: list(5), Answer: ({ entry }) => (entry === 4 && (during = q.run()), entry === 0 ? { text: 'no page for it', stuck: true } : { text: 'ok' }) });
+  check('one entry that is stuck: the others go on to their end, and then a person decides', stuck.state === 'stuck' && q.began.filter((b) => b.step === 'Answer').length === 5 && stuck.signoff.shows[0].markdown === 'no page for it' && during.state === 'running' && during.steps[1].state === 'running' && same(during.steps[1].progress, { done: 3, of: 5, open: 1 }), [stuck.signoff, during.steps[1]]);
   q.sign(true);
   check('let go as it is, the others are done and it says so', /\(Not done: no page for it\)/.test(q.go({ Check: yes }).signoff.shows[0].markdown), q.run().signoff?.shows);
 }
@@ -210,6 +212,86 @@ const list = (n) => ({ text: 'list', value: Array.from({ length: n }, (_, i) => 
   let most = 0;
   p.go({ Sort: list(3), Write: () => ((most = Math.max(most, p.state.steps.get('Write').units.filter((u) => u.state === 'running').length)), { text: 'x' }) });
   check('entries that change files run one after the other', most === 1);
+}
+
+// ---------- What could not be done, and the others ----------
+{
+  const p = new Play(each);
+  const bad = { 1: { text: 'It is a scan.', stuck: true }, 3: { fail: 'HTTP 400: too long', own: true } };
+  let run = p.go({ Sort: list(5), Answer: ({ entry }) => bad[entry] ?? { text: `answer ${entry + 1}` } });
+  check('stuck or ended in an error: one question at the end, with each by its name and why', run.state === 'stuck' && run.reason.startsWith('2 of 5 in "Answer" could not be done.') && same(run.signoff.shows, [{ title: 'Answer: 2, t2', markdown: 'It is a scan.' }, { title: 'Answer: 4, t4', markdown: 'It ended in an error: HTTP 400: too long' }]) && p.step('Answer').note === '2 of 5 could not be done' && same(p.step('Answer').progress, { done: 3, of: 5, open: 2 }), [run.reason, run.signoff.shows, p.step('Answer')]);
+  p.sign(false);
+  run = p.go({ Answer: ({ entry }) => (entry === 3 ? bad[3] : { text: 'read it' }) });
+  check('tried again: only those, each in its session, and what is left is asked about', same(p.began.slice(-2).map((b) => [b.entry, b.fresh, b.again.why]), [[1, false, 'stuck'], [3, false, 'failed']]) && run.state === 'stuck' && run.signoff.shows.length === 1 && /^1 of 5 .* Try again, .* go on without it\.$/.test(run.reason), [p.began.slice(-2), run.reason]);
+  p.sign(true, { by: 'ada' });
+  run = p.go({ Check: yes });
+  check('let through is not done: neither in the count nor in the note', same(p.step('Answer').progress, { done: 4, of: 5 }) && p.step('Answer').through === 1 && p.step('Answer').note === '4 of 5, 1 let through' && summaryOf(p.state).through === 1, p.step('Answer'));
+  check('… and it stands above the signature after it, with who said so', same(run.signoff.through, ['Let through without a result: Answer: 4, t4, by ada']), run.signoff);
+  check('gone on without it, the next steps read that it was not done', run.state === 'waiting' && /### 4\. 4, t4\n\(Not done: It ended in an error: HTTP 400: too long\)/.test(run.signoff.shows[0].markdown), run.signoff?.shows);
+}
+{
+  // The key is refused: every other entry would end the same
+  const p = new Play(each);
+  let run = p.go({ Sort: list(5), Answer: ({ entry }) => (entry === 0 ? { text: 'x', stuck: true } : entry === 1 ? { fail: 'the key was refused' } : { text: 'ok' }) });
+  check('an error that stops them all: nothing new starts, and it says so at once', run.state === 'failed' && /the key was refused/.test(run.reason) && p.began.filter((b) => b.step === 'Answer').length === 3, [run.state, run.reason]);
+  p.add({ t: 'again', step: 'Answer', halted: true });
+  run = p.go();
+  check('put right, that one and the rest go on; what was stuck before is asked about at the end', same(p.began.slice(4).map((b) => b.entry), [1, 3, 4]) && run.state === 'stuck' && run.signoff.shows.length === 1 && run.signoff.shows[0].markdown === 'x', [p.beganSteps(), run.reason]);
+}
+{
+  // As it was written before: no line says that the error was one entry's own, so the run stands still, as it did
+  const p = new Play(each);
+  for (const f of [{ t: 'open', step: 'Sort' }, { t: 'begin', step: 'Sort', session: 's1' }, { t: 'done', step: 'Sort', out: list(5) }, { t: 'go', from: 'Sort' }, { t: 'open', step: 'Answer' }, { t: 'begin', step: 'Answer', entry: 0, session: 's2' }, { t: 'fail', step: 'Answer', entry: 0, why: 'HTTP 500' }]) p.add(f);
+  check('a run of before that stood at an error stands there still', p.go().state === 'failed' && !p.began.length);
+  p.add({ t: 'again', step: 'Answer' });
+  check('and goes on when the user says so', p.go({ Check: yes }).state === 'waiting' && p.began.filter((b) => b.step === 'Answer').length === 5);
+}
+
+{
+  const p = new Play('## List\n- gives: list of id\nx\n\n## Do\n- each: thing in List, at most 5\nx {thing}\n\n## Check\n- if not approved: back to List, at most 1 time\n\ny\n\n## Sign\n- person: you\n');
+  p.go({ List: { text: 'nothing found', stuck: true } });
+  p.sign(true, { by: 'ada' });
+  p.go({}, () => p.state.at === 1);
+  check('let through by whoever said so', p.step('List').note === 'let through by ada' && p.run().through.length === 1, p.step('List'));
+  let run = p.go({ List: list(2), Check: no('all of it') });
+  const got = p.began.find((b) => b.step === 'Check').gets[0].text;
+  check('a list that was let through is no empty list', /^\(There was nothing to work on: "List" gave no list\.\)$/.test(got), got);
+  // (the check sent it back: this time there is one)
+  check('done after all, it is let through no longer', run.signoff.why === 'loop' && !run.signoff.through && !run.through && !p.step('List').through, run.signoff);
+  p.sign(true, { by: 'bob' });
+  run = p.go();
+  check('… and a person who goes on: that is no approval by the check', p.step('Check').note === 'let through by bob' && same(run.signoff.through, ['Let through though a check did not approve: Check, by bob']), [p.step('Check'), run.signoff]);
+  p.sign(true);
+  check('it is on the run when it is over', p.go().state === 'done' && p.run().through.length === 1);
+}
+
+// ---------- The provider does not answer ----------
+{
+  const p = new Play(each);
+  p.wall = 1000;
+  let run = p.go({ Sort: list(5), Answer: ({ entry }) => (entry < 2 ? { later: 5000, nth: 1, why: 'HTTP 500' } : { text: 'ok' }) });
+  check('it waits, and nothing of the step starts before its time; what ran beside it is done', run.state === 'running' && same(run.later, { until: 5000, why: 'HTTP 500' }) && same(summaryOf(p.state).later, run.later) && p.step('Answer').state === 'running' && p.step('Answer').later === 5000 && p.began.length === 4 && same(p.step('Answer').progress, { done: 1, of: 5 }), [run.later, p.step('Answer'), p.beganSteps()]);
+  p.wall = 5000;
+  run = p.go({ Answer: ({ entry }) => (entry === 0 ? { later: 9000, nth: 2, why: 'HTTP 502' } : { text: 'ok' }) });
+  check('then all of them go on, in their sessions', same(p.began.slice(4).map((b) => [b.entry, b.fresh]), [[0, false], [1, false], [3, true]]) && run.later.until === 9000, p.began.slice(4));
+  p.add({ t: 'resume' });
+  run = p.go({ Check: yes });
+  check('and at once when the user says so', run.state === 'waiting' && !run.later && !p.step('Answer').later);
+}
+{
+  const p = new Play('## A\nx\n');
+  p.wall = 1000;
+  p.go({ A: { later: 5000, nth: 1, why: 'x' } });
+  p.wall = 6000;
+  p.go({ A: () => (p.add({ t: 'spent', session: 's1', tokens: 10 }), { later: 7000, nth: 1, why: 'x' }) });
+  const { nth } = p.state.steps.get('A').later;
+  p.add({ t: 'pause', reason: 'x', hand: true });
+  check('paused, it waits for nothing but the user', p.run().state === 'paused' && !p.run().later);
+  p.wall = 8000;
+  p.add({ t: 'resume' });
+  p.add({ t: 'begin', step: 'A', session: 's1' });
+  p.add({ t: 'spent', session: 's1', tokens: 20 });
+  check('an answer in between makes the next failure a first one', nth === 1 && p.state.steps.get('A').later === undefined);
 }
 
 // ---------- A signature ----------
@@ -265,6 +347,67 @@ const sign = '## Write\nx\n\n## Check\n- gets: Write\n- if not approved: back to
   check('paused, nothing starts, and the reason is there', q.go().state === 'paused' && q.run().reason === 'Because.' && q.began.length === 0 && q.step('A').state === 'waiting');
   q.add({ t: 'stop' });
   check('stopped, it says where', q.run().state === 'stopped' && q.run().reason === 'Stopped at "A".' && q.step('A').state === 'stopped' && nextMove(q.state, 0) === null);
+}
+
+// ---------- Going on from a run with a changed flow ----------
+{
+  /** What `p` gave in this step, as a run that goes on from it has it (reuse.ts) */
+  const kept = (p, name) => {
+    const { step, units } = p.state.steps.get(name);
+    return { t: 'kept', step: name, of: units.length, units: units.map((u) => ({ ...(u.entry === undefined ? {} : { entry: u.entry, label: u.label }), out: u.out, input: inputOf(p.state, step, u.given), run: p.id, session: u.session, began: 1, at: 2 })) };
+  };
+  const flow = (more = '') => `## List\n- gives: list of id\nDo.\n\n## Read\n- each: contract in List, at most 9\nRead {contract}.\n\n## Sort\n- gets: Read\nSort.\n\n## Sign\n- person: you\n- gets: Sort\n- if not approved: back to Sort\nGood?\n\n## Letter\n- gets: Sort\nWrite.\n${more}`;
+  const items = (...ids) => ({ text: 'the list', value: ids.map((id) => ({ id })) });
+  const script = { List: items('A', 'B', 'C'), Read: ({ entry }) => ({ text: `read ${entry}` }), Sort: { text: 'sorted' }, Letter: { text: 'a letter' }, Report: { text: 'a report' } };
+  const one = new Play(flow());
+  one.go(script);
+  one.sign(true, { by: 'ada' });
+  one.go(script);
+  const on = (text, names, of = one) => {
+    const p = new Play(text);
+    for (const n of names) p.add(kept(of, n));
+    return p;
+  };
+  const all = ['List', 'Read', 'Sort', 'Letter'];
+
+  const p = on(flow('\n## Report\nSay it.\n'), all);
+  let run = p.go(script);
+  check('what is kept is done without anybody doing it, up to the person', !p.began.length && run.state === 'waiting' && ['List', 'Read', 'Sort'].every((n) => p.step(n).note === 'kept') && p.step('Read').sessions.length === 3 && p.step('Read').sessions.every((s) => s.kept), [p.beganSteps(), run.steps]);
+  p.sign(true);
+  run = p.go(script);
+  check('after the signature the kept letter counts, and only what is new is done', p.beganSteps().join() === 'Report' && run.state === 'done' && p.step('Letter').note === 'kept', p.beganSteps());
+
+  const back = on(flow('\n## Report\nSay it.\n'), all);
+  back.go(script);
+  back.sign(false, { note: 'By date.' });
+  back.go({ ...script, Sort: { text: 'sorted by date' } });
+  back.sign(true);
+  back.go(script);
+  check('sent back: what was made of the order before is not kept', back.beganSteps().join() === 'Sort,Letter,Report' && back.step('Read').note === 'kept', back.beganSteps());
+
+  const other = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  other.go({ ...script, List: items('A', 'X', 'C') });
+  check('a step before gives something else: the entry that it is keeps nothing, the others do', other.beganSteps().join() === 'List,Read#1,Sort' && other.step('Read').note === '2 of 3 kept', [other.beganSteps(), other.step('Read')]);
+
+  const same3 = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  same3.go(script);
+  check('it gives the same: all of them do', same3.beganSteps().join() === 'List', same3.beganSteps());
+
+  const fewer = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  fewer.go({ ...script, List: items('A') });
+  check('it gives fewer: what was made of all of them is made anew', fewer.beganSteps().join() === 'List,Sort' && fewer.step('Read').note === 'kept', [fewer.beganSteps(), fewer.step('Read')]);
+
+  // (the order is another, and with it the entry of each)
+  const moved = on(flow().replace('Do.', 'Do it well.'), all.slice(1));
+  moved.go({ ...script, List: items('C', 'B', 'A') });
+  check('an entry keeps what it gave when it is the same one in the same place', moved.beganSteps().filter((x) => x !== 'List').join() === 'Read#0,Read#2,Sort', moved.beganSteps());
+
+  // (the lines a run begins with, cut off at any of them)
+  const start = { ...readJournal(p.journal.dir)[0], after: { run: one.id, startedAt: 1, signed: [{ step: 'Sign', by: 'ada', at: 2 }], parts: 4 } };
+  const lines = [start, ...readJournal(p.journal.dir).slice(1, 5)];
+  check('one that was cut off while it began is no run, and does nothing again', lines.every((_, n) => replay(lines.slice(0, n + 1)) === null || n === 4) && replay(lines).after.kept.length === 4, lines.map((l) => l.t));
+  one.add({ t: 'next', run: 'later', by: 'ada' });
+  check('the run before says where it went on, and stays what it was', one.run().next === 'later' && one.run().state === 'done');
 }
 
 // ---------- Limits ----------
@@ -327,7 +470,7 @@ check('limits are numbers above 0', badLimits({ usd: 3 }) === null && badLimits(
   again.add({ t: 'stop' }, 5, 5);
   again.close();
   check('after a half line the next one is on a line of its own', before === lines.length - 1 && readJournal(dir).length === before + 1 && runOf(replay(readJournal(dir))).state === 'stopped');
-  fs.writeFileSync(file, `${lines[0]}\n{"t":"later","at":1,"ms":1}\n${lines[1]}\n`);
+  fs.writeFileSync(file, `${lines[0]}\n{"t":"tomorrow","at":1,"ms":1}\n${lines[1]}\n`);
   check('a line from a newer version is passed over', readJournal(dir).length === 2);
   fs.writeFileSync(file, whole.slice(0, 20));
   check('a journal that does not say how the run began is no run', replay(readJournal(dir)) === null && replay([]) === null);

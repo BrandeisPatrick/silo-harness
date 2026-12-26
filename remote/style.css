@@ -509,6 +509,7 @@ a.chat-card:active { background: var(--hover); }
 .sign-leave { max-height: 120px; margin: 0 0 10px; overflow-y: auto; font-size: 13px; line-height: 18px; color: var(--text-100); overflow-wrap: anywhere; }
 .sign-leave .sign-all { display: block; margin: 4px 0 0; padding: 4px 0; text-align: left; }
 .sign-uncovered { max-height: 90px; margin: 0 0 10px; overflow-y: auto; font-size: 13px; line-height: 18px; color: var(--text-100); }
+.sign-uncovered span { display: block; overflow-wrap: anywhere; }
 .sign-foot { padding: 12px 20px 4px; border-top: 1px solid var(--border-subtle); }
 .sign-news { margin: 0 0 10px; font-size: 13px; line-height: 18px; color: var(--text-200); }
 .sign-news.wrong { color: var(--danger); }

@@ -3,6 +3,7 @@
 
 import type { FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { onPush, rpc } from '../rpc.js';
+import { lineOfRun } from './run-names.js';
 
 export type RecordFormat = Parameters<FlowsRpc['flows.record']>[1];
 type Answer<K extends keyof FlowsRpc> = Promise<ReturnType<FlowsRpc[K]>>;
@@ -15,7 +16,12 @@ export interface FlowSource {
   /** Where the flow would stop when it starts now */
   limits(sessionId: string, name: string): Answer<'flows.limits'>;
   run(runId: string): Answer<'flows.run'>;
-  start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
+  /** The runs that were started at once, in their order */
+  together(batch: string): Promise<FlowRunSummary[]>;
+  start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string, keep?: { run: string; hash: string }): Answer<'flows.start'>;
+  /** What it comes to when a run goes on with its flow as the file is now */
+  goOn(sessionId: string, runId: string, answers?: Record<string, string>): Answer<'flows.goOn'>;
+  startEach(sessionId: string, name: string, each: Record<string, string>[], agreed?: string): Answer<'flows.startEach'>;
   pause(runId: string): Answer<'flows.pause'>;
   stop(runId: string): Answer<'flows.stop'>;
   /** What the run was started with */
@@ -31,13 +37,18 @@ export interface FlowSource {
   follow(onRun: (run: FlowRun) => void, onChanged: () => void): () => void;
 }
 
+const ofBatch = (all: FlowRunSummary[], batch: string): FlowRunSummary[] => all.filter((r) => r.batch?.id === batch).sort((a, b) => a.batch!.nr - b.batch!.nr);
+
 export const appFlows: FlowSource = {
   list: (id) => rpc('flows.list', id),
   runs: (id) => rpc('flows.runs', id),
   waiting: (id) => rpc('flows.waiting', id),
   limits: (id, name) => rpc('flows.limits', id, name),
   run: (id) => rpc('flows.run', id),
-  start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
+  together: (batch) => rpc('flows.runs').then((all) => ofBatch(all, batch)),
+  start: (id, name, answers, agreed, keep) => rpc('flows.start', id, name, answers, agreed, keep),
+  goOn: (id, run, answers) => rpc('flows.goOn', id, run, answers),
+  startEach: (id, name, each, agreed) => rpc('flows.startEach', id, name, each, agreed),
   pause: (id) => rpc('flows.pause', id),
   stop: (id) => rpc('flows.stop', id),
   answers: (id) => rpc('flows.answers', id),
@@ -52,8 +63,6 @@ export const appFlows: FlowSource = {
     return () => off.forEach((f) => f());
   },
 };
-
-const summary = (r: FlowRun): FlowRunSummary => ({ id: r.id, name: r.flow.name, about: r.about, state: r.state, sessionId: r.sessionId, cwd: r.cwd, startedAt: r.startedAt, endedAt: r.endedAt, at: r.steps.find((s) => s.state === 'waiting' || s.state === 'running')?.step });
 
 /** The stand-in: flows and runs in memory. It runs nothing; the check pushes each state of a run itself. */
 export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
@@ -92,25 +101,41 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     return { ok: true };
   }
   const isOf = (r: FlowRun, session: string): boolean => r.sessionId === session || r.steps.some((s) => s.sessions.some((x) => x.id === session));
+  function begin(sessionId: string, name: string, each: Record<string, string>[], agreed?: string): ReturnType<FlowsRpc['flows.startEach']> {
+    const flow = flows.find((f) => f.name === name)!;
+    const refused = no();
+    if (refused) return refused;
+    if (wanted && agreed !== wanted.hash) return { ok: false, error: 'See what it runs first.', consent: copy(wanted) };
+    const batch = `batch-${calls.length}`;
+    const made = each.map((answers, i): FlowRun => {
+      const id = each.length > 1 ? `run-${calls.length}-${i + 1}` : `run-${calls.length}`;
+      const about = Object.values(answers)[0];
+      given.set(id, answers);
+      return {
+        id, flow, ...(about ? { about } : {}), state: 'running', sessionId, cwd: '/tmp', startedAt: Date.now(), limits: flow.limits, spent: { usd: 0, tokens: 0, minutes: 0 }, loops: [],
+        ...(each.length > 1 ? { batch: { id: batch, nr: i + 1, of: each.length } } : {}),
+        steps: flow.steps.flatMap((x) => [x, ...(x.steps ?? [])]).map((x, at) => ({ step: x.name, state: at ? 'todo' : 'running', round: at ? 0 : 1, startedAt: at ? undefined : Date.now(), sessions: [] })),
+      };
+    });
+    for (const r of made) push(r);
+    return { ok: true, runs: made.map((r) => r.id), ...(made.length > 1 ? { batch } : {}) };
+  }
   const source: FlowSource = {
     list: async () => copy(flows),
-    runs: async (session) => runs.filter((r) => isOf(r, session)).map(summary),
-    waiting: async (session) => runs.filter((r) => !isOf(r, session) && ['waiting', 'stuck', 'paused'].includes(r.state)).map(summary),
+    runs: async (session) => runs.filter((r) => isOf(r, session)).map(lineOfRun),
+    waiting: async (session) => runs.filter((r) => !isOf(r, session) && ['waiting', 'stuck', 'paused'].includes(r.state)).map(lineOfRun),
+    together: async (batch) => ofBatch(runs.map(lineOfRun), batch),
     limits: async (_session, name) => held ?? { limits: flows.find((f) => f.name === name)?.limits ?? {} },
     run: async (id) => copy(find(id) ?? null),
     start: async (sessionId, name, answers, agreed) => {
       calls.push(['start', name, answers, ...(agreed ? [agreed] : [])]);
-      const flow = flows.find((f) => f.name === name)!;
-      const refused = no();
-      if (refused) return refused;
-      if (wanted && agreed !== wanted.hash) return { ok: false, error: 'See what it runs first.', consent: copy(wanted) };
-      const run: FlowRun = {
-        id: `run-${calls.length}`, flow, state: 'running', sessionId, cwd: '/tmp', startedAt: Date.now(), limits: flow.limits, spent: { usd: 0, tokens: 0, minutes: 0 }, loops: [],
-        steps: flow.steps.flatMap((s) => [s, ...(s.steps ?? [])]).map((s, i) => ({ step: s.name, state: i ? 'todo' : 'running', round: i ? 0 : 1, startedAt: i ? undefined : Date.now(), sessions: [] })),
-      };
-      given.set(run.id, answers);
-      push(run);
-      return { ok: true, runId: run.id };
+      const r = begin(sessionId, name, [answers], agreed);
+      return r.ok ? { ok: true, runId: r.runs[0] } : r;
+    },
+    goOn: async () => null,
+    startEach: async (sessionId, name, each, agreed) => {
+      calls.push(['startEach', name, each, ...(agreed ? [agreed] : [])]);
+      return begin(sessionId, name, each, agreed);
     },
     pause: async (id) => {
       calls.push(['pause', id]);

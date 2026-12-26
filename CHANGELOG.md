@@ -28,6 +28,13 @@
 - **Mistakes in a flow file, found sooner.** A step's model that its provider does not list is one, and an example in a question, "such as 1042", is no longer taken for the answer ([details](docs/flows.md#the-file)).
 - **Commands you can paste.** What Silo prints to go on with does the same in zsh and bash, names a limit above what is spent, and has `--space` in it from within a space ([details](docs/flows.md#without-the-window)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
+- **A flow gets through the night.** One bad entry of sixty no longer stops the others: there is one question at the end, with Try these again, Go on without them and End. A provider that does not answer is tried again after 1, 10 and 30 minutes, then every hour ([details](docs/flows.md#what-could-not-be-done)).
+- **Let through is not done.** What a flow went on without is counted apart, "59 of 60, 1 let through", and stands above every later signature with the name of who said so ([details](docs/flows.md#what-could-not-be-done)).
+- **Commands know of each other.** What another run of `silo run --flow`, or the app, wrote in the same folder stands apart by name at a signature on the command line too, and asks nobody again ([details](docs/flows.md#signatures)).
+- **One run for each.** `silo run --flow claim --each "claim=claims/*.pdf"` runs a flow for each file, or for each line of a list, a few at a time: each with its own signature, and one table and exit code for all ([details](docs/flows.md#one-run-for-each)).
+- **Six claims, one card.** The agent, or you on the flow's page, start a flow for several cases in one go. Each is a run with its own signature; together they are one row in the sidebar, you hear of them once, and Next goes from one that waits to the other ([details](docs/flows.md#how-it-runs)).
+- **Sign in the app what a command started.** A run of `silo run --flow` that waits stands under Waiting for you, shows what the command showed, and goes on in the app when you answer it there ([details](docs/flows.md#without-the-window)).
+- **Change the flow, keep the work.** "Legal has to sign too", after forty contracts are read: a run goes on with the changed flow and keeps what is as it was, entry by entry. It says before what is kept and what is done anew, and asks everybody who signed again ([details](docs/flows.md#when-the-flow-changes)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
 - **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.
 - **Speak to it.** A microphone in the chat bar writes down what you say, through your own OpenAI, Groq or local service ([details](docs/reference.md#voice-input)).
@@ -133,6 +140,7 @@
 
 - **After a commit you are back in the chat bar.** The words typed next went nowhere before; `Esc` out of a form opened with `/commit` goes there too ([details](docs/reference.md#committing)).
 - **Esc and ⌘↵ answer a card from the chat only.** In the sidebar's search and in the right pane they no longer deny or allow the one that waits beside it; opening a session puts the focus into its chat bar ([details](docs/reference.md#approval-cards)).
+- **Closed while a flow waited for your yes.** The run said that its command had been in the middle; it says now that it waited and nothing had run ([details](docs/flows.md#how-it-runs)).
 - **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
 - **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
 - **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).

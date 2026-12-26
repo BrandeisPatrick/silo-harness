@@ -28,8 +28,8 @@ suite(async ({ state, settings }) => {
   // The rules see it in the command and ask a person, also in Bypass: here nobody can answer. What they cannot see in it (a
   // script does it) the command itself refuses
   fs.chmodSync(write(path.join(tmp, 'bin', 'signer'), '#!/bin/sh\nexec silo run --resume "$@"\n'), 0o755);
-  const told = (text) => text.includes('A person signs. Run this in a terminal of your own.');
-  for (const how of ['--approve', '--send-back "No."']) {
+  const told = (text) => /A person (signs|ends a run)\. Run this in a terminal of your own\./.test(text);
+  for (const how of ['--approve', '--send-back "No."', '--again', '--end']) {
     r = await typed(`silo run --resume ${open} ${how}`);
     check(`${how} from an agent asks a person, in Bypass too, and the run waits on`, r.read.startsWith("Not permitted: this needs the user's approval") && !told(r.read) && (await stands()) === 'waiting', r.read);
     r = await typed(`signer ${open} ${how}`);

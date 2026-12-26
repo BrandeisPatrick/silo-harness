@@ -2,9 +2,9 @@
 
 import type { AppConfig, ErrorHelp } from '../../shared/types';
 import { isContextLengthError } from '../sessions';
-import { explainError, isUnreachable, NoModel, plainError, resolveProvider } from './providers';
+import { explainError, isUnreachable, NoModel, NotReady, plainError, resolveProvider } from './providers';
 import { networkMessage, scrub } from '../platform';
-import { RetryGaveUp, StreamDropped } from './retry';
+import { RetryGaveUp, statusOf, StreamDropped } from './retry';
 import { chatGptWords } from './responses';
 
 /** A service answered with an error, or could not be reached (as opposed to an error of the app's own) */
@@ -41,9 +41,10 @@ export function providerErrorMessage(err: unknown, cfg: AppConfig): string {
 export function providerError(err: unknown, cfg: AppConfig): ErrorHelp & { message: string } {
   if (err instanceof RetryGaveUp) {
     const e = providerError(err.last, cfg);
-    return { ...e, message: afterTries(err, e.message) };
+    return { ...e, message: afterTries(err, e.message), trouble: 'passing', ...(err.wait === undefined ? {} : { wait: err.wait }) };
   }
-  if (err instanceof NoModel) return { message: err.message, fix: 'model' };
+  if (err instanceof NoModel) return { message: err.message, fix: 'model', trouble: 'setup' };
+  if (err instanceof NotReady) return { message: errorMessage(err), trouble: 'setup' };
   const ollama = typeof (err as { httpStatus?: unknown })?.httpStatus === 'number';
   const dropped = err instanceof StreamDropped;
   if ((!ollama && !dropped && !fromService(err)) || isContextLengthError(err)) return { message: errorMessage(err) };
@@ -52,7 +53,9 @@ export function providerError(err: unknown, cfg: AppConfig): ErrorHelp & { messa
     // (its own words say it; the address makes it one that can be tried again)
     if (dropped) return { message: errorMessage(err), details: scrub(`${r.baseURL} · ${r.model}`) };
     const { plain: _plain, ...e } = explainError(err, r);
-    return e;
+    // (a 429 or 402 that was not tried again: the credit is used up)
+    const setup = e.fix !== undefined || chatGptWords(err) !== undefined || [401, 402, 403, 404, 429].includes(statusOf(err) ?? 0);
+    return { ...e, ...(setup ? { trouble: 'setup' as const } : {}) };
   } catch {
     return { message: errorMessage(err) };
   }

@@ -19,7 +19,7 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   }
   fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
   const M = await import(pathToFileURL(path.join(dir, 'flows/flow-model.js')).href);
-  const { runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
+  const { beforeText, goOnRows, lineOfRun, manyOf, nextOf, runName, runNames } = await import(pathToFileURL(path.join(dir, 'flows/run-names.js')).href);
   fs.rmSync(dir, { recursive: true, force: true });
 
   // ---------- What a run is called ----------
@@ -32,6 +32,37 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
     check('two of one name say when they began, and no other does', /^claim · 0?2:05/.test(first) && /^claim · 0?4:05|16:05/.test(second) && other === 'report', [first, second, other]);
     const [old] = names(one('a', '1042', at(14, 24)), one('b', '1042'));
     check('… with the day, when that was not today', /^claim · 1042 · .*24.*:05/.test(old), old);
+  }
+
+  // ---------- Runs that were started at once ----------
+  {
+    const of = (...states) => states.map((state, i) => ({ id: `r${i + 1}`, name: 'claim', state }));
+    check('they are one line: how many, and how they stand', JSON.stringify(manyOf(of('waiting', 'stuck', 'paused', 'running', 'failed', 'done', 'done', 'stopped'))) === '{"name":"claim, 8 runs","state":"waiting","line":"3 wait for you, 1 at work, 1 failed, 2 done, 1 stopped"}', manyOf(of('waiting', 'stuck', 'paused', 'running', 'failed', 'done', 'done', 'stopped')));
+    check('… with the state that matters most', [['done', 'failed', 'running'], ['done', 'failed'], ['stopped', 'done'], ['stopped', 'stopped']].map((x) => manyOf(of(...x)).state).join() === 'running,failed,done,stopped' && manyOf(of('waiting', 'done')).line === '1 waits for you, 1 done');
+    const runs = of('waiting', 'done', 'waiting', 'stuck', 'done');
+    const next = (id) => JSON.stringify(nextOf(runs, id));
+    check('the next that waits is the one after this in the list, then from its top', next('r2') === '{"more":3,"next":"r3"}' && next('r4') === '{"more":2,"next":"r1"}' && next('r5') === '{"more":3,"next":"r1"}' && next() === '{"more":3,"next":"r1"}' && nextOf(of('waiting', 'done'), 'r1') === null, [next('r2'), next('r4'), next('r5'), next()]);
+    const line = lineOfRun({ ...auditRun('signing', { now: 1000, session: 's' }), batch: { id: 'b', nr: 2, of: 3 }, command: true });
+    check('a run as the lists have it keeps with whom it was started, and where', line.batch.nr === 2 && line.command === true && line.state === 'waiting' && !!line.at, line);
+  }
+
+  // ---------- Going on with a changed flow ----------
+  {
+    const at = (h) => new Date(2026, 11, 26, h, 5).getTime();
+    const on = { flow: 'claim', changed: true, run: 'a', startedAt: at(9), kept: [{ step: 'List' }, { step: 'Read', entries: { kept: 38, of: 40 } }, { step: 'Law', entries: { kept: 3, of: 3 } }], anew: ['Read', 'Sort'], first: { step: 'Read', entry: 'C-7', why: 'contracts/C-7.pdf changed since it was read' }, signed: [], answers: {}, hash: 'x' };
+    const rows = (more = {}) => goOnRows({ ...on, ...more }, at(18)).map((r) => [r.name, r.text, r.why ?? ''].join('|'));
+    check('the start page says what is kept, what is not and the first reason', rows().join('\n') === 'Kept|List, Read (38 of 40), Law|\nDone anew|Read, Sort|Read, C-7: contracts/C-7.pdf changed since it was read.', rows());
+    const [, , ada] = rows({ signed: [{ step: 'Sign', by: 'ada', at: at(14) }] });
+    check('who signed is asked again, and it says when that was', /^Asked again\|Sign\|Signed by ada, 0?(2|14):05.*\. No signature is kept\.$/.test(ada), ada);
+    const [, , both] = rows({ signed: [{ step: 'Sign', by: 'ada', at: at(14) }, { step: 'Legal', at: at(15) }] });
+    check('… each of several', /^Asked again\|Sign, Legal\|Sign was signed by ada, .*\. Legal was signed .*\. No signature is kept\.$/.test(both), both);
+    check('nothing kept is said, with why', rows({ kept: [], anew: [], first: { step: 'Sign', why: 'its text changed' } }).join() === 'Kept|Nothing|Sign: its text changed.', rows({ kept: [], anew: [], first: { step: 'Sign', why: 'its text changed' } }));
+    check('above the signature: that it was given before, and what is not done again', /^ada signed this in the run before, .*:05.*\. It is asked again, since the flow has changed\. Done after that, and not done again: Letter, Send\.$/.test(beforeText({ by: 'ada', at: at(14), done: ['Letter', 'Send'] }, at(18))) && /^Somebody signed .* has changed\.$/.test(beforeText({ at: at(14) }, at(18))));
+    const run = auditRun('signing', { now: at(18) });
+    Object.assign(run.steps.find((s) => s.step === 'Fix'), { note: 'kept', kept: 1 });
+    run.steps.find((s) => s.step === 'Fix').sessions[0].kept = true;
+    const card = M.pictureOf(run.flow, run, at(18)).rows.flatMap((r) => ('card' in r ? [r.card] : r.cards)).find((c) => c.id === 'Fix');
+    check('the card of a step that is kept says so, and no time', card.note === 'kept' && card.time === '' && card.mark === 'done', card);
   }
 
   const NOW = 1_000_000_000;
@@ -52,6 +83,31 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
     return apart && inside && all.every((b) => b.x >= 16 && b.x + b.w <= width - 16) && p.width <= width;
   };
   const laneX = (l) => Number(/Q(-?[\d.]+) /.exec(l.d)[1]);
+
+  // ---------- While nobody looks ----------
+  {
+    const at = new Date(2026, 11, 26, 1, 40).getTime();
+    const later = lettersRun({ moment: 'later', now: at });
+    const c = card(M.pictureOf(letters, later, at), 'Read each letter');
+    check('a step whose provider does not answer: not at work, and until when', c.mark === 'paused' && c.note === '7 of 30, tries again at 02:10' && !c.bad, c);
+    check('… the run says it in its head, with the reason', M.runWords(later) === 'Tries again at 02:10' && M.laterWords(later.later) === 'Waits for the provider, tries again at 02:10. Acme is overloaded. (HTTP 529)');
+    check('… and its time stands', M.meters(later, at, at + 600_000)[0].text === '4 of 30 min', M.meters(later, at, at + 600_000));
+    const undone = lettersRun({ moment: 'undone', now: at });
+    const u = card(M.pictureOf(letters, undone, at), 'Read each letter');
+    check('three of thirty could not be done: the question stands in the card', u.signs && u.note === 'stuck' && u.bad, u);
+    undone.steps[1].state = 'running';
+    check('while the others go on, both numbers', card(M.pictureOf(letters, { ...undone, state: 'running', signoff: undefined }, at), 'Read each letter').note === '27 of 30, 3 could not be done');
+  }
+
+  // ---------- Let through is not done ----------
+  {
+    const over = lettersRun({ moment: 'through' });
+    const c = card(M.pictureOf(letters, over, NOW), 'Read each letter');
+    check('the count leaves out what was let through', c.note === '29 of 30, 1 let through' && c.mark === 'done' && M.runWords({ state: 'done', through: 1 }) === 'Done, 1 let through', c);
+    Object.assign(over.steps[3], { state: 'done', through: 1, note: 'let through by Ada' });
+    const w = card(M.pictureOf(letters, over, NOW), 'Write the answers');
+    check('a step that gave nothing has no tick, and is not called done', w.mark === 'skipped' && w.note === 'let through by Ada' && !/\bdone\b/.test(w.label), w);
+  }
 
   // ---------- Words ----------
   let pic = M.pictureOf(audit, auditRun('refixing', { now: NOW }), NOW);

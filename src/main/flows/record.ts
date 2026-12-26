@@ -10,10 +10,10 @@ import { scrub } from '../platform';
 import type { FileRead } from '../tools';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
-import { exitOf, shownFor, toldFiles } from './material';
+import { exitOf, shownFor, throughLines, toldFiles } from './material';
 import { type Base, named, type Shown } from './signature';
 import { signedBy } from './signers';
-import { apply, replay, runOf, type RunState } from './state';
+import { apply, firstOf, replay, runOf, type RunState, signedBefore } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
 export interface RecordPart {
@@ -37,11 +37,15 @@ export interface RecordPart {
   /** Not there when the price of the model is unknown */
   usd?: number;
   outcome: 'done' | 'approved' | 'not approved' | 'stuck' | 'failed' | 'not finished';
+  /** It was done in this run, before the one the record is of, which kept the result: its times are of then */
+  keptFrom?: string;
+  /** A person let the run go on without what it gave, or though it did not approve */
+  letThrough?: { at: string; by?: string };
   /** A command */
   exit?: number;
   result?: string;
   problems?: string[];
-  /** The files its agent opened with read_file or was given, each as it was then. What a search showed, and what a command read, is not among them */
+  /** The files its agent opened with read_file or was given, each as it was then, in the run `keptFrom` if there is one. What a search showed, and what a command read, is not among them */
   read?: RecordRead[];
 }
 
@@ -68,6 +72,8 @@ export interface RecordCommit {
   uncommitted?: string[];
   /** … and so many more */
   more?: number;
+  /** It is how it was when the run began that this one goes on from: what that one changed is signed for here */
+  before?: true;
 }
 
 export interface RecordStep {
@@ -108,6 +114,10 @@ export interface RecordAnswer {
   leftOut?: { file: string; at: string; by?: string; via?: 'phone' }[];
   /** Files that another run of a flow, or another session, wrote meanwhile, by whose they are: not signed for either */
   others?: FlowOthers[];
+  /** They had said yes to this step in the run before, and were told so; `done`: the steps after it that were done then, and are not done again */
+  before?: { by?: string; at: string; done?: string[] };
+  /** What the run had gone on without by then: it stood above the buttons, and the hash covers it */
+  letThrough?: string[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
   /** What they were told when another version of the plugin was installed than the run goes by, or its flow's file had changed */
@@ -152,14 +162,20 @@ export interface FlowRecord {
   run: string;
   state: FlowRunState;
   reason?: string;
+  /** What a person let through, a line each: "Let through without a result: Rules: C-050, by ada" */
+  letThrough?: string[];
   startedAt: string;
   startedBy?: string;
   startedFrom?: string;
   endedAt?: string;
   folder: string;
+  /** Its flow was changed after another run, and it went on from that: what it kept of it, by step */
+  goesOnFrom?: { run: string; startedAt: string; /** The plugin that one went by, where it is another or another version */ plugin?: { name: string } & Partial<FlowRelease>; kept: { step: string; entries?: { kept: number; of: number } }[] };
+  /** The run that went on from this one, with a changed flow */
+  wentOnAs?: string;
   /** Not there in a run from before this was written down */
   commit?: RecordCommit;
-  /** Which files the steps read was written down (RecordPart.read) */
+  /** Which files the steps read was written down (RecordPart.read). Not for a part that was kept from a run before this was: it has `keptFrom` and no `read` */
   reads?: true;
   /** It worked in a copy of the project: the worktree and its branch */
   copy?: { path: string; branch: string };
@@ -213,8 +229,8 @@ const kindOf = (s: FlowStep): RecordStep['what'] => (s.kind === 'group' ? 'side 
 /** null: the journal does not say how the run began */
 export function recordOf(entries: readonly Entry[], raw: string, made: { now: number; by: string }): FlowRecord | null {
   const first = entries[0];
-  const state = replay(entries.slice(0, 1));
-  if (!state || first.t !== 'start') return null;
+  if (first?.t !== 'start' || !replay(entries)) return null;
+  const state = firstOf(first);
   const steps = new Map<string, RecordStep>();
   for (const [name, { step, top }] of state.steps) {
     const above = state.flow.steps[top];
@@ -287,6 +303,9 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         }
         break;
       }
+      case 'later':
+        happened(e, `"${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1},`} got no answer from its provider, and was to try again at ${stamp(e.until)}: ${e.why}`);
+        break;
       case 'cut':
         happened(e, `The app was closed in the middle of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1}`}. It went on in its session.`);
         break;
@@ -294,7 +313,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         happened(e, `"${e.step}" was tried again${e.note ? `, with the note: ${e.note}` : '.'}`);
         break;
       case 'accept':
-        happened(e, `"${e.step}" was let through as it was.`);
+        happened(e, `The run went on without what "${e.step}" could not do${state.verdict?.by ? `, ${state.verdict.by} said so` : ''}.`);
         break;
       case 'go':
         if (e.back) steps.get(e.from)?.back.push({ at: stamp(e.at), to: e.back.to, round: state.steps.get(e.from)?.round ?? 0, problems: e.back.problems.flat(), ...(e.back.note ? { note: e.back.note } : {}) });
@@ -343,11 +362,33 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
       case 'mode':
         happened(e, `From here on its steps worked in the permission mode ${modeWords(e.mode).name}.`);
         break;
+      case 'taken':
+        happened(e, `It was a run of the command line until here, and went on in the app${e.by ? `, ${e.by} said so` : ''}.`);
+        break;
       case 'stop':
         happened(e, 'It was stopped.');
         break;
+      case 'next':
+        happened(e, `It went on as the run ${e.run}, with the changed flow${e.by ? `, ${e.by} said so` : ''}.`);
+        break;
     }
     apply(state, e);
+    if (e.t === 'open') {
+      const { round, units, step } = state.steps.get(e.step)!;
+      for (const { kept, entry, label, out } of units) {
+        if (!kept || !out) continue;
+        const cost = step.kind === 'command' && out.exit !== undefined ? { exit: out.exit } : {};
+        const part: RecordPart = { round, ...(entry === undefined ? {} : { entry: entry + 1, ...(label ? { of: label } : {}) }), session: kept.session, keptFrom: kept.run, ...whoOf(kept.with), startedAt: stamp(kept.began), endedAt: stamp(kept.at), outcome: out.approved === undefined ? 'done' : 'approved', ...cost, result: out.text, ...(out.problems?.length ? { problems: out.problems } : {}), ...(kept.read ? { read: [] } : {}) };
+        for (const r of kept.read ?? []) reading(part, r, named(first.cwd, r.file));
+        steps.get(e.step)!.parts.push(part);
+      }
+    }
+    if (e.t === 'accept' || e.t === 'go')
+      for (const { units } of state.steps.values())
+        for (const u of units) {
+          const part = u.through && u.session ? at.get(u.session)?.part : undefined;
+          if (part) part.letThrough ??= { at: stamp(e.at), ...(u.through!.by ? { by: u.through!.by } : {}) };
+        }
   }
 
   const run = runOf(state);
@@ -369,12 +410,15 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     run: run.id,
     state: run.state,
     ...(run.reason ? { reason: run.reason } : {}),
+    ...(run.through ? { letThrough: run.through } : {}),
     startedAt: stamp(run.startedAt),
     ...(first.by ? { startedBy: first.by } : {}),
     ...(first.from ? { startedFrom: first.from } : {}),
     ...(run.endedAt === undefined ? {} : { endedAt: stamp(run.endedAt) }),
     folder: first.cwd,
-    ...(base ? { commit: commitOf(base, base === first.base ? first.cwd : state.cwd) } : {}),
+    ...(run.after ? { goesOnFrom: { run: run.after.run, startedAt: stamp(run.after.startedAt), ...(first.after?.plugin ? { plugin: first.after.plugin } : {}), kept: run.after.kept } } : {}),
+    ...(run.next ? { wentOnAs: run.next } : {}),
+    ...(base ? { commit: { ...commitOf(base, base === first.base ? first.cwd : state.cwd), ...(first.baseAt === undefined ? {} : { before: true as const }) } } : {}),
     ...(first.reads ? { reads: true as const } : {}),
     ...(run.worktree ? { copy: run.worktree } : {}),
     ...(first.mode ? { mode: first.mode } : {}),
@@ -414,6 +458,8 @@ const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent
 function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
   const { out, mayLeave: _, ...told } = toldFiles(e);
+  const letThrough = throughLines(state);
+  const before = why === 'sign' ? signedBefore(state, step) : undefined;
   return {
     step,
     what: why === 'sign' ? 'signature' : 'decision',
@@ -424,6 +470,8 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     files: [],
     ...told,
     ...(out ? { leftOut: out.map((x) => ({ file: x.name, at: stamp(x.at), ...(x.by ? { by: x.by } : {}), ...(x.via ? { via: x.via } : {}) })) } : {}),
+    ...(letThrough.length ? { letThrough } : {}),
+    ...(before ? { before: { ...before, at: stamp(before.at) } } : {}),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     ...(e.flowNow ? { flowNow: e.flowNow } : {}),
     hash: e.hash,

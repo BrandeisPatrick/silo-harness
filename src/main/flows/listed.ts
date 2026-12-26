@@ -4,12 +4,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowRunSummary } from '../../shared/flows';
-import { STATE } from './describe';
 import { readJournal, runIds, runsFolder } from './journal';
 import { commandRuns } from './kept';
+import { workedOn } from './lock';
 import { readRecord, recordAs } from './record-file';
 import { type RunState, replay, summaryOf } from './state';
-import { workedOn } from './unattended';
 
 interface Kept {
   dir: string;
@@ -32,9 +31,6 @@ export const runsIn = (dataDir: string): FlowRunSummary[] =>
     const run = summaryOf(state);
     return run.state === 'running' && path.dirname(dir) === commandRuns(dataDir) && !workedOn(dir) ? { ...run, state: 'paused' } : run;
   });
-
-/** 'waits for you, at "Sign"' */
-export const stateLine = (r: FlowRunSummary): string => `${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
 
 /** How many runs there are, how many of them wait for a signature, and how many somebody has signed */
 export interface FlowRunsKept {

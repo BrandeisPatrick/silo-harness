@@ -152,18 +152,28 @@ function auditRun(moment, { now = 1_000_000_000, ids = [], session = 'main' } = 
   if (moment === 'signing') run.signoff = signoff();
   if (moment === 'paused') Object.assign(run, { reached: 'usd', raise: { usd: 14 }, reason: 'It has used the $8 it may cost.', spent: { ...run.spent, usd: 8.12 } });
   if (moment === 'stuck') {
-    run.reason = '"Pull request" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.';
-    run.signoff = { step: 'Pull request', person: 'you', text: run.reason, shows: [{ title: 'Pull request', markdown: 'GitHub refuses the push: the branch `main` is protected, and only an **owner** of the repository may change that.' }], hash: 'x1' };
+    run.reason = '"Pull request" could not be done. Try again, with a note if there is something it needs to know. Or go on without it.';
+    run.signoff = { step: 'Pull request', person: 'you', why: 'stuck', text: run.reason, shows: [{ title: 'Pull request', markdown: 'GitHub refuses the push: the branch `main` is protected, and only an **owner** of the repository may change that.' }], hash: 'x1' };
   }
   return run;
 }
 
-/** The letters, in the middle of reading them: 7 of 30, one agent each */
-function lettersRun({ now = 1_000_000_000, ids = [], session = 'main' } = {}) {
+/**
+ * The letters, in the middle of reading them: 7 of 30, one agent each. `moment`: 'later', their provider does not
+ * answer; 'undone', all are read but three; 'through', one was let through, and it is over
+ */
+function lettersRun({ moment, now = 1_000_000_000, ids = [], session = 'main' } = {}) {
   const id = (n) => ids[n % (ids.length || 1)] ?? `s${n}`;
   const names = ['Frau Berger, broken lamp', 'M. Okafor, where is my refund', 'Stadtwerke, meter reading', 'J. Lindqvist, thank you', 'Hotel Sonne, invoice 2291', 'A. Petrov, second reminder', 'Dr. Huang, wrong size', 'Familie Kraus, late delivery', 'P. Novak, change of address', 'Tierheim, donation receipt'];
   const sessions = Array.from({ length: 11 }, (_, n) => ({ id: id(n), round: 1, entry: n, label: names[n % names.length], state: n < 7 ? 'done' : 'running' }));
-  return {
+  const undone = [['Stadtwerke, meter reading', 'The letter is a scan, and nothing in it can be read.'], ['Hotel Sonne, invoice 2291', 'It ended in an error: the letter is too long for the model (HTTP 400).'], ['Dr. Huang, wrong size', 'The file is empty.']];
+  const reading = {
+    later: { state: 'running', progress: { done: 7, of: 30 }, later: now + 1_800_000, sessions: sessions.map((s) => ({ ...s, state: 'done' })) },
+    undone: { state: 'stuck', progress: { done: 27, of: 30, open: 3 }, note: '3 of 30 could not be done', endedAt: now },
+    through: { state: 'done', progress: { done: 29, of: 30 }, through: 1, note: '29 of 30, 1 let through', endedAt: now, sessions: sessions.map((s, n) => ({ ...s, state: n === 2 ? 'stuck' : 'done' })) },
+  }[moment];
+  const text = '3 of 30 in "Read each letter" could not be done. Try these again, with a note if there is something they need to know. Or go on without them.';
+  const run = {
     id: 'run-letters',
     flow: letters,
     state: 'running',
@@ -172,7 +182,7 @@ function lettersRun({ now = 1_000_000_000, ids = [], session = 'main' } = {}) {
     startedAt: now - 240_000,
     steps: [
       { step: 'List the letters', state: 'done', round: 1, note: '30 letters', startedAt: now - 240_000, endedAt: now - 200_000, tokens: 12_000, sessions: [{ id: id(0), round: 1, state: 'done' }] },
-      { step: 'Read each letter', state: 'running', round: 1, startedAt: now - 200_000, tokens: 210_000, progress: { done: 7, of: 30 }, sessions },
+      { step: 'Read each letter', state: 'running', round: 1, startedAt: now - 200_000, tokens: 210_000, progress: { done: 7, of: 30 }, sessions, ...reading },
       { step: 'Ask the lawyer', state: 'skipped', round: 0, sessions: [], note: 'no letter is a threat' },
       { step: 'Write the answers', state: 'todo', round: 0, sessions: [] },
     ],
@@ -180,6 +190,13 @@ function lettersRun({ now = 1_000_000_000, ids = [], session = 'main' } = {}) {
     spent: { tokens: 222_000, minutes: 4 },
     limits: letters.limits,
   };
+  if (moment === 'later') run.later = { until: now + 1_800_000, why: 'Acme is overloaded. (HTTP 529)' };
+  if (moment === 'undone') Object.assign(run, { state: 'stuck', reason: text, signoff: { step: 'Read each letter', person: 'you', why: 'stuck', text, shows: undone.map(([label, markdown]) => ({ title: `Read each letter: ${label}`, markdown })), hash: 'u1' } });
+  if (moment === 'through') {
+    Object.assign(run, { state: 'done', endedAt: now, through: ['Let through without a result: Read each letter: Stadtwerke, meter reading, by Ada'] });
+    Object.assign(run.steps[3], { state: 'done', round: 1, startedAt: now - 60_000, endedAt: now, sessions: [{ id: id(1), round: 1, state: 'done' }] });
+  }
+  return run;
 }
 
 /** A flow file with mistakes: two that keep it from starting, one that does not */

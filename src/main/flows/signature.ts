@@ -8,9 +8,9 @@ import path from 'node:path';
 import type { FlowFileChange, FlowFiles, FlowLeftOut, FlowOthers } from '../../shared/flows';
 import { type Changed, changedSince, contentHash, holds, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
 import type { AskWhy } from './journal';
-import { shownFor } from './material';
+import { shownFor, throughLines } from './material';
 import { type Others, othersOf } from './meanwhile';
-import type { RunState } from './state';
+import { type RunState, signedBefore } from './state';
 
 /** More names than anybody reads. The page has the whole list too, and the hash is of all of it */
 const MAX_NAMED = 200;
@@ -89,6 +89,18 @@ export function keepBase(dir: string, { mark, listing }: Awaited<ReturnType<type
   }
 }
 
+/** The one another run began with, for a run that goes on from it; its list of files is copied, if that run has it still */
+export function sameBase(from: string, to: string, base: Base | undefined): Base | undefined {
+  if (base?.listing) {
+    try {
+      fs.copyFileSync(path.join(from, LISTING), path.join(to, LISTING));
+    } catch {
+      /* it is gone with the end of that run: the signature says what it does not cover */
+    }
+  }
+  return base;
+}
+
 export function dropListing(dir: string): void {
   for (const f of [LISTING, CHANGED]) fs.rmSync(path.join(dir, f), { force: true });
 }
@@ -162,7 +174,7 @@ function byOthers(files: Listed[]): FlowOthers[] {
  * folders; `out`: files a person left out, which counts only for those git ignores now; `others`: who else may have
  * changed one; `flowNow`: what is to be said of the version it goes by, which is part of what is signed. `all`: the whole list
  */
-export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: Others; flowNow?: string }): Promise<{ shown: Shown; all: Listed[] }> {
+export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: () => Promise<Others>; flowNow?: string }): Promise<{ shown: Shown; all: Listed[] }> {
   const base = state.base ?? { dirty: {} };
   const listing = listingFor(o.dir, base);
   const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listing, o.edited, o.skip);
@@ -174,7 +186,9 @@ export async function whatIsShown(state: RunState, step: string, why: AskWhy, o:
   const theirs = await othersOf(state, found.filter((f) => !isOut.has(named(state.cwd, f.path))), base, listing, o.others);
   const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)) && !theirs.has(f.path));
   const { shows } = shownFor(state, step, why);
-  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : []), ...(o.flowNow ? [{ flowNow: o.flowNow }] : [])]));
+  const through = throughLines(state);
+  const before = why === 'sign' ? signedBefore(state, step) : undefined;
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : []), ...(through.length ? [{ through }] : []), ...(before ? [{ before }] : []), ...(o.flowNow ? [{ flowNow: o.flowNow }] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
   const without = found.filter((f) => isOut.has(named(state.cwd, f.path))).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
   const apart = found.filter((f) => theirs.has(f.path)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ...(f.ignored === undefined ? {} : { ignored: true as const }), by: theirs.get(f.path)!, sum: '' }));
@@ -197,6 +211,9 @@ export function changedOf(dir: string, hash: string): Listed[] | undefined {
   return kept?.hash === hash ? kept.files : undefined;
 }
 
+/** The same as the window lists it */
+export const toldOf = (dir: string, hash: string): FlowFileChange[] | undefined => changedOf(dir, hash)?.map(({ sum: _, ...f }) => f);
+
 /** What is not as a person was shown it, by name; undefined: what that was is not known any more */
 function moved(was: Listed[] | undefined, is: Listed[]): string[] | undefined {
   if (!was) return undefined;
@@ -212,7 +229,7 @@ const inWords = (names: string[]): string => `${names.length > 3 ? `${names.slic
 export function whatChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[], flow: string): string {
   const names = moved(was, is);
   if (names?.length) return inWords(names);
-  return before.flowNow !== now.flowNow ? `${flow} changed` : before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
+  return before.flowNow !== now.flowNow ? `${flow} changed` : !names && before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
 }
 
 /** Nothing is new but that another version is installed, or that the flow's file has changed */

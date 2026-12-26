@@ -82,45 +82,66 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       // They have just read what it runs. (In Bypass there was no card: then it is shown before the first start.)
       if (now && now.raw === text && ctx.mode !== 'bypass') agree(app, cwd, now);
       const notes = problemLines(info);
-      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${now?.info.name ?? info.name} or in the Flow tab, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
+      const run = made ? undefined : await flows.lastToGoOnFrom(ctx.sessionId, info.name);
+      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${now?.info.name ?? info.name} or in the Flow tab, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}${run ? `\nThe run ${run} goes by the file as it was. flow_start with keep: "${run}" starts one that keeps what did not change.` : ''}`);
     },
   };
 
   const start: Tool = {
     name: 'flow_start',
     description:
-      'Start a flow of this project, of the user or of a plugin, by its name. The user sees its steps, limits and what acts outside, and allows it. Then it runs by itself, in sessions of its own. ' +
+      'Start a flow of this project, of the user or of a plugin, by its name. The user sees its steps, limits and what acts outside, and allows it. Then it runs by itself, in sessions of its own. For several files or cases give them all in one call (`each`): one card, and a run with its own signature for each. ' +
       'You get one message, when it is over or needs the user: end your turn or do other work meanwhile, and do not wait for it.',
     parameters: {
       type: 'object',
       properties: {
         name: { type: 'string', description: 'The name of the flow' },
         answers: { type: 'object', additionalProperties: { type: 'string' }, description: 'What the flow asks for, by name. Ask the user for what you do not know' },
+        each: { type: 'array', items: { type: 'object', additionalProperties: { type: 'string' } }, description: 'Several runs at once, one for each: the answers in which they differ, as [{"claim": "1042"}, {"claim": "1043"}]. What is in `answers` holds for all of them' },
+        keep: { type: 'string', description: 'When the flow was changed after a run of it: that run, by its name. The new run keeps the results of the steps whose text, settings and inputs are the same, and its answers. A run that waits ends with that' },
       },
       required: ['name'],
     },
-    async run(args: { name?: unknown; answers?: unknown }, ctx: ToolContext): Promise<ToolResult> {
+    async run(args: { name?: unknown; answers?: unknown; each?: unknown; keep?: unknown }, ctx: ToolContext): Promise<ToolResult> {
       const cwd = flows.cwdOf(ctx.sessionId);
       const name = String(args?.name ?? '').trim();
       const f = name ? flows.find(cwd, name) : undefined;
       if (!f) return says(`Error: ${name ? flows.unknown(cwd, name) : 'say which flow: `name`.'}`);
-      const answers = args.answers && typeof args.answers === 'object' && !Array.isArray(args.answers) ? (args.answers as Record<string, unknown>) : {};
+      let answers = args.answers && typeof args.answers === 'object' && !Array.isArray(args.answers) ? (args.answers as Record<string, unknown>) : {};
+      const each = Array.isArray(args.each) ? (args.each as Record<string, unknown>[]) : [];
+      if (args.each && !each.length) return says('Not started: `each` is empty.');
+      const from = String(args.keep ?? '').trim();
+      if (from && each.length) return says('Not started: `keep` goes on from one run, and `each` starts several. Give one of them.');
+      const on = from ? await flows.goOn(from, answers, { as: f, sessionId: ctx.sessionId, tell: true }) : null;
+      if (from && !on) return says(`Not started: ${flows.runs.whyNotFrom(from)}`);
+      if (on) ({ answers } = on);
+      const starts = each.length ? each.map((x) => ({ ...answers, ...x })) : [answers];
       // Nobody is asked about a flow that cannot start
-      const not = await flows.runs.whyNotNow(f.info, cwd, ctx.sessionId, answers);
+      const not = await flows.runs.whyNotNow(f.info, cwd, ctx.sessionId, starts);
       if (not) return says(`Not started: ${not}`);
-      const said = Object.entries(answers).map(([k, v]) => `${k}: ${String(v).length > SHOWN ? `${String(v).slice(0, SHOWN)} … (${String(v).length} characters)` : v}`);
+      const short = (v: unknown): string => (String(v).length > SHOWN ? `${String(v).slice(0, SHOWN)} … (${String(v).length} characters)` : String(v));
+      const said = Object.entries(answers).map(([k, v]) => `${k}: ${short(v)}`);
+      const list = each.map((x, i) => `${i + 1}. ${Object.entries(x).map(([k, v]) => `${k}: ${short(v).replace(/\s+/g, ' ')}`).join(', ')}`);
+      const many = starts.length > 1;
       const first = !agreed(app, cwd, f);
-      const title = `Start the flow "${f.info.name}": ${f.info.description || 'no description'}${said.length ? `\n${said.join('\n')}` : ''}`;
+      const { limits, unheld } = await flows.limits(cwd, f.info, ctx.sessionId);
+      const cost = many ? [`Each is a run of its own, with its own signatures and limits${limits.usd === undefined || unheld ? '' : `: $${Math.round(limits.usd * starts.length * 100) / 100} at most for all ${starts.length}`}.`] : [];
+      const title = `Start the flow "${f.info.name}"${many ? `, ${starts.length} runs` : ''}: ${f.info.description || 'no description'}`;
       const runs = await flows.runsOf(cwd, f.info, flows.runs.modeFor(ctx.sessionId, cwd), ctx.sessionId);
       const { changed, unknown } = changedSince(app, cwd, f);
       const after = !first ? '' : changed ? `It ${cameWith(f)}, and it changed since you agreed to it: ${f.info.file}` : `It ${cameWith(f)}, and ${unknown ? 'it changed since you agreed to it, but what it was then is not there any more, so read all of it' : 'you have not started it as it is now'}: ${f.info.file}`;
-      const card: FlowChangeCard | undefined = changed && { about: [f.info.description || 'no description', ...said], ...changed, runs, after };
-      const ok = await ctx.approve('flow_start', card ? changeText(title, { ...card, about: [] }) : `${title}\n\n${runs.join('\n')}${after ? `\n\n${after}` : ''}`, undefined, { custom: true, alwaysAsk: first, ...(card ? { flow: card } : {}) });
+      // (what it is started with, how often, and what it keeps of a run before)
+      const begins = [...said, ...list, ...cost];
+      const card: FlowChangeCard | undefined = changed && { about: [f.info.description || 'no description', ...begins, ...(on?.lines ?? [])], ...changed, runs, after };
+      const top = `${[title, ...begins].join('\n')}${on ? `\n\n${on.lines.join('\n')}` : ''}`;
+      const ok = await ctx.approve('flow_start', card ? changeText(top, { ...card, about: [] }) : `${top}\n\n${runs.join('\n')}${after ? `\n\n${after}` : ''}`, undefined, { custom: true, alwaysAsk: first || !!on?.ends, ...(card ? { flow: card } : {}) });
       if (!ok.ok) return says(`Not started: ${ok.message}`);
       // (what they allowed, not what the file has become meanwhile)
-      const r = await flows.startFile(f, { cwd, sessionId: ctx.sessionId, answers, agreed: f.hash, tell: true });
+      const r = await flows.startEach(f, { cwd, sessionId: ctx.sessionId, agreed: f.hash, tell: true, ...(on ? { keep: { run: from, hash: on.hash } } : {}) }, starts);
       if (!r.ok) return says(`Not started: ${r.error}`);
-      return says(`Started the flow "${f.info.name}" (run ${r.runId}).${r.notes.length ? ` ${r.notes.join('. ')}.` : ''} It runs by itself, and the user follows it in the Flow tab. You get one message when it is over or needs the user.`);
+      const notes = [...(r.missed ? [r.missed] : []), ...r.notes].map((n) => n.replace(/\.$/, ''));
+      if (r.runs.length > 1) return says(`Started ${r.runs.length} runs of the flow "${f.info.name}".${notes.length ? ` ${notes.join('. ')}.` : ''} They run by themselves, a few at a time, and the user follows them in the Flow tab. You get one message for all of them, when each is over or needs the user.`);
+      return says(`Started the flow "${f.info.name}" (run ${r.runs[0]}).${on ? ` ${on.lines[0]}.` : ''}${notes.length ? ` ${notes.join('. ')}.` : ''} It runs by itself, and the user follows it in the Flow tab. You get one message when it is over or needs the user.`);
     },
   };
 

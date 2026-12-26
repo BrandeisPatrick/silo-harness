@@ -4,7 +4,7 @@ Feature code lives in its own files; `index.ts`, `preload.ts` and the core of `r
 
 ## Main process
 
-`src/main` is the entry, `index.ts`, four more for what runs without a window, `run.ts` (`silo run`), `acp.ts` (`silo acp`), `cases-run.ts` (`silo cases`) and `case-try.ts` (one try of a case), and twenty-five modules, one folder each, listed here in their order: a module may
+`src/main` is the entry, `index.ts`, five more for what runs without a window, `run.ts` (`silo run`), `run-each.ts` (a flow for each file or line of a list), `acp.ts` (`silo acp`), `cases-run.ts` (`silo cases`) and `case-try.ts` (one try of a case), and twenty-five modules, one folder each, listed here in their order: a module may
 value-import only the modules above it (see Module boundaries below). A module's `index.ts` is its front door, the
 names the rest of the app imports from it; its `setup.ts`, where it has one, is the wiring only the entries and other
 setup files import (`setupX(app)`).
@@ -14,6 +14,7 @@ index.ts       the entry: setAppDataDir (permissions), then the launch-order imp
                config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
+run-each.ts    runs of a flow, one for each file or line of a list (`silo run --flow --each`): run.ts for each
 cases-run.ts   the cases of a folder, run or listed (`silo cases`, below)
 case-try.ts    one try of a case, a process of its own: reads its job on standard input, does it with run.ts, holds what came out against the case
 headless.ts    that App, as they all make it: nothing of the app's own files is written
@@ -69,7 +70,7 @@ config/        config.json and the settings files: the stored config and its nor
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
-               alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
+               alias), writers.ts (which files the sessions of another process wrote), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
                is saved, and going back: rewindSession, only the conversation, only the files), copies.ts (which copies of large files no session needs any more), unsaved.ts (sessions whose file could not be written: told once, written again
                later; a save never throws), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
                skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
@@ -142,10 +143,12 @@ dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
-               over with (finish.ts), signatures (signature.ts), who may give one (signers.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts,
+               over with (finish.ts), signatures (signature.ts), who may give one and how a run is shown to them (signers.ts) and what others changed meanwhile (meanwhile.ts; elsewhere.ts: the runs and sessions of other processes),
+               limits.ts and clock.ts, how long it waits for a provider (patience.ts), what a run of a changed flow keeps of the one before (reuse.ts), the models looked at before the start (models.ts), the files and consent to them (files.ts,
                consent.ts), what a changed file decides otherwise (change.ts, pure), which version of a plugin a run goes by (release.ts),
                the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
-               message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), what is kept of one
+               message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), who works on it (lock.ts) and how the
+               app lists one that waits and takes it over (taken.ts), what is kept of one
                (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.
                What a step may do is decided lower down: agent/flow-wall.ts, from the session's `flow` field
 schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose state is the run's (through
@@ -219,7 +222,7 @@ it: a new reader fails the test until it is on the list. It also watches a run i
 - A value import points up the order (main: the list above; renderer: the kit, then widgets, composer, mcp, tool-calls,
   transcript, bars, flows, side-pane, sessions, mods, settings, pages, with `renderer.ts` on top). Type imports may point either
   way, still through the front door. No cycle runs through the value imports of main or of renderer.
-- `src/main`'s top level holds only `index.ts`, `run.ts`, `acp.ts`, `cases-run.ts`, `case-try.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
+- `src/main`'s top level holds only `index.ts`, `run.ts`, `run-each.ts`, `acp.ts`, `cases-run.ts`, `case-try.ts` and `headless.ts`; `src/renderer`'s only the kit, the two entries, the CSS and `index.html`.
 - No file grows past its line budget (800 unless `BUDGETS` says more), and a budget comes down once its file is 100 lines under.
 - The `silo` command never reaches electron through a static import; every dist path in `test/`, `scripts/` and `bin/`
   names a file in `src`; every `path.join(__dirname, …)` in src/main names a built file; every name `bin/`, `scripts/` and
@@ -353,7 +356,7 @@ none is at work and every report is taken in, `workerMode` gives them no looser 
 starting one is left out (`ApproveOptions.unattendedRuns`), and theirs are refusals like the run's. The tool of `--schema`
 is handed to the run's own session alone (`runtime.handTool`). A stop is `runtime.shutDown`: a stopped sub-session's report
 starts no run, and is held for `--resume`. test/silo-agents.js holds all of it.
-bin/silo.js reads the flags and the piped input and prints. `silo space` and `silo audit` are in files beside it
+bin/silo.js reads the flags and the piped input and prints. `silo space`, `silo audit` and `silo run --each` are in files beside it
 (silo-space.js, silo-audit.js), loaded when they are asked for and handed what the commands share (`SHARED`). Nothing any of
 them reaches may load Electron (test/modules.js).
 
@@ -666,7 +669,7 @@ bars/             header.ts (the mode and model chips and their menus, applyConf
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
                   their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),
-                  flow-start.ts (the list and a flow's page), flow-sign.ts (the signature), flow-source.ts (the RPC `flows.*`,
+                  flow-start.ts (the list and a flow's page), flow-batch.ts (runs started at once), flow-go-on.ts (a run whose flow changed), flow-meters.ts, flow-sign.ts (the signature), flow-source.ts (the RPC `flows.*`,
                   or a stand-in in memory: `__oc_debug.flow.mock`); contract src/shared/flows.ts
 side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Terminal, Flow and the mods' panes as tabs; the toggle,
                   the URL bar, the native browser view's bounds), pane-resizer.ts (the rail that sets its width), browser-pane.ts (the browser's page tabs, popups,

@@ -505,7 +505,7 @@ export interface CreateSessionOptions {
 }
 
 /** What note() keeps, beside <id>.json */
-const NOTES = '.changes.jsonl';
+export const NOTES = '.changes.jsonl';
 
 export class SessionStore {
   private sessions = new Map<string, Session>();

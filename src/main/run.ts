@@ -12,11 +12,11 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
-import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, pluginOf, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, removePast, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
+import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, pluginOf, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, removePast, runsIn, signedText, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
-import { agentSession, hideKnown, scrub, siloCommand, tilde } from './platform';
+import { agentSession, hideKnown, scrub, shellWord, siloCommand, tilde } from './platform';
 import { mostRuns, sayGone } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, loadSkills, unknownCommand, withFolder } from './workspace';
@@ -558,7 +558,7 @@ function inFolder(cwd: string, file: string): string {
 // ---------- A flow (docs/flows.md) ----------
 
 /** Whether --resume names the run of a flow */
-export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.test(run) && fs.existsSync(path.join(commandRuns(dataDir), run, 'journal.jsonl'));
+export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.test(run) && (fs.existsSync(path.join(commandRuns(dataDir), run, 'journal.jsonl')) || inApp(dataDir, run));
 
 /**
  * A flow from its start, or from where a run of one stands, to its end or to where a person is needed. As with runSilo,
@@ -568,7 +568,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
   // (looked at before a project's env block is in force)
   const who = host?.signs ?? commandUser();
-  if (o.sign && agentSession()) throw new SiloRunError('A person signs. Run this in a terminal of your own.', true);
+  if ((o.sign || o.end) && agentSession()) throw new SiloRunError(`${o.end ? 'A person ends a run' : 'A person signs'}. Run this in a terminal of your own.`, true);
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
   // Known before the work is done, not after it
@@ -595,7 +595,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     },
   });
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root);
+    const run = o.resume ? findCommandRun(root, o.resume, cwd, (id) => !host && inApp(o.dataDir, id)) : newCommandRun(root);
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -612,12 +612,9 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       unattended: refusals.note,
     });
     app.events.on((sid, ev) => refusals.heard(sid, ev));
-    const flows = setupFlows(app, { root, who: () => who });
+    const flows = setupFlows(app, { root, who: () => who, patient: !host });
     if (host) host.ready(app);
-    else {
-      tidyRecords(app);
-      removePast(root, mostRuns(cfg, KEEP_FLOW_RUNS), sayGone(app, `past the newest ${KEEP_FLOW_RUNS}`));
-    }
+    else tidyRecords(app);
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
       const file = flowNamed(app, flows, cwd, o.flow ?? '');
@@ -625,7 +622,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       if (no) throw refusedBy(no);
       const ask = o.agree ? '' : await toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
-      start = { file, answers: o.answers ?? {} };
+      start = { file, answers: o.answers ?? {}, ...(o.batch ? { batch: o.batch } : {}), ...(o.keep === undefined ? {} : { keep: o.keep }) };
     }
 
     let ended: 'stopped' | 'timeout' | undefined;
@@ -651,9 +648,13 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     const how = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const dropped = was && policy.dropped(was, 'run');
     const begun = () => {
+      // (only now: this one may go on from the oldest there is. And the runs that were started together stay together)
+      const most = Math.max(KEEP_FLOW_RUNS, o.batch?.of ?? 0);
+      if (!host) removePast(root, mostRuns(cfg, most), sayGone(app!, `past the newest ${most}`));
       const instead = start?.file.info.instead;
       const { name = '', about, plugin } = flows.runs.named(run) ?? {};
-      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...(plugin ? { plugin } : {}), ...how, resumed: !start, ...(instead ? { instead } : {}) });
+      const limits = flows.runs.peek(run)?.limits;
+      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...(plugin ? { plugin } : {}), ...how, resumed: !start, ...(limits ? { limits } : {}), ...(instead ? { instead } : {}) });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
     const warnings: string[] = [];
@@ -665,9 +666,9 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       mode,
       start,
       ...(host?.signs ? { signs: true } : {}),
-      ...(o.resume ? { resume: { sign: o.sign, limits: o.limits } } : {}),
+      ...(o.resume ? { resume: { sign: o.sign, limits: o.limits, end: o.end } } : {}),
       begun,
-      step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),
+      step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.through ? { through: s.through } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),
       notice: (text) => onEvent({ type: 'notice', text }),
       warn: (text) => (warnings.push(text), onEvent({ type: 'notice', text, warn: true })),
       halt,
@@ -683,8 +684,11 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
         unwritten = errorMessage(err);
       }
     }
-    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
-    const error = [why, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
+    const why = now.state === 'done' || (o.end && now.state === 'stopped') ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
+    // (whoever changed the flow after this run began would not have to start from nothing)
+    const on = why && !host ? await flows.goOn(run) : null;
+    const changed = on?.changed && on.kept.length ? `The flow has changed since. To go on with it as it is now, and keep what did not change: ${siloCommand(`run --flow ${shellWord(on.flow)} --keep ${run}`)}` : '';
+    const error = [why, changed, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
     const result: SiloFlowResult = shown({
       ok: !error,
       result: came.text,
@@ -697,8 +701,9 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(now.about ? { about: now.about } : {}),
       ...(now.flow.instead ? { instead: now.flow.instead } : {}),
       folder: cwd,
-      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(signoff.flowNow ? { flowNow: signoff.flowNow } : {}), ...(signoff.mayNot ? { mayNot: signoff.mayNot } : {}), ...(signoff.twice ? { twice: signoff.twice } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
-      steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),
+      ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...(signoff.why ? { why: signoff.why } : {}), ...toldFiles(signoff), ...(signoff.before ? { before: signedText(signoff.before) } : {}), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(signoff.flowNow ? { flowNow: signoff.flowNow } : {}), ...(signoff.mayNot ? { mayNot: signoff.mayNot } : {}), ...(signoff.twice ? { twice: signoff.twice } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
+      steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.through ? { through: s.through } : {}) })),
+      ...(now.through ? { through: now.through } : {}),
       spent: now.spent,
       ...(now.worktree ? { worktree: now.worktree } : {}),
       refused: refusals.all,

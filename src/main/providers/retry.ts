@@ -54,6 +54,8 @@ export class RetryGaveUp extends Error {
   constructor(
     readonly lead: string,
     readonly last: unknown,
+    /** The wait the provider asked for (ms) */
+    readonly wait?: number,
   ) {
     super(`${lead} ${last instanceof Error ? last.message : String(last)}`);
     this.name = 'RetryGaveUp';
@@ -248,7 +250,7 @@ export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal:
       } catch (err) {
         if (signal.aborted || !isRetryable(err)) throw err;
         const delay = retryDelayMs(n, err, retryTiming.random, retryTiming.now());
-        if (delay > MAX_RETRY_AFTER_MS) throw new RetryGaveUp(`${statusOf(err) === 429 ? 'Rate limited.' : 'Provider busy.'} Try again in ${waitWords(delay)}.`, err);
+        if (delay > MAX_RETRY_AFTER_MS) throw new RetryGaveUp(`${statusOf(err) === 429 ? 'Rate limited.' : 'Provider busy.'} Try again in ${waitWords(delay)}.`, err, delay);
         if (n >= tries) throw new RetryGaveUp(`Could not reach the provider after ${tries} tries:`, err);
         waiting = true;
         hooks.onWait(retryStatusText(err, delay, n + 1, tries), delay, n + 1, err);

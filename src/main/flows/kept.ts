@@ -27,7 +27,16 @@ export function openRuns(root: string): OpenRun[] {
   });
 }
 
-const signedIn = (journal: readonly Entry[]): GoneRun['signed'] => (journal.some((e) => e.t === 'signed' && e.approve) ? 'signed' : journal.some((e) => e.t === 'signed') ? 'sent back' : 'not signed');
+/** What a person had to say in it. To go on without what gave nothing is no signature, and somebody may have to answer for it too */
+function signedIn(journal: readonly Entry[]): GoneRun['signed'] {
+  const said = new Set<GoneRun['signed']>();
+  let why = 'sign';
+  for (const e of journal) {
+    if (e.t === 'ask') ({ why } = e);
+    if (e.t === 'signed') said.add(!e.approve ? 'sent back' : why === 'sign' ? 'signed' : 'let through');
+  }
+  return (['signed', 'let through', 'sent back'] as const).find((s) => said.has(s)) ?? 'not signed';
+}
 
 /** Removes a run, which `say` hears of first */
 function remove(dir: string, state: RunState | null, signed: GoneRun['signed'], say: (run: GoneRun) => void): void {

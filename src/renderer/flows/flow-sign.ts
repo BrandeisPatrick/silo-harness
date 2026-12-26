@@ -1,11 +1,13 @@
 // What a person signs, at the step that waits: the question, the results as Markdown (a long one folded), the changed
-// files, Approve, and Send back with a note. The answer names the state it is for (its hash). When that state changed
+// files, Approve, and Send back with a note. For what could not be done the two are Go on without it, and Try again with
+// or without a note; to end the run stands beside them. The answer names the state it is for (its hash). When that state changed
 // in the meantime the new one is shown, a note that was begun stays, and a line says so.
 
 import type { FlowFileChange, FlowSignoff } from '../../shared/flows';
 import { basename, dirname, escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
+import { beforeText } from './run-names.js';
 
 /** A result higher than this is folded */
 const FOLD = 240;
@@ -26,12 +28,16 @@ export interface SignDeps {
   /** These files, and no others, are left out of what is signed; false as for `answer` */
   leaveOut(a: { step: string; hash: string; files: string[] }): Promise<boolean>;
   showDiff(): void;
+  /** Ends the run, which it asks about first */
+  end(): void;
   /** Every changed file; null: they are not to be had */
   changed(): Promise<FlowFileChange[] | null>;
 }
 
-export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged }: SignDeps) {
+export function createSignForm({ answer, leaveOut, showDiff, end: endRun, changed: allChanged }: SignDeps) {
   let shown: FlowSignoff | null = null;
+  /** The run it is of: two runs may ask with the same hash, where nothing but their question tells them apart */
+  let run = '';
   let changedAt = 0;
   let busy = false;
   /** Who may sign, as it is said now */
@@ -43,12 +49,18 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
   const body = h('div', { class: 'flow-sign-body' });
   const approve = h('button', { type: 'button', class: 'btn sm flow-approve' }, 'Approve');
   const back = h('button', { type: 'button', class: 'btn sm' }, 'Send back…');
-  const actions = h('div', { class: 'flow-actions' }, approve, back);
+  const end = h('button', { type: 'button', class: 'btn sm flow-end' }, 'End run');
+  end.onclick = endRun;
+  const actions = h('div', { class: 'flow-actions' }, approve, back, end);
   const note = h('textarea', { rows: 3, 'aria-label': 'What should be different', placeholder: 'What should be different?' });
   const send = h('button', { type: 'submit', class: 'btn sm flow-approve' }, 'Send back');
   const cancel = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
   const form = h('form', { class: 'flow-back field' }, note, h('div', { class: 'flow-actions' }, send, cancel));
   const error = h('p', { class: 'flow-error', role: 'alert' });
+  /** They signed this in the run before, which does not count here */
+  const before = h('p', { class: 'flow-before' });
+  /** What the run went on without: above every signature after that */
+  const through = h('div', { class: 'flow-through' });
   /** Above the buttons: the last thing to read before a signature */
   const uncovered = h('p', { class: 'flow-uncovered' });
   /** Files a program keeps writing: under the line that says they changed, a button for each to sign without it */
@@ -59,12 +71,31 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
   /** What others changed meanwhile. It may grow while one reads, and is nothing they sign for */
   const others = h('div', { class: 'flow-others' });
   let othersKey = '';
-  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, uncovered, form, actions, error);
+  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, before, through, uncovered, form, actions, error);
   form.hidden = error.hidden = changed.hidden = may.hidden = others.hidden = out.hidden = uncovered.hidden = true;
 
+  /** The question is what becomes of a step that could not be done */
+  const undone = (): boolean => shown?.why === 'stuck';
+
+  /** The same two answers, by what they do here */
+  function name(): void {
+    const them = (shown?.shows.length ?? 0) > 1;
+    approve.textContent = undone() ? `Go on without ${them ? 'them' : 'it'}` : 'Approve';
+    back.textContent = undone() ? `Try ${them ? 'these ' : ''}again…` : 'Send back…';
+    send.textContent = undone() ? 'Try again' : 'Send back';
+    note.placeholder = undone() ? `What ${them ? 'they need' : 'it needs'} to know, if anything` : 'What should be different?';
+    note.setAttribute('aria-label', note.placeholder);
+    // Trying again is what one wants first: it stands first, and has the accent
+    if (undone()) actions.prepend(back);
+    else actions.prepend(approve);
+    back.classList.toggle('flow-approve', undone());
+    approve.classList.toggle('flow-approve', !undone());
+    end.hidden = !undone();
+  }
+
   function sync(): void {
-    for (const b of [approve, back, takeBack, ...may.querySelectorAll('button')]) b.disabled = busy;
-    send.disabled = busy || !note.value.trim();
+    for (const b of [approve, back, end, takeBack, ...may.querySelectorAll('button')]) b.disabled = busy;
+    send.disabled = busy || (!undone() && !note.value.trim());
     note.readOnly = busy;
   }
 
@@ -74,7 +105,10 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
     error.hidden = true;
     sync();
     const { step, hash } = shown;
+    const of = run;
     const taken = await answer({ step, hash, approve: ok, ...(ok ? {} : { note: note.value.trim() }) });
+    // (they went on to another run meanwhile)
+    if (of !== run) return;
     if (taken) answered = hash;
     else busy = false;
     sync();
@@ -89,7 +123,9 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
     error.hidden = true;
     sync();
     const { step, hash } = shown;
+    const of = run;
     await leaveOut({ step, hash, files: names });
+    if (of !== run) return;
     // (what there is to sign now may be on the page already, or come in a moment)
     busy = false;
     sync();
@@ -230,19 +266,22 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
 
   return {
     el,
-    /** The state to sign; the same one again changes nothing (false) */
-    show(next: FlowSignoff): boolean {
+    /** The state to sign of the run `of`; the same one again changes nothing (false) */
+    show(next: FlowSignoff, of: string): boolean {
       drawOthers(next.others);
       drawWho(next);
-      if (shown?.hash === next.hash && shown.step === next.step) return false;
+      const other = run !== of;
+      if (!other && shown?.hash === next.hash && shown.step === next.step) return false;
       // A new state of what is being read; not one that comes after an answer
-      const again = shown?.step === next.step && answered !== shown.hash;
+      const again = !other && shown?.step === next.step && answered !== shown.hash;
       // …and nothing but what they left out themselves is new in it
       const own = again && !next.since && outOf(shown).join('\0') !== outOf(next).join('\0');
       answered = '';
       busy = false;
       shown = next;
-      changedAt = again ? performance.now() : 0;
+      // (nor does a click that was meant for the run before sign this one)
+      changedAt = again || (other && run) ? performance.now() : 0;
+      run = of;
       const mayLeave = next.mayLeave ?? [];
       changed.hidden = (!again || own) && !mayLeave.length;
       changed.textContent = changed.hidden ? '' : `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.`;
@@ -265,11 +304,16 @@ export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged
         ...next.shows.map(result),
         ...(list ? [list] : []),
       );
+      through.replaceChildren(...(next.through ?? []).map((line) => h('p', {}, line)));
+      through.hidden = !next.through;
+      before.textContent = next.before ? beforeText(next.before, Date.now()) : '';
+      before.hidden = !next.before;
+      name();
       if (!again) sendingBack(false, true);
       sync();
       return true;
     },
-    focus: () => (!form.hidden ? note : approve.hidden ? back : approve).focus(),
+    focus: () => (!form.hidden ? note : undone() || approve.hidden ? back : approve).focus(),
     /** Once it is on screen: what is long is folded */
     fold,
     fail(message: string): void {

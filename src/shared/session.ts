@@ -282,6 +282,14 @@ export interface ErrorHelp {
   details?: string;
   /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network, a model chosen */
   fix?: 'key' | 'ollama' | 'address' | 'network' | 'model';
+  /**
+   * What a service's error means for those who go on by themselves (flows). passing: it is busy or not to be reached,
+   * after every try, and may answer later; setup: the key, the account or the model, and the next request ends the same
+   * until somebody puts it right. Not there: it is about this one request, or none of a service
+   */
+  trouble?: 'passing' | 'setup';
+  /** passing: the service asked to wait this long (ms) */
+  wait?: number;
 }
 
 /** A line of the window's own about a turn (an error, why the run stopped, what a hook did); no model is sent it */

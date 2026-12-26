@@ -315,6 +315,7 @@ async function main() {
     opened: async () => {},
     changed: () => [...['reports/2026-52.md', 'reports/figures.csv'].map((name) => ({ name, how: 'changed' })), ...Array.from({ length: 1240 }, (_, i) => ({ name: `dist/${i}.js`, how: 'new', ignored: true }))],
     onState: (cb) => ((flows.tell = cb), () => {}),
+    onCommandRuns: () => () => {},
     stop: (id) => {
       flows.ended.push(id);
       const run = flows.runs.find((r) => r.id === id);

@@ -19,7 +19,7 @@ import { type RecordFormat, writeRecord } from './record-file';
 import type { Runner } from './runner';
 import { Runs, type RunsOptions } from './runs';
 import { Flows } from './service';
-import { tellStarter } from './tell';
+import { newsOfMany, tellStarter } from './tell';
 import { elsewhere, flowTools, PROMPT_SECTION } from './tools';
 
 export interface FlowsOptions extends RunsOptions {
@@ -112,12 +112,26 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     void runs.look(id(runId));
     return runs.run(id(runId));
   });
-  app.rpc.handle('flows.start', async (sessionId, name, answers, agreed) => {
+  app.rpc.handle('flows.start', async (sessionId, name, answers, agreed, keep) => {
     const session = id(sessionId);
-    const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}) });
+    const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}), ...(keep ? { keep: { run: id(keep.run), hash: id(keep.hash) } } : {}) });
     return r.ok ? { ok: true, runId: r.runId } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
+  app.rpc.handle('flows.startEach', async (sessionId, name, each, agreed) => {
+    const session = id(sessionId);
+    const cwd = flows.cwdOf(session);
+    const f = flows.find(cwd, id(name));
+    if (!f) return { ok: false, error: flows.unknown(cwd, id(name)) };
+    const r = await flows.startEach(f, { sessionId: session, cwd, ...(agreed ? { agreed: id(agreed) } : {}) }, Array.isArray(each) ? each : []);
+    return r.ok ? { ok: true, runs: r.runs, ...(r.batch ? { batch: r.batch } : {}), ...(r.missed ? { missed: r.missed } : {}) } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
+  });
   app.rpc.handle('flows.pause', (runId) => runs.pause(id(runId)));
+  app.rpc.handle('flows.goOn', async (sessionId, runId, answers) => {
+    const on = await flows.goOn(id(runId), answers && typeof answers === 'object' ? answers : undefined, { sessionId: id(sessionId) });
+    if (!on) return null;
+    const { file: _, lines: __, ...plan } = on;
+    return plan;
+  });
   app.rpc.handle('flows.answers', (runId) => runs.begunWith(id(runId))?.answers ?? null);
   app.rpc.handle('flows.stop', (runId) => runs.stop(id(runId)));
   app.rpc.handle('flows.resume', (runId, limits) => runs.resume(id(runId), limits));
@@ -157,7 +171,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     try {
       const file = await (opts.chooseRecord ?? ((n, f) => chooseIn(app, n, f)))(name, format);
       if (!file) return { ok: true };
-      writeRecord(runs.folderOf(run.id), file, format, { now: runs.now(), by: runs.who() });
+      writeRecord(runs.whereIs(run.id), file, format, { now: runs.now(), by: runs.who() });
       return { ok: true, file };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -190,14 +204,21 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   // ---------- When a run needs somebody ----------
 
   const untold = new Set<Runner>();
+  const said = new Map<string, Set<string>>();
   const tell = (run: Runner): void => {
-    if (tellStarter(app, run, runs.folderOf(run.id))) untold.delete(run);
+    if (tellStarter(app, run, runs)) untold.delete(run);
     else untold.add(run);
   };
   runs.onRest((run) => {
     tell(run);
     const now: FlowRun = run.run();
-    if (now.state !== 'stopped' && !run.now.paused?.hand) opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
+    if (now.state === 'stopped' || run.now.paused?.hand) return;
+    const all = now.batch ? runs.together(now.batch.id) : [];
+    if (all.length > 1) {
+      const news = newsOfMany(all, said);
+      return void (news && opts.notify?.(now.sessionId, news.title, news.text));
+    }
+    opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
   });
   app.events.on((_id, ev) => {
     if (untold.size && ev.type === 'run_end' && !ev.continued) setImmediate(() => [...untold].forEach(tell));
@@ -222,7 +243,15 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
 
   const here = (): string => app.config().workingDirectory;
   let stamp = stampOfFlows(here());
+  let commands = runs.commandStamp();
   const look = setInterval(() => {
+    // (a run of the command line began to wait, or somebody answered it there)
+    const waiting = runs.commandStamp();
+    if (waiting !== commands) {
+      commands = waiting;
+      app.push('flows:changed', null);
+      flows.commandRunsChanged();
+    }
     const now = stampOfFlows(here());
     if (now === stamp) return;
     stamp = now;

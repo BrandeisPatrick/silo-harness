@@ -113,6 +113,8 @@ export interface FlowsService {
   leaveOut(id: string, answer: { step: string; hash: string; files: string[]; via?: 'phone' }): Promise<{ ok: boolean; error?: string }>;
   /** A run stands otherwise than before: at work, waiting, paused, over … */
   onState(cb: (run: FlowRun) => void): () => void;
+  /** Runs of `silo run --flow` began to wait, or wait no longer: waiting() is another now */
+  onCommandRuns(cb: () => void): () => void;
   /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */
   onRest(cb: (run: FlowRun) => void): () => void;
   /** The runs that are not over, those that wait for a person among them, and the session each was started from */
@@ -130,8 +132,8 @@ export interface GoneRun {
   /** The plugin its flow was from, with the version it went by */
   plugin?: string;
   folder?: string;
-  /** Whether a person had a say in it: they approved something, or only ever sent it back */
-  signed: 'signed' | 'sent back' | 'not signed';
+  /** Whether a person had a say in it: they approved something, let it go on without something, or only ever sent it back */
+  signed: 'signed' | 'let through' | 'sent back' | 'not signed';
 }
 
 /** app.service<PrintService>('print'): only with the window; `silo run` has none */

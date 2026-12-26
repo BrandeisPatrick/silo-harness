@@ -1,6 +1,6 @@
 // A flow and a run in words, for cards, /flow and the command line. Pure.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
+import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowSignoff, FlowStep } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { modeWords } from '../permissions';
 import { titleOf } from './about';
@@ -8,6 +8,7 @@ import { whoseText } from './files';
 import { limitsText } from './limits';
 import { clip } from './material';
 import { allSteps } from './parse';
+import { laterText } from './patience';
 
 const MAY: Record<FlowStep['may'], string> = { look: '', commands: 'runs commands', files: 'changes files', outside: 'acts outside' };
 
@@ -69,17 +70,41 @@ export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) 
 
 export const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
 
-export const runLine = (r: FlowRunSummary): string => `${titleOf(r)} (${r.id}): ${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
+/** Above a signature that was given in the run before, on the command line (the window has it in run-names.ts) */
+export function signedText({ by, at, done }: NonNullable<FlowSignoff['before']>): string {
+  const when = new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  return `${by ?? 'Somebody'} signed this in the run before, ${when}. It is asked again, since the flow has changed.${done ? ` Done after that, and not done again: ${done.join(', ')}.` : ''}`;
+}
+
+/** 'waits for you, at "Sign"' */
+export const stateLine = (r: FlowRunSummary): string => `${r.state === 'running' && r.later ? laterText(r.later) : STATE[r.state]}${r.through ? `, ${r.through} let through` : ''}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
+
+export const runLine = (r: FlowRunSummary): string => `${titleOf(r)} (${r.id}): ${stateLine(r)}`;
 
 export function spentText(run: FlowRun): string {
   const { usd, tokens, minutes } = run.spent;
   return [usd === undefined ? '' : `$${usd.toFixed(2)}`, `${tokens.toLocaleString('en-US')} tokens`, `${Math.max(minutes < 1 ? 0 : 1, Math.round(minutes))} min`].filter(Boolean).join(', ');
 }
 
+/** How runs that were started at once stand: "6 runs wait for a signature", "6 runs: 4 wait for a signature, 2 are done" */
+export function manyText(runs: FlowRun[]): string {
+  const word = (r: FlowRun, one: boolean): string => {
+    if (r.state === 'waiting') return r.signoff ? `${one ? 'waits' : 'wait'} for a signature` : `${one ? 'waits' : 'wait'} for the user`;
+    if (r.state === 'stuck') return `${one ? 'needs' : 'need'} a decision`;
+    if (r.state === 'failed') return 'ended in an error';
+    return `${one ? 'is' : 'are'} ${r.state === 'running' ? 'at work' : STATE[r.state]}`;
+  };
+  const count = new Map<string, FlowRun[]>();
+  for (const r of runs) count.set(word(r, false), [...(count.get(word(r, false)) ?? []), r]);
+  const parts = [...count].map(([many, of]) => ({ n: of.length, text: of.length === 1 ? word(of[0], true) : many }));
+  return parts.length === 1 ? `${runs.length} runs ${parts[0].text}` : `${runs.length} runs: ${parts.map((p) => `${p.n} ${p.text}`).join(', ')}`;
+}
+
 /** How a run stands, in a sentence or two */
 export function standingText(run: FlowRun): string {
   const title = titleOf({ name: run.flow.name, about: run.about });
   if (run.signoff && run.state === 'waiting') return `"${title}" waits for a signature on "${run.signoff.step}" (${run.signoff.person}).`;
-  if (run.state === 'done') return `"${title}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}`;
+  if (run.state === 'done') return `"${title}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}${run.through ? ` ${clip(run.through.join('. '), 600)}.` : ''}`;
+  if (run.state === 'running' && run.later) return `"${title}" ${laterText(run.later)}. ${clip(run.later.why, 600)}`;
   return `"${title}" ${STATE[run.state].replace(': you decide', '')}. ${run.reason ? clip(run.reason, 600) : ''}`.trim();
 }

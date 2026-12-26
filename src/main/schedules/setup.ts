@@ -87,12 +87,14 @@ export function setupPower(app: App, opts: { blocker?: SleepBlocker } = {}): voi
   let quitting = false;
   let mode: PowerStatus['mode'] = app.config().keepAwake ?? 'running';
   const running = new Set(app.runtime.running());
+  /** Runs of flows whose provider does not answer: they try again by themselves, which a Mac asleep does not */
+  const later = new Set<string>();
   let last: PowerStatus | null = null;
 
   const status = (): PowerStatus => ({ mode, active: held !== null });
 
   function apply(): void {
-    const want = !quitting && (mode === 'always' || (mode === 'running' && running.size > 0));
+    const want = !quitting && (mode === 'always' || (mode === 'running' && (running.size > 0 || later.size > 0)));
     if (want && held === null) {
       try {
         blocker ??= electronBlocker();
@@ -125,6 +127,11 @@ export function setupPower(app: App, opts: { blocker?: SleepBlocker } = {}): voi
       // Drop sessions whose end we missed, so a lost event cannot keep the Mac awake for good
       for (const id of running) if (!app.runtime.isRunning(id)) running.delete(id);
     } else return;
+    apply();
+  });
+  app.service<FlowsService>('flows')?.onState((run) => {
+    if (run.later) later.add(run.id);
+    else if (!later.delete(run.id)) return;
     apply();
   });
   app.onConfig((next) => {

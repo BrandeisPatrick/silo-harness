@@ -11,16 +11,18 @@ import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
 import { beganAt, titleIn, titleOf } from './about';
 import { WorkClock } from './clock';
-import { type AskWhy, type Fact, flowText, Journal, readJournal } from './journal';
+import { elsewhere } from './elsewhere';
+import { type AskWhy, type Fact, flowText, Journal, readJournal, type UnitId } from './journal';
 import { badLimits, limitReached } from './limits';
 import type { Others } from './meanwhile';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
-import { flowNow, otherInstalled, pluginOf } from './release';
-import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, onlyFlow, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
-import { maySign, sameAccount, signedBy, signerOf, whyNotSign } from './signers';
+import { patience, triesAgainAt } from './patience';
+import { flowNow, otherInstalled } from './release';
+import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, onlyFlow, type Shown, toldOf, whatChanged, whatElseChanged, whatIsShown } from './signature';
+import { mayIn, noteAnswer, refusal, seenBy } from './signers';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
-import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
+import { doneBy, type Ending, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
 export type Answer = { ok: boolean; error?: string };
 export interface Signature {
@@ -56,6 +58,8 @@ export interface RunnerHost {
   named(run: string): RunNamed | null;
   /** Whether one more session may start */
   mayStart(): boolean;
+  /** It waits for a provider that does not answer, however long that takes */
+  patient: boolean;
   changed(run: Runner): void;
 }
 
@@ -78,6 +82,8 @@ export class Runner {
   /** Counts what makes work begun before it void: a pause, a stop, the end of the app */
   private epoch = 0;
   private closed = false;
+  /** Until a step tries its provider again */
+  private later: NodeJS.Timeout | null = null;
   /** Something could start and has no place, or its session is busy */
   private waiting = false;
   /** Why the journal cannot be written; nothing goes on until it can */
@@ -117,28 +123,10 @@ export class Runner {
   }
 
   run(): FlowRun {
-    const run = runOf(this.state);
+    const run = seenBy(this.host.app, this.state, this.host.who());
     const minutes = Math.round(this.clock.ms() / 600) / 100;
     if (run.signoff && this.beside?.hash === run.signoff.hash) run.signoff.others = this.beside.others;
-    if (run.signoff) Object.assign(run.signoff, this.whoSigns());
     return { ...run, spent: { ...run.spent, minutes }, ...(this.broken && !this.over ? { state: 'paused' as const, reason: this.broken } : {}) };
-  }
-
-  /** For whoever sits here: why they may not sign what waits, or that they signed before, as somebody else */
-  private whoSigns(): Pick<FlowSignoff, 'mayNot' | 'twice'> {
-    const { state } = this;
-    if (state.ask?.why !== 'sign') return {};
-    const { step } = state.ask;
-    const who = this.host.who();
-    const mayNot = whyNotSign(state, step, this.may(step), who);
-    if (mayNot) return { mayNot };
-    const as = (name: string): string => signerOf(state.steps.get(name)!.step);
-    const before = signedBy(state, step, who).filter((name) => as(name) !== as(step));
-    return before.length ? { twice: sameAccount(before) } : {};
-  }
-
-  private may(step: string): FlowMaySign | null {
-    return maySign(this.state.steps.get(step)!.step, this.host.app.configIn(this.state.cwd).flows?.signers);
   }
 
   /** The sessions at work now */
@@ -208,7 +196,20 @@ export class Runner {
       } while (this.again);
       this.pumping = false;
       if (this.over) this.shut();
+      this.waitForProvider();
     })();
+  }
+
+  /** Looks again when a step that waits for its provider is due */
+  private waitForProvider(): void {
+    if (this.later) clearTimeout(this.later);
+    this.later = null;
+    if (this.closed || this.over || this.broken || this.state.paused || this.state.ask) return;
+    const due = [...this.state.steps.values()].flatMap((s) => (s.phase === 'open' && s.later?.until !== undefined ? [s.later.until] : []));
+    if (!due.length) return;
+    const left = Math.min(...due) - this.host.now();
+    // (due, and it did not start: something else has the place)
+    this.later = setTimeout(() => this.pump(), left > 0 ? Math.max(20, Math.min(patience.lookMs, left)) : 1000);
   }
 
   /** A mistake of ours must not leave a run that looks as if it worked */
@@ -225,7 +226,7 @@ export class Runner {
     // A step that handed over is over when its session is: what it still does must not run beside the next one
     if ([...this.live.values()].some((s) => s.handed)) return false;
     if (state.flow.copy && !state.worktree && !state.over && !state.paused) return this.makeCopy();
-    const move: Move | null = nextMove(state, this.clock.ms());
+    const move: Move | null = nextMove(state, this.clock.ms(), this.host.now());
     if (!move) return false;
     if ('write' in move) {
       if (move.write.t === 'pause') this.pause(move.write.reason, { reached: move.write.reached });
@@ -323,11 +324,11 @@ export class Runner {
         this.journal?.result(step.step.name, number, step.round, unit.entry, outText(out));
       },
       did: (fact) => void (this.broken || this.tryWrite({ ...fact, session, ...id })),
-      over: ({ why }) => {
+      over: (end) => {
         this.live.delete(session);
         this.clock.run(this.works());
         this.atLimit = false;
-        if (why !== undefined) this.tryWrite({ t: 'fail', ...id, why });
+        if (end.why !== undefined) this.tryWrite(this.ended(step, id, end.why, end));
         this.pump();
       },
       dear: (over) => {
@@ -343,6 +344,22 @@ export class Runner {
       },
     });
     return at;
+  }
+
+  /** What comes of a step that ended in an error: it tries again later, the others go on without it, or everything stops */
+  private ended(step: StepState, id: UnitId, why: string, { at, wait }: Ending): Fact {
+    if (at === 'passing') {
+      const now = this.host.now();
+      const { later } = step;
+      // (what ran beside the first one fails of the same thing)
+      if (later?.until !== undefined && later.until > now) return { t: 'later', ...id, why, until: later.until, nth: later.nth };
+      const nth = (later?.nth ?? 0) + 1;
+      const until = this.host.patient ? triesAgainAt(nth, now, wait) : null;
+      if (until !== null) return { t: 'later', ...id, why, until, nth };
+      return { t: 'fail', ...id, why: nth > 1 ? `${why} It was tried again ${nth - 1} times.` : why };
+    }
+    const beside = step.step.each !== undefined || this.state.flow.steps[step.top].name !== step.step.name;
+    return { t: 'fail', ...id, why, ...(at === 'own' && beside ? { own: true } : {}) };
   }
 
   private by(): { by?: string } {
@@ -365,19 +382,31 @@ export class Runner {
   }
 
   private shown(step: string, why: AskWhy, out = this.state.steps.get(step)?.leftOut): Promise<{ shown: Shown; all: Listed[] }> {
-    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: this.others, flowNow: flowNow(this.state.flow, flowText(this.dir)) });
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: () => this.others(), flowNow: flowNow(this.state.flow, flowText(this.dir)) });
   }
 
   /** Who else works in the project */
-  private get others(): Others {
-    const { store } = this.host.app;
+  private async others(): Promise<Others> {
+    const { store, userData } = this.host.app;
+    const beside = await elsewhere(userData, this.host.root, this.id, this.state.baseAt);
     const mine = titleIn(this.state);
     const titled = (run: string): string => {
-      const r = this.host.named(run);
+      const r = this.host.named(run) ?? beside.run(run);
       const title = r ? titleOf(r) : '';
       return r && (!r.about || title === mine) ? `${title} · ${beganAt(r.startedAt)}` : title;
     };
-    return { get: (id) => store.get(id), all: () => store.all(), titleOf: titled };
+    const theirs = new Map(beside.writers.filter((w) => !store.get(w.id)).map((w) => [w.id, w]));
+    return {
+      get: (id) => store.get(id) ?? theirs.get(id),
+      all: () => [...store.all(), ...theirs.values()],
+      titleOf: titled,
+      startedIn: (run) => {
+        const r = beside.run(run);
+        // (a run of another process whose journal cannot be read: who started it is not known)
+        const session = r ? r.agent : [...theirs.values()].some((w) => w.flow?.run === run) ? '' : undefined;
+        return session === undefined ? undefined : { session, known: !!store.get(session) || beside.has(session) };
+      },
+    };
   }
 
   private ask(step: string, why: AskWhy, { shown, all }: { shown: Shown; all: Listed[] }, since?: string): void {
@@ -393,7 +422,7 @@ export class Runner {
   /** Every file that changed, of what a person is asked to sign now */
   changed(): FlowFileChange[] | null {
     const { ask } = this.state;
-    return (ask && changedOf(this.dir, ask.hash)?.map(({ sum: _, ...f }) => f)) ?? null;
+    return (ask && toldOf(this.dir, ask.hash)) ?? null;
   }
 
   /**
@@ -504,14 +533,15 @@ export class Runner {
     const next = { ...state, limits: { ...state.limits, ...limits } };
     const still = limitReached(next, this.clock.ms());
     if (still && (state.paused || limits)) return no(state.paused?.reached && !limits ? still.reason : `That is not enough. ${still.reason}`);
-    const failed = [...state.steps.values()].filter((s) => s.units.some((u) => u.state === 'failed'));
+    const failed = [...state.steps.values()].filter((s) => s.units.some((u) => u.state === 'failed' && !u.own));
+    const later = [...state.steps.values()].some((s) => s.later?.until !== undefined);
     const nowhere = state.verdict && !state.verdict.approve ? state.verdict.step : undefined;
     try {
-      if (state.paused || limits) this.write({ t: 'resume', ...raised, ...this.by() });
+      if (state.paused || limits || later) this.write({ t: 'resume', ...raised, ...this.by() });
       else if (state.ask) return no(`"${state.ask.step}" waits for an answer: approve it, or send it back with a note.`);
       else if (!failed.length && !nowhere) return no('This run is not paused.');
       else if (this.live.size) return no('Its other sessions are still at work. Go on when they are done.');
-      if (!this.live.size) for (const step of [...failed.map((s) => s.step.name), ...(nowhere ? [nowhere] : [])]) this.write({ t: 'again', step });
+      if (!this.live.size) for (const step of [...failed.map((s) => s.step.name), ...(nowhere ? [nowhere] : [])]) this.write({ t: 'again', step, halted: true });
     } catch (err) {
       if (err instanceof NotWritten) return no(this.broken);
       throw err;
@@ -555,14 +585,8 @@ export class Runner {
     const { state } = this;
     const ask = state.ask!;
     const note = (answer.note ?? '').trim();
-    const may = ask.why === 'sign' ? this.may(ask.step) : null;
-    if (answer.approve && ask.why === 'sign' && answer.via !== 'case') {
-      const mayNot = whyNotSign(state, ask.step, may, this.host.who());
-      if (mayNot) {
-        this.noteSigned(ask, 'refused', answer.via);
-        return no(mayNot);
-      }
-    }
+    const mayNot = refusal(this.host.app, state, this.host.who(), answer);
+    if (mayNot) return no(mayNot);
     const { epoch } = this;
     const now = await this.shown(ask.step, ask.why);
     // (somebody else was quicker, or the run was stopped meanwhile)
@@ -575,17 +599,11 @@ export class Runner {
     }
     // (what stood apart may be more by now: nobody signs for it, and the record is to say so)
     const others = JSON.stringify(now.shown.others) === JSON.stringify(ask.others) ? undefined : (now.shown.others ?? []);
-    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}), ...(ask.why === 'sign' ? { may: may ?? 'any' } : {}) }));
+    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}), ...(ask.why === 'sign' ? { may: mayIn(this.host.app, state, ask.step) ?? 'any' } : {}) }));
     if (failed) return failed;
-    this.noteSigned(ask, answer.approve ? 'approved' : 'sent back', answer.via);
+    noteAnswer(this.host.app, state, ask, answer.approve ? 'approved' : 'sent back', answer.via);
     this.pump();
     return { ok: true };
-  }
-
-  /** For the audit log, a try that was refused too */
-  private noteSigned(ask: NonNullable<RunState['ask']>, change: 'approved' | 'sent back' | 'refused', via: Signature['via']): void {
-    const { state } = this;
-    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, plugin: pluginOf(state.flow), change, value: ask.hash, from: via });
   }
 
   /** What they were shown is no longer all of it: they are asked for what there is now, and hear what changed */
@@ -599,7 +617,7 @@ export class Runner {
     if (wrong) return no(wrong);
     const { state, epoch } = this;
     const ask = state.ask!;
-    const mayNot = ask.why === 'sign' ? whyNotSign(state, ask.step, this.may(ask.step), this.host.who()) : '';
+    const mayNot = refusal(this.host.app, state, this.host.who(), answer);
     if (mayNot) return no(mayNot);
     const names = [...new Set(answer.files.map((f) => named(state.cwd, path.resolve(state.cwd, f))))];
     const before = ask.out ?? [];
@@ -630,6 +648,13 @@ export class Runner {
     return now === 'failed' || now === 'stuck' ? now : null;
   }
 
+  /** Another run goes on from it, with the changed flow: this one ends with that, if it is not over */
+  wentOn(run: string): void {
+    if (!this.over && !this.stop().ok) return;
+    this.tryWrite({ t: 'next', run, ...this.by() });
+    this.shut();
+  }
+
   /** The agent that started it was told how it stands */
   told(): void {
     this.tryWrite({ t: 'told' });
@@ -645,11 +670,19 @@ export class Runner {
   wake(): void {
     if (this.over) return;
     const cut = [...this.state.steps.values()].flatMap((step) => step.units.filter((u) => u.state === 'running').map((unit) => ({ step, unit })));
-    const risky = cut.find(({ step: { step } }) => step.kind === 'command' || step.may === 'outside');
+    const risky = cut.filter(({ step: { step } }) => step.kind === 'command' || step.may === 'outside').sort((a, b) => Number(!!a.unit.waits) - Number(!!b.unit.waits))[0];
     try {
       if (risky) {
         const { step } = risky.step;
-        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or end the run.` });
+        const command = step.kind === 'command';
+        // (the line that says the card is answered is on the disk before anything runs: Journal.add)
+        const waited = risky.unit.waits && `waited for your ${risky.unit.waits === 'approval' ? 'yes' : 'answer'}`;
+        const how = !waited
+          ? `in the middle of "${step.name}", which ${command ? 'runs a command' : 'acts outside'}. Look at what it did already.`
+          : command
+            ? `while "${step.name}" ${waited}. Its command has not run.`
+            : `while "${step.name}", which acts outside, ${waited}. ${risky.unit.waits === 'approval' ? 'What it asked for was not done. ' : ''}What it did before that is in its session.`;
+        this.write({ t: 'pause', reason: `The app was closed ${how} Go on, and ${command ? (waited ? 'it asks again' : 'the command runs again') : 'it takes up where it was'}; or end the run.` });
         return;
       }
       for (const { step, unit } of cut) this.write({ t: 'cut', step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) });
@@ -663,6 +696,7 @@ export class Runner {
   /** The app ends, and its sessions with it. Nothing is written: the journal says what was going on. */
   close(): void {
     this.closed = true;
+    if (this.later) clearTimeout(this.later);
     this.letGo(false);
     this.shut();
   }

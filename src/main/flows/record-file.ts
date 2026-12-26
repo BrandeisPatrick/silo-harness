@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJournal, runIds, runsFolder } from './journal';
 import { commandRuns } from './kept';
+import { FlowError } from './lock';
 import { type FlowRecord, recordOf } from './record';
 import { recordText } from './record-text';
 import { localUser, noteRecord } from './signature';
 import { replay } from './state';
-import { FlowError } from './unattended';
 
 export type RecordFormat = 'markdown' | 'json';
 

@@ -153,7 +153,7 @@
 .flow-folder .flow-how { flex: 0 1 auto; min-width: 0; white-space: normal; }
 .flow-others { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
 .flow-others span { color: var(--text-400); }
-.flow-uncovered, .flow-left-out { color: var(--text-100); overflow-wrap: anywhere; }
+.flow-uncovered, .flow-left-out, .flow-before, .flow-through { color: var(--text-100); overflow-wrap: anywhere; }
 .flow-uncovered span { display: block; }
 .flow-may-leave { display: flex; flex-direction: column; align-items: flex-start; margin-top: -8px; }
 .flow-may-leave .flow-text-btn { max-width: 100%; margin-top: 4px; text-align: left; overflow-wrap: anywhere; }
@@ -165,11 +165,15 @@
 .flow-back { gap: 8px; }
 .flow-back textarea { min-height: 68px; font-size: var(--fs-small); }
 
+/* Runs that were started at once: a line for each */
+.flow-many { padding: 8px 16px 16px; }
+.flow-many .flow-entries { max-height: none; }
+
 /* ---------- Before a run: the list, and a flow's page ---------- */
 
 .flow-list { padding: 8px 8px 16px; }
 .flow-list h3 { margin: 0; padding: 8px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); font-weight: 400; color: var(--text-400); }
-.flow-part-session + .flow-part-flows:not(:empty), .flow-part-beside:not(:empty) + .flow-part-session:not(:empty) { margin-top: 8px; }
+.flow-list > :not(:empty) ~ :not(:empty) { margin-top: 8px; }
 .flow-row { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px; border-radius: var(--r-card); text-align: left; transition: background-color 0.1s; }
 .flow-row:hover { background: var(--hover); }
 .flow-row:active { background: var(--pressed); }
@@ -209,6 +213,11 @@
 .flow-consent-runs { margin: 8px 0 12px; padding: 8px 0 0; border-top: 1px solid var(--border-subtle); list-style: none; font-size: var(--fs-small); line-height: 19px; color: var(--text-200); }
 .flow-consent-runs li { padding: 1px 0; overflow-wrap: anywhere; }
 .flow-consent-runs li.in { padding-left: 18px; }
+.flow-part-kept:not(:empty) { padding: 12px 0; border: solid var(--border-subtle); border-width: 1px 0; color: var(--text-200); }
+.flow-part-kept dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 8px 0 4px; font-size: var(--fs-small); line-height: var(--lh-small); }
+.flow-part-kept dt { color: var(--text-400); }
+.flow-part-kept dd { margin: 0; color: var(--text-100); overflow-wrap: anywhere; }
+.flow-part-kept dd span { display: block; color: var(--text-400); }
 .flow-part-asks { display: flex; flex-direction: column; gap: 12px; }
 .flow-part-facts { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .flow-part-problems { font-size: var(--fs-small); line-height: var(--lh-small); }
@@ -217,8 +226,12 @@
 .flow-part-problems li { display: grid; grid-template-columns: 56px minmax(0, 1fr); padding: 2px 0; }
 .flow-line-no { color: var(--text-400); font-variant-numeric: tabular-nums; }
 .flow-ask-hint { display: none; color: var(--danger); font-size: var(--fs-small); line-height: var(--lh-small); }
-.flow-start input[aria-invalid] { border-color: var(--danger-line); }
-.flow-start input[aria-invalid] + .flow-ask-hint { display: block; }
+.flow-start [data-ask][aria-invalid] { border-color: var(--danger-line); }
+.flow-start [aria-invalid] + .flow-ask-hint { display: block; }
+.flow-start textarea { field-sizing: content; min-height: 56px; max-height: 260px; resize: none; }
+.flow-part-several { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.flow-part-several .flow-text-btn { margin-top: 0; }
+.flow-part-several p + .flow-text-btn { margin-top: 2px; }
 
 /* Something waits for the user: the dot of the sidebar, on the tab */
 .busy-dot.waits { background: var(--attention); }

@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import type { FlowInfo, FlowRelease } from '../../shared/flows';
+import { tilde } from '../platform';
 import { fillPluginText, type InstalledPlugin, installedPlugins, pluginText } from '../workspace';
 
 export const releaseOf = ({ pkg, record }: Pick<InstalledPlugin, 'pkg' | 'record'>): FlowRelease => ({ version: pkg.version, ...(record.commit ? { commit: record.commit } : {}), hash: record.hash });
@@ -14,6 +15,14 @@ const exact = (r: FlowRelease): string => (r.commit ?? r.hash).slice(0, 7);
 /** "contracts-kit 0.1.2"; a run from before this was written down has the name alone */
 export const pluginOf = ({ plugin, release }: Pick<FlowInfo, 'plugin' | 'release'>): string | undefined => plugin && [plugin, release && (release.version || exact(release))].filter(Boolean).join(' ');
 
+/** What two runs of a flow go by, in words, where that is not the same: another version, or one is of no plugin */
+export function otherRelease(old: FlowInfo, flow: FlowInfo): { was: string; now: string } | undefined {
+  if (old.plugin === flow.plugin && old.release?.hash === flow.release?.hash) return undefined;
+  const [was, now] = [pluginOf(old), pluginOf(flow)];
+  const said = (f: FlowInfo, name: string | undefined): string => (!name ? tilde(f.file) : was === now && f.release ? `${name} (${f.release.hash.slice(0, 7)})` : name);
+  return { was: said(old, was), now: said(flow, now) };
+}
+
 const installed = (name: string): InstalledPlugin | undefined => installedPlugins().find((p) => p.name === name);
 
 /** What is installed of the run's plugin now, where that is another version than the run goes by */
@@ -21,6 +30,9 @@ export function otherInstalled(flow: FlowInfo): string | undefined {
   const p = flow.plugin && flow.release ? installed(flow.plugin) : undefined;
   return p && p.record.hash !== flow.release!.hash ? pluginOf({ plugin: p.name, release: releaseOf(p) }) : undefined;
 }
+
+/** Where the plugin stands, whatever its version */
+export const folderOf = (flow: FlowInfo): string | undefined => (flow.plugin ? installed(flow.plugin)?.root : undefined);
 
 const fileNow = (file: string): string | null => {
   try {

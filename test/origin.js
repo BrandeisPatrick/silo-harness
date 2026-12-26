@@ -120,7 +120,7 @@ const { check, done } = require('./support/check.js');
     let sent;
     const run = { id: '20261226-060643-36aca9', flow: { name: 'claim', steps: [] }, about: '1042', state: 'waiting', spent: { tokens: 1200, minutes: 3, usd: 0.41 }, signoff: { step: 'Sign', person: 'claims lead' }, steps: [], ...over };
     const state = { id: run.id, flow: run.flow, tell: true, sessionId: 's1', words: {}, results: new Map(), steps: [], done: [] };
-    tellStarter({ store: { get: () => ({}) }, runtime: { isRunning: () => false, send: (_id, text) => ((sent = text), { ok: true }) } }, { now: state, run: () => run, told: () => {} }, '/x/flows/r1');
+    tellStarter({ store: { get: () => ({}) }, runtime: { isRunning: () => false, send: (_id, text) => ((sent = text), { ok: true }) } }, { now: state, run: () => run, told: () => {} }, { folderOf: () => '/x/flows/r1' });
     return sent;
   };
   u = unframe('flow', news());

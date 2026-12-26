@@ -15,7 +15,7 @@ import { bus } from '../bus.js';
 import { activeProvider } from '../bars/index.js';
 import { onPush, rpc } from '../rpc.js';
 import type { FoundText } from '../transcript/index.js';
-import { runNames } from '../flows/index.js';
+import { manyOf, runNames } from '../flows/index.js';
 import { runMenu } from './run-menu.js';
 import { isRunRow, sessionOfRun, type SideMeta, withoutSteps, withRuns } from './run-rows.js';
 import { ancestorsOf, groupOf, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Row, type SearchResult } from './sidebar-model.js';
@@ -38,7 +38,9 @@ export interface SidebarDeps {
   /** Deletes these sessions, which the user agreed to */
   removeAll(ids: string[]): Promise<unknown>;
   /** A run of a flow in the Flow tab */
-  showRun(runId: string): void;
+  showRun(runId: string, several?: boolean): void;
+  /** The run it shows, '' for none */
+  shownRun(): string;
   /** Renames; shows its own error next to `anchor`; true when it worked */
   rename(id: string, title: string, anchor: HTMLElement): Promise<boolean>;
   /** Re-reads the session list */
@@ -174,10 +176,10 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     const fake = mocks.metas?.[id]?.status;
     return fake ? { ...d.status(id), ...fake } : d.status(id);
   };
-  const runs = createRuns({ currentId: () => d.currentId(), changed: () => render() });
+  const runs = createRuns({ currentId: () => d.currentId(), shownRun: d.shownRun, changed: () => render() });
   const work = createWorkLines({ list, status: statusOf });
   /** The sessions with a row for each run of a flow, its steps under it. A run's row has its own status. */
-  const tree = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: runs.unseen, status: statusOf, names: runNames });
+  const tree = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: runs.unseen, status: statusOf, names: runNames, many: manyOf });
   /** Every run that is known, those without a row too: what a search looks through */
   const allRuns = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: () => true, names: runNames }).filter((m) => m.run);
   const rowStatus = (id: string): SessionStatus | undefined => (isRunRow(id) ? undefined : statusOf(id));
@@ -404,7 +406,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     if (!m) return;
     const session = sessionOfRun(m, (s) => statusOf(s).running);
     if (session && session !== d.currentId() && metas().some((x) => x.id === session)) await d.open(session);
-    d.showRun(m.run!.id);
+    d.showRun(m.run!.id, !!m.run!.many);
+    render();
   }
 
   const runDeps = {

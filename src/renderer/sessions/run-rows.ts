@@ -16,10 +16,18 @@ export interface RunRow {
   state: FlowRunState | null;
   /** The step it is at */
   at?: string;
+  /** Nothing of it runs: it waits for the provider, and tries again then */
+  later?: number;
+  /** So much of it was let through, and is not done */
+  through?: number;
   /** The session it was started from, listed or not */
   starter?: string;
+  /** … when it is in the list */
+  under?: string;
   /** The sessions of its steps that are in the list, oldest first */
   steps: string[];
+  /** This row stands for several runs that were started at once: those that are not over, and how all stand in words */
+  many?: { runs: string[]; line: string };
 }
 
 export type SideMeta = SessionMeta & { run?: RunRow };
@@ -43,8 +51,8 @@ export function runWord(state: FlowRunState): string {
   return { running: 'Working', waiting: 'Waits for you', paused: 'Paused', done: 'Done', stuck: 'Stuck', failed: 'Failed', stopped: 'Stopped' }[state];
 }
 
-/** The second line of a run that goes or wants the user: its state, and the step it is at. "Waits for you: Send" */
-export const runLine = (run: Pick<RunRow, 'state' | 'at'>): string | null => (run.state && (run.state === 'running' || wantsYou(run.state)) ? `${runWord(run.state)}${run.at ? `: ${run.at}` : ''}` : null);
+/** The second line of a run that goes or wants the user: its state, and the step it is at. "Waits for you: Send", "Tries again at 02:10: Read" */
+export const runLine = (run: Pick<RunRow, 'state' | 'at' | 'later' | 'through' | 'many'>): string | null => (run.many ? (run.state === 'done' || run.state === 'stopped' ? null : run.many.line) : run.state === 'done' && run.through ? `Done, ${run.through} let through` : run.state && (run.state === 'running' || wantsYou(run.state)) ? `${run.later && run.state === 'running' ? `Tries again at ${new Date(run.later).toTimeString().slice(0, 5)}` : runWord(run.state)}${run.at ? `: ${run.at}` : ''}` : null);
 
 /** A step's title without the name of its run, which the row above it says: "claim · 1042: Check (round 3)" */
 function stepTitle(m: SessionMeta, flow: string): string {
@@ -58,13 +66,15 @@ export interface RunOptions {
   status?: (sessionId: string) => SessionStatus | undefined;
   /** What the runs of one list are called, by id; default: as their flows */
   names?: (runs: Pick<FlowRunSummary, 'id' | 'name' | 'about' | 'startedAt'>[]) => Map<string, string>;
+  /** What runs that were started at once are called together, and how they stand; without it each has its row beside the others */
+  many?: (runs: FlowRunSummary[]) => { name: string; state: FlowRunState; line: string };
 }
 
 /**
  * The session list with its runs: a row for each run that a listed session does a step of, that still goes or wants
  * something, or that is `unseen`. A run the list of runs does not know (its record was removed) is named by its steps.
  */
-export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen = () => false, status = () => undefined, names = () => new Map() }: RunOptions = {}): SideMeta[] {
+export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen = () => false, status = () => undefined, names = () => new Map(), many }: RunOptions = {}): SideMeta[] {
   const steps = new Map<string, SessionMeta[]>();
   const listed = new Map<string, SessionMeta>();
   for (const m of metas) {
@@ -97,17 +107,48 @@ export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen 
       messageCount: 0,
       origin: 'flow',
       ...(starter && listed.has(starter) ? { parentId: starter } : {}),
-      status: { running: state === 'running', ...(waits ? { attention: 'approval' as const } : {}), ...(unread ? { unread: true } : {}) },
-      run: { id, name, ...(r?.about ? { about: r.about } : {}), state, ...(r?.at ? { at: r.at } : {}), ...(starter ? { starter } : {}), steps: own.map((m) => m.id) },
+      status: { running: state === 'running' && !r?.later, ...(waits ? { attention: 'approval' as const } : {}), ...(unread ? { unread: true } : {}) },
+      run: { id, name, ...(r?.about ? { about: r.about } : {}), state, ...(r?.at ? { at: r.at } : {}), ...(r?.later ? { later: r.later.until } : {}), ...(r?.through ? { through: r.through } : {}), ...(starter ? { starter, ...(listed.has(starter) ? { under: starter } : {}) } : {}), steps: own.map((m) => m.id) },
     });
   }
   const called = names([...rows.values()].map(({ run, createdAt }) => ({ id: run!.id, name: run!.name, about: run!.about, startedAt: createdAt })));
   for (const row of rows.values()) row.title = called.get(row.run!.id) ?? row.title;
+  if (many) for (const row of together(rows, runs, many)) rows.set(row.run!.id, row);
   const out: SideMeta[] = metas.map((m) => {
     const row = m && doesStep(m) ? rows.get(m.flow!.run) : undefined;
     return row ? { ...m, title: stepTitle(m, row.run!.name), parentId: row.id } : m;
   });
   return [...out, ...rows.values()];
+}
+
+/** A row for the runs that were started at once, which go under it: sixty claims are one line in the list */
+function together(rows: Map<string, SideMeta>, runs: FlowRunSummary[], many: NonNullable<RunOptions['many']>): SideMeta[] {
+  const batches = new Map<string, FlowRunSummary[]>();
+  for (const r of runs) if (r?.batch) batches.set(r.batch.id, [...(batches.get(r.batch.id) ?? []), r]);
+  return [...batches].flatMap(([batch, all]) => {
+    const own = all.map((r) => rows.get(r.id)).filter((m): m is SideMeta => !!m);
+    if (own.length < 2) return [];
+    const { name, state, line } = many(all);
+    const { run: first, parentId } = own[0];
+    const says = (what: (s: SessionStatus) => unknown): boolean => own.some((m) => what(m.status!));
+    for (const m of own) {
+      m.parentId = rowOfRun(batch);
+      // (the row above says which flow it is)
+      const { name: flow, about } = m.run!;
+      if (about && m.title.startsWith(`${flow} · `)) m.title = m.title.slice(flow.length + 3);
+    }
+    return [{
+      id: rowOfRun(batch),
+      title: name,
+      createdAt: Math.min(...own.map((m) => m.createdAt)),
+      updatedAt: Math.max(...own.map((m) => m.updatedAt)),
+      messageCount: 0,
+      origin: 'flow' as const,
+      ...(parentId ? { parentId } : {}),
+      status: { running: says((s) => s.running), ...(says((s) => s.attention) ? { attention: 'approval' as const } : {}), ...(says((s) => s.unread) ? { unread: true } : {}) },
+      run: { id: batch, name: first!.name, state, ...(first!.starter ? { starter: first!.starter } : {}), ...(first!.under ? { under: first!.under } : {}), steps: own.flatMap((m) => m.run!.steps), many: { runs: all.filter((r) => r.state !== 'done' && r.state !== 'stopped').map((r) => r.id), line } },
+    }];
+  });
 }
 
 /** What was found, where a run was found by its name: a step of it that has only that name in its title says nothing more */
@@ -120,8 +161,8 @@ export function withoutSteps<T extends { id: string; snippet: unknown }>(found: 
 
 /** The session a click on a run's row brings up: the one that started it, else the step at work, else the last one */
 export function sessionOfRun(row: SideMeta, running: (id: string) => boolean): string | undefined {
-  const { steps, starter } = row.run!;
-  if (row.parentId) return row.parentId;
+  const { steps, starter, under, many } = row.run!;
+  if (under || many) return under;
   return steps.find(running) ?? steps[steps.length - 1] ?? starter;
 }
 

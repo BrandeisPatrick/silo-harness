@@ -107,6 +107,8 @@ const withoutModel = (label: string): Pick<ResolvedProvider, 'error' | 'noModel'
 
 /** What makeClient throws then: the window offers the models (errors.ts) */
 export class NoModel extends Error {}
+/** Nor can one go out for another reason: no key, no such provider, not allowed */
+export class NotReady extends Error {}
 
 /** Why a provider cannot be used, for someone at a terminal */
 export const inTerminal = (r: Pick<ResolvedProvider, 'name' | 'error' | 'noModel'>): string | undefined => (r.noModel ? `${r.error} Or run: ${siloCommand(`provider use ${r.name} --model <id>`)}` : r.error);
@@ -308,7 +310,7 @@ export function clientFor(r: ResolvedProvider): OpenAI {
  */
 export function makeClient(cfg: AppConfig): ProviderClient {
   const r = resolveProvider(cfg);
-  if (r.error) throw r.noModel ? new NoModel(r.error) : new Error(r.error);
+  if (r.error) throw r.noModel ? new NoModel(r.error) : new NotReady(r.error);
   const out: ProviderClient = { client: clientFor(r), model: r.model, label: `${r.label} · ${r.model}`, maxOutput: r.maxOutput };
   if (isNativeAnthropic(r)) out.native = anthropicClient(r);
   return out;
