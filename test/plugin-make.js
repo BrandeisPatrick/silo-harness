@@ -141,6 +141,38 @@ const $schema = (what) => `https://agent-plugins.org/schemas/1.1.0/${what}.schem
 tree(path.join(tmp, 'open'), { 'plugin.json': { $schema: $schema('plugin'), name: 'open', version: '1.0.0', description: 'd' }, 'hooks.json': { $schema: $schema('hooks'), hooks: { Stop: [{ command: './stop.sh' }, { command: 'node', args: ['${PLUGIN_ROOT}/a.js', 'b.js'] }] } }, 'mcp.json': { $schema: $schema('mcp'), mcpServers: { s: { type: 'stdio', command: './serve', args: ['main.py'] } } } });
 s = silo('check', 'open', '--json');
 check('3: … in the open format too', s.code === 1 && ['stop.sh', 'a.js', 'b.js', 'serve', 'main.py'].every((f) => s.json().findings.some((x) => x.wrong && x.text.startsWith(`there is no ${f} in`))), s.json().findings);
+// A file it has, by a path that leads there only in the project it was made in
+const moved = tree(path.join(tmp, 'moved'), {
+  '.claude-plugin/plugin.json': { name: 'moved', version: '1.0.0', description: 'd' },
+  'settings.json': '{\n  "permissions": {\n    "allow": ["Bash(python3 tools/totals.py:*)", "Bash(npm test)"]\n  }\n}\n',
+  'tools/totals.py': 'print("ok")\n',
+  'tools/list.txt': 'x',
+  'check.js': 'x',
+  'package.json': '{}',
+  'flows/week.md': '---\nname: week\ndescription: d\nasks:\n  folder: Which folder? (inbox)\n---\n## Look\n- may: run commands\nRun `python3 ./tools/totals.py {folder}`. The rule book is `rules/book.xlsx`, and package.json is the project\'s own.\n\n## Totals\n- run: python3 tools/totals.py out/register.xlsx --with=tools/list.txt > out/log.txt\n\n## Whole\n- run: sh -c "node check.js && python3 \'tools/totals.py\'"\n\n## Right\n- run: python3 "${CLAUDE_PLUGIN_ROOT}/tools/totals.py" && cd tests && node check.js\n',
+  'agents/reader.md': '---\nname: reader\ndescription: d\n---\nLook things up in tools/list.txt.\n',
+  'skills/look/SKILL.md': '---\nname: look\ndescription: d\n---\nRun scripts/own.py, then tools/totals.py.\n',
+  'skills/look/scripts/own.py': 'x',
+  'scripts/own.py': 'x',
+  'hooks/hooks.json': '{\n  "hooks": {\n    "PreToolUse": [\n      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "sh hooks/guard.sh" }] },\n      { "matcher": "Edit", "hooks": [{ "type": "command", "command": "sh \\"$CLAUDE_PROJECT_DIR\\"/hooks/guard.sh now" }] },\n      { "matcher": "Write", "hooks": [{ "type": "command", "command": "sh", "args": ["hooks/guard.sh"] }] }\n    ]\n  }\n}\n',
+  'hooks/guard.sh': 'x',
+  '.mcp.json': '{\n  "mcpServers": {\n    "one": { "command": "node", "args": ["check.js"] }\n  }\n}\n',
+  'cases/small.md': '---\nflow: week\nanswers:\n  folder: contracts/small\nexpect:\n  Totals: approved\n---\n',
+  'cases/far.md': '---\nfiles: rules/book.xlsx\ncontains: x\n---\nWhat does the book say?\n',
+  'cases/half.md': '---\nflow: week\nanswers:\n  folder: inbox/week 12\nexpect:\n  Totals: approved\n---\n',
+  'rules/book.xlsx': 'x',
+  'cases/inbox/week 12/a.txt': 'x',
+  'cases/good.md': '---\nflow: week\nfiles: inbox/week 12\nanswers:\n  folder: inbox/week 12\nexpect:\n  Totals: approved\n---\n',
+  'cases/plain.md': '---\nflow: week\nanswers:\n  folder: 24/7\nexpect:\n  Totals: approved\n---\n',
+});
+s = silo('check', 'moved', '--json');
+looked = s.json().findings;
+const ROOT_ = '${CLAUDE_PLUGIN_ROOT}';
+check('3: a command of a flow that names a file of the plugin by the project\'s path: the line to write', s.code === 0 && looked.some((f) => f.line === 12 && f.text === `tools/totals.py and tools/list.txt are files of the plugin, but these paths lead into the project of whoever installs it. Write: - run: python3 "${ROOT_}/tools/totals.py" out/register.xlsx --with="${ROOT_}/tools/list.txt" > out/log.txt`) && looked.some((f) => f.line === 15 && f.text.endsWith(`Write: - run: sh -c "node ${ROOT_}/check.js && python3 '${ROOT_}/tools/totals.py'"`)), looked.filter((f) => f.file === 'flows/week.md'));
+check('3: … in what an agent is told to run as well, and nothing of the project\'s own or that is right', looked.filter((f) => f.file === 'flows/week.md').map((f) => f.line).join() === '9,12,15' && has('flows/week.md', 9, /^tools\/totals\.py and rules\/book\.xlsx are .*python3 "\$\{CLAUDE_PLUGIN_ROOT\}\/tools\/totals\.py" \{folder\}/, false) && has('agents/reader.md', 5, /Write: Look things up in "\$\{CLAUDE_PLUGIN_ROOT\}\/tools\/list\.txt"\.$/, false), looked.filter((f) => /^(?:flows|agents)/.test(f.file)));
+check('3: … of a skill what is not in its own folder', looked.filter((f) => f.file === 'skills/look/SKILL.md').length === 1 && has('skills/look/SKILL.md', 5, /^tools\/totals\.py is a file.*Run scripts\/own\.py, then "\$/, false), looked.filter((f) => /^skills/.test(f.file)));
+check('3: … of a hook, a server and a rule: as it stands in the file', has('hooks/hooks.json', 4, /Write: "sh \\"\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/guard\.sh\\""$/, false) && has('hooks/hooks.json', 5, /Write: "sh \\"\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/guard\.sh\\" now"$/, false) && has('hooks/hooks.json', 6, /Write: "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/guard\.sh"$/, false) && has('.mcp.json', 3, /Write: "\$\{CLAUDE_PLUGIN_ROOT\}\/check\.js"$/, false) && has('settings.json', 3, /Write: "Bash\(python3 \$\{CLAUDE_PLUGIN_ROOT\}\/tools\/totals\.py:\*\)"$/, false), looked.filter((f) => /json$/.test(f.file)));
+check('3: a case whose folder is not in the plugin, one whose file is in another place, and one that forgot to say that it brings its folder', has('cases/small.md', 4, /^answers: "folder" is contracts\/small, which does not come with the case, .* Put it at cases\/contracts\/small, and write: files: contracts\/small$/, false) && has('cases/far.md', 2, /^files: rules\/book\.xlsx is not beside the case, .* The plugin has it in another place: put it at cases\/rules\/book\.xlsx\.$/, false) && has('cases/half.md', 4, /^answers: inbox\/week 12 lies beside the case, but .* Write: files: inbox\/week 12$/, false) && !looked.some((f) => /good|plain/.test(f.file)), looked.filter((f) => /^cases/.test(f.file)));
 const { BROUGHT_TOOLS } = require(path.join(projectDir, 'dist/main/plugins/check-names.js'));
 const { builtInToolNames } = require(path.join(projectDir, 'dist/main/agent/index.js'));
 const sources = fs.readdirSync(path.join(projectDir, 'src/main'), { recursive: true }).filter((f) => f.endsWith('.ts')).map((f) => fs.readFileSync(path.join(projectDir, 'src/main', f), 'utf8')).join('\n');

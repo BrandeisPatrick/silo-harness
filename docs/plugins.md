@@ -123,7 +123,7 @@ silo plugin new my-setup      # a folder that installs, with a sentence in each 
 silo plugin check my-setup    # what is wrong with it, with file and line
 ```
 
-`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model, a model its provider does not list. A limit in dollars counts only models with a [price](configure.md#prices), and a plugin cannot set one: for its own models `check` asks for a limit in tokens beside it. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
+`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a file of its own by a path that leads there only in the project it was made in, the folder of a case that does not come with it, a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model, a model its provider does not list. A limit in dollars counts only models with a [price](configure.md#prices), and a plugin cannot set one: for its own models `check` asks for a limit in tokens beside it. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 
@@ -142,7 +142,7 @@ INSTRUCTIONS.md                what every session is told (this app only)
 prompts/finish.md              a part of the system prompt in your words (this app only)
 ```
 
-`${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` one of its own that outlives updates: in hooks, servers and the text of skills, commands and agents, and as environment variables of its processes. A hook runs in the session's folder; a server in the project, as your other servers do.
+`${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` one of its own that outlives updates: in hooks, servers, its own settings, the `run:` lines and texts of flows and the text of skills, commands and agents, and as environment variables of its processes. A hook runs in the session's folder; a server and a flow's command in the project, as your own do. So `python3 tools/totals.py`, which worked in the project the plugin was made in, finds nothing where it is installed: write `python3 "${CLAUDE_PLUGIN_ROOT}/tools/totals.py"`, and the rule that allows it as `Bash(python3 ${CLAUDE_PLUGIN_ROOT}/tools/totals.py:*)`. `silo plugin check` finds such paths and gives the line to write.
 
 ### Settings and needs, in `plugin.json`
 

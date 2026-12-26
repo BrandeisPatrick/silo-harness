@@ -70,7 +70,7 @@ A `##` heading is a step. Under it come its settings, a `- key: value` line each
 | `if not approved: back to Write, at most 3 times` | the step is a check: its problems go back by number. After the last time, you decide |
 | `person: head of sales` | somebody reads what it gets, and [signs or sends it back](#signatures). `head of sales (mriedel, jdoe)` names the accounts that [may sign](#who-may-sign) |
 | `other than: Finance signs` | with `person`: not the account that signed that earlier step |
-| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so |
+| `run: npm test` | a command and no agent. With `if not approved`, its exit code decides. When it sends or pushes something, add `may: act outside`: it holds nothing back, and the page you start from, and the record, say so. It starts in the project; a script that a [plugin](plugins.md#making-one) brings is `"${CLAUDE_PLUGIN_ROOT}/tools/totals.py"` |
 | `gives: list of id, title` | the shape of the result; or `gives: one of refund, other` |
 | `each: ticket in Sort, at most 30` | one session for each entry of that list, a few at a time. `{ticket}` is the entry |
 | `only if: Sort is refund` | the step is skipped when `Sort` gave another word |

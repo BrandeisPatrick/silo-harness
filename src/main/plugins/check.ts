@@ -12,6 +12,7 @@ import { isRecord, plain } from '../platform';
 import { INSTRUCTIONS_BUDGET, installedPlugins, type InstalledPlugin, PluginError, PROMPT_PARTS, readPackage } from '../workspace';
 import { checkModels } from './check-models';
 import { checkNames } from './check-names';
+import { checkPaths } from './check-paths';
 import { SIGNATURE } from './fetch';
 import { type JsonLines, jsonLines } from './json-lines';
 import { needText } from './needs';
@@ -125,6 +126,7 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
   const has = (name: string) => ['ollama', 'portkey'].includes(name) || facts.sets.some((s) => s.key === `providers.${name}`) || bases.some((b) => setsKey(b, `providers.${name}`));
   const pkg = readPackage(dir, { fallback: facts.name });
   checkNames({ dir, pkg, bases, all: bases.length === facts.needs.length, brings: has, say: add });
+  checkPaths({ dir, pkg, say: add });
   checkModels({ dir, pkg, bases, lineOf: (key) => settings.lineOf(key), say: add });
   for (const s of facts.sets) {
     const provider = s.key === 'provider' ? s.after : /^(?:models|agentModels)\./.test(s.key) || s.key === 'autoMode.model' ? /^([^:/]+):/.exec(s.after)?.[1] : undefined;
