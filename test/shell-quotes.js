@@ -303,6 +303,8 @@ everyday('a line with a pattern in it is read twice, and what the first reading 
   "[[ ($a == 1 || $b == 2)]] && bash -c 'ls'",
 ]);
 each('… nor does a rule see it there', ["[[ $b =~ ^(main|master)$ ]] && exit 1\nls | $x a\necho \"git push next\""], (l) => !denied('Bash(git push:*)', l));
+// (zsh runs it: the line end is one more letter of the word)
+each('a pattern goes on over the end of a line', ['X=a(\nb) git push', 'X=a(\n[[ a == b ]]) git push; ls', 'echo "$(X=a(\nb) git push)"', 'X=a(\nb) Y=c(\nd) git push', 'X+=a(\nb)c git push', 'X=a(b|\nc) git push', 'eval "X=a(\nb) git push"'], (l) => denied('Bash(git push:*)', l));
 each('… but what stands before it is', ["echo \"git push\" > run.sh\nls *.(js|ts)\nsh run.sh", "[[ $b =~ (a|b) ]]; echo 'git push' | sh", "ls *.(js|ts); echo 'git push (a|b)' | sh"], (l) => denied('Bash(git push:*)', l));
 each('… behind the | in a pattern of zsh too', [
   "$x rm -rf ~ (a|b)",
@@ -343,6 +345,9 @@ each('what a command prints is not what one in its own $(…) runs', ['echo "git
     check('… in every mode, whatever was allowed before', all.every((d) => d.kind === 'ask' && d.custom && d.reason === 'names too many files to check'), all);
   }
   each('… two thousand are none', [`cp ${many(2000, (k) => `a${k}`)} d`, `git add ${many(6000, (k) => `a${k}`)}`], (l) => unread(l) === null && P.guardCommand(l, cwd) === null);
+  each('a \\ at the very end hides nothing', ['git push\\', 'cd a && git push\\', 'eval git push\\', "eval 'git push\\'", "zsh -c 'git push\\'", 'git pu\\sh'], (l) => denied('Bash(git push:*)', l) && P.guardCommand(l, cwd) !== null);
+  each('a sum whose quotes end elsewhere when it is none is not run', ["echo $(( 1 + '`a' )); git push; echo $(( 1 + '`a' ))", "(( 1 + '`a' )); git push; (( 1 + '`a' ))", "echo \"${x:-$(( 1 + '`a' ))}\"; git push; echo \"${x:-$(( 1 + '`a' ))}\""], (l) => unread(l) !== null);
+  each('… and one that ends there either way is', ["echo $(( 1 + `cat 'a'` ))", "echo $(( `awk '{print $1}' f` * 2 )); ls", 'echo "$(( $(wc -l < "a b") + `wc -l < "c d"` ))"', "(( n += `grep -c 'x)' a` )); ls"], (l) => unread(l) === null && P.guardCommand(l, cwd) === null);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

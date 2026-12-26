@@ -279,8 +279,12 @@ export abstract class QuoteReader {
   sumAt(at: number, open: number): Piece | null {
     const to = this.sumEnd(open);
     if (to < 0 || this.s[to + 1] !== ')') return null;
+    // $(( '`a' )); rm x; echo $(( '`a' )): where a ` of it stands in quotes, zsh may find no sum and take two brackets.
+    // When those end elsewhere, nobody can tell which it is
+    const text = this.zsh ? this.s.slice(open, to) : '';
+    const differ = text.includes('`') && /['"]/.test(text) && this.commandsIn('command', at, open).end !== to + 2;
     const docs = this.s.slice(open, to).includes('<<') ? this.pieces(open + 1, to, 'sum').flatMap((p) => p.docs ?? []) : [];
-    return { kind: 'sum', at, end: to + 2, from: open + 1, to, inner: 'sum', closed: true, ...(docs.length ? { docs } : {}) };
+    return { kind: 'sum', at, end: to + 2, from: open + 1, to, inner: 'sum', closed: !differ, ...(docs.length ? { docs } : {}) };
   }
 
   /** The ) that closes the ( at `open` in arithmetic; -1 without one */
@@ -364,7 +368,8 @@ export abstract class QuoteReader {
     const written = s.slice(p.at, p.end);
     if (p.kind === 'escape') {
       const c = s.slice(p.from, p.to);
-      return c === '\n' ? '' : place === 'code' ? c || '\\' : /[$`"\\]/.test(c) ? c : written;
+      // (git push\ with nothing behind it: zsh drops the \ and runs git push)
+      return c === '\n' || !c ? '' : place === 'code' ? c : /[$`"\\]/.test(c) ? c : written;
     }
     if (p.kind === 'single') return s.slice(p.from, p.to);
     if (p.kind === 'ansi') return ansiText(s.slice(p.from, p.to));
