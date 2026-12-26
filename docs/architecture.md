@@ -76,7 +76,7 @@ providers/     providers.ts (below), complete.ts (one model call, streamed or no
                setup.ts: setupProviders and setupCost (/cost)
 web/           web_fetch and web_search without the Browser pane: the one checked way to the network (fetch.ts, address.ts),
                HTML to Markdown (html.ts), the search backends (search.ts), the two tools (tools.ts); the filter a
-               sandboxed command reaches its listed websites through (site-filter.ts)
+               sandboxed command reaches its listed websites through (site-filter.ts); the way out for telemetry (telemetry-post.ts)
 agent/         agent.ts (Agent: one run loop bound to one session for its life: approvals, hooks, tool execution),
                context.ts (ContextKeeper: how full the context window is, old tool output pruned, the conversation compacted),
                approval-keys.ts (what an approval answer concerned, the cards only the user answers, the
@@ -160,7 +160,8 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
                events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts).
                lock.ts: one writer at a time, since the app and a script's run write to the same files. How long things are kept
-               (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts)
+               (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts).
+               What a telemetry server of the user's is told of the same events (telemetry.ts)
 ```
 
 `tools/groups.ts` holds the tool groups loaded when needed, load_tools, and the groups a message clearly needs (below).

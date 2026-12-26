@@ -743,6 +743,7 @@ const getPath = (o, p) => p.split('.').reduce((v, k) => (isRecord(v) ? v[k] : un
 function displayValue(key, v) {
   const { SECRET_FIELDS } = load('config/index.js');
   if (SECRET_FIELDS.includes(key) || (/^env\./.test(key) && /(KEY|TOKEN|SECRET|PASSWORD)$/i.test(key))) return v ? 'set' : 'not set';
+  if (key === 'telemetry.headers') return isRecord(v) ? Object.fromEntries(Object.keys(v).map((k) => [k, 'set'])) : v;
   if (key === 'network.proxy') return load('platform/index.js').shownProxy(v) || v;
   if (/^providers\.[^.]+$/.test(key)) return redactEntry(v);
   if (key === 'providers' && isRecord(v)) return Object.fromEntries(Object.entries(v).map(([n, e]) => [n, redactEntry(e)]));

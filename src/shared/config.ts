@@ -179,6 +179,8 @@ export interface AppConfig {
    * config.json. `trashDays` is historyTrashDays by its name here: a file that has it sets that too.
    */
   retention?: { sessionsDays?: number; auditDays?: number; runsDays?: number; trashDays?: number };
+  /** Where numbers about the work go, as OpenTelemetry (docs/telemetry.md): nowhere unless set. Your own settings.json only, never config.json */
+  telemetry?: { endpoint?: string; headers?: Record<string, string> };
   /** `/worktree setup`: the command that runs in a new git worktree, by project folder; '' for none though a settings.json names one */
   worktreeSetup?: Record<string, string>;
   /** Flows (docs/flows.md): the limits of a run where its file names none */

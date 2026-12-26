@@ -607,6 +607,26 @@
         }
       }
     },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "description": "Where Silo sends numbers about runs, model calls and tool calls, as OpenTelemetry (OTLP over HTTP with JSON), e.g. \"https://otel.example.com\": names, times, tokens and dollars, never a text. Empty: nowhere (the default). Your own settings.json only."
+        },
+        "headers": {
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Headers for that address, e.g. { \"authorization\": \"Bearer ${OTEL_TOKEN}\" }; ${VAR} is expanded in the values. Your own settings.json only."
+        }
+      }
+    },
     "worktrees": {
       "type": "object",
       "additionalProperties": false,

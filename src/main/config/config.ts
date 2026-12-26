@@ -96,7 +96,7 @@ function approvedFiles(raw: Record<string, unknown>): NonNullable<AppConfig['set
 function bundledKeys(): Set<string> {
   const fromSettings = settableFields().map((f) => f.split('.')[0]);
   const keys = new Set([...Object.keys(defaultConfig()), ...fromSettings]);
-  for (const k of ['hooks', 'disableAllHooks', 'permissions']) keys.delete(k);
+  for (const k of ['hooks', 'disableAllHooks', 'permissions', 'telemetry']) keys.delete(k);
   return keys;
 }
 
@@ -333,9 +333,10 @@ export function readStoredConfig(file: string): AppConfig {
     delete raw.permissions;
     // …and what is changed of the system prompt from the settings files and ~/.silo-harness/prompts
     delete raw.prompt;
-    // So do turning the audit log off and how long things are kept: nothing in the window does either
+    // So do turning the audit log off, how long things are kept and where telemetry goes: nothing in the window does any of it
     delete raw.audit;
     delete raw.retention;
+    delete raw.telemetry;
     // These are a session's own (Session.folders): from here every session would work in them
     delete raw.folders;
     return normalizeConfig({

@@ -1,5 +1,5 @@
-// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log, the usage totals and how
-// long things are kept.
+// Feature: records. What a business can keep beside the conversations (docs/records.md): the audit log, the usage totals, how
+// long things are kept, and what is sent to a telemetry server of yours.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { auditDir } from './audit-file';
 import { AuditLog } from './audit-log';
 import { auditOn } from './audit-on';
 import { applyRetention, keepWithin } from './retention';
+import { setupTelemetry } from './telemetry';
 import { countUsage } from './usage';
 
 const versionIn = (appRoot: string): string => {
@@ -32,6 +33,7 @@ export interface AuditOptions {
 export function setupRecords(app: App, o: AuditOptions): void {
   setupAudit(app, o);
   countUsage(app);
+  setupTelemetry(app, versionIn(app.appRoot), o.source);
   if (o.source === 'app') keepWithin(app);
 }
 

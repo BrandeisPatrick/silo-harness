@@ -151,6 +151,8 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   keychain: { never: 'where your keys are kept is yours to say' },
   prices: { never: 'what your models cost is yours to say' },
   'audit.off': { never: 'whether what was done is on record is yours to say' },
+  'telemetry.endpoint': { never: 'where numbers about your work go is yours to say' },
+  'telemetry.headers': { never: 'where numbers about your work go is yours to say' },
   'retention.trashDays': { never: 'write it as historyTrashDays' },
   workingDirectory: { never: 'the folder the app opens in is yours to say' },
   disableAllHooks: { never: 'a plugin may not turn off the hooks of others' },

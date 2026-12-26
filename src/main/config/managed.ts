@@ -87,6 +87,8 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   if (only) for (const [p, none] of LOOSENS) if (!out.values.has(p)) out.values.set(p, none);
   // Their proxy is for every host they do not except themselves: a list of yours, or the shell's, would lead round it
   if (out.values.has('network.proxy') && !out.values.has('network.noProxy')) out.values.set('network.noProxy', []);
+  // Their telemetry goes to their address with their headers, and with no others
+  if (out.values.has('telemetry.endpoint') && !out.values.has('telemetry.headers')) out.values.set('telemetry.headers', undefined);
   // A log that is kept is not made short either: unless they say for how long, all of it stays
   if (out.values.get('audit.off') === false && !out.values.has('retention.auditDays')) out.values.set('retention.auditDays', undefined);
   // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set, and open where they say

@@ -1,6 +1,6 @@
 # Records
 
-What Silo keeps of the agent's work beside the conversations. Everything here is on your Mac, in the app's data folder; nothing of it is sent anywhere.
+What Silo keeps of the agent's work beside the conversations. Everything here is on your Mac, in the app's data folder; nothing of it is sent anywhere. To have numbers on a server of yours, see [telemetry](telemetry.md).
 
 ## The audit log
 
