@@ -223,7 +223,11 @@ export class TerminalManager extends EventEmitter {
     const size = { cols: Math.max(2, Math.floor(wanted.cols) || 120), rows: Math.max(1, Math.floor(wanted.rows) || 30) };
     const there = onMachine(cwd);
     const typed = !agent && !there && shell === 'zsh' ? path.join(this.ensureShim(), `typed-${process.pid}-${id}`) : undefined;
-    if (typed) env.SILO_HARNESS_TYPED = typed;
+    if (typed) {
+      // (one that an app which crashed left behind would be taken for the user's first line)
+      fs.rmSync(typed, { force: true });
+      env.SILO_HARNESS_TYPED = typed;
+    }
     // On another machine: ssh itself, in a terminal where it may ask what it has to (a password, a new machine's key)
     // (a commit made there carries the name of the space this window is in, and an agent's tab the agent's session, as here)
     const named = Object.entries({ ...spaceGitEnv(), ...(session ? agentEnv(session) : {}) }).map(([k, v]) => `export ${k}=${quoted(v)} && `).join('');

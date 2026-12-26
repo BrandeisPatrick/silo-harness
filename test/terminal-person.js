@@ -51,6 +51,8 @@ async function eventually(fn, ms = 15_000) {
       continue;
     }
     const tm = new TerminalManager({ dataDir: path.join(tmp, 'term'), cwd: () => cwd, shell });
+    // (what an app with the same process number left behind when it crashed)
+    if (name === 'zsh') write(path.join(tmp, 'term', 'zsh', `typed-${process.pid}-tab-1`), 'of-another');
     const tab = tm.create(100, 40, false, cwd);
     const screen = async () => tm.read(tab.id, 60);
     const last = async () => (await screen()).split('\n').filter((l) => /^session \[/.test(l)).at(-1);
