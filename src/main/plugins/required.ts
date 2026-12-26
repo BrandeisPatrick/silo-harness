@@ -6,10 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers, PluginFetched, PluginInfo, PluginNeed, PluginReview } from '../../shared/plugins';
 import { gateRequired, policy, type RequiredPlugin } from '../config';
-import { isOffline, offlineWhy } from '../platform';
+import { isOffline, offlineWhy, tilde } from '../platform';
 import { installedPlugins, PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
 import { below, fits, type Missing, needText } from './needs';
-import { Plugins as AnyPlugins } from './service';
+import { NameTaken, Plugins as AnyPlugins } from './service';
 import { parseSource, type PluginSource, showSource } from './source';
 
 const required = (): readonly RequiredPlugin[] => policy.current()?.required.plugins ?? [];
@@ -178,9 +178,9 @@ export class Plugins extends AnyPlugins {
   /**
    * Gets what is required and not here, and puts right what is. `tell` hears once why one could not be had. True when
    * something changed. `asked`: somebody asked for it, so `network.offline` does not keep it from the network. `waitMs`:
-   * how long whoever calls has for each.
+   * how long whoever calls has for each. `note` hears what gave way to one, and where the person's changes to that are.
    */
-  getRequired(tell: (text: string) => void, o: { asked?: boolean; waitMs?: number } = {}): Promise<boolean> {
+  getRequired(tell: (text: string) => void, o: { asked?: boolean; waitMs?: number; note?: (text: string) => void } = {}): Promise<boolean> {
     return (this.bringing = this.bringing.catch(() => false).then(async () => {
       let changed = false;
       for (const r of required()) {
@@ -203,14 +203,35 @@ export class Plugins extends AnyPlugins {
     }));
   }
 
-  private async get(r: RequiredPlugin, { asked = false, waitMs }: { asked?: boolean; waitMs?: number }): Promise<void> {
+  private async get(r: RequiredPlugin, { asked = false, waitMs, note }: { asked?: boolean; waitMs?: number; note?: (text: string) => void }): Promise<void> {
     const src = sourceOf(r);
     const there = () => Object.entries(readRecords(this.dir)).find(([n, rec]) => isIt(r, n, rec));
     const [name, record] = there() ?? [];
     if (!name || !record || !atRef(r, record) || !isSigned(r, record) || !fs.existsSync(path.join(this.dir, name)) || this.canBring(name, record)) {
       if (src.kind === 'git' && isOffline() && !asked) throw new PluginError(`${offlineWhy()}. "silo plugin update" fetches it`);
-      const review = await (waitMs ? this.within(waitMs, this.fetched(r)) : this.fetched(r));
-      await super.install(review.token, {}, { agree: { [review.name]: r.agreed } });
+      const fetched = () => (waitMs ? this.within(waitMs, this.fetched(r)) : this.fetched(r));
+      const install = async (review: PluginReview) => {
+        const was = readRecords(this.dir)[review.name] as PluginRecord | undefined;
+        const edits = () => fs.readdirSync(this.dir).filter((n) => n.startsWith(`${review.name}.edits-`));
+        const before = was ? edits() : [];
+        await super.install(review.token, {}, { agree: { [review.name]: r.agreed } });
+        if (!was || isIt(r, review.name, was)) return;
+        const [kept] = edits().filter((n) => !before.includes(n));
+        note?.(`Your organisation requires the plugin ${review.name} from ${wanted(r)}. It took the place of yours from ${review.replaces?.source}.${kept ? ` What you had changed in that is in ${tilde(path.join(this.dir, kept))}.` : ''}`);
+      };
+      try {
+        await install(await fetched());
+      } catch (err) {
+        // One of theirs with the name in other capitals gives way as well: it has the name then that is replaced
+        if (!(err instanceof NameTaken) || this.entry(err.there) || this.needed().has(err.there)) throw err;
+        await this.rename(err.there, err.wanted);
+        try {
+          await install(await fetched());
+        } catch (again) {
+          await this.rename(err.wanted, err.there);
+          throw again;
+        }
+      }
     }
     const [now, rec] = there() ?? [];
     if (!now || !rec) throw new PluginError(`What is at ${showSource(src)} was installed under another name`);

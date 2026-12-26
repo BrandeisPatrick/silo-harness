@@ -62,7 +62,8 @@ export function setupPlugins(app: AppHost): Plugins {
   // Those an organisation requires: now, when its file changes, and again while one could not be had
   const bring = async () => {
     if (!svc.due()) return;
-    if (await svc.getRequired((message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }))) changed();
+    const say = (message: string) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message });
+    if (await svc.getRequired(say, { note: say })) changed();
     // What is missing, or no longer is: the window says it in Settings, and in the banner where no run starts
     app.push('settings:changed', settingsLayer.info(app.config()));
     app.push('config:changed', app.windowConfig());

@@ -1547,8 +1547,8 @@ async function requiredPlugins(waitMs) {
   const { svc } = openPlugins();
   const broken = svc.note();
   if (broken) process.stderr.write(`silo: ${broken}\n`);
-  if (!wanted) return;
-  if (svc.due()) await noted(() => svc.getRequired((text) => void process.stderr.write(`silo: ${text}\n`), { waitMs }));
+  const say = (text) => void process.stderr.write(`silo: ${text}\n`);
+  if (wanted && svc.due()) await noted(() => svc.getRequired(say, { waitMs, note: say }));
   svc.close();
 }
 
@@ -1626,16 +1626,20 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'update') {
       only(0, 'one name, or none for all');
       // (first those an organisation requires that are not here)
-      const had = svc.list().map((p) => p.name);
-      const lacked = [];
-      if ((!name || svc.behind(name)) && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
-      const got = svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
-      for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
+      const which = (p) => [p.name, p.source, p.commit, p.installedAt, p.updatedAt].join('\n');
+      const old = svc.list();
+      const [lacked, notes] = [[], []];
+      if ((!name || svc.behind(name)) && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true, note: (text) => notes.push(text) });
+      const got = svc.list().filter((p) => !old.some((o) => which(o) === which(p)));
+      const newer = (p) => old.some((o) => o.name === p.name && o.installedAt === p.installedAt);
+      for (const text of [...lacked, ...notes]) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
       if (lacked.length) process.exitCode = 1;
-      for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
+      for (const p of got) if (!JSON_OUT) emit(`${newer(p) ? 'Updated' : 'Installed'} ${p.name}, which your organisation requires.`);
       // (those they require first: what these need comes with them, in the version they want)
-      const first = new Set(svc.list().filter((p) => p.required && !p.neededBy).map((p) => p.name));
-      const names = name ? [name] : [...had].sort((a, b) => first.has(b) - first.has(a));
+      const isIn = (list, p) => list.some((x) => x.name === p.name);
+      const rest = svc.list().filter((p) => isIn(old, p) && !isIn(got, p));
+      const first = (p) => p.required && !p.neededBy;
+      const names = name ? (isIn(got, { name }) ? [] : [name]) : rest.sort((a, b) => first(b) - first(a)).map((p) => p.name);
       if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {
@@ -1664,7 +1668,7 @@ async function pluginCmd(sub, args, flags) {
           process.exitCode = 1;
         }
       }
-      return emit('', { updated: results, ...(got.length ? { installed: got } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
+      return emit('', { updated: [...got.filter(newer).map((p) => ({ name: p.name, state: 'updated', version: p.version, commit: p.commit })), ...results], ...(got.some((p) => !newer(p)) ? { installed: got.filter((p) => !newer(p)).map((p) => p.name) } : {}), ...(notes.length ? { notes } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
     }
     if (sub === 'rollback') {
       only(1, 'one name');

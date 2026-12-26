@@ -124,6 +124,7 @@ It needs no entry in `policy.use.plugin`: it is let in by its place and its `nam
 
 - **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.
 - **What it needs.** The other plugins it [needs](plugins.md#plugins-that-need-others) come with it from the same marketplace, and stay, and stay on, as it does. What they ask a yes for is asked: to answer that too, name such a plugin here yourself, as you do one of another marketplace.
+- **One of the person's own of that name** gives way, also where only capitals differ. That is said once: in the conversation, or on the error output of `silo run` and `silo plugin update`, with the folder where their changes to it are kept. If yours cannot be put in, theirs stays as it was.
 - **New versions** come with `silo plugin update` or the refresh button, or at the next start when you change `ref`. A tag or a commit keeps everybody on the version you looked at.
 - **One that cannot be had** is said once, and work goes on with what is there; the app tries again every five minutes. With `"failClosed": true` no run starts until all of them are in use.
 - **With `network.offline`** nothing is fetched by itself: name a folder your management tool fills.

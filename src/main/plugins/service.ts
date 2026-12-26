@@ -10,7 +10,7 @@ import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginIn
 import { agreeTo, belowPlugin, limitsOf, setBy, type SettingsLayer } from '../config';
 import { keepSecret, keptFor, type KeptOptions, keychainName, type OptionValues, tilde, unsetOptions } from '../platform';
 import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, versionsDir, writeInstalledFiles, writeRecords } from '../workspace';
-import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
+import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read, renameFiles } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
 import { type Market, type MarketPlugin, readMarket } from './market';
@@ -21,6 +21,16 @@ import { newlySent, sentKey } from './sent';
 import { markWithdrawn, otherKey, signerOf, withdrawnText, withdrawnWhy } from './signature';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 import { dropUnused, secretName, withValues } from './values';
+
+/** One is installed whose name differs in capitals alone: on a Mac both would have the same folder */
+export class NameTaken extends PluginError {
+  constructor(
+    readonly there: string,
+    readonly wanted: string,
+  ) {
+    super(`A plugin ${there} is installed: remove it first to install ${wanted}.`);
+  }
+}
 
 export interface PluginsOptions {
   /** <config folder>/plugins; the tests give one */
@@ -576,8 +586,18 @@ export class Plugins {
   private installedAs(name: string, records = readRecords(this.dir)): PluginRecord | null {
     if (Object.hasOwn(records, name)) return records[name];
     const near = Object.keys(records).find((n) => n.toLowerCase() === name.toLowerCase());
-    if (near) throw new PluginError(`A plugin ${near} is installed: remove it first to install ${name}.`);
+    if (near) throw new NameTaken(near, name);
     return null;
+  }
+
+  /** Gives a plugin another name here, with all that is kept of it */
+  protected rename(from: string, to: string): Promise<void> {
+    return this.write(async () => {
+      const { [from]: record, ...others } = readRecords(this.dir);
+      if (!record || Object.hasOwn(others, to)) return;
+      renameFiles(this.dir, from, to);
+      this.putAll({ ...others, [to]: record });
+    });
   }
 
   private async start(src: PluginSource): Promise<{ token: string; f: Fetching }> {
@@ -763,7 +783,7 @@ const tokenOf = (token: string, s: Staged): string => `${fetchOf(token)}.${s.id}
 const sameOrigin = (a: Staged['record'], b: Staged['record']): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;
 
 /** An error that may quote what was fetched, fit to show */
-const said = (err: unknown): PluginError => new PluginError(plain(err instanceof Error ? err.message : String(err)));
+const said = (err: unknown): PluginError => (err instanceof NameTaken ? err : new PluginError(plain(err instanceof Error ? err.message : String(err))));
 
 /** What a folder with a plugin's name is that there is no record of */
 function inTheWay(root: string): string {

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
 import { tilde } from '../platform';
-import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
+import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, pluginData, PluginError, type PluginFiles, readInstalledFiles, versionDir, versionsDir } from '../workspace';
 import { plain } from './plain';
 import { textDiff } from './text-diff';
 
@@ -65,6 +65,14 @@ export async function read(root: string, known?: PluginFiles): Promise<{ files: 
 
 export function forgetFiles(dir: string, name: string): void {
   fs.rmSync(installedFilesPath(dir, name), { force: true });
+}
+
+/** All that is kept of a plugin goes under another name, where nothing else is (`Setup` and `setup` are one folder on a Mac) */
+export function renameFiles(dir: string, from: string, to: string): void {
+  const places = (name: string) => [path.join(dir, name), localLayer(dir, name), versionsDir(dir, name), installedFilesPath(dir, name), pluginData(name, dir)];
+  const id = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.ino;
+  const [old, next] = [places(from), places(to)];
+  for (const [i, at] of old.entries()) if (id(at) !== undefined && (id(next[i]) === undefined || id(next[i]) === id(at))) fs.renameSync(at, next[i]);
 }
 
 /** The files of the plugin's folder that are not as they were installed, or null when that cannot be told */

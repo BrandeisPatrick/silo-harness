@@ -174,6 +174,51 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   check('no longer needed: it is yours', !one('base').required && !(await no(svc.remove('base'))));
   wipe();
 
+  // ---------- One of your own of that name ----------
+  org.clear();
+  repo('me/tools', plugin('tools', '9.9.9'));
+  repo('me/capitals', plugin('Tools', '8.0.0'));
+  const said = [];
+  const bring = () => svc.getRequired((text) => heard.push(text), { note: (text) => said.push(text) });
+  const mine = async (link, name) => {
+    await svc.install((await svc.fetch(link)).review.token);
+    fs.writeFileSync(path.join(pluginsDir(), name, `skills/${name}-skill/SKILL.md`), `---\nname: x\ndescription: mine\n---\nMine.\n`);
+  };
+  const kept = () => fs.readdirSync(pluginsDir()).filter((n) => n.includes('.edits-'));
+  for (const [link, name] of [['me/tools', 'tools'], ['me/capitals', 'Tools']]) {
+    await mine(link, name);
+    requires([{ source: 'acme/tools', ref: 'v1' }], { failClosed: true });
+    said.length = heard.length = 0;
+    const done = await bring();
+    check(`yours, ${name}, gives way to the one they require, and that is said, with where your changes are`, done && !heard.length && same(svc.list().map((p) => [p.name, p.version]), [['tools', '1.0.0']]) && said.length === 1 && said[0].startsWith(`Your organisation requires the plugin tools from github.com/acme/tools @ v1. It took the place of yours from github.com/${link}. What you had changed in that is in `) && kept().length === 1 && said[0].includes(kept()[0]) && fs.readFileSync(path.join(pluginsDir(), kept()[0], `skills/${name}-skill/SKILL.md`), 'utf8').includes('Mine.'), [said, heard, kept(), svc.list().map((p) => p.name)]);
+    check('… and nothing is said of it again', !(await bring()) && said.length === 1 && policy.why('run') === null);
+    org.clear();
+    wipe();
+  }
+  await mine('me/capitals', 'Tools');
+  const isAsItWas = () => !said.length && heard.length === 1 && one('Tools')?.version === '8.0.0' && !one('tools') && fs.readdirSync(pluginsDir()).includes('Tools') && fs.readFileSync(path.join(pluginsDir(), 'Tools/skills/Tools-skill/SKILL.md'), 'utf8').includes('Mine.');
+  repo('acme/asks', { ...plugin('tools', '1.0.0'), '.claude-plugin/plugin.json': { name: 'tools', version: '1.0.0', userConfig: { url: { type: 'string', title: 'URL', required: true } } } });
+  requires([{ source: 'acme/asks' }]);
+  said.length = heard.length = 0;
+  await bring();
+  check('one that needs a setting first leaves yours as it was', isAsItWas(), [said, heard, svc.list().map((p) => [p.name, p.version])]);
+  repo('acme/gone', plugin('tools', '1.0.0'));
+  requires([{ source: 'acme/gone' }]);
+  said.length = heard.length = 0;
+  // (its repository goes away between the look and the install)
+  const rename = svc.rename;
+  let renames = 0;
+  svc.rename = function (...a) {
+    fs.rmSync(path.join(web, 'acme/gone'), { recursive: true, force: true });
+    renames++;
+    return rename.apply(this, a);
+  };
+  await bring();
+  delete svc.rename;
+  check('one that cannot be put in its place leaves yours as it was', renames === 2 && isAsItWas(), [renames, said, heard, svc.list().map((p) => [p.name, p.version])]);
+  org.clear();
+  wipe();
+
   // ---------- The lists ----------
   org.write({ plugins: { required: [{ source: 'https://github.com/acme/tools' }] }, policy: { use: { plugin: { allow: ['github.com/safe/*'] } } } });
   heard.length = 0;
@@ -290,6 +335,18 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   repo('acme/nothing', plugin('nothing', '1.0.0'));
   r = await silo('plugin', 'update');
   check('silo plugin update gets it', r.code === 0 && /Installed nothing, which your organisation requires\./.test(r.out) && /tools: the newest version/.test(r.out) && !!readRecords().nothing, r);
+  r = await silo('plugin', 'remove', 'nothing');
+  org.clear();
+  await silo('plugin', 'remove', 'tools');
+  await silo('plugin', 'install', 'me/tools', '--yes');
+  requires([{ source: 'acme/tools' }, { source: 'acme/nothing' }], { failClosed: true });
+  r = await silo('plugin', 'update');
+  check('… and says it when yours of that name gives way, not that yours is the newest', r.code === 0 && /Installed tools, which your organisation requires\./.test(r.out) && /It took the place of yours from github\.com\/me\/tools\./.test(r.out + r.err) && !/tools: the newest/.test(r.out), r);
+  requires([{ source: 'acme/tools', ref: 'v1' }, { source: 'acme/nothing' }], { failClosed: true });
+  r = await silo('plugin', 'update');
+  check('… and another version they name is an update', r.code === 0 && /Updated tools, which your organisation requires\./.test(r.out) && !/tools: the newest/.test(r.out) && /nothing: the newest/.test(r.out), r);
+  requires([{ source: 'acme/tools' }, { source: 'acme/nothing' }], { failClosed: true });
+  await silo('plugin', 'update');
   // failClosed is asked for in every command that starts a run or says whether one can
   write(config, { 'cases/one.md': '---\ncontains: hello\n---\nSay hello\n' });
   fs.mkdirSync(path.join(tmp, 'home'), { recursive: true });
