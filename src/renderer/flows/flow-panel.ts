@@ -11,7 +11,7 @@ import { renderMarkdown } from '../markdown.js';
 import { rpc } from '../rpc.js';
 import { openMenu } from '../widgets/index.js';
 import { createGraph, markHtml } from './flow-graph.js';
-import { allSteps, type Card, type Entry, goOn, isOver, laterWords, letThrough, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, runWords, signCard, stepFacts, treeOf } from './flow-model.js';
+import { allSteps, type Card, type Entry, goOn, isOver, laterWords, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, runWords, signCard, stepFacts, treeOf } from './flow-model.js';
 import { createSignForm } from './flow-sign.js';
 import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
 import { createFlowList, createStartPage, type Held, mistakesOf } from './flow-start.js';
@@ -523,7 +523,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     text(title, shown ? runName({ name: shown.flow.name, about: shown.about }) : at === 'flow' ? (flow?.name ?? '') : at === 'tree' ? 'Sub-sessions' : at === 'list' ? 'Flows' : '');
     if (title.title !== title.textContent) title.title = title.textContent ?? '';
     const working = at === 'tree' ? cards().filter((c) => c.mark === 'running').length : 0;
-    text(words, shown ? (exported === shown.id ? 'Exported' : runWords({ state: shown.state, later: shown.later, through: letThrough(shown) })) : working ? `${working} running` : '');
+    text(words, shown ? (exported === shown.id ? 'Exported' : runWords({ state: shown.state, later: shown.later })) : working ? `${working} running` : '');
     openFile.hidden = !flow;
     newFlow.hidden = at !== 'list' || !flows || nothing || !!off;
     emptyNew.hidden = !!off;

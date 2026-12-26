@@ -90,9 +90,6 @@ const hour = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 export const runWords = (run: { state: FlowRunState; later?: FlowLater; through?: number }): string =>
   run.state === 'running' && run.later ? `Tries again at ${hour(run.later.until)}` : `${RUN_WORDS[run.state]}${run.state === 'done' && run.through ? `, ${run.through} let through` : ''}`;
 
-/** Parts of a run that a person let through, all together */
-export const letThrough = (run: FlowRun): number => run.steps.reduce((n, s) => n + (s.through ?? 0), 0);
-
 /** Why nothing runs just now, though the run goes on by itself */
 export const laterWords = ({ until, why }: FlowLater): string => `Waits for the provider, tries again at ${hour(until)}. ${why}`;
 

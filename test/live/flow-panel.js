@@ -268,7 +268,7 @@ const js = (v) => JSON.stringify(v);
     check('… tried again without a note', js((await calls()).at(-1)) === js(['sign', 'run-letters', { step: 'Read each letter', hash: 'u1', approve: false, note: '' }]), (await calls()).at(-1));
 
     await mock([letters], [lettersRun({ moment: 'through', now: Date.now(), session: me })]);
-    check('let through is not done: the count leaves it out, and its head says which and by whom', (await text('.flow-words')) === 'Done, 1 let through' && /^Let through without a result: Read each letter: Stadtwerke, meter reading, by Ada\.$/.test(await text('.flow-notice p')) && !(await shown('.flow-notice .flow-actions')) && /29 of 30, 1 let through/.test(await text('.flow-graph')) && !(await drawnWell()).length, [await text('.flow-words'), await text('.flow-notice')]);
+    check('let through is not done: the count leaves it out, and its head says which and by whom', (await text('.flow-words')) === 'Done' && /^Let through without a result: Read each letter: Stadtwerke, meter reading, by Ada\.$/.test(await text('.flow-notice p')) && !(await shown('.flow-notice .flow-actions')) && /29 of 30, 1 let through/.test(await text('.flow-graph')) && !(await drawnWell()).length, [await text('.flow-words'), await text('.flow-notice')]);
     await shoot('8d-through');
 
     // ---------- A signature ----------
