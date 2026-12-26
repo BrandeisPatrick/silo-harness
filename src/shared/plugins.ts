@@ -18,8 +18,9 @@ export interface PluginPart {
   says?: string;
   /** What the plugin's own files that it runs hold ("server.js 5477f1c0a2b3"): with another one it is another program */
   mark?: string;
-  /** In an update's review: this part is new, or not as it was */
+  /** In an update's review: this part is new, or (`changed`) not as it was */
   isNew?: boolean;
+  changed?: boolean;
 }
 
 export type PluginOptionValue = string | number | boolean | string[];
@@ -48,8 +49,9 @@ export interface PluginSetting extends PluginOption {
   set?: boolean;
   /** In an update's review: what becomes of the value it has, a sentence or two */
   says?: string;
-  /** … and that it is new, or has another value than before */
+  /** … and that it is new, or (`changed`) has another value than before */
   isNew?: boolean;
+  changed?: boolean;
 }
 
 /** Another plugin this one needs */
@@ -79,8 +81,9 @@ export interface PluginSet {
   waits?: boolean;
   /** You set this yourself, so yours is used */
   yours?: boolean;
-  /** In an update's review: not as it was */
+  /** In an update's review: not as it was; `changed`: it was there, with another value */
   isNew?: boolean;
+  changed?: boolean;
 }
 
 /** A file of a plugin that you changed, met by an update: yours is kept over the plugin's unless you take theirs */

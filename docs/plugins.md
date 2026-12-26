@@ -5,7 +5,7 @@ A plugin is a Git repository (or a folder) that brings skills, commands, custom 
 ## Installing one
 
 1. Settings → Plugins (or `/plugins`). Paste its Git link and press **Look inside**.
-2. Read what it holds. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)).
+2. Read what it holds. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)); the foot of the card counts those still open, and a click on it goes to the next.
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).
@@ -69,11 +69,11 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 
 ## Updating, turning off, removing
 
-- **Newer version:** the refresh button on its row. The review opens again with every new or changed part marked (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Newer version:** the refresh button on its row. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
-- **Back to the version before:** the button in its row's details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, but for a yes you took back since, and your own files stay. It has the values and secrets it had, with what you typed or cleared since; a secret typed for a new address does not go to the old one. One version is kept, so a second click goes forward again.
+- **Back to the version before:** the button on its row right after an update, and later in its details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, but for a yes you took back since, and your own files stay. It has the values and secrets it had, with what you typed or cleared since; a secret typed for a new address does not go to the old one. One version is kept, so a second click goes forward again.
 - **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
 - **Remove:** its folder, and what it kept, move to the Trash, your files in `local/<plugin>` too. Permissions given to its mods are forgotten.
 - **Two at once:** the app and any number of `silo` commands change the plugins one after another; each waits for the one before.

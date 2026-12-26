@@ -377,6 +377,18 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   check('10: installed, what was asked is what waits', load().maxTurns === 30 && of('floor').sets[0].asks && !of('floor').sets[0].agreed && of('house').sets[0].agreed === true, [load().maxTurns, of('floor').sets, of('house').sets]);
   for (const name of ['house', 'floor', 'ground']) await svc.remove(name);
 
+  // ---------- 11. What an update changes is not called new ----------
+  const both = (v, sets, args, options, more = {}) => version('mark', v, { userConfig: { [options]: { type: 'string', title: 'One', default: v }, kept: { type: 'string', title: 'Kept', default: v } } }, { 'settings.json': { maxTurns: sets, ...more }, '.mcp.json': { mcpServers: { s: { command: 'srv', args }, ...(more.theme ? { two: { command: 'x' } } : {}) } } });
+  await install(both('1.0.0', 80, ['a'], 'old'));
+  both('1.1.0', 120, ['b'], 'fresh', { theme: 'dark' });
+  const m11 = await svc.check('mark');
+  const marks = (l, key) => l.map((x) => [x[key], x.isNew ? (x.changed ? 'changed' : 'new') : '']);
+  check('11: a value that is another is changed, one that was not there is new', same(marks(m11.sets, 'key'), [['maxTurns', 'changed'], ['theme', 'new']]) && same(marks(m11.parts, 'name'), [['s', 'changed'], ['two', 'new']]) && same(marks(m11.settings, 'key'), [['fresh', 'new'], ['kept', 'changed']]), [marks(m11.sets, 'key'), marks(m11.parts, 'name'), marks(m11.settings, 'key')]);
+  svc.cancel(m11.token);
+  const text11 = (await silo(['update', 'mark'])).out;
+  check('11: … in the terminal too', /maxTurns +120.*\[changed\]/.test(text11) && /theme +dark.*\[new\]/.test(text11) && /MCP server +s +srv b +\[changed\]/.test(text11) && /MCP server +two +x +\[new\]/.test(text11), text11);
+  await svc.remove('mark');
+
   // ---------- 7. Two of Silo at once ----------
   const plugins = path.join(config, 'plugins');
   const lock = path.join(plugins, '.lock');

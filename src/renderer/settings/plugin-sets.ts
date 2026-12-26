@@ -7,8 +7,9 @@ import type { PluginEdit, PluginFacts, PluginFileChange, PluginSet } from '../..
 import type { SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
 import { type DiffRow, diffStats, renderDiff, statHtml } from '../widgets/index.js';
+import { settingName } from './setting-names.js';
 import { changeRow } from './trust-dialog.js';
-import { button, chip, disclosure, segmented, type Row } from './ui.js';
+import { button, disclosure, newChip, segmented, type Row } from './ui.js';
 
 const block = (title: string, ...content: (HTMLElement | null)[]): HTMLElement => h('div', { class: 'sp-plug-block' }, h('div', { class: 'sp-detail-title' }, title), ...content);
 /** "maxTurns" once, and its rows: a list of rules can have two, those you said yes to and those you did not */
@@ -28,7 +29,10 @@ export function setsCount(p: PluginFacts): string {
 export function setsBlocks(p: PluginFacts, answer: (key: string, yes: boolean, tick: HTMLInputElement, shown: string) => void): HTMLElement[] {
   const value = (s: PluginSet) => {
     const li = changeRow({ key: s.key, after: s.after, ...(s.before !== undefined && !s.agreed ? { before: s.before } : {}) });
-    if (s.isNew) li.querySelector('.trust-key')!.append(chip('New', 'warn'));
+    // By its name in Settings; the key, as a file or the silo command writes it, stands small below
+    const own = p.settings.find((o) => s.key === `userConfig.${o.key}`)?.title;
+    li.dataset.key = s.key;
+    li.querySelector('.trust-key')!.replaceChildren(h('span', { class: 'sp-plug-name' }, own ?? settingName(s.key), newChip(s)), h('span', { class: 'sp-plug-key' }, s.key));
     if (s.yours) li.querySelector('.trust-values')!.append(h('span', { class: 'sp-plug-reads' }, 'yours is used'));
     return li;
   };

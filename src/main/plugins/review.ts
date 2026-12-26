@@ -106,18 +106,20 @@ export function against(next: PluginFacts, now: PluginFacts): Pick<PluginReview,
   const had = new Set(now.parts.map(key));
   const has = new Set(next.parts.map(key));
   const set = new Set(now.sets.map((s) => `${s.key}\0${s.after}`));
+  // One of that name that is no longer there as it was has become this one
+  const left = now.parts.filter((p) => !has.has(key(p)));
   const setting = (s: PluginSetting): PluginSetting => {
     const was = now.settings.find((x) => x.key === s.key);
     if (!was) return { ...s, isNew: true };
     if (was.secret && was.set && !s.secret) return { ...s, says: 'It is no longer a secret in this version, so it does not get what you typed. Type it again if it should have it.' };
     if (isDeepStrictEqual(s.value, was.value)) return s;
     const it = [was.value ?? 'not set'].flat().join(', ');
-    return { ...s, isNew: true, says: isDeepStrictEqual(was.value, was.default) ? `This version changes its default: it was ${it}.` : `What you set does not fit this version: it was ${it}.` };
+    return { ...s, isNew: true, changed: true, says: isDeepStrictEqual(was.value, was.default) ? `This version changes its default: it was ${it}.` : `What you set does not fit this version: it was ${it}.` };
   };
   return {
     settings: next.settings.map(setting),
-    sets: next.sets.map((s) => (set.has(`${s.key}\0${s.after}`) ? s : { ...s, isNew: true })),
-    parts: next.parts.map((p) => (had.has(key(p)) ? p : { ...p, isNew: true })),
-    gone: now.parts.filter((p) => !has.has(key(p)) && !next.parts.some((n) => n.kind === p.kind && n.name === p.name)).map((p) => p.name),
+    sets: next.sets.map((s) => (set.has(`${s.key}\0${s.after}`) ? s : { ...s, isNew: true, ...(now.sets.some((x) => x.key === s.key) ? { changed: true } : {}) })),
+    parts: next.parts.map((p) => (had.has(key(p)) ? p : { ...p, isNew: true, ...(left.some((x) => x.kind === p.kind && x.name === p.name) ? { changed: true } : {}) })),
+    gone: left.filter((p) => !next.parts.some((n) => n.kind === p.kind && n.name === p.name)).map((p) => p.name),
   };
 }

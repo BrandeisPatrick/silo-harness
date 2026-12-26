@@ -9,6 +9,8 @@ const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { ho
 /** Of its INSTRUCTIONS.md on a first look; an update shows what changed in it */
 const MAX_TOLD = 200;
 
+/** In an update: what was not there, and what is another than it was */
+const mark = (x: { isNew?: boolean; changed?: boolean }): string => (x.isNew ? `  [${x.changed ? 'changed' : 'new'}]` : '');
 const several = (n: number, [one, many]: [string, string]): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 
 /** "2 skills, 1 hook, 4 settings, instructions" */
@@ -22,7 +24,7 @@ export function settingLines(settings: PluginSetting[]): string[] {
   const wide = Math.max(0, ...settings.map((s) => s.key.length));
   const shown = (s: PluginSetting) => (s.secret ? (s.set ? '(saved)' : '') : s.value === undefined ? '' : [s.value].flat().join(', ')) || (s.required ? '(needed)' : '(not set)');
   const most = Math.min(30, Math.max(0, ...settings.map((s) => shown(s).length)));
-  return settings.flatMap((s) => [`  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}${s.isNew ? '  [new]' : ''}`, ...(s.says ? [`  ${' '.repeat(wide)}  ${s.says}`] : [])]);
+  return settings.flatMap((s) => [`  ${s.key.padEnd(wide)}  ${shown(s).padEnd(most)}  ${s.title}${s.choices ? `: ${s.choices.join(', ')}` : ''}${s.secret ? ' (a secret)' : ''}${mark(s)}`, ...(s.says ? [`  ${' '.repeat(wide)}  ${s.says}`] : [])]);
 }
 
 const indent = (text: string, by: number): string => text.split('\n').join(`\n${' '.repeat(by)}`);
@@ -32,7 +34,7 @@ export function setText(s: PluginSet, wide = s.key.length): string {
   const by = wide + 4;
   const now = s.yours ? '(yours is used)' : s.before === undefined ? '' : `(now ${s.before ? s.before.split('\n').join(', ') : 'not set'})`;
   const many = s.after.includes('\n');
-  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${s.isNew ? '  [new]' : ''}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ' (you said yes)' : ''}`] : [])].join(`\n${' '.repeat(by)}`);
+  return [`  ${s.key.padEnd(wide)}  ${indent(s.after, by)}${!many && now ? `  ${now}` : ''}${mark(s)}`, ...(many && now ? [now] : []), ...(s.asks ? [`${s.asks}${s.agreed ? ' (you said yes)' : ''}`] : [])].join(`\n${' '.repeat(by)}`);
 }
 
 function setLines(sets: PluginSet[]): string[] {
@@ -59,7 +61,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>): string {
   const wide = Math.min(44, Math.max(0, ...r.parts.map((p) => p.name.length)));
   const line = (p: PluginPart) => {
     const text = p.kind === 'hook' || p.kind === 'server' ? p.detail : p.detail.length > 90 ? `${p.detail.slice(0, 89)}…` : p.detail;
-    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${indent(text, wide + 16)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.says ? `  ${p.says}` : ''}${p.isNew ? '  [new]' : ''}${(p.with ?? []).map((x) => `\n      ${indent(x, 8)}`).join('')}`.trimEnd();
+    return `  ${PART_WORDS[p.kind][0].padEnd(10)}  ${p.name.padEnd(wide)}  ${indent(text, wide + 16)}${p.reads?.length ? `  (reads ${p.reads.join(', ')})` : ''}${p.says ? `  ${p.says}` : ''}${mark(p)}${(p.with ?? []).map((x) => `\n      ${indent(x, 8)}`).join('')}`.trimEnd();
   };
   const runs = r.parts.filter((p) => p.kind === 'hook' || p.kind === 'server');
   const rest = r.parts.filter((p) => !runs.includes(p));

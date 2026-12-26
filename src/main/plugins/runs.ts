@@ -145,6 +145,6 @@ export function newlySent(next: Read, now: Read): PluginSet[] {
     const to = [...(will.get(o.key) ?? [])].filter((h) => !does.get(o.key)?.has(h));
     if (!o.secret || !to.length || next.record?.options?.[o.key] === undefined) return [];
     const before = [...(does.get(o.key) ?? [])];
-    return [{ key: sentKey(o.key), after: plain(to.join('\n')), ...(before.length ? { before: plain(before.join('\n')) } : {}), asks: `your saved "${plain(o.title)}" goes there`, isNew: true }];
+    return [{ key: sentKey(o.key), after: plain(to.join('\n')), ...(before.length ? { before: plain(before.join('\n')), changed: true } : {}), asks: `your saved "${plain(o.title)}" goes there`, isNew: true }];
   });
 }
