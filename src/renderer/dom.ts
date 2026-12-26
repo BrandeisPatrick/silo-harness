@@ -146,6 +146,14 @@ export function cardPlace(card: HTMLElement): 'seen' | 'scrolled' | 'hidden' {
   return shown >= Math.min(r.height, 40) ? 'seen' : 'scrolled';
 }
 
+/**
+ * A key pressed here is for the chat. In the side bar and in the side pane Esc and ⌘↵ are that place's own (they leave
+ * the search, close a form, commit), so they answer no card and no plan that waits beside it.
+ */
+export function chatHasKeys(t: EventTarget | null): boolean {
+  return !(t instanceof Element && t.closest('.sidebar, .side-pane'));
+}
+
 /** A list of the chat bar (commands, files) is open: its keys (↓, Tab, Esc) are its own */
 export function composerListOpen(): boolean {
   return document.querySelector('.slash-menu:not([hidden])') !== null;

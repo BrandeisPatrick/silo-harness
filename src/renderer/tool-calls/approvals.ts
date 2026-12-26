@@ -7,7 +7,7 @@
 
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
 import { changeNote, changeRows, lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
-import { basename, cardPlace, composerListOpen, escapeHtml, isTextField } from '../dom.js';
+import { basename, cardPlace, chatHasKeys, composerListOpen, escapeHtml, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
 import { cardShown, closeMenu, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
@@ -84,17 +84,17 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
    * What a key may do to a waiting card. Only a card the user can see is answered: behind a page or a dialog it takes no
    * key, and one scrolled out of view is shown first. ⌘↵ and Esc work with the chat bar focused, whatever is typed in it;
    * ↓ (in an empty one) and Tab move the focus from there onto the card, and every other key needs the focus on the
-   * card. In any other text field all keys are that field's, and on another card that card's. The chat bar answers no card
-   * from aside: ↓ and Tab only move onto one, when the session on screen has none. A key that says yes, or picks an
-   * answer, does so only once the card was in view for a moment, and never while it is held (card-keys.ts); one that is
-   * held denies nothing either.
+   * card. In any other text field all keys are that field's, on another card that card's, and in the side bar and the
+   * side pane theirs. The chat bar answers no card from aside: ↓ and Tab only move onto one, when the session on screen
+   * has none. A key that says yes, or picks an answer, does so only once the card was in view for a moment, and never
+   * while it is held (card-keys.ts); one that is held denies nothing either.
    */
   function cardKey(e: KeyboardEvent, el: HTMLElement): 'yes' | 'esc' | 'move' | 'show' | 'nothing' | 'on-card' | null {
     if (e.isComposing || e.altKey || dialogOpen()) return null;
     const t = e.target as HTMLElement;
     const inCard = el.contains(t);
     const inBar = t === inputEl;
-    if (!inCard && !inBar && (isTextField(t) || t.closest?.('.prompt-card'))) return null;
+    if (!inCard && !inBar && (!chatHasKeys(t) || isTextField(t) || t.closest?.('.prompt-card'))) return null;
     const plain = !e.metaKey && !e.ctrlKey;
     let key: 'yes' | 'esc' | 'move' | null = null;
     if (e.key === 'Enter' && !plain && !e.shiftKey) key = 'yes';

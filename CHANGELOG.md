@@ -120,6 +120,7 @@
 
 ### Fixed
 
+- **Esc and ⌘↵ answer a card from the chat only.** In the sidebar's search and in the right pane they no longer deny or allow the one that waits beside it; opening a session puts the focus into its chat bar ([details](docs/reference.md#approval-cards)).
 - **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
 - **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
 - **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).

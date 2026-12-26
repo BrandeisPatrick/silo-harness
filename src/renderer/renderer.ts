@@ -18,7 +18,7 @@ import type {
   TranscriptItem,
 } from '../shared/types';
 import { brandMark, hydrateIcons, icon } from './icons.js';
-import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
+import { byId, chatHasKeys, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './bars/index.js';
@@ -1451,6 +1451,8 @@ async function openFromPage(id: string): Promise<void> {
     return;
   }
   await switchSession(id);
+  // Whoever opens a session goes on in its chat bar (not from a row whose name is being changed)
+  if (!dialogOpen() && !document.activeElement?.closest('.rename-input')) inputEl.focus();
 }
 
 Object.assign(window.__oc_debug!, {
@@ -1567,7 +1569,7 @@ setupNextStep({
   canPick: (e) => {
     if (dialogOpen() || pageOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
-    if (isTextField(t) && t !== inputEl) return false;
+    if (!chatHasKeys(t) || (isTextField(t) && t !== inputEl)) return false;
     return composerEmpty();
   },
 });
