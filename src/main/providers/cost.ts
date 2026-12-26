@@ -2,63 +2,17 @@
 // checks, the title, a compaction summary, a merge summary) adds its tokens to the session's running totals
 // (Session.cost), kept with the session so they survive a restart. The dollars are worked out from those totals
 // whenever they are shown, with the prices in force then: the user's own (`prices` in settings.json) or, for a call
-// to Anthropic's own API, the built-in table below. No network request is ever made for prices. When one call of the
+// to Anthropic's own API, the built-in table (config/prices.ts). No network request is ever made for prices. When one call of the
 // session has no known price there is no figure at all: a partial sum would understate. Nothing here reaches a model.
 
-import type { AgentEvent, AppConfig, ModelPrice } from '../../shared/types';
+import type { AgentEvent, AppConfig } from '../../shared/types';
 import type { Usage } from './ollama';
 import { resolveProvider } from './providers';
 import { formatUsd, logModelId, type CallPurpose, type CallRecord } from './calls';
 import { CHATGPT_USAGE_URL } from './chatgpt';
-import { num } from '../platform';
+import { listPriced, longPrice, ownPrice, type Rates, ratesFor, tableEntry } from '../config';
 
 export { formatUsd };
-
-/** Dollars per million tokens. cacheWrite: a five-minute cache write; cacheWrite1h: a one-hour one. */
-export interface Rates {
-  input: number;
-  output: number;
-  cacheRead: number;
-  cacheWrite: number;
-  cacheWrite1h: number;
-}
-
-/** A model of the built-in table: its rates, and the higher rates of a request whose prompt is over `long.over` tokens. */
-export interface TableEntry extends Rates {
-  id: string;
-  long?: Rates & { over: number };
-}
-
-const r = (input: number, cacheWrite: number, cacheWrite1h: number, cacheRead: number, output: number): Rates => ({ input, cacheWrite, cacheWrite1h, cacheRead, output });
-
-/**
- * Anthropic's list prices, read from https://platform.claude.com/docs/en/about-claude/pricing on 2026-11-10 ("Model
- * pricing": base input, 5m cache writes, 1h cache writes, cache hits, output). Used only for a call to Anthropic's own
- * API. Claude Haiku 5.5 "is priced by prompt length": a request whose prompt (all of its input tokens, cache reads and
- * writes included) is over 100,000 tokens pays the second set of rates. Retired models (Opus 4.1, Opus 4, Sonnet 4)
- * are left out. The ids follow the page's model ID format (claude-{name}-{major}[-{minor}], with a -YYYYMMDD
- * snapshot before the 4.6 generation, which is stripped before the lookup).
- */
-export const PRICE_TABLE: TableEntry[] = [
-  { id: 'claude-fable-5-2', ...r(8, 10, 16, 0.2, 40) },
-  { id: 'claude-mythos-5-2', ...r(8, 10, 16, 0.2, 40) },
-  { id: 'claude-fable-5-1', ...r(10, 12.5, 20, 0.25, 50) },
-  { id: 'claude-mythos-5-1', ...r(10, 12.5, 20, 0.25, 50) },
-  { id: 'claude-fable-5', ...r(10, 12.5, 20, 1, 50) },
-  { id: 'claude-mythos-5', ...r(10, 12.5, 20, 1, 50) },
-  { id: 'claude-opus-5-5', ...r(4, 5, 8, 0.2, 20) },
-  { id: 'claude-opus-5', ...r(5, 6.25, 10, 0.5, 25) },
-  { id: 'claude-opus-4-8', ...r(5, 6.25, 10, 0.5, 25) },
-  { id: 'claude-opus-4-7', ...r(5, 6.25, 10, 0.5, 25) },
-  { id: 'claude-opus-4-6', ...r(5, 6.25, 10, 0.5, 25) },
-  { id: 'claude-opus-4-5', ...r(5, 6.25, 10, 0.5, 25) },
-  { id: 'claude-sonnet-5-5', ...r(2, 2.5, 4, 0.1, 10) },
-  { id: 'claude-sonnet-5', ...r(2, 2.5, 4, 0.2, 10) },
-  { id: 'claude-sonnet-4-6', ...r(3, 3.75, 6, 0.3, 15) },
-  { id: 'claude-sonnet-4-5', ...r(3, 3.75, 6, 0.3, 15) },
-  { id: 'claude-haiku-5-5', ...r(0.1, 0.125, 0.2, 0.01, 0.5), long: { over: 100_000, ...r(0.5, 0.625, 1, 0.05, 2.5) } },
-  { id: 'claude-haiku-4-5', ...r(1, 1.25, 2, 0.1, 5) },
-];
 
 /**
  * Prompt lengths past which a request costs more, every token of it, wherever the model is called: read on 2026-12-23
@@ -82,21 +36,6 @@ export function priceStep(cfg: AppConfig): number | undefined {
   return PRICE_STEPS.find(([re]) => re.test(id))?.[1];
 }
 
-const ownPrice = (model: string, prices: AppConfig['prices']): ModelPrice | undefined => (prices && Object.prototype.hasOwnProperty.call(prices, model) ? prices[model] : undefined);
-
-/** A user price's higher rates, when it has complete ones */
-function longPrice(p: ModelPrice): { over: number; rates: Rates } | undefined {
-  const rates = userRates(p.long);
-  const over = num(p.long?.over);
-  return rates && over ? { over, rates } : undefined;
-}
-
-/** The table's entry for a model id ("claude-haiku-4-5-20251001" finds claude-haiku-4-5), if it has one. */
-export function tableEntry(model: string): TableEntry | undefined {
-  const id = String(model ?? '').trim().toLowerCase().replace(/-\d{8}$/, '');
-  return PRICE_TABLE.find((e) => e.id === id);
-}
-
 /** Who made a call: the model, and whether it went to Anthropic's own API (the only place the table applies). */
 export interface CallSource {
   model: string;
@@ -109,13 +48,7 @@ export interface CallSource {
 export function callSource(cfg: AppConfig, model?: string): CallSource {
   try {
     const p = resolveProvider(cfg);
-    let anthropic = false;
-    try {
-      anthropic = new URL(p.baseURL).hostname === 'api.anthropic.com';
-    } catch {
-      /* no usable base URL: not Anthropic's API */
-    }
-    return { model: model || p.model, anthropic, ...(p.type === 'chatgpt' ? { plan: true as const } : {}) };
+    return { model: model || p.model, anthropic: listPriced(p.baseURL), ...(p.type === 'chatgpt' ? { plan: true as const } : {}) };
   } catch {
     return { model: model || '', anthropic: false };
   }
@@ -177,28 +110,6 @@ export function addCall(cost: SessionCost | undefined, src: CallSource, u: Usage
   b.cacheWrite1h += t.cacheWrite1h;
   b.output += t.output;
   return out;
-}
-
-/** A user-set price as rates: cacheRead and cacheWrite default to the input price; a one-hour write costs cacheWrite. */
-export function userRates(p: ModelPrice | undefined): Rates | null {
-  if (!p || typeof p !== 'object') return null;
-  const input = num(p.input);
-  const output = num(p.output);
-  if (input === undefined || output === undefined) return null;
-  const cacheWrite = num(p.cacheWrite) ?? input;
-  return { input, output, cacheRead: num(p.cacheRead) ?? input, cacheWrite, cacheWrite1h: cacheWrite };
-}
-
-/** The rates a bucket is priced at: the user's price for its model, else the table's (Anthropic's API only), else null (a ChatGPT plan's calls have none). */
-export function ratesFor(b: Pick<CostBucket, 'model' | 'anthropic' | 'long' | 'plan'>, prices: AppConfig['prices']): Rates | null {
-  if (b.plan) return null;
-  const set = ownPrice(b.model, prices);
-  const own = userRates(set);
-  if (own) return (b.long && longPrice(set!)?.rates) || own;
-  if (!b.anthropic) return null;
-  const e = tableEntry(b.model);
-  if (!e) return null;
-  return b.long && e.long ? e.long : e;
 }
 
 /** Dollars for some tokens at some rates. */
@@ -310,11 +221,6 @@ export function requestCost(s: object, prices: AppConfig['prices']): { usd: numb
     if (p) out.usd += dollars(b, p);
   }
   return out;
-}
-
-/** Whether a call from there has a price: the user's, or the table's. */
-export function priced(src: CallSource, prices: AppConfig['prices']): boolean {
-  return ratesFor({ model: src.model, plan: src.plan, ...(src.anthropic ? { anthropic: true as const } : {}) }, prices) !== null;
 }
 
 /** One call as the history log's usage record keeps it. */

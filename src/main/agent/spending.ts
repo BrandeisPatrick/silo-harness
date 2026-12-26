@@ -5,7 +5,8 @@
 // request with a tally of its own.
 
 import type { AppConfig } from '../../shared/types';
-import { type CallSource, formatUsd, isOllama, joinRequest, priced, requestCost, startRequest } from '../providers';
+import { priced } from '../config';
+import { type CallSource, formatUsd, isOllama, joinRequest, requestCost, startRequest } from '../providers';
 import type { Session, SessionStore } from '../sessions';
 import type { SendOptions } from './agent';
 

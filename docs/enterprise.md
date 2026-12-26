@@ -84,7 +84,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
 | No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | The page in Settings says so; for flows, the Flow tab |
 | No old versions | `policy.minimumVersion`; raise it when everyone has the new one | `silo doctor --policy` |
-| What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). `flows.limits` is only for a flow whose own file names none | It stops there and asks |
+| What one request may cost | `limits`: `usd`, `tokens` ([what counts](reference.md#a-spending-limit)). With `usd`, say in [`prices`](configure.md#prices) what your gateway's models cost: one without a known price is not asked, unless `limits.tokens` is there too. `flows.limits` is only for a flow whose own file names none | It stops there and asks |
 | We hand out new versions ourselves | `"checkForUpdates": false` | Settings → General |
 
 **The lists of hooks and MCP servers are asked about what starts**: the command with its settings filled in, and the file its name leads to. One on the list is refused all the same when somebody gives it a variable that can make it run something else, such as `PATH`, `NODE_OPTIONS`, `npm_config_registry`, `PYTHONPATH` or `GIT_SSH_COMMAND`, in its own `env`, a plugin's or a settings file's; the reason names the variable. To allow one, write it before the command, with what it may be: `NODE_OPTIONS=--max-old-space-size=* /opt/acme/bin/server *`. What the `env` of this file sets is allowed.
@@ -94,6 +94,8 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 With `flows` off, none starts from anywhere. One that is at work stands still before its next step, and nobody signs what waits, on the Mac or a phone, until they are on again.
 
 **The audit log is yours to decide, all of it.** Where this file keeps it on, nobody turns it off or shortens it: not in their settings, a space's or a project's, not with `silo config set`, and a full reset leaves it. How long it is kept is what this file says, or for ever. **For sessions, the trash and runs your number is the most**: who writes a shorter one in their own `settings.json` has it, a longer one does not count.
+
+**A limit in dollars is counted with prices nobody lowers.** With `prices` in this file, only those count. Without, a person's own price counts for a Claude model whose list price the app knows, and where it is no lower than that; for any other model it is none. Models on Ollama cost nothing, and a ChatGPT plan is paid for already: both are used as before, and only `limits.tokens` ends those.
 
 With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
 
@@ -189,6 +191,7 @@ To take it back, remove the file. What people had set themselves is still there.
 - **Where an allowed host sends a request on.** A gateway, a proxy on `localhost` or a redirect takes it further, and the lists see the first address only.
 - **What a command is called.** A `deny` entry for an MCP server or a hook knows the command as it is written; a copy under another name gets past it. Use `allow`.
 - **What the agent is told.** People and projects may still change the parts of the prompt that you do not, and add to it. The prompt guides the agent; rules, modes and lists are what hold.
+- **What a service does not report.** Tokens are the ones the model service names in its answer. One that names none counts as nothing against `limits`.
 - **What a person writes to Auto mode's check.** It goes by what they ask for, in the chat and in their instruction files, and runs on the session's own service unless you set `autoMode.model`. Name the services with `policy.use.provider`; what must never run needs a `deny` rule.
 - **What a person does themselves** in the Terminal pane, or in another app.
 - **The plugin list goes by where a plugin was installed from**, which is written in the person's own folder.

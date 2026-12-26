@@ -88,7 +88,9 @@ export interface Policy {
 const list = (items: string[]): string => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const got = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'a list' : typeof v === 'object' ? 'an object' : JSON.stringify(v) ?? String(v));
 const COMPUTER = process.platform === 'darwin' ? 'this Mac' : 'this computer';
-const ASK = `Ask whoever looks after ${COMPUTER}.`;
+/** Whom to ask */
+export const WHO = `whoever looks after ${COMPUTER}`;
+const ASK = `Ask ${WHO}.`;
 
 /** Reads the policy blocks, a later file over an earlier one; lists of what may and may not be used add up */
 export function readPolicy(files: readonly ManagedSource[]): Policy {
@@ -229,7 +231,7 @@ function now(): Now {
   } else {
     const p = readPolicy(read.files);
     const stop = p.unkept
-      ? `No run can start: this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask whoever looks after ${COMPUTER}.`
+      ? `No run can start: this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask ${WHO}.`
       : tooOld(p, ownVersion());
     last = { read, policy: p, files: read.files, stop, blind: false };
   }

@@ -56,7 +56,7 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
                setupChatCards
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
-               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), the files' hooks (hooks-source.ts), an organisation's
+               set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), what a model costs (prices.ts), the files' hooks (hooks-source.ts), an organisation's
                file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
@@ -309,9 +309,9 @@ never names another provider. `silo run --agent` makes the run's own session suc
 An organisation's settings (docs/enterprise.md) come from one fixed place that root alone may write: managed-file.ts reads
 them again when they change and says whether they may be believed, managed.ts puts their fields over every other layer, and
 policy.ts answers the one question, `policy.why(action, about)`: null, or the sentence to show. Ask it where a thing is added
-and again where it is used, never keep the answer: the file may change while the app is open (`policy.onChange` for what is
-running). The modules below config are given their question by gates.ts. A new way to reach a model goes through `mustAllow`
-(providers/allowed.ts), to a website through `checkSite` (web/fetch.ts); a hook's yes counts where `mayAllow` (hooks/engine.ts)
+and again where it is used, never keep the answer: the file may change while the app is open. `policy.refresh()` tells who
+listens (`policy.onChange`): the settings are read again first, then what is running looks; the agent calls it before each step. The modules below config are given their question by gates.ts. A new way to reach a model goes through `mustAllow`
+(providers/allowed.ts; `resolveProvider` also refuses a model without a price under their limit in dollars), to a website through `checkSite` (web/fetch.ts); a hook's yes counts where `mayAllow` (hooks/engine.ts)
 says so. What is wrong in their files beside the whole config comes through `SettingsLayer.addCheck`, like yours. A new lock gets a try in app/policy-check.ts. No
 test may write the real place: test/support/managed.js gives a folder of its own, by a function that throws where that file
 is not, as in every copy that is given out.

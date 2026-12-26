@@ -9,6 +9,7 @@ import type { AppConfig, FileRules, ManagedRules, PromptChanges } from '../../sh
 import type { ManagedProblem } from '../../shared/settings-info';
 import type { ManagedSource } from './managed-file';
 import { policy } from './policy';
+import { pricesNoLower } from './prices';
 import { namesFile } from '../workspace';
 import { analyse, getPath, setPath } from './settings-file';
 
@@ -95,9 +96,16 @@ export function letShorter(m: Managed, yours: ReadonlyMap<string, unknown>): Man
   return m;
 }
 
+let last: Managed | null = null;
+/** What they set one setting to, or undefined */
+export function managedValue(key: string): unknown {
+  if (last?.from !== policy.files()) last = readManagedSettings();
+  return last.values.get(key);
+}
+
 /** The most days they allow for one of these settings, or undefined (`silo config set`) */
 export function mostDays(key: string): number | undefined {
-  const most = AT_MOST.includes(key) ? readManagedSettings().values.get(key) : undefined;
+  const most = AT_MOST.includes(key) ? managedValue(key) : undefined;
   return typeof most === 'number' ? most : undefined;
 }
 
@@ -133,6 +141,11 @@ export function withManaged(cfg: AppConfig, m: Managed, start = false): AppConfi
     const has = strings(getPath(out, p));
     const missing = items.filter((i) => !has.includes(i));
     if (missing.length) out = setPath(out, p, [...has, ...missing]);
+  }
+  // (their limit in dollars is as good as the prices it is counted with)
+  if (m.values.has('limits.usd') && !m.values.has('prices')) {
+    const prices = pricesNoLower(out.prices);
+    if (!same(prices, out.prices)) out = { ...out, prices };
   }
   if (!same(out.prompt?.managed, m.prompt)) out = { ...out, prompt: withPrompt(out.prompt, m.prompt) };
   if (out.permissions?.managed !== m.rules) out = { ...out, permissions: withRules(out.permissions, m.rules) };
