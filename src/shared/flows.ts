@@ -53,10 +53,11 @@ export interface FlowStep {
 export interface FlowAsk {
   name: string;
   question: string;
+  /** The answer when none is given */
   default?: string;
-}
   /** What one looks like, for the empty field ("a number, such as 1042"): never the answer */
   example?: string;
+}
 
 /** Where a run stops and asks. Whatever a file leaves out is the app's own limit (settings: flows.limits), never "none". */
 export interface FlowLimits {
@@ -275,6 +276,11 @@ export interface FlowsRpc {
   'flows.runs': (sessionId?: string) => FlowRunSummary[];
   /** Runs other sessions of the same project started that stand still until the user does something, newest first */
   'flows.waiting': (sessionId: string) => FlowRunSummary[];
+  /**
+   * Where a run that starts now would stop. The limit in dollars is not among them when no price is known; `unheld` says
+   * so, or which models do not count toward it. null: there is no such flow.
+   */
+  'flows.limits': (sessionId: string, name: string) => { limits: FlowLimits; unheld?: string } | null;
   'flows.run': (runId: string) => FlowRun | null;
   /**
    * Starts one: `answers` are for its `asks`. With `consent` it did not start: the file came with the project or a plugin, so the

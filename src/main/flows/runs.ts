@@ -19,6 +19,7 @@ import { allSteps, mayStart } from './parse';
 import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
 import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
+import { noModelFor, specOf } from './models';
 import { modelOfSpec, prepareStep } from './step';
 
 /** Places that stay free for what the user does beside the flows */
@@ -45,7 +46,8 @@ export interface StartInput {
   id?: string;
 }
 
-export type Started = { ok: true; runId: string; notes: string[] } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
+/** `unheld`: its limit in dollars cannot hold, and why */
+export type Started = { ok: true; runId: string; notes: string[]; unheld?: string } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
 
 export interface RunsOptions {
   now?: () => number;
@@ -280,7 +282,7 @@ export class Runs {
     const providers = providerNames(cfg);
     for (const s of allSteps(flow.steps)) {
       // (an agent with a model of its own is looked up when it starts, and gets another where that is not allowed)
-      const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
+      const spec = specOf(flow, s);
       if (s.kind !== 'agent' || (!spec && s.agent)) continue;
       const own = spec && modelOfSpec(spec);
       if (own && !providers.includes(own.provider)) continue;
@@ -303,13 +305,8 @@ export class Runs {
     const cfg = this.app.configIn(cwd);
     if (mode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };
     const steps = allSteps(flow.steps);
-    const providers = providerNames(cfg);
-    for (const s of steps) {
-      const spec = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
-      if (!spec) continue;
-      const { provider } = modelOfSpec(spec);
-      if (!providers.includes(provider)) return { error: `"${s.name}" is to run on ${spec}, and there is no provider "${provider}" here. They are: ${providers.join(', ')}.` };
-    }
+    const without = await noModelFor(cfg, flow);
+    if (without) return { error: without };
     const no = this.notAllowed(flow, cwd, sessionId);
     if (no) return { error: no };
     if (flow.copy) {

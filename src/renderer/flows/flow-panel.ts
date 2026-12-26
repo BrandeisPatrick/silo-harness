@@ -14,7 +14,7 @@ import { createGraph, markHtml } from './flow-graph.js';
 import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type Picture, pictureOf, pictureOfSessions, rootOf, RUN_WORDS, signCard, stepFacts, treeOf } from './flow-model.js';
 import { createSignForm } from './flow-sign.js';
 import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
-import { createFlowList, createStartPage, mistakesOf } from './flow-start.js';
+import { createFlowList, createStartPage, type Held, mistakesOf } from './flow-start.js';
 import { runName } from './run-names.js';
 
 export interface FlowPaneDeps {
@@ -61,6 +61,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   let picture: Picture | null = null;
   /** What the flow on screen would run: a project's or a plugin's starts only after the user agreed to it */
   let consent: FlowConsent | null = null;
+  /** Where it would stop: asked again when its file, the model of the session or the settings changed */
+  let held: { of: string; for: FlowInfo | null; limits: Held | null } = { of: '', for: null, limits: null };
   let busy = false;
   let error = '';
   /** What became of the last click, until another page shows */
@@ -220,6 +222,15 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     asking = false;
     if (id !== session || stale) return void loadFlows();
     flows = found;
+    draw();
+  }
+
+  async function loadHeld(flow: FlowInfo): Promise<void> {
+    const mine = (held = { of: `${session} ${flow.name}`, for: flow, limits: held.of === `${session} ${flow.name}` ? held.limits : null });
+    // (without an answer the file's own word has to do)
+    const limits = await source.limits(session, flow.name).catch(() => null) ?? { limits: flow.limits };
+    if (held !== mine) return;
+    mine.limits = limits;
     draw();
   }
 
@@ -516,7 +527,8 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     list.el.hidden = at !== 'list';
     if (at === 'list') list.draw(flows ?? [], { own: runs, beside }, treeSize, now);
     page.el.hidden = !flow;
-    if (flow) page.draw(flow, consent, busy);
+    if (flow && held.for !== flow) void loadHeld(flow);
+    if (flow) page.draw(flow, consent, busy, held.limits);
     graph.el.hidden = !picture;
     if (picture) {
       const signed = shown?.signoff && sign.show(shown.signoff);
@@ -612,8 +624,10 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   }
   follow(appFlows);
   bus.on('config', (cfg) => {
+    // (a price that was set, another model)
+    held.for = null;
     const now = cfg.managed?.features.flows ?? '';
-    if (now === off) return;
+    if (now === off) return visible ? soon() : undefined;
     off = now;
     draw();
   });
@@ -654,6 +668,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
       files: (next: FlowInfo[]) => mock?.files(next),
       refuse: (why: string) => mock?.refuse(why),
       consent: (c: FlowConsent) => mock?.consent(c),
+      held: (h: Held | null) => mock?.held(h),
       changed: (all: FlowFileChange[] | null) => mock?.changed(all),
       calls: () => mock?.calls(),
       state: () => ({ view, session, runs: runs.map((r) => [r.id, r.state]), run: run?.state, open: [...open], graph: graph.debug(), ticking: ticking > 0, turning: turning > 0 }),

@@ -130,7 +130,8 @@ export type SiloFlowEvent =
   /** A step began, ended, or goes round again */
   | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
-  | { type: 'notice'; text: string }
+  /** `warn`: a limit that was asked for does not hold (said with --json too) */
+  | { type: 'notice'; text: string; warn?: true }
   | ({ type: 'end' } & SiloFlowResult);
 
 export interface SiloFlowResult {
@@ -160,4 +161,6 @@ export interface SiloFlowResult {
   results: string;
   /** Where its record was written, when one was asked for */
   record?: string;
+  /** What was asked for and does not hold: a limit in dollars for a model whose price is not known */
+  warnings?: string[];
 }

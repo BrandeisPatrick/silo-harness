@@ -78,7 +78,17 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   // ---------- The window ----------
 
   const id = (v: unknown): string => String(v ?? '');
-  app.rpc.handle('flows.list', (sessionId) => flows.list(flows.cwdOf(id(sessionId))));
+  app.rpc.handle('flows.list', (sessionId) => {
+    const cwd = flows.cwdOf(id(sessionId));
+    // (it waits for no service: what one says of its models comes after)
+    void flows.askModels(cwd).then((news) => news && app.push('flows:changed', null));
+    return flows.list(cwd);
+  });
+  app.rpc.handle('flows.limits', async (sessionId, name) => {
+    const cwd = flows.cwdOf(id(sessionId));
+    const f = flows.find(cwd, id(name));
+    return f ? flows.limits(cwd, f.info, id(sessionId)) : null;
+  });
   app.rpc.handle('flows.all', (sessionId) => flows.all(flows.cwdOf(id(sessionId))).map((f) => f.info));
   // (a form is for the project it was opened in, whichever is on screen by the time it is saved)
   const folderOf = (folder: unknown): string => folderNamed(folder) ?? app.config().workingDirectory;

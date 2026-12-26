@@ -12,6 +12,8 @@ export interface FlowSource {
   runs(sessionId: string): Answer<'flows.runs'>;
   /** Runs of the project's other sessions that wait for the user */
   waiting(sessionId: string): Answer<'flows.waiting'>;
+  /** Where the flow would stop when it starts now */
+  limits(sessionId: string, name: string): Answer<'flows.limits'>;
   run(runId: string): Answer<'flows.run'>;
   start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
   stop(runId: string): Answer<'flows.stop'>;
@@ -30,6 +32,7 @@ export const appFlows: FlowSource = {
   list: (id) => rpc('flows.list', id),
   runs: (id) => rpc('flows.runs', id),
   waiting: (id) => rpc('flows.waiting', id),
+  limits: (id, name) => rpc('flows.limits', id, name),
   run: (id) => rpc('flows.run', id),
   start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
   stop: (id) => rpc('flows.stop', id),
@@ -60,6 +63,8 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
   let whole: FlowFileChange[] | null = null;
   /** What has to be agreed to before the next start */
   let wanted: FlowConsent | null = null;
+  /** The limits that hold, when they are not those of the file */
+  let held: ReturnType<FlowsRpc['flows.limits']> = null;
   const no = (): { ok: false; error: string } | null => {
     const error = refusal;
     refusal = null;
@@ -84,6 +89,7 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     list: async () => copy(flows),
     runs: async (session) => runs.filter((r) => isOf(r, session)).map(summary),
     waiting: async (session) => runs.filter((r) => !isOf(r, session) && ['waiting', 'stuck', 'paused'].includes(r.state)).map(summary),
+    limits: async (_session, name) => held ?? { limits: flows.find((f) => f.name === name)?.limits ?? {} },
     run: async (id) => copy(find(id) ?? null),
     start: async (sessionId, name, answers, agreed) => {
       calls.push(['start', name, answers, ...(agreed ? [agreed] : [])]);
@@ -138,6 +144,10 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
     },
     consent: (c: FlowConsent) => {
       wanted = c;
+    },
+    held: (next: typeof held) => {
+      held = next;
+      onChanged();
     },
     files: (next: FlowInfo[]) => {
       flows = next;

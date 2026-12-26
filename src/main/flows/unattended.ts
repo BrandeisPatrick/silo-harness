@@ -13,6 +13,7 @@ import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { limitsTyped } from './limits';
 import { lastResult } from './material';
+import { heldLimits } from './models';
 import { mayStart, readLimits } from './parse';
 import type { Flows } from './service';
 import { answersFor } from './runs';
@@ -110,9 +111,9 @@ export function commandUser(): string {
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
-export function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): string {
+export async function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): Promise<string> {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${flows.runsOf(cwd, f.info, mode).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${(await flows.runsOf(cwd, f.info, mode)).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {
@@ -130,6 +131,8 @@ export interface Drive {
   /** A step began, ended or goes round again */
   step(s: FlowRun['steps'][number]): void;
   notice(text: string): void;
+  /** A limit that was asked for does not hold: said before the money is spent */
+  warn(text: string): void;
   /** Resolves when the caller ends it */
   halt: Promise<void>;
 }
@@ -174,6 +177,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       runs.open(null);
       const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run' });
       if (!r.ok) throw new FlowError(r.error, false);
+      if (r.unheld) d.warn(r.unheld);
       for (const n of r.notes) d.notice(n);
     } else if (await goOn(d)) rest();
     await Promise.race([rested, d.halt]);
@@ -188,7 +192,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
 }
 
 /** Takes up a run. true: it is at rest already, so nothing more comes of it. */
-async function goOn({ flows: { runs }, id, resume = {}, mode, notice }: Drive): Promise<boolean> {
+async function goOn({ app, flows: { runs }, id, cwd, resume = {}, mode, notice, warn }: Drive): Promise<boolean> {
   const { limits, bad } = readLimits(resume.limits ?? '');
   if (bad.length || resume.limits?.trim() === '') throw new FlowError(`--limits: "${bad[0] ?? ''}" does not do. Write '$10, 2 h' or '500k tokens', in single quotes: between others a shell takes the $ away.`);
   const before = replay(readJournal(runs.folderOf(id)))!;
@@ -196,6 +200,8 @@ async function goOn({ flows: { runs }, id, resume = {}, mode, notice }: Drive): 
   runs.changeMode(id, mode);
   runs.open(id);
   const raise = Object.keys(limits).length ? limits : undefined;
+  const { unheld } = await heldLimits(app, before.flow, { ...before.limits, ...limits }, { cwd });
+  if (unheld) warn(unheld);
   if (resume.sign) {
     const { step, hash, out = [] } = before.ask!;
     const { leaveOut, ...answer } = resume.sign;

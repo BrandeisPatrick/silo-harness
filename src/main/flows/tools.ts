@@ -8,6 +8,7 @@ import { configDir, onMachine, tilde } from '../platform';
 import type { Tool, ToolContext, ToolResult } from '../tools';
 import { problemLines } from './describe';
 import { agree, agreed, cameWith, placeFor, projectFlows, readFlow } from './files';
+import { askModels } from './models';
 import { mayStart } from './parse';
 import type { Flows } from './service';
 
@@ -40,6 +41,8 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       if (!text.trim()) return says('Error: `text` is the whole file of the flow.');
       const cwd = flows.cwdOf(ctx.sessionId);
       if (onMachine(cwd)) return says(`Not written: ${elsewhere()}`);
+      // (a model that its provider does not have is a mistake like any other)
+      await askModels(app.configIn(cwd), [readFlow(app, cwd, text, path.join(projectFlows(cwd), 'new.md'), 'project').info]);
       const { info } = readFlow(app, cwd, text, path.join(projectFlows(cwd), 'new.md'), 'project');
       if (!mayStart(info)) return says(`Not written: the file has mistakes.\n${problemLines(info).map((l) => `- ${l}`).join('\n')}\nPut them right and call flow_write again with the whole file.`);
       let place: ReturnType<typeof placeFor>;
@@ -51,7 +54,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       const { file, old } = place;
       const takesPlace = old && old.info.source !== 'project' ? `\nIn this project it takes the place of ${old.info.source === 'user' ? 'your own flow' : "a plugin's flow"} of that name.` : '';
       const changes = old?.info.source === 'project' || fs.existsSync(file);
-      const card = `${changes ? 'Change' : 'Write'} the flow "${info.name}": ${info.description || 'no description'}${takesPlace}\n\n${flows.runsOf(cwd, info).join('\n')}\n\nThe file: ${path.relative(cwd, file)}. This does not start it.`;
+      const card = `${changes ? 'Change' : 'Write'} the flow "${info.name}": ${info.description || 'no description'}${takesPlace}\n\n${(await flows.runsOf(cwd, info, undefined, ctx.sessionId)).join('\n')}\n\nThe file: ${path.relative(cwd, file)}. This does not start it.`;
       const ok = await ctx.approve('flow_write', card, undefined, { custom: true });
       if (!ok.ok) return says(`Not written: ${ok.message}`);
       const made = !fs.existsSync(file);
@@ -94,7 +97,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       if (not) return says(`Not started: ${not}`);
       const said = Object.entries(answers).map(([k, v]) => `${k}: ${String(v).length > SHOWN ? `${String(v).slice(0, SHOWN)} … (${String(v).length} characters)` : v}`);
       const first = !agreed(app, cwd, f);
-      const card = `Start the flow "${f.info.name}": ${f.info.description || 'no description'}${said.length ? `\n${said.join('\n')}` : ''}\n\n${flows.runsOf(cwd, f.info, flows.runs.modeFor(ctx.sessionId, cwd)).join('\n')}${first ? `\n\nIt came with ${cameWith(f)}, and you have not started it as it is now: ${f.info.file}` : ''}`;
+      const card = `Start the flow "${f.info.name}": ${f.info.description || 'no description'}${said.length ? `\n${said.join('\n')}` : ''}\n\n${(await flows.runsOf(cwd, f.info, flows.runs.modeFor(ctx.sessionId, cwd), ctx.sessionId)).join('\n')}${first ? `\n\nIt came with ${cameWith(f)}, and you have not started it as it is now: ${f.info.file}` : ''}`;
       const ok = await ctx.approve('flow_start', card, undefined, { custom: true, alwaysAsk: first });
       if (!ok.ok) return says(`Not started: ${ok.message}`);
       // (what they allowed, not what the file has become meanwhile)

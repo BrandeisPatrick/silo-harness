@@ -57,7 +57,7 @@ At the top, between the `---` lines:
 | `limits` | `$4, 40 min`, `500k tokens`: [where it stops and asks](#limits) |
 | `asks` | what you fill in at the start: `week: Which week? (the last full week)`. The brackets hold the default, or an example that is no answer: `(a number, such as 1042)`, `(e.g. 1042)`. `{week}` in a text is the answer, `{today}` the date |
 | `copy: yes` | the run works in a [git worktree](reference.md#git-worktrees) of its own, which stays for you at the end |
-| `model` | `provider:model` for every step; else your session's |
+| `model` | `provider:model` for every step; else your session's. One the provider does not list is a mistake in the file |
 
 The text before the first step is the background: every step reads it.
 
@@ -111,7 +111,7 @@ A step that did its work marks nothing unread. The run does, once, when it is ov
 
 ## Limits
 
-A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. The button says how high it goes: **Go on up to $4**. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.
+A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. The button says how high it goes: **Go on up to $4**. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count. A limit in dollars that no model of the flow has a price for cannot hold. The start page says so and names the limits that do, and so do `/flow` and `silo run --flow`, there on standard error and in `warnings` with `--json`.
 
 A limit the file leaves out comes from your settings.json, and without one there from Silo: $5 and 60 minutes.
 

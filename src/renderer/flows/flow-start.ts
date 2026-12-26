@@ -1,7 +1,7 @@
 // The Flow tab before anything runs: the list of flows (with this session's runs), and one flow's page above its
 // graph: what it is for, its mistakes by line, what it asks for, where it stops and what may act outside.
 
-import type { FlowConsent, FlowInfo, FlowRunSummary } from '../../shared/flows';
+import type { FlowConsent, FlowInfo, FlowRunSummary, FlowsRpc } from '../../shared/flows';
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
@@ -79,6 +79,9 @@ export interface StartDeps {
   cancel(): void;
 }
 
+/** Where a run that starts now would stop, and why its limit in dollars cannot hold */
+export type Held = NonNullable<ReturnType<FlowsRpc['flows.limits']>>;
+
 /** One flow, before a run: everything but its graph */
 export function createStartPage({ start, agree, cancel }: StartDeps) {
   const el = h('div', { class: 'flow-start' });
@@ -118,7 +121,8 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
     return [h('p', { id: 'flow-consent-why' }, why), h('ul', {}, ...lines), h('div', { class: 'flow-actions' }, go, no)];
   }
 
-  function draw(next: FlowInfo, consent: FlowConsent | null, busy: boolean): void {
+  /** `held`: not known yet when it is null, and then nothing is said of the limits */
+  function draw(next: FlowInfo, consent: FlowConsent | null, busy: boolean, held: Held | null): void {
     if (name !== next.name) answers = {};
     // (Cancel and another flow forget what was shown; a start under way does not)
     const again = !!asked && name === next.name && asked !== consent?.hash;
@@ -138,7 +142,7 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
       return [h('p', { class: n ? 'bad' : '' }, n ? `Fix ${n === 1 ? 'this' : `these ${n}`} in the file, then it can start.` : 'It can start. Look at this first.'), h('ul', {}, ...stops.map(line))];
     });
     part('asks', JSON.stringify([name, next.asks]), () => next.asks.map(field));
-    const facts = [limitsText(next.limits), next.copy ? 'Works in a copy of the project, on a branch of its own.' : '', outsideText(next)].filter(Boolean);
+    const facts = [held ? limitsText(held.limits) : '', held?.unheld ?? '', next.copy ? 'Works in a copy of the project, on a branch of its own.' : '', outsideText(next)].filter(Boolean);
     // What it runs says these too
     part('facts', consent ? '-' : facts.join('\n'), () => (consent ? [] : facts.map((f) => h('p', {}, f))));
   }

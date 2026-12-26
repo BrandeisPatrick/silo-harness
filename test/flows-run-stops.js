@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { gives, call, textOf } = require('./support/flow-app.js');
 const { tmp, silo, config, data, cwd, env, write, start, run, record, mine, runName, suite } = require('./support/flow-cli.js');
-const { check, sleep, waitFor } = require('./support/check.js');
+const { check, same, sleep, waitFor } = require('./support/check.js');
 const { gate } = require('./support/mock-model.js');
 
 suite(async ({ state, script, settings }) => {
@@ -55,6 +55,18 @@ suite(async ({ state, script, settings }) => {
   check('in double quotes a shell eats the $: that is said, with what to write', x.code === 2 && /"0" does not do/.test(x.err) && x.err.includes("'$10, 2 h'") && /single quotes/.test(x.err), x);
   x = await paste('bash', `silo run --resume ${spentAll} --limits "$5"`);
   check('… also when nothing is left of it', x.code === 2 && x.err.includes("'$10, 2 h'"), x);
+  // A limit in dollars that cannot hold is said before the money is spent, however the run is asked for
+  settings();
+  const NOTE = 'The price of mock-model is not known, so the limit of $0.02 cannot hold: the run stops only at 60 min. Set its price under "prices" in settings.json, or a limit in tokens.';
+  r = await run('--flow', 'pricey');
+  check('without a price for the model, the limit in dollars is said not to hold, before the first step ends', r.code === 0 && r.err.split(NOTE).length === 2 && r.err.indexOf(NOTE) < r.err.indexOf('done         One'), r);
+  r = await run('--flow', 'pricey', '--json');
+  check('… with --json on standard error, and in the object', r.err === `silo: ${NOTE}\n` && same(JSON.parse(r.out).warnings, [NOTE]), r);
+  r = await run('--flow', 'pricey', '--stream');
+  check('… and with --stream as a line of it', r.out.split('\n').some((l) => l.includes('"warn":true') && JSON.parse(l).text === NOTE), r.out);
+  settings(costly);
+  r = await run('--flow', 'pricey', '--json');
+  check('with a price nothing is said', JSON.parse(r.out).warnings === undefined && !/cannot hold/.test(r.err), r);
   // In a space each printed command says so: in a terminal of no space the run is not there
   await paste('bash', 'silo space new acme');
   const there = path.join(config, 'spaces', 'acme');

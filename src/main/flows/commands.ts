@@ -50,8 +50,8 @@ export function flowCommand(flows: Flows): Command {
     if (rest && !one) return { error: `"${rest}" answers nothing here. ${f.info.asks.length ? `Write ${f.info.asks.map((a) => `${a.name}=…`).join(' ')}.` : `"${f.info.name}" asks for nothing.`}` };
     if (rest && one) answers[one.name] = rest;
     const r = await flows.start({ sessionId, cwd, name: f.info.name, answers, ...(agreed ? { agreed } : {}) });
-    if (r.ok) return { notice: `Started the flow "${f.info.name}". ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}It goes on by itself, and asks when it needs you.` };
-    if (r.asks) return { notice: r.asks.map((a) => `${a.question}`).join('\n'), insert: `/flow ${f.info.name}${typed(answers)} ${r.asks[0].name}=` };
+    if (r.ok) return { notice: `Started the flow "${f.info.name}". ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}${r.unheld ? `${r.unheld} ` : ''}It goes on by itself, and asks when it needs you.` };
+    if (r.asks) return { notice: r.asks.map((a) => `${a.question}${a.example ? ` (${a.example})` : ''}`).join('\n'), insert: `/flow ${f.info.name}${typed(answers)} ${r.asks[0].name}=` };
     if (!r.consent) return { error: r.error };
     // The user reads what it runs, and agrees by sending the line that is put into the composer
     return {

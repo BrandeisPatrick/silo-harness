@@ -369,6 +369,8 @@ export interface FlowSource {
   source: FlowInfo['source'];
   /** The agents there are, by name; without it, the names are not checked */
   agents?: readonly string[];
+  /** What is wrong with "<provider>:<model>", or null; without it, models are not checked */
+  model?(spec: string): { text: string; warning?: true } | null;
 }
 
 /** Reads one flow file. Problems come by line; one that is not a warning keeps the flow from starting. */
@@ -392,6 +394,14 @@ export function parseFlow(raw: string, from: FlowSource): FlowInfo {
     for (const p of parts.flatMap((x) => [x, ...x.kids])) {
       const name = p.set.agent?.text;
       if (name && !from.agents.some((a) => same(a, name))) bad(p.set.agent!.line, `agent: there is no agent "${name}".${didYouMean(name, from.agents)} Make one (.silo-harness/agents/${name}.md), or take the line out: then a plain agent does it.`);
+    }
+  }
+  if (from.model) {
+    const named = [...(top.model ? [{ text: top.model, line: lineOf('model') }] : []), ...parts.flatMap((x) => [x, ...x.kids]).flatMap((p) => p.set.model ?? [])];
+    for (const { text, line } of named) {
+      // (one that names no provider was said above)
+      const wrong = /^[^\s:]+:\S+$/.test(text) && from.model(text);
+      if (wrong) bad(line, `model: ${wrong.text}`, wrong.warning);
     }
   }
   return { ...top, file: from.file, source: from.source, background: textOf(background), steps, problems: problems.sort((a, b) => a.line - b.line) };

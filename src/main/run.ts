@@ -617,7 +617,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       const file = flowNamed(app, flows, cwd, o.flow ?? '');
       const no = flows.runs.notAllowed(file.info, cwd);
       if (no) throw refusedBy(no);
-      const ask = o.agree ? '' : toAgree(app, flows, cwd, file, mode);
+      const ask = o.agree ? '' : await toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
       start = { file, answers: o.answers ?? {} };
     }
@@ -649,6 +649,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...how, resumed: !start });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
+    const warnings: string[] = [];
     const came = await drive({
       app,
       flows,
@@ -660,6 +661,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       begun,
       step: (s) => onEvent({ type: 'step', step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}), ...(s.endedAt && s.startedAt ? { seconds: Math.round((s.endedAt - s.startedAt) / 1000) } : {}) }),
       notice: (text) => onEvent({ type: 'notice', text }),
+      warn: (text) => (warnings.push(text), onEvent({ type: 'notice', text, warn: true })),
       halt,
     });
     const now = came.run;
@@ -692,6 +694,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       refused,
       results: path.join(dir, 'results'),
       ...(o.record && !unwritten ? { record: o.record } : {}),
+      ...(warnings.length ? { warnings } : {}),
     });
     onEvent({ type: 'end', ...result });
     return result;
