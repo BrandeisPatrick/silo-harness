@@ -384,7 +384,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       browserSection(ctx),
       remoteSection(ctx),
       mods.section,
-      mcpSection(ctx, document.getElementById('mcp-section')!),
+      mcpSection(ctx, document.getElementById('mcp-section')!, deps.mcpPanel),
       skillsSection(ctx),
       agentsSection(ctx),
       flowsSection(ctx),

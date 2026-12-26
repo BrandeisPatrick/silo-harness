@@ -3,8 +3,8 @@
 // scripted mock model loads the server with load_tools (no row for it) and then calls its tools: the approval card names
 // the real server and tool with the tool's title beside them, lists flat arguments as keys and values, keeps its
 // answers; the rows show titles with the real names inside; the folded line says "Used acme.docs". (B) Settings →
-// MCP servers from the debug stand-in: one action per row, the … menu above the Settings dialog, Trust's confirmation
-// (focus not on Trust), Show log, the Add form behind its button (Config first, a suggested name, Headers for a URL,
+// MCP servers from the debug stand-in: one action per row, what opens under a name, Trust's confirmation
+// (focus not on Trust), Show log, the form behind New ⌄ (Config first, a suggested name, Headers for a URL,
 // Escape closes it), a tool's switch, the /mcp card's links, a failed call's "Sign in" line, and the layout: a long
 // failure reason wraps whole, six described tools fit, a scrolled tools list keeps its place across a re-render.
 // Run: npm run build && node test/live/mcp-servers.js [root]
@@ -90,27 +90,31 @@ async function settingsUi() {
     await ev(`window.__oc_debug.mcp.mock(${js(SERVERS)})`);
     await ev(`(() => { document.querySelector('#settings-btn').click(); document.querySelector('#sp-nav-mcp').click(); })()`);
     await sleep(400);
-    const prim = await ev(`[...document.querySelectorAll('#mcp-list .mcp-row')].map((r) => [r.dataset.name, [...r.querySelectorAll('.mcp-primary')].map((b) => b.innerText.trim()).join('|'), Boolean(r.querySelector('input.switch')), [...r.querySelectorAll('.mcp-status-line > span')].map((x) => x.textContent.trim()).join(' · ')])`);
-    check('one action per row, by status', js(prim.map((p) => [p[0], p[1]])) === js([['kanban', 'Trust'], ['files', '2 tools'], ['tracker', 'Sign in'], ['builder', 'Retry']]), prim);
+    const prim = await ev(`[...document.querySelectorAll('#mcp-list .mcp-row')].map((r) => [r.dataset.name, [...r.querySelectorAll('.mcp-primary')].map((b) => b.innerText.trim()).join('|'), Boolean(r.querySelector('input.switch')), [...r.querySelectorAll('.mcp-status-line > span:not(.mcp-dot)')].map((x) => x.textContent.trim()).join(' · ')])`);
+    check('one action per row, by status', js(prim.map((p) => [p[0], p[1]])) === js([['kanban', 'Trust'], ['files', ''], ['tracker', 'Sign in'], ['builder', 'Retry']]), prim);
     check('a not-trusted row has no switch; the others have one', prim[0][2] === false && prim.slice(1).every((p) => p[2]), prim);
-    check('status lines: words and the one-line reason', /^Not trusted/.test(prim[0][3]) && prim[1][3] === 'Connected' && prim[2][3] === 'Needs sign-in' && /^Failed · Exited: KeyError: 'BUILDER_TOKEN'$/.test(prim[3][3]), prim.map((p) => p[3]));
-    check('the scope pill only on the project server', (await app.count('#mcp-list .mcp-scope')) === 1 && (await app.exists(`${row('kanban')} .mcp-scope`)));
+    check('status lines: words and the one-line reason', /^Not trusted/.test(prim[0][3]) && prim[1][3] === 'Connected · 2 tools' && prim[2][3] === 'Needs sign-in' && /^Failed · Exited: KeyError: 'BUILDER_TOKEN'$/.test(prim[3][3]), prim.map((p) => p[3]));
+    const groups0 = await ev(`[...document.querySelectorAll('#mcp-list .sp-card-group')].map((g) => g.querySelector('h4').innerText + ': ' + [...g.querySelectorAll('.mcp-row')].map((r) => r.dataset.name).join(', '))`);
+    check('by whose they are, with no pill that says it again', js(groups0) === js(['This project: kanban', 'Yours: files, tracker, builder']) && !(await app.count('#mcp-list .mcp-scope')), groups0);
 
-    // The … menu, above the Settings dialog
-    await app.click(`${row('files')} .mcp-more`);
-    await sleep(250);
-    const menu = await ev(`(() => { const m = document.querySelector('.popover.mcp-menu'); if (!m) return null; const r = m.getBoundingClientRect(); const top = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return { items: [...m.querySelectorAll('button')].map((b) => b.innerText.trim()), onTop: m.contains(top) }; })()`);
-    check('menu: Reconnect, Show log, Copy config, then Remove', menu && js(menu.items) === js(['Reconnect', 'Show log', 'Copy config', 'Remove']), menu);
-    check('menu: shown above the Settings dialog', menu && menu.onTop, menu);
-    await ev(`[...document.querySelectorAll('.popover.mcp-menu button')].find((b) => b.innerText.trim() === 'Show log').click()`);
+    // An open row: its address, what else can be done with it, its tools
+    const does = (label) => ev(`[...document.querySelectorAll('${row('files')} .mcp-actions button')].find((b) => b.innerText.trim() === ${js(label)}).click()`);
+    await ev(`document.querySelector('${row('files')} .mcp-open').focus()`);
+    await app.key('Enter');
+    await sleep(200);
+    const open = await ev(`(() => { const r = document.querySelector('${row('files')}'); return { expanded: r.querySelector('.mcp-open').getAttribute('aria-expanded'), shown: r.querySelector('.mcp-detail').offsetHeight > 0, target: r.querySelector('.mcp-target').innerText, items: [...r.querySelectorAll('.mcp-actions button')].map((b) => b.innerText.trim()) }; })()`);
+    check('Enter on its name opens a server: its address, then Reconnect, Show log, Copy config, and Remove', open.expanded === 'true' && open.shown && /files-mcp/.test(open.target) && js(open.items) === js(['Reconnect', 'Show log', 'Copy config', 'Remove']), open);
+    await does('Show log');
     await sleep(300);
     check('Show log opens in the row', norm(await app.text(`${row('files')} .mcp-log-text`)) === 'files-mcp ready');
-    await app.click(`${row('files')} .mcp-more`);
-    await sleep(200);
-    await ev(`[...document.querySelectorAll('.popover.mcp-menu button')].find((b) => b.innerText.trim() === 'Copy config').click()`);
+    check('… and the focus is on what hides it', (await ev(`document.activeElement.innerText.trim()`)) === 'Hide log', await ev(`document.activeElement.outerHTML.slice(0, 200)`));
+    await does('Copy config');
     await sleep(200);
     const copied = await ev(`navigator.clipboard.readText().catch(() => null)`);
     check('Copy config: the masked block (or the clipboard is not readable here)', copied === null || (JSON.parse(copied).mcpServers.files.env.API_KEY === '${API_KEY}'), copied);
+    await ev(`document.querySelector('${row('files')} .mcp-open').focus()`);
+    await app.key(' ');
+    check('Space closes it, and the focus stays', (await ev(`document.activeElement.getAttribute('aria-expanded')`)) === 'false' && (await ev(`document.querySelector('${row('files')} .mcp-detail').hidden`)));
 
     // Trust: a confirmation in the row, focus not on Trust
     await app.click(`${row('kanban')} .mcp-primary`);
@@ -123,18 +127,19 @@ async function settingsUi() {
     check('Trust confirmed: the server starts', (await ev(`document.querySelector('${row('kanban')}')?.dataset.status`)) === 'connected');
 
     // A tool's switch (user server)
-    await app.click(`${row('files')} .mcp-tools-toggle`);
+    await app.click(`${row('files')} .mcp-open`);
     const groups = await ev(`[...document.querySelectorAll('${row('files')} .mcp-tools-group')].map((g) => g.innerText)`);
     check('tools: two groups', js(groups) === js(['Read-only · 1', 'Can make changes · 1']), groups);
     await ev(`(() => { const b = document.querySelector('${row('files')} input.switch[data-tool="write_file"]'); b.checked = false; b.dispatchEvent(new Event('change')); })()`);
     await sleep(300);
-    check('a tool turned off is listed as off', (await app.exists(`${row('files')} .mcp-tool.off`)) && norm(await app.text(`${row('files')} .mcp-primary`)) === '1 tool');
+    check('a tool turned off is listed as off', (await app.exists(`${row('files')} .mcp-tool.off`)) && norm(await app.text(`${row('files')} .mcp-words`)) === 'Connected · 1 tool');
 
     // The Add form
     check('the Add form is closed by default', await ev(`document.querySelector('#mcp-add').hidden`));
-    await app.click('#mcp-add-open');
+    await app.click('#mcp-new');
+    await ev(`[...document.querySelectorAll('#sp-sec-mcp [role="menuitem"]')].find((b) => /^New server/.test(b.innerText)).click()`);
     await sleep(150);
-    check('Add server opens it with focus on Config', !(await ev(`document.querySelector('#mcp-add').hidden`)) && (await ev(`document.activeElement?.id`)) === 'mcp-spec');
+    check('New server… opens it with focus on Config', !(await ev(`document.querySelector('#mcp-add').hidden`)) && (await ev(`document.activeElement?.id`)) === 'mcp-spec');
     await app.fill('#mcp-spec', 'https://search.example.com/mcp');
     const url = await ev(`({ name: document.querySelector('#mcp-name').value, understood: document.querySelector('#mcp-understood').innerText, label: document.querySelector('#mcp-env-label').innerText })`);
     check('a URL: name suggested, understood, Headers', url.name === 'search' && url.understood === 'Remote server: search.example.com' && /^Headers/.test(url.label), url);
@@ -151,7 +156,7 @@ async function settingsUi() {
     await ev(`document.querySelector('#mcp-spec').focus()`);
     await app.key('Escape');
     await sleep(150);
-    check('Escape closes the form, Settings stays open', (await ev(`document.querySelector('#mcp-add').hidden`)) && (await ev(`document.querySelector('#settings').open`)));
+    check('Escape closes the form, Settings stays open', (await ev(`document.querySelector('#mcp-add').hidden`)) && (await ev(`document.querySelector('#settings').open`)) && (await ev(`document.activeElement.id`)) === 'mcp-new');
     await ev(`document.querySelector('#settings').close()`);
 
     // /mcp and a failed call
@@ -186,11 +191,11 @@ async function settingsUi() {
     await sleep(300);
     const reason = await ev(`(() => { const r = document.querySelector('${row('broken')} .mcp-reason'); const w = document.querySelector('${row('broken')} .mcp-words'); const lh = parseFloat(getComputedStyle(r).lineHeight); return { lines: Math.round(r.clientHeight / lh), clipped: r.scrollHeight > r.clientHeight + 1, wordsLines: Math.round(w.getBoundingClientRect().height / lh), sameTop: Math.abs(w.getBoundingClientRect().top - r.getBoundingClientRect().top) < 2, title: r.title.length }; })()`);
     check('a long failure reason wraps, at most three lines, the status word on one line beside its first', reason.lines >= 2 && reason.lines <= 3 && reason.wordsLines === 1 && reason.sameTop && reason.title > 0, reason);
-    await app.click(`${row('six')} .mcp-tools-toggle`);
+    await app.click(`${row('six')} .mcp-open`);
     await sleep(200);
     const six = await ev(`(() => { const t = document.querySelector('${row('six')} .mcp-tools'); return { scroll: t.scrollHeight, client: t.clientHeight }; })()`);
     check('six tools with a description each: no inner scrolling', six.scroll <= six.client + 1, six);
-    await app.click(`${row('many')} .mcp-tools-toggle`);
+    await app.click(`${row('many')} .mcp-open`);
     await sleep(200);
     const before = await ev(`(() => { const t = document.querySelector('${row('many')} .mcp-tools'); t.scrollTop = 200; return { top: t.scrollTop, max: t.scrollHeight - t.clientHeight }; })()`);
     await ev(`(() => { const b = document.querySelector('${row('many')} input.switch[data-tool="tool_9"]'); b.click(); })()`);

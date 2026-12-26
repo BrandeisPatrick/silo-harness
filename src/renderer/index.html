@@ -313,9 +313,6 @@
             <p id="rules-status" class="rules-status" role="alert" hidden></p>
           </div>
           <div id="mcp-section" class="mcp-panel">
-            <div class="mcp-head"><button type="button" id="mcp-add-open" class="btn sm" aria-expanded="false" aria-controls="mcp-add"><span data-icon="plus" data-icon-size="14"></span><span>Add server</span></button></div>
-            <div id="mcp-list" class="mcp-list" role="list" aria-label="MCP servers"></div>
-            <p id="mcp-status" class="mcp-status" role="alert" hidden></p>
             <div id="mcp-add" class="mcp-add" role="group" aria-label="Add a server" hidden>
               <label class="field"><span class="field-label">Config</span><textarea id="mcp-spec" class="mono" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="npx -y @modelcontextprotocol/server-filesystem ~/Documents&#10;https://mcp.example.com/mcp&#10;{&quot;mcpServers&quot;: { … }}"></textarea></label>
               <p id="mcp-understood" class="hint mcp-understood">A command, a URL or JSON from the server's README.</p>
@@ -332,6 +329,9 @@
                 <button type="button" id="mcp-add-btn" class="btn primary"><span>Add</span></button>
               </div>
             </div>
+            <p id="mcp-status" class="mcp-status" role="alert" hidden></p>
+            <div id="mcp-list" class="mcp-list"></div>
+            <input type="file" id="mcp-import-file" accept=".json,application/json" hidden>
           </div>
           <div id="settings-empty" class="sp-empty" hidden><span data-icon="search"></span><p class="sp-empty-text"></p></div>
         </div>
