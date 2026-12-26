@@ -66,12 +66,30 @@ export function openOffice(zip: Zip, ext: string): { kind: OfficeKind; main: str
   throw new OfficeError(DAMAGED);
 }
 
+/** A document's lines, a sheet's rows or a PDF's pages, and which of them a reading showed (`to` 0: none) */
+export interface Shown {
+  /** The sheet's; '' when the file is one piece */
+  name: string;
+  from: number;
+  to: number;
+  of: number;
+}
+
 /** Title and author, as the file has them of itself */
 export function properties(zip: Zip): { title: string; author: string } {
   const core = related(zip, relsOf(zip, ''), 'core-properties');
   const of = (tag: string) => oneLine(textIn(first(core, tag)));
   return { title: of('dc:title'), author: of('dc:creator') };
 }
+
+/** Struck-out text while it is put together, between two signs that no file can hold; asMarked() makes ~~ of them */
+export const struck = (s: string): string => (s.trim() ? `\x01${s}\x02` : s);
+/** Runs beside each other as one, and the spaces at its ends outside of the marks */
+export const asMarked = (s: string): string =>
+  s
+    .replace(/\x02(\s*)\x01/g, '$1')
+    .replace(/\x01(\s*)([^]*?)(\s*)\x02/g, '$1~~$2~~$3')
+    .replace(/[\x01\x02]/g, '');
 
 export const oneLine = (s: string): string => s.replace(/\s+/g, ' ').trim();
 

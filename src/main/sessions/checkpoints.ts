@@ -3,7 +3,8 @@
 // session's own: a run that a crash ends never saved its session, and can still be rewound from those notes.
 
 import path from 'node:path';
-import { asLeft, keep, type Kept, keptBytes, type Mark, markOf, readNow, realFile, replaceFile, setLeft, snapshotOf } from '../workspace';
+import { trashCopy } from '../platform';
+import { asLeft, isKept, keep, type Kept, keptBytes, type Mark, markOf, MAX_COPY, readNow, realFile, replaceFile, setLeft, snapshotOf } from '../workspace';
 import { pruneTurnTimes, type Session, type SessionStore, type Turn } from './sessions';
 
 /** One change of a file, as the notes beside the session's file have it */
@@ -17,7 +18,7 @@ interface ChangeNote {
   others?: number;
   /** createdAt of the turn, and on its first change what else a turn has: its own message may never have been saved */
   turn?: number;
-  head?: Omit<Turn, 'files' | 'latin1' | 'skipped' | 'others'>;
+  head?: Omit<Turn, 'files' | 'latin1' | 'skipped' | 'copies' | 'others'>;
 }
 
 const holds = (t: Turn, file: string): boolean => file in t.files || Boolean(t.skipped?.includes(file));
@@ -37,16 +38,18 @@ function applyNote(s: Session, n: ChangeNote): void {
     s.turns = [...(s.turns ?? []), turn].sort((a, b) => a.at - b.at);
   }
   if (turn && n.was && !holds(turn, n.file)) {
-    if (n.was.skipped) turn.skipped = add(turn.skipped, n.file);
-    else {
+    if (n.was.skipped) {
+      turn.skipped = add(turn.skipped, n.file);
+      if (n.was.copy) (turn.copies ??= {})[n.file] = n.was.copy;
+    } else {
       turn.files[n.file] = n.was.text;
       if (n.was.latin1) turn.latin1 = add(turn.latin1, n.file);
     }
   }
   let snap = snapshotOf(s, n.file);
   if (!snap) {
-    const { text, latin1, skipped } = n.was ?? { text: null, skipped: true };
-    snap = (s.changes ??= {})[n.file] = { original: text, ...(latin1 ? { latin1 } : {}), ...(skipped ? { skipped } : {}) };
+    const { text, ...how }: Kept = n.was ?? { text: null, skipped: true };
+    snap = (s.changes ??= {})[n.file] = { original: text, ...how };
   }
   snap.wrote = n.wrote;
   snap.over = n.over;
@@ -63,6 +66,22 @@ function note(s: Session, n: ChangeNote, store?: SessionStore): void {
   applyNote(s, n);
 }
 
+/** What there is of a file whose content is not kept. When it cannot go there the agent does not change the file */
+async function toTrash(abs: string, now: Buffer): Promise<void> {
+  const name = path.basename(abs);
+  await trashCopy(name, now).catch((err: Error) => {
+    throw new Error(`Not written: no copy of ${name} could be kept, and it could not be put in the Trash first (${err.message}).`);
+  });
+}
+
+/** What the user is told of a file that is about to be changed when its content cannot be kept for Undo; '' for one that is */
+export function lostNote(s: Session, turn: Turn | null, file: string, size: number, store?: SessionStore): string {
+  if (!store?.copies || size <= MAX_COPY) return '';
+  const abs = realFile(file);
+  if (snapshotOf(s, abs) && (!turn || holds(turn, abs))) return '';
+  return `Too large to undo here (over ${MAX_COPY / 1024 / 1024} MB): the file from before the change goes to the Trash.`;
+}
+
 /** Before the agent writes `next` to a file: keeps what is there, on the session (Diff pane) and on the turn (rewind). */
 export async function noteChange(s: Session, turn: Turn | null, file: string, next: Buffer, store?: SessionStore): Promise<void> {
   const abs = realFile(file);
@@ -70,11 +89,14 @@ export async function noteChange(s: Session, turn: Turn | null, file: string, ne
   const snap = snapshotOf(s, abs);
   const n: ChangeNote = { file: abs, over: markOf(now), wrote: markOf(next) };
   if (snap && !asLeft(snap, now)) n.others = s.turns?.filter((t) => holds(t, abs)).at(-1)?.createdAt ?? 0;
-  if (!snap || (turn && !holds(turn, abs))) n.was = keep(now);
+  if (!snap || (turn && !holds(turn, abs))) {
+    n.was = keep(now, store?.copies);
+    if (now && store?.copies && !isKept(n.was)) await toTrash(abs, now);
+  }
   if (turn) {
     n.turn = turn.createdAt;
     if (!Object.keys(turn.files).length && !turn.skipped) {
-      const { files: _files, latin1: _latin1, skipped: _skipped, others: _others, ...head } = turn;
+      const { files: _files, latin1: _latin1, skipped: _skipped, copies: _copies, others: _others, ...head } = turn;
       n.head = head;
     }
   }
@@ -96,6 +118,9 @@ export function readNotes(s: Session, store: SessionStore): boolean {
   for (const n of notes) applyNote(s, n);
   return notes.length > 0;
 }
+
+/** Whether there is a file whose content before the turn is known */
+const canUndo = (t: Turn): boolean => Object.keys(t.files).length > 0 || Object.keys(t.copies ?? {}).length > 0;
 
 /** A file on the way back to a checkpoint. `others`: it may hold work that is not the session's own */
 interface Step {
@@ -120,7 +145,16 @@ async function stepsTo(s: Session, cwd: string, turnIndex: number): Promise<{ tu
       const abs = realFile(file);
       if (!target.has(abs) && !skipped.has(abs)) target.set(abs, keptBytes({ text, ...(t.latin1?.includes(file) ? { latin1: true } : {}) }));
     }
-    for (const abs of (t.skipped ?? []).map(realFile)) if (!target.has(abs)) skipped.add(abs);
+    for (const file of t.skipped ?? []) {
+      const abs = realFile(file);
+      const copy = t.copies?.[file];
+      if (target.has(abs) || skipped.has(abs)) continue;
+      try {
+        target.set(abs, keptBytes({ text: null, skipped: true, ...(copy ? { copy } : {}) }));
+      } catch {
+        skipped.add(abs);
+      }
+    }
     for (const abs of t.others ?? []) others.add(abs);
   }
   const from = realFile(cwd);
@@ -186,13 +220,19 @@ async function putBack(s: Session, steps: Step[], skipped: string[], agreed: str
  */
 export async function undoTurn(s: Session, cwd: string, turnIndex: number, agreed: string[] = []): Promise<Omit<RewindOutcome, 'text'> & { undone: boolean }> {
   const turn = s.turns?.[turnIndex];
-  if (!turn || turn.undone || !Object.keys(turn.files).length) throw new Error('There is nothing to undo in that turn.');
-  if (s.turns!.slice(turnIndex + 1).some((t) => !t.undone && Object.keys(t.files).length)) throw new Error('Later turns changed files too. Rewind to that message instead.');
+  if (!turn || turn.undone || !canUndo(turn)) throw new Error('There is nothing to undo in that turn.');
+  if (s.turns!.slice(turnIndex + 1).some((t) => !t.undone && canUndo(t))) throw new Error('Later turns changed files too. Rewind to that message instead.');
   const { steps, skipped } = await stepsTo(s, cwd, turnIndex);
   const { out, kept } = await putBack(s, steps, skipped, agreed);
   if (steps.length && kept.length === steps.length) return { ...out, undone: false };
   const stays = new Set(kept.map((f) => f.abs));
-  turn.files = Object.fromEntries(Object.entries(turn.files).filter(([file]) => stays.has(realFile(file))));
+  const left = <T>(files: Record<string, T>) => Object.fromEntries(Object.entries(files).filter(([file]) => stays.has(realFile(file)))) as Record<string, T>;
+  turn.files = left(turn.files);
+  if (turn.copies) {
+    const all = turn.copies;
+    turn.copies = left(all);
+    turn.skipped = turn.skipped?.filter((file) => !all[file] || turn.copies![file]);
+  }
   turn.undone = true;
   return { ...out, undone: true };
 }

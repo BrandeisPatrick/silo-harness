@@ -1,7 +1,7 @@
 // A Word document as text, a line for each paragraph: headings with #, lists with the numbers Word shows, tables, and in
 // the text the marks for what was added and deleted, for comments, notes and pictures.
 
-import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, tableText, tree } from './parts';
+import { asMarked, dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, related, relsOf, struck, tableText, tree } from './parts';
 import { attr, below, els, first, isEl, textIn, type El } from './xml';
 import type { Zip } from './zip';
 
@@ -154,8 +154,27 @@ interface Comment {
   on: string;
 }
 
+/** A word with how it is said over it */
+export const rubyOf = (el: El): { base: string; said: string } => {
+  const words = (tag: string) => below(first(el, tag), 'w:t').map(textIn).join('');
+  return { base: words('w:rubyBase'), said: words('w:rt') };
+};
+const rubyText = (el: El): string => {
+  const { base, said } = rubyOf(el);
+  return said ? `${base}(${said})` : base;
+};
+
+/** What an old form's box or list shows. Word keeps it beside the text, not in it */
+function oldFieldText(fldChar: El): string {
+  const data = first(fldChar, 'w:ffData');
+  const box = first(data, 'w:checkBox');
+  if (box) return ON(first(box, 'w:checked') ?? first(box, 'w:default')) ? '☑' : '☐';
+  const list = first(data, 'w:ddList');
+  return attr(els(list, 'w:listEntry')[Number(attr(first(list, 'w:result') ?? first(list, 'w:default'), 'val') ?? 0)], 'val') ?? '';
+}
+
 /** A few of the signs that Word keeps as a letter of a picture font */
-const SIGNS: Record<string, string> = { FC: '✓', FB: '✗', A8: '☐', FE: '☑', FD: '☒', B7: '•', A7: '▪', E0: '→' };
+export const SIGNS: Record<string, string> = { FC: '✓', FB: '✗', A8: '☐', FE: '☑', FD: '☒', B7: '•', A7: '▪', E0: '→' };
 const ON = (el: El | undefined): boolean => Boolean(el) && !/^(0|false|off)$/.test(attr(el, 'val') ?? '');
 
 export interface DocxText {
@@ -185,7 +204,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
     const out: Piece[] = [];
     const add = (text: string) => {
       if (!text) return;
-      if (change !== 'del') for (const id of open) if (comments.has(id)) comments.get(id)!.on += text;
+      if (change !== 'del') for (const id of open) if (comments.has(id)) comments.get(id)!.on += asMarked(text);
       const last = out[out.length - 1];
       if (last && last.change === change && last.by === by) last.text += text;
       else out.push({ change, by, text });
@@ -260,6 +279,13 @@ export function readDocx(zip: Zip, main: string): DocxText {
         case 'w:sym':
           out += SIGNS[(attr(k, 'char') ?? '').slice(-2).toUpperCase()] ?? '□';
           break;
+        case 'w:ruby':
+          // How it is said, over the word: 東京(とうきょう)
+          out += rubyText(k);
+          break;
+        case 'w:fldChar':
+          out += oldFieldText(k);
+          break;
         case 'w:footnoteReference':
         case 'w:endnoteReference': {
           if (deleted) break;
@@ -293,7 +319,9 @@ export function readDocx(zip: Zip, main: string): DocxText {
           break;
       }
     }
-    return out && ON(first(r, 'w:rPr', 'w:vanish')) ? `{hidden: ${out}}` : out;
+    const look = first(r, 'w:rPr');
+    if (ON(first(look, 'w:strike')) || ON(first(look, 'w:dstrike'))) out = struck(out);
+    return out && ON(first(look, 'w:vanish')) ? `{hidden: ${out}}` : out;
   };
 
   const drawn = (el: El, from: Rel[]): string => {
@@ -318,7 +346,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
       const [a, b] = p.change === 'ins' ? ['{++', '++}'] : ['{--', '--}'];
       out += `${same(list[i - 1]) ? '' : a}${p.text}${same(list[i + 1]) ? '' : `${b}${editors.size > 1 ? `(${p.by || 'somebody'})` : ''}`}`;
     }
-    return out;
+    return asMarked(out);
   };
 
   const paragraph = (p: El, from: Rel[]): string[] => {

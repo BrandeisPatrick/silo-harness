@@ -11,7 +11,7 @@ import { actionKey, EDIT_TOOLS, realish, sandboxableFolder, sandboxHostNow, sand
 import { groupsForMessage, mcpGroupsForMessage, TerminalManager, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
 import type { Skill } from '../workspace';
-import { isContextLengthError, lastContextNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { isContextLengthError, lastContextNote, lostNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
 import { ContextKeeper } from './context';
 import { GoalKeeper } from './goal';
 import { runGoalCommand, type CommandVerdict } from './goal-command';
@@ -484,8 +484,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
@@ -686,6 +686,7 @@ export class Agent {
         sitesAllowed: () => this.sessionSet(this.allowedSites),
         signInPagesAllowed: () => this.sessionSet(this.signInPages),
         beforeChange: (abs, next) => noteChange(this.session, this.currentTurn, (changed = abs), next, this.store),
+        lostNote: (abs, size) => lostNote(this.session, this.currentTurn, abs, size, this.store),
         afterHooks: async (ran) => {
           const file = changed;
           changed = '';

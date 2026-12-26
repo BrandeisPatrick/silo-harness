@@ -41,8 +41,8 @@ export type AgentEvent =
    * The agent wants to do something that needs the user's OK. `mode` is the permission mode at the time;
    * `reason` is set when the auto-mode guard paused an action (e.g. "uses sudo"); `alwaysLabel` is the text
    * for the "allow … for this session" button (e.g. "Allow git for this session", "Allow edits for this session").
-   * A browser tool's card names its kind and the site in `browser`, and may carry `note`, the amber line ("This looks
-   * like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
+   * `note` is an amber line on it ("Open in Word: saving it there would undo this change.").
+   * A browser tool's card names its kind and the site in `browser` (its note: "This looks like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
    * model's reason when it gave one, then for browser_eval a blank line and the code. `skill`: a skill in use whose
    * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill'). `once`: why the card has no
    * lasting answer, where an organisation lets only its own rules count.

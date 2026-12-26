@@ -83,6 +83,17 @@ export class Trash {
     }
   }
 
+  /** What is stored of each, as text */
+  *texts(): Iterable<string> {
+    for (const e of this.list(0)) {
+      try {
+        yield fs.readFileSync(path.join(this.entryDir(e.id), 'session.json'), 'utf8');
+      } catch {
+        /* nothing of it can come back */
+      }
+    }
+  }
+
   /** Moves a trashed session's log and artifacts back and removes the entry; returns the session object. */
   take(id: string, files: { log: string; artifacts: string }): Session {
     const s = this.session(id);

@@ -28,9 +28,12 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
 office/        Word, Excel and PowerPoint files, with nothing but Node: the zip (zip.ts) and XML (xml.ts) they are made
                of, reading (docx-read.ts, xlsx-read.ts, pptx-read.ts, csv.ts; parts.ts is what they share, cells.ts
                numbers, dates and addresses), a page to look at (preview.ts), writing (markdown.ts, docx-write.ts,
-               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing (docx-edit.ts,
-               xlsx-write.ts). The files come from strangers, so whatever opens one runs in a process of its own
-               (child.ts, which run.ts starts with limits and without the app's environment)
+               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing: docx-edit.ts, with
+               docx-check.ts (reads the text back before it is written), docx-fields.ts (forms and the data behind
+               them) and docx-copies.ts (where the same words stand twice); xlsx-edit.ts, with formulas.ts (takes a
+               formula apart), functions.ts (Excel's own) and recalc.ts (which results may be wrong now). The files
+               come from strangers, so whatever opens one runs in a process of its own (child.ts, which run.ts starts
+               with limits and without the app's environment)
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
@@ -48,7 +51,7 @@ hooks/         user hooks: the `hooks` block and its checks (config.ts), matcher
 workspace/     what the app reads in the project: instruction files (instructions.ts; instruction-files.ts lists and saves them for Settings), skills and slash commands (skills.ts),
                the tools they ask for and the files they are for (skill-rules.ts), the skill tool (skill-tool.ts), custom
                agents' files (agents.ts; those of the app: builtin-agents.ts; writing one: agent-edit.ts) and the tools they allow (agent-tools.ts), the names of the system prompt's parts (prompt-names.ts), installed plugins and what their folders hold (plugins.ts), the user's own files over theirs (plugin-local.ts), the file index
-               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
+               for @-mentions (files.ts, mentions.ts), what changed (changes.ts, change-parts.ts) and what a file held (snapshots.ts, a large one: copies.ts), the text of a document to compare (office-text.ts), committing it (commit.ts), a session's other folders (folders.ts), git worktrees (worktrees.ts); all of them run git through machines/git.ts
 mcp/           MCP servers: configs and the project's .mcp.json (config.ts), McpManager (manager.ts), what Settings changes of them
                (edit.ts), the servers there should be (wanted.ts), a plugin's (plugin-servers.ts), your own in a space that shares them (mine.ts), what a project folder has
                of them (view.ts), what a call's result becomes (results.ts), OAuth sign-in (mcp-auth.ts), the names a call carries for the window (mcp-names.ts)
@@ -64,7 +67,7 @@ config/        config.json and the settings files: the stored config and its nor
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
                alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
-               is saved, and rewindSession), unsaved.ts (sessions whose file could not be written: told once, written again
+               is saved, and rewindSession), copies.ts (which copies of large files no session needs any more), unsaved.ts (sessions whose file could not be written: told once, written again
                later; a save never throws), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
                skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
 providers/     providers.ts (below), complete.ts (one model call, streamed or not, and its fallbacks; anthropic.ts, effort.ts,

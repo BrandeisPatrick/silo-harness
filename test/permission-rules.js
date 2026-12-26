@@ -356,7 +356,8 @@ check('settings.json: a project file may not allow anything, trusted or not', in
     if (ev.type === 'approval_request') setTimeout(() => agent.resolveApproval(ev.id, answers.length ? answers.shift() : false), 10);
   };
   const fakeSite = { name: 'fake_site', description: 'opens a site', parameters: { type: 'object', properties: {} }, async run(args, c) { const a = await c.approve('fake_site', 'Open example.com', undefined, { browser: { site, card: 'site' } }); if (!a.ok) return { content: a.message }; ran.push('fake_site'); return { content: 'opened' }; } };
-  agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], emit, undefined, artifacts, undefined, { hooks, tools: () => [fake('fake_a'), fake('fake_b'), fakeSite] });
+  const fakeNote = { name: 'fake_note', description: 'writes', parameters: { type: 'object', properties: {} }, async run(args, c) { const file = path.join(work, 'a.docx'); const a = await c.approve('write_document', `${file}\n(Word document)`, file, { note: 'Open in Word' }); return { content: a.ok ? 'wrote' : a.message }; } };
+  agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], emit, undefined, artifacts, undefined, { hooks, tools: () => [fake('fake_a'), fake('fake_b'), fakeSite, fakeNote] });
   let n = 0;
   const run = async (name, rules, hookAllow = false, ans = [], args = { text: 'x' }) => {
     config.allowRules = { [work]: rules };
@@ -392,6 +393,8 @@ check('settings.json: a project file may not allow anything, trusted or not', in
   config.permissionMode = 'ask';
   r = await run('fake_site', { ask: ['fake_site'] }, false, [true, false]);
   check('agent: Allow on an ask rule\'s card does not answer the browser\'s site card', r.cards.length === 2 && r.cards[1].browser && ran.length === 0, r.cards.map((c) => c.reason ?? c.browser));
+  r = await run('fake_note', {}, false, [true, false]);
+  check('agent: what a tool wants to be known is on its card, as the browser\'s note is', r.cards.length === 2 && r.cards[0].note === undefined && r.cards[1].name === 'write_document' && r.cards[1].note === 'Open in Word' && r.cards[1].alwaysLabel !== '', r.cards);
   // A line of which not every command was read: no rule and no guard has seen the rest, so it runs in no mode
   config.permissionMode = 'bypass';
   const made = path.join(work, 'made');

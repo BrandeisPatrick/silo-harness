@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import type { Shown } from '../office';
 import { formatBytes } from './types';
 import { PDF_ANSWER, type PdfAnswer } from './pdf-child';
 
@@ -45,8 +46,8 @@ function parse(bytes: Buffer, first: number, last: number, signal?: AbortSignal)
   });
 }
 
-/** The text of a PDF's pages with a mark before each, as many as fit, and where to go on. */
-export async function readPdf(file: string, pages: unknown, signal?: AbortSignal): Promise<string> {
+/** The text of a PDF's pages with a mark before each, as many as fit, and where to go on; and which pages these are */
+export async function readPdf(file: string, pages: unknown, signal?: AbortSignal): Promise<{ text: string; shown: Shown[] }> {
   const { first, last } = pageRange(pages);
   const { size } = await fs.stat(file);
   if (size > MAX_BYTES) throw new Error(`${file} is a PDF of ${formatBytes(size)}; ${formatBytes(MAX_BYTES)} is the most that is read.`);
@@ -59,5 +60,6 @@ export async function readPdf(file: string, pages: unknown, signal?: AbortSignal
   const head = `[PDF: ${first === to ? `page ${first}` : `pages ${first}-${to}`} of ${a.total}]`;
   const body = a.pages.map((t, i) => `--- page ${first + i} ---\n${t.trim() ? (t.length > ROOM ? `${t.slice(0, ROOM)}\n…(the rest of this page is left out)` : t) : '(no text on this page: a picture or a scan)'}`).join('\n');
   const empty = a.pages.every((t) => !t.trim()) ? '\n[None of these pages has text: this looks like a scan, and reading it needs text recognition (OCR).]' : '';
-  return `${head}\n${body}${empty}${to < wanted ? `\n…(continue with pages="${to + 1}-${wanted}")` : ''}`;
+  const cut = a.pages.findIndex((t) => t.length > ROOM);
+  return { text: `${head}\n${body}${empty}${to < wanted ? `\n…(continue with pages="${to + 1}-${wanted}")` : ''}`, shown: [{ name: '', from: first, to: cut < 0 ? to : first + cut - 1, of: a.total }] };
 }

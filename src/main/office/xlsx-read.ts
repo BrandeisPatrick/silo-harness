@@ -2,7 +2,7 @@
 // what it shows and the formula it comes from. A sheet is gone over once and never held whole: it can have a million rows.
 
 import { address, BUILT_IN, cellAt, columnName, moveFormula, type Range, rangeOf, rangeText, showNumber } from './cells';
-import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, relsOf, tree } from './parts';
+import { dayOf, drawnText, macroLine, oneLine, Pictures, plural, properties, type Rel, relsOf, type Shown, tree } from './parts';
 import { attr, attrIn, below, els, first, scan, textIn } from './xml';
 import { OfficeError, type Zip } from './zip';
 
@@ -55,7 +55,8 @@ export class Workbook {
     return found;
   }
 
-  private string(i: number): string {
+  /** A text of the workbook by its number */
+  string(i: number): string {
     if (!this.strings) {
       const list: string[] = [];
       const part = this.rels.find((r) => r.type === 'sharedStrings')?.target;
@@ -232,10 +233,11 @@ export interface SheetText {
   head: string[];
   lines: string[];
   pictures: Pictures;
+  shown: Shown;
 }
 
-/** One sheet's cells, those of `range` or from the first on, as many as fit in `room` characters */
-export function readSheet(book: Workbook, sheet: Sheet, range: string | undefined, room: number, pictures = new Pictures()): string[] {
+/** One sheet's cells, those of `range` or from the first on, as many as fit in `room` characters, and which rows these are */
+export function readSheet(book: Workbook, sheet: Sheet, range: string | undefined, room: number, pictures = new Pictures()): { lines: string[]; shown: Shown } {
   const want: Range = range ? (rangeOf(range) as Range) : { c1: 1, r1: 1, c2: Infinity, r2: Infinity };
   if (!want) throw new OfficeError(`was not read: range must be cells as "A1:F20", "B5", "A:C" or "3:9", not "${range}"`);
   const single = want.c1 === want.c2 && want.r1 === want.r2;
@@ -295,7 +297,9 @@ export function readSheet(book: Workbook, sheet: Sheet, range: string | undefine
     const to = `${columnName(Math.min(want.c2, top.c2))}${Math.min(want.r2, top.r2)}`;
     out.push(`…(cut before row ${cut} of ${Math.min(want.r2, top.r2)}; continue with sheet="${sheet.name}", range="${columnName(Math.max(want.c1, 1))}${cut}:${to}")`);
   } else if (!range) out.push(...extras);
-  return out;
+  // (of a range that leaves columns out no row was shown whole)
+  const wide = want.c1 <= top.c1 && want.c2 >= top.c2;
+  return { lines: out, shown: { name: sheet.name, from: want.r1 <= top.r1 ? 1 : want.r1, to: wide ? Math.min(cut ? cut - 1 : want.r2, top.r2) : 0, of: top.r2 } };
 }
 
 /** The sheets of a workbook and what else is in it, then the cells of one */
@@ -324,7 +328,7 @@ export function readXlsx(zip: Zip, main: string, opts: { sheet?: string; range?:
         ].filter(Boolean);
   // (the pictures are counted over the whole file, whatever sheet is read)
   for (const s of book.sheets.slice(0, book.sheets.indexOf(sheet))) if (!s.other) sheetExtras(book, s, pictures);
-  return { head, lines: readSheet(book, sheet, range, opts.room, pictures), pictures };
+  return { head, ...readSheet(book, sheet, range, opts.room, pictures), pictures };
 }
 
 /** The cells a sheet says it uses, quickly from its first lines */

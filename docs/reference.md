@@ -213,23 +213,37 @@ Every tool offered is described to the model in every request, so the tools come
 
 **Reading.** Name the file, drop it on the chat bar or mention it with `@`. The agent gets its text:
 
-- **Word** (`.docx`, `.docm`, templates): headings, lists with the numbers Word shows, tables, footnotes, headers and footers, comments with their author. A tracked change is marked as one: `{++added++}(Ann Lee)`, `{--taken out--}(Ben Ng)`. Hidden text is marked as hidden.
+- **Word** (`.docx`, `.docm`, templates): headings, lists with the numbers Word shows, tables, footnotes, headers and footers, comments with their author. A tracked change is marked as one: `{++added++}(Ann Lee)`, `{--taken out--}(Ben Ng)`. Hidden text is marked as hidden, struck-out text as `~~struck out~~`, a box as ☐ or ☑, and how a Japanese word is said stands behind it in brackets.
 - **Excel** (`.xlsx`, `.xlsm`, templates): one sheet at a time, each cell with its address, the value it shows and its formula (`E2: 234.00 (=C2*D2)`), dates as dates. It is told which other sheets there are, and reads a large one in ranges (`A1:F200`). `.csv` and `.tsv` files stay lines of text, or come as cells when it asks for a range.
-- **PowerPoint** (`.pptx`, `.pptm`, `.ppsx`, templates): slide by slide, with the notes, tables and the numbers of charts.
+- **PowerPoint** (`.pptx`, `.pptm`, `.ppsx`, templates): slide by slide, with the notes, tables, the numbers of charts and what is struck out.
 
 A picture in such a file is named in the text (`[image 1: logo.png]`); a model that takes images can look at it, with "Send browser screenshots" on in Settings. Files of the old formats (`.doc`, `.xls`, `.ppt`), locked ones and `.xlsb` are not read: the agent says so and asks for a copy it can read.
 
 These files may come from anyone. Each is taken apart in a process of its own, with limits on its size (100 MB), on what it unpacks to and on time (one minute), and without your keys. Macros are never run, only named; links to other files and to the web are named and not followed.
 
-**Writing.** `write_document` makes a `.docx` or a `.pdf` from the agent's Markdown (headings, lists, tables, links, footnotes, pictures of your disk, page numbers) and an `.xlsx` from rows, with numbers and dates as such, formulas, number formats, column widths and a head that stays in view. A PDF is printed by the app, so `silo run` and an editor's agent panel have none and say so.
+**Writing.** `write_document` makes a `.docx` or a `.pdf` from the agent's Markdown (headings, lists, tables, links, footnotes, pictures of your disk, page numbers) and an `.xlsx` from rows, with numbers and dates as such, formulas, number formats, column widths and a head that stays in view. It writes over a document only when the agent has read all of it, every sheet and every page; the card then says what goes ("Replaces the file: 3 sheets, one hidden"). A PDF is printed by the app, so `silo run` and an editor's agent panel have none and say so.
 
 **Your own template.** Say which `.docx` or `.xlsx` to use: its styles, header, footer and logo stay. Text such as `{{customer}}` in it, also in the header, is filled in, and `{{content}}` marks where the text goes; without that mark the text replaces the one in the template. A `{{name}}` that nothing was given for stays, and the agent is told.
 
-**Changing one that is there.** `edit_document` changes the text you asked about, or cells, and leaves the rest of the file as it is.
+**Changing one that is there.** `edit_document` changes the text you asked about, or cells, and leaves the rest of the file as it is. The card says how many places change when it is more than one.
 
-- In Word the change is a **tracked change** in your name (the name of your Mac account), to accept or reject in Word. Say so when you want it changed at once.
-- In Excel the formulas of the file have no result until Excel opens it and works them out: the old ones may be wrong. Until then the preview shows them as formulas, in grey.
-- Signed and protected files are refused. PowerPoint files can be read, not changed.
+In Word:
+
+- The change is a **tracked change** in your name (the name of your Mac account), to accept or reject in Word. Say so when you want it changed at once.
+- The document is read back before it is written. If it does not say what the change should give, nothing is written, and the agent is told.
+- Page breaks, footnotes and pictures beside the words stay, and so does what somebody else inserted or deleted.
+- A field that shows data of the document gets its data changed too. A field that is locked stays as it is.
+- After a word was changed everywhere, the agent is told where the file still has the old one: a comment, the name of a picture, the properties of the file, a workbook inside of it. It matters when a name has to go.
+
+In Excel:
+
+- The results of formulas that depend on a changed cell go, since they may be wrong now; the others stay. Excel works everything out when it opens the file. Until then the preview shows a formula without a result in grey.
+- A formula that Excel could not read is refused, and the agent is told what is wrong with it. One that asks the web, another program or another workbook is refused too.
+- A number in quotes is written as a number, but not in a cell formatted as text, nor when it is more likely a name (`0049`, `+49 30 1234`).
+
+Signed and protected files are refused. PowerPoint files can be read, not changed.
+
+**When the file is open in Word, Excel or LibreOffice** the card says so: saving it there would undo the agent's change. Close it there without saving, then open it again.
 
 Both tools ask as any write does: Accept edits, `Edit(…)` rules, protected paths, "read it first", Revert and Rewind hold for them. The card shows the text or the rows. The document's card under the reply opens a preview in the Browser pane, and has buttons for its own app and for Finder. The [Diff pane](#undoing-changes) compares the text of such a file, not its bytes.
 
@@ -336,7 +350,7 @@ A file changed in the session that is committed now keeps its row, marked `commi
 
 In the Diff pane, point at a changed line and press **Undo** at its end: that change alone goes (the lines it marks), and the file's other changes stay. **Put it back** at the bottom brings the last one back, as long as nothing else has changed the file. **Revert** at the top puts the whole file back; the file as it is then goes to the Trash. When the file has changed since the diff was drawn, nothing is written and the pane shows the diff as it is now. With the keyboard: `Tab` to a line's `+`, `↑` `↓` to move, `Tab` again to its Undo. A Word, Excel or PowerPoint file shows what changed in its text; it goes back as a whole, with Revert.
 
-**Rewind** on a message (or `Esc` `Esc` for the last one) takes the conversation back to it and undoes the agent's file edits since then. What commands changed stays. A file that something else changed after the agent (you in an editor, another session, a command) is listed before you confirm and stays as it is; tick **Put them back too** and what it holds then goes to the Trash first. After a crash the interrupted run's edits can be rewound too. A Word, Excel, PowerPoint or PDF file is put back too. What another binary file or one over 2 MB held is not kept, and the notice says that it could not be restored.
+**Rewind** on a message (or `Esc` `Esc` for the last one) takes the conversation back to it and undoes the agent's file edits since then. What commands changed stays. A file that something else changed after the agent (you in an editor, another session, a command) is listed before you confirm and stays as it is; tick **Put them back too** and what it holds then goes to the Trash first. After a crash the interrupted run's edits can be rewound too. A Word, Excel, PowerPoint or PDF file is put back too. Of a file up to 50 MB a copy is kept, for as long as the session is there or in the trash; all copies over 2 MB together take at most 500 MB, and then those used longest ago go. A larger file goes to the Trash before the agent changes it: the card says so, and the notice says that it was not put back. (`silo run` and `silo acp` keep copies up to 2 MB.)
 
 **Undo** on the card of changed files under a turn puts these files back as they were before that turn, after asking. The conversation stays, and the agent reads that the files are as before. It is there for the newest turn that changed files, and covers what the agent wrote with its file tools, not what a command it ran changed. A file that something else changed since stays, as with Rewind.
 

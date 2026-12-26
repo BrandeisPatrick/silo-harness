@@ -202,7 +202,8 @@ export class AppHost implements App {
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
     const sessionsDir = opts.sessionsDir ?? path.join(opts.userData, 'sessions');
-    this.store = new SessionStore(sessionsDir);
+    // (a run for a script or an editor has no Undo, and its folder goes as a whole)
+    this.store = new SessionStore(sessionsDir, { copies: !opts.sessionsDir });
     // (the first quit handler registered is the last to run)
     this.onQuit(() => this.store.saveUnsaved());
     this.drafts = new DraftStore(path.join(sessionsDir, 'drafts'), this.store, () => this.scheduleListPush());
