@@ -321,18 +321,25 @@ export function lex(cmd: string): Lexed {
 
 export const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'exec', 'command', 'builtin', 'caffeinate']);
 /** A wrapper's options that take a value */
-const WRAPPER_VALUE_FLAGS: Record<string, string[]> = { env: ['-u', '-C', '-S', '-P'], nice: ['-n'], caffeinate: ['-t', '-w'], time: ['-o', '-f'] };
+const WRAPPER_VALUE_FLAGS: Record<string, string[]> = { env: ['-u', '-P', '-a', '--unset', '--argv0'], nice: ['-n', '--adjustment'], caffeinate: ['-t', '-w'], time: ['-o', '-f'] };
 /** Words that start a command without being its program */
 export const LEADERS = new Set(['!', '{', '(', 'do', 'then', 'else', 'elif', 'if', 'while', 'until']);
 export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
 
-/** A simple command's program and arguments: leading keywords, env assignments and wrappers (env, nohup, time …) skipped. */
-export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexed: Lexed } {
+/** env's options that say where its program runs (-C dir) and that hold its words in one (-S "cat a.txt"): the option and its value, in one word or two */
+const ENV_OPTION = /^(?:-[iv0]*([CS])|--(chdir|split-string)(?==|$))=?([\s\S]*)$/;
+
+/**
+ * A simple command's program and arguments: leading keywords, env assignments and wrappers (env, nohup, time …) skipped.
+ * `into`: the folders env moves to first, one after another.
+ */
+export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexed: Lexed; into: string[] } {
   const lexed = lex(simple);
   const w = lexed.words.slice();
   if (w[0] && /^[({]./.test(w[0])) w[0] = w[0].replace(/^[({]+/, '');
   let i = 0;
   let assigns = false;
+  const into: string[] = [];
   while (i < w.length) {
     if (LEADERS.has(w[i])) {
       i++;
@@ -348,6 +355,13 @@ export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexe
       const valued = WRAPPER_VALUE_FLAGS[w[i]] ?? [];
       while (j < w.length && (w[j].startsWith('-') || (w[i] === 'env' && ASSIGNMENT.test(w[j])))) {
         if (ASSIGNMENT.test(w[j])) assigns = true;
+        const given = w[i] === 'env' ? ENV_OPTION.exec(w[j]) : null;
+        if (given) {
+          const value = given[3] || (w[j + 1] ?? '');
+          w.splice(j, given[3] ? 1 : 2, ...(given[1] === 'S' || given[2] === 'split-string' ? words(value) : []));
+          if (given[1] === 'C' || given[2] === 'chdir') into.push(value);
+          continue;
+        }
         j += valued.includes(w[j]) ? 2 : 1;
       }
       if (j >= w.length) break; // `env` or `time` alone is the program
@@ -365,7 +379,7 @@ export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexe
     argv[last] = argv[last].replace(/\)+$/, '');
     if (!argv[last]) argv.pop();
   }
-  return { argv, assigns, lexed };
+  return { argv, assigns, lexed, into };
 }
 
 /** The program and arguments of a simple command (see argvOf), quotes removed and redirections left out. */

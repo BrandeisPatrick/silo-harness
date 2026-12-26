@@ -13,6 +13,8 @@ export interface Simple {
   /** Its program and arguments, see argvOf; '' for a line that only sets variables */
   argv: string[];
   prog: string;
+  /** The folders `env -C` moves to for it, one after another */
+  into: string[];
   assigns: boolean;
   lexed: Lexed;
   /** What it prints is only shown or filed away: nothing in the line runs it, or takes it for a name */
@@ -167,10 +169,10 @@ export function readNew(line: string): Line {
         break;
       }
       count++;
-      const { argv, assigns, lexed } = argvOf(p.cmd);
+      const { argv, assigns, lexed, into } = argvOf(p.cmd);
       const clean = p.cmd.includes('\ue000') ? (list: string[]) => list.map(unmarked) : (list: string[]) => list;
       const node: Node = {
-        marked: p.cmd, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: path.basename(argv[0] ?? ''), assigns, writes: lexed.writes, kept: false,
+        marked: p.cmd, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: path.basename(argv[0] ?? ''), into: clean(into), assigns, writes: lexed.writes, kept: false,
         lexed: { ...lexed, words: clean(lexed.words), raw: clean(lexed.raw) }, order: every.length, at: among.list.length, among, inside: [], inner: sudoInner(argv),
       };
       const before = p.op === '|' ? among.list[among.list.length - 1] : null;

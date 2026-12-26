@@ -47,8 +47,8 @@ Its keys are in the Keychain under its own name, "Silo Harness (acme)". A key, a
 
 The agent does not reach from one space into another. What would do so asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it. `silo run` refuses it. That is:
 
-- a file tool or a command that names another space's folder, also through a variable the command sets, or one nobody can tell below `~/.silo-harness`;
-- a command that takes a folder above them whole: `tar`, `cp -r`, `grep -r` or `find` on `~/.silo-harness` or your home folder. `ls ~/.silo-harness` does not ask;
+- a file tool or a command that names another space's folder, also through a variable the command sets, a pattern (`[[:alpha:]]paces`), the folder it is told to work in (`env -C`, `git -C`, `GIT_WORK_TREE`), or one nobody can tell below `~/.silo-harness`;
+- a command that takes a folder above them whole: `tar`, `cp -r`, `grep -r`, `find`, `git add -A` or `git grep --no-index` on `~/.silo-harness` or your home folder. `ls ~/.silo-harness` does not ask;
 - the `silo` command told to work in another space, or in none from inside one: `--space`, `SILO_SPACE`, `silo space show`, `open` and `remove`.
 
 What runs outside every space is held the same way from all of them.

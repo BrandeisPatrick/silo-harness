@@ -130,7 +130,11 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
       if (flags.some((f) => shortHas(f.replace(/^(-[^-Fv]*)[Fv].*/s, '$1'), 'fiElopdD') || longIs(f, '--file', '--include', '--exec', '--load', '--pretty-print', '--profile', '--dump-variables', '--debug'))) return false;
       return args.every(awkTextReadOnly);
     case 'sort':
-      return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program'));
+      return !flags.some((f) => /^-[^-]*o/.test(f) || longIs(f, '--output', '--compress-program', '--files0-from'));
+    // (a file that names the files it reads: nobody can tell which)
+    case 'wc':
+    case 'du':
+      return !flags.some((f) => longIs(f, '--files0-from'));
     case 'tree':
       return !flags.some((f) => shortHas(f, 'oR'));
     case 'uniq': {
@@ -152,7 +156,7 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
     case 'yq':
       return !flags.some((f) => longIs(f, '--inplace', '--split-exp', '--split-exp-file', '--security-enable-system-operator') || shortHas(f, 'is'));
     case 'file':
-      return !flags.some((f) => shortHas(f, 'C') || longIs(f, '--compile'));
+      return !flags.some((f) => shortHas(f, 'Cf') || longIs(f, '--compile', '--files-from'));
     case 'hostname':
       return targets.length === 0;
     case 'mdfind':

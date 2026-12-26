@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { oneLook } from './disk';
 import { followsToSecret } from './links';
 import { isReadOnlyCommand } from './read-only';
@@ -134,7 +134,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(raw)) return 'fork bomb';
 
   // A program in the line itself (python3 - <<EOF) that names such a file
-  const code = codeOf(raw).some((text) => [...text.matchAll(/(["'`])([^"'`\s\\]{1,300})\1/g)].some((m) => /[./]/.test(m[2]) && isSecretPath(m[2], cwd)));
+  const code = codeOf(raw).some((text) => quotedIn(text).some((p) => isSecretPath(p, cwd)));
 
   // A walk of the home folder or a privacy prompt (screen, camera, clipboard): kept until the whole line is read, so
   // a stronger reason anywhere in it (reads secrets, sudo, deletes …) comes first

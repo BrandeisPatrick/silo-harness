@@ -30,24 +30,33 @@ export function pathArgsOutsideCwd(args: string[], cwd: string, folders: readonl
 /**
  * The folders a command line may be in: the session's folder, and each literal `cd` / `pushd` / `chdir` target
  * resolved against every folder already in the set (a set, not one current folder: subshells, loops and sh -c are
- * flattened, so the guard cannot tell which cd is still in effect). `unknown`: a cd whose target is not literal.
+ * flattened, so the guard cannot tell which cd is still in effect), and where env -C and sudo -D run a program.
+ * `unknown`: a cd whose target is not literal. `dots`: its wildcards take hidden names too (shopt -s dotglob).
  */
 export interface LineFolders {
   dirs: string[];
   unknown: boolean;
+  dots?: boolean;
 }
 
 const CD_PROGRAMS = new Set(['cd', 'pushd', 'chdir']);
 const MAX_FOLDERS = 16;
 
 export function lineFolders(command: string, cwd: string): LineFolders {
-  const out: LineFolders = { dirs: [path.resolve(cwd)], unknown: false };
+  const out: LineFolders = { dirs: [path.resolve(cwd)], unknown: false, dots: /\b(?:dotglob|glob_?dots)\b/i.test(command) };
   const add = (d: string) => {
     if (out.dirs.includes(d)) return;
     if (out.dirs.length >= MAX_FOLDERS) out.unknown = true;
     else out.dirs.push(d);
   };
-  for (const { argv, prog } of spelledLine(command).commands) {
+  const go = (target: string) => {
+    const e = expandHome(target);
+    if (/[$`*?[{]/.test(e) || e.startsWith('~')) out.unknown = true;
+    else for (const d of [...out.dirs]) add(path.resolve(d, e));
+  };
+  for (const { argv, prog, into } of spelledLine(command).commands) {
+    into.forEach(go);
+    if (prog === 'sudo') argv.forEach((a, i) => (a === '-D' ? go(argv[i + 1] ?? '') : a.startsWith('--chdir=') && go(a.slice(8))));
     if (!CD_PROGRAMS.has(prog)) continue;
     const args = argv.slice(1);
     const dash = args.indexOf('--');
@@ -58,12 +67,8 @@ export function lineFolders(command: string, cwd: string): LineFolders {
       if (prog !== 'pushd') add(os.homedir());
       continue;
     }
-    const e = expandHome(ops[0]);
-    if (ops.length > 1 || /[$`*?[{]/.test(e) || e.startsWith('~')) {
-      out.unknown = true;
-      continue;
-    }
-    for (const d of [...out.dirs]) add(path.resolve(d, e));
+    if (ops.length > 1) out.unknown = true;
+    else go(ops[0]);
   }
   return out;
 }
@@ -92,7 +97,7 @@ export function placements(p: string, folders: LineFolders): string[] | null {
   const variants = braceVariants(p);
   if (!variants) return null;
   for (const v of variants) {
-    const e = expandHome(v);
+    const e = expandHome(v) + (folders.dots && WILD.test(v) ? '(D)' : '');
     if (/[$`]/.test(e) || e.startsWith('~')) return null;
     if (path.isAbsolute(e)) out.push(path.resolve(e));
     else if (folders.unknown) return null;
@@ -119,7 +124,7 @@ export function secretAt(p: string, folders: LineFolders): boolean {
   if (folders.dirs.some((d, i) => isSecretPath(p, d) || (i > 0 && SECRET_PATH_RE.test(path.resolve(d, expandHome(p)))))) return true;
   // The files themselves, which may be links; one that is in the session's folder after all is judged by its path there
   const own = realish(folders.dirs[0]);
-  return (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => {
+  return (placements(p, folders) ?? emptied(p, '', folders)).flatMap(filesNamed).some((f) => {
     const real = realish(f);
     return holds(own, real) ? isSecretPath(path.relative(own, real)) || inSpace(real) : leadsToSecret(f, '/', real);
   });
@@ -140,6 +145,15 @@ export function reachesSpace(p: string, cwd = '/'): boolean {
   return inSpace(path.join(realish(abs), '.in'));
 }
 
+/** Where a path may be that has a variable or a substitution in it, with `as` for what nobody can tell: a variable nothing sets is empty */
+export function emptied(p: string, as: string, folders: LineFolders): string[] {
+  const guess = p.replace(/^\$\{?HOME\}?(?=$|\/)/, '~').replace(/\$\([^()]*\)|`[^`]*`|\$\{[^{}]*\}|\$(?:[A-Za-z_]\w*|[\d@*#?!$-])/g, as);
+  return guess === p || /^\/?$/.test(guess) ? [] : (placements(guess, folders) ?? []);
+}
+
+/** The words in quotes of a program's text that may be paths: open('notes/a.md') */
+export const quotedIn = (text: string): string[] => [...new Set([...text.matchAll(/(["'`])([^"'`\s\\]{1,300})\1/g)].map((m) => m[2]).filter((w) => /[./~]/.test(w)))];
+
 /** Files looked at for one word of a command, at most */
 const MAX_NAMED = 500;
 /** Entries looked at below one folder, at most (`**`, and links.ts) */
@@ -148,38 +162,46 @@ export const MAX_BELOW = 5000;
 export const LOOKED_LAST = new Set(['.git', 'node_modules']);
 
 /** The files a word with wildcards names (docs/*.md, src/**\/*.md), as the shell does: links too, dotfiles only when asked for */
-export const filesNamed = (abs: string): string[] => (/[*?[]/.test(abs) ? lookedUp('files', abs, () => matching(abs)) : [abs]);
+export const filesNamed = (abs: string): string[] => (WILD.test(abs) ? lookedUp('files', abs, () => matching(abs)) : [abs]);
+
+/** What makes a pattern of a name, zsh's groups too: s(p|q)aces */
+const WILD = /[*?[(]/;
+/** Its parts: any text, any one character, one of a set ([a-z], [[:alpha:]], []x]), one of a group */
+const PATTERN = /(\*+|\?|\[[!^]?\]?(?:\[[:.=][^\]]*[:.=]\]|[^\]])*\]|\([^()]*\)?)/;
 
 function matching(abs: string): string[] {
-  // (*(N) and *(.om[1]) are zsh's, and only choose among them)
-  const segs = abs.replace(/([*?\]])\([^()|/]*\)$/, '$1').split('/').filter(Boolean);
+  // (*(N) and *(.om[1]) are zsh's, and only choose among them; a D in it takes the hidden ones too)
+  const chosen = /\([^()|/]*\)$/.exec(abs)?.[0] ?? '';
+  const dots = chosen.includes('D');
+  const segs = abs.slice(0, abs.length - chosen.length).split('/').filter(Boolean);
   if (/^\*{2,}$/.test(segs[segs.length - 1])) segs.push('*');
   let at = ['/'];
   let deep = false;
   for (const [i, seg] of segs.entries()) {
     if (/^\*{2,}$/.test(seg)) {
       deep = true;
-      at = at.flatMap(foldersBelow);
+      at = at.flatMap((d) => foldersBelow(d, dots));
       continue;
     }
     const last = i === segs.length - 1;
-    const wild = /[*?[]/.test(seg);
+    const wild = WILD.test(seg);
     if (!wild && !(deep && last)) {
       at = at.map((d) => path.join(d, seg));
       continue;
     }
     // (a set of characters counts as any one of them)
-    const re = wild ? new RegExp(`^${seg.split(/(\*+|\?|\[[^\]]+\])/).map((t, n) => (n % 2 ? (t[0] === '*' ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
-    const named = (d: string): fs.Dirent[] => (re ? entriesOf(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.')) : [namedIn(d).get(seg) ?? []].flat());
+    const re = wild ? new RegExp(`^${seg.split(PATTERN).map((t, n) => (n % 2 ? (/^[*(]/.test(t) ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
+    const named = (d: string): fs.Dirent[] => (re ? entriesOf(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.' || dots)) : [namedIn(d).get(seg) ?? []].flat());
     // Of the many files below a folder, only those that may be a secret (packages bring a *.pem for their tests)
     const counts = (d: string, e: fs.Dirent): boolean => !deep || !last || e.isSymbolicLink() || (!d.includes('/node_modules') && isSecretPath(path.join(d, e.name)));
     at = at.flatMap((d) => named(d).filter((e) => counts(d, e)).map((e) => path.join(d, e.name))).slice(0, deep && !last ? MAX_BELOW : MAX_NAMED);
   }
-  return at;
+  // (a name that has brackets in it: "Photo (1).jpg")
+  return /[*?[]/.test(abs) ? at : [abs, ...at];
 }
 
-/** A folder and those below it, as `**` goes through them: no link followed, no hidden one */
-const foldersBelow = (top: string): string[] => lookedUp('below', top, () => {
+/** A folder and those below it, as `**` goes through them: no link followed, no hidden one but for `dots` */
+const foldersBelow = (top: string, dots: boolean): string[] => lookedUp(dots ? 'all below' : 'below', top, () => {
   const out: string[] = [];
   const next = [top];
   const last: string[] = [];
@@ -188,7 +210,7 @@ const foldersBelow = (top: string): string[] => lookedUp('below', top, () => {
     out.push(dir);
     const list = entriesOf(dir);
     left -= list.length;
-    for (const e of list) if (e.isDirectory() && e.name[0] !== '.') (LOOKED_LAST.has(e.name) ? last : next).push(path.join(dir, e.name));
+    for (const e of list) if (e.isDirectory() && (dots || e.name[0] !== '.')) (LOOKED_LAST.has(e.name) ? last : next).push(path.join(dir, e.name));
   }
   return out;
 });

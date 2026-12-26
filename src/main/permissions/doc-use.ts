@@ -29,6 +29,8 @@ const PASS_ON = new Set(['cat', 'tee', 'head', 'tail', 'grep', 'egrep', 'fgrep',
 const PRINT = new Set(['echo', 'printf', 'print']);
 /** What reads a program of its own language, or a list of what to do, on its standard input */
 const READS_CODE = /^(?:python[\d.]*|pypy3?|node|deno|bun|ruby|perl|php|lua|R|Rscript|osascript|swift|psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|mongosh?|redis-cli|kubectl|jq|bc|dc|gnuplot|awk|gawk|sed)$/;
+/** True for a program whose words may be code of a language */
+export const runsCode = (prog: string): boolean => READS_CODE.test(prog);
 /** They start no file of the line and nothing it holds: a script written beside them stays one */
 const QUIET = new Set([...PASS_ON, ...PRINT, '', 'ls', 'rg', 'stat', 'mkdir', 'cd', 'pwd', 'true', 'false', ':', 'test', '[', '[[', 'diff', 'cmp', 'date', 'touch', 'rm', 'rmdir', 'sleep', 'gh', 'for', 'fi', 'done', 'esac', '}', ')']);
 const QUIET_GIT = new Set(['add', 'status', 'diff', 'log', 'show', 'commit', 'tag', 'notes', 'push', 'branch', 'rev-parse', 'ls-files']);

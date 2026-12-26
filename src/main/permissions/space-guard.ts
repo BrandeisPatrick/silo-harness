@@ -6,7 +6,8 @@
 import path from 'node:path';
 import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, otherSpaces, spaceName, SPACES_DIR_NAME } from '../platform';
 import { onceEach } from './disk';
-import { depthOf, expandHome, filesNamed, leadingCd, lineFolders, type LineFolders, operands, placements, reachesSpace, realish, searchWalk } from './paths';
+import { runsCode } from './doc-use';
+import { depthOf, emptied, expandHome, filesNamed, gitWords, leadingCd, lineFolders, type LineFolders, operands, placements, quotedIn, reachesSpace, realish, searchWalk } from './paths';
 import { codeOf } from './shell-line';
 import { saysSpace, siloReaches } from './silo-guard';
 import { spelledLine } from './shell-values';
@@ -71,17 +72,23 @@ function walked(prog: string, args: string[]): { roots: string[]; depth?: number
       return prog === 'pax' || has(values, '-r', '-R', '--recursive') ? { roots: ops } : null;
     }
     case 'git': {
-      const at = args.indexOf('--no-index');
-      return at >= 0 ? { roots: here(args.slice(at + 1).filter((a) => !a.startsWith('-'))) } : null;
+      const { sub, rest } = gitWords([prog, ...args]);
+      const { ops, values } = operands(rest, sub === 'grep' ? 'efmABCO' : '', []);
+      // (what the repository holds is its own; these take the files of the folder)
+      if (sub === 'grep') return has(values, '--no-index', '--untracked') ? { roots: here(has(values, '-e', '-f') ? ops : ops.slice(1)) } : null;
+      if (sub === 'diff') return has(values, '--no-index') ? { roots: ops } : null;
+      if (sub === 'add') return { roots: ops.length || !has(values, '-A', '--all') ? ops : ['.'] };
+      if (sub === 'ls-files') return has(values, '-o', '--others') ? { roots: here(ops) } : null;
+      return sub === 'stash' && has(values, '-u', '-a', '--include-untracked', '--all') ? { roots: ['.'] } : null;
     }
     default:
       return null;
   }
 }
 
-/** The folder a program is told to work in (tar -C, git -C, npm --prefix …), where its other words start */
+/** The folder a program is told to work in (tar -C, git -C and --work-tree, npm --prefix …), where its other words start */
 function toldTo(args: string[]): string[] {
-  const names = ['-C', '--directory', '--chdir', '--cwd', '--prefix'];
+  const names = ['-C', '--directory', '--chdir', '--cwd', '--prefix', '--work-tree'];
   return args.flatMap((a, i) => (names.includes(a) ? [args[i + 1] ?? ''] : /^-C./.test(a) ? [a.slice(2)] : names.some((n) => a.startsWith(`${n}=`)) ? [a.slice(a.indexOf('=') + 1)] : [])).filter(Boolean);
 }
 
@@ -97,6 +104,8 @@ export const holdsSpaces = (p: string, cwd = '/'): boolean => aboveSpaces().has(
 const others = onceEach('other spaces', otherSpaces);
 const aboveSpaces = onceEach('above spaces', () => new Set(others().map(({ root }) => path.dirname(root))));
 
+/** The most paths of a program's text that are looked at on the disk */
+const MOST_PATHS = 300;
 const within = (dir: string, p: string): boolean => p === dir || p.startsWith(dir === '/' ? dir : `${dir}/`);
 const quote = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -131,27 +140,35 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
     const end = e.search(/[$`]/);
     const text = e.toLowerCase();
     if ((end >= 0 || at.unknown) && (last?.test(text) || new RegExp(folder.join('|')).test(text.slice(Math.max(end, 0))))) return true;
+    // (with nothing for what nobody can tell, and with any text where it is a part of a name: .silo$X)
+    const guesses = [emptied(p, '', at), /(?:^|\/)\$(?:\w+|\{\w+\})(?=\/|$)/.test(e) ? [] : emptied(p, '*', at)];
+    if (guesses.some((g) => g.flatMap(filesNamed).some((f) => reachesSpace(f)))) return true;
     const slash = end < 0 ? -1 : e.lastIndexOf('/', end);
     if (slash < 0) return false;
     return (placements(e.slice(0, slash) || '/', at) ?? []).some((dir) => reachesSpace(dir) || holdsSpaces(dir));
   };
 
-  if (codeOf(raw).some((text) => said.some((re) => re.test(text.toLowerCase())) || saysSpace(text, names))) return true;
+  /** The code of a program, which names a path there or one that leads there */
+  const code = (text: string): boolean => spaces.length > 0 && quotedIn(text).slice(0, MOST_PATHS).some((p) => (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => reachesSpace(f) || holdsSpaces(f)));
+  if (codeOf(raw).some((text) => said.some((re) => re.test(text.toLowerCase())) || saysSpace(text, names) || code(text))) return true;
 
   const { distinct, loose } = spelledLine(raw);
   // (values there was no room to put in: one that leads there is enough)
   if (loose.some((v) => names.includes(v.toLowerCase()) || said.some((re) => re.test(v.toLowerCase())) || (placements(v, folders) ?? []).some((p) => reachesSpace(p) || holdsSpaces(p)))) return true;
+  // (git's work tree, for each git command of the line)
+  const trees = [...distinct].flatMap(({ lexed }) => lexed.words.flatMap((w) => /^GIT_WORK_TREE=(.+)$/s.exec(w)?.[1] ?? []));
   return [...distinct].some(({ argv, prog, lexed }) => {
     const args = argv.slice(1);
-    const told = toldTo(args).flatMap((d) => placements(d, folders) ?? []);
+    const told = [...toldTo(args), ...(prog === 'git' ? trees : [])].flatMap((d) => placements(d, folders) ?? []);
     const at: LineFolders = told.length ? { dirs: [...folders.dirs, ...told], unknown: folders.unknown } : folders;
     for (const word of [...lexed.words, ...lexed.reads, ...lexed.writes]) {
       if (said.some((re) => re.test(word.toLowerCase()))) return true;
       for (const p of pathsOf(word)) {
         const places = placements(p, at);
-        if (!places ? leadsThere(p, at) : places.flatMap(filesNamed).some((f) => reachesSpace(f) || (!NOT_WHOLE.has(prog) && !/^[A-Za-z_]\w*=/.test(word) && holdsSpaces(f)))) return true;
+        if (!places ? leadsThere(p, at) : places.flatMap(filesNamed).some((f) => reachesSpace(f) || ((/^[A-Za-z_]\w*=/.test(word) ? word.startsWith('GIT_WORK_TREE=') : !NOT_WHOLE.has(prog)) && holdsSpaces(f)))) return true;
       }
     }
+    if (runsCode(prog) && args.some(code)) return true;
     const walk = spaces.length ? walked(prog, args) : null;
     if (walk) {
       const from = told.length ? { dirs: told, unknown: false } : inHere;

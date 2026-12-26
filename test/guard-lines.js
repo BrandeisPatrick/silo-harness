@@ -99,8 +99,33 @@ check('the next decision looks at the disk again', before === null && guardComma
 const platform = dist('platform/index.js');
 platform.createSpace({ name: 'acme' });
 platform.createSpace({ name: 'globex' });
+fs.writeFileSync(path.join(home, '.silo-harness/spaces/globex/a'), 'x');
 platform.enterSpace('acme');
 asks('another space is found among many values, by its folder or its name', [`${many(70, '~/.silo-harness/spaces/globex')}cat $F/notes.txt`, `cd ~/.silo-harness/spaces; ${many(70, 'globex')}cat $F/notes.txt`, `${loops('ls $a/$b\n'.repeat(20))}\n[ $1 ] && D=globex; cat ~/.silo-harness/spaces/$D/a`], 'reaches into another space');
+
+const G = '~/.silo-harness/spaces/globex';
+const there = 'reaches into another space';
+asks('… and where a program is told to work: env -C, --chdir, git -C and its work tree', [
+  'env -C ~/.silo-harness cat spaces/globex/notes.txt', 'env -C ../../.silo-harness cat spaces/globex/notes.txt', 'env --chdir=~/.silo-harness cat spaces/globex/a', 'env --chdir ~/.silo-harness cat spaces/globex/a', 'env -C~/.silo-harness cat spaces/globex/a', 'env -iC ~/.silo-harness cat spaces/globex/a', 'env A=1 -C ~/.silo-harness B=2 cat spaces/globex/a',
+  'env -C ~/.silo-harness grep -r x .', 'env -C ~ grep -r x .silo-harness', 'env -C ~/.silo-harness find . -name "a*"', 'env -C ~ tar cf /tmp/x.tar .', 'nice env -C ~/.silo-harness nohup cat spaces/globex/a', `env -S 'cat ${G}/a'`, `env -S"cat ${G}/a"`, "env --split-string='-C ../../.silo-harness cat' spaces/globex/a", 'env -C ~ env -C .silo-harness cat spaces/globex/a',
+  'D=~/.silo-harness; env -C $D cat spaces/globex/a', "sh -c 'env -C ~/.silo-harness cat spaces/globex/a'", 'xargs env -C ~/.silo-harness cat spaces/globex/a', 'sudo -D ~/.silo-harness cat spaces/globex/a',
+  'cd ~ && git grep --no-index x', 'git -C ~ grep --no-index x', 'git -C ~/.silo-harness grep --no-index x', 'git grep --no-index x ~', 'cd ~ && git grep --untracked --no-index -e x', 'git diff --no-index src ~',
+  `git -C ${G} log`, `git --git-dir=${G}/r/.git log`, `git --git-dir ${G}/r/.git log`, `GIT_DIR=${G}/r/.git git log`, `export GIT_DIR=${G}/r/.git; git log`,
+  'git --work-tree=~/.silo-harness add -A', 'git --work-tree ~ add .', 'GIT_WORK_TREE=~/.silo-harness git add -A', 'GIT_WORK_TREE=$HOME/.silo-harness git add spaces/globex/a; git show :a', 'export GIT_WORK_TREE=~; git add -A', 'env GIT_WORK_TREE=~ git add .', 'cd ~ && git add -A', 'cd ~/.silo-harness && git ls-files --others', 'cd ~ && git stash -u',
+], there);
+asks('… and by a name with a class of characters or a group in it', [
+  'cat ~/.silo-harness/[[:alpha:]]paces/globex/a', 'cat ~/.silo-harness/spaces/g[[:lower:]]obex/a', 'cat ~/.silo-harness/[![:digit:]]paces/globex/a', 'cat ~/.silo-harness/s[]p]aces/globex/a', 'cat ~/.silo-harness/(spaces|x)/globex/a', 'cat ~/.silo-harness/s(p|q)aces/globex/a', 'cat ~/.[[:alpha:]]ilo-harness/spaces/globex/a', 'ls ~/.silo-harness/[[:alpha:]]paces',
+  'shopt -s globstar dotglob; cat ~/**/globex/a', 'setopt globdots; cat ~/*/*/globex/a', 'cat ~/**/globex/a(D)', "bash -O dotglob -c 'cat ~/*/*/globex/a'",
+], there);
+asks('… or a variable in the middle of it that may be empty', ['cat ../../.silo-harn$NOPE*/sp*/glo*/a', 'cat ../../.silo$NOPE*/*/*/a', 'cat ~/.silo-harness/sp${X}aces/globex/a', 'cat ~/.si$(true)lo-harness/spaces/globex/a'], there);
+asks('… or by its path in a program, with a pattern in it or a folder above', [`python3 -c "import glob; glob.glob('~/.silo-harness/*/*/a')"`, `python3 - <<'EOF'\nfor d in os.walk(os.path.expanduser('~/.silo-harness')): print(d)\nEOF`], there);
+quiet('a folder told to a program is otherwise like a cd', [
+  'env -C src ls', 'env -C src cat a.txt', 'env --chdir=src npm test', 'env -C ../other cat a.txt', "env -S 'cat a.txt'", 'env FOO=1 npm test', 'git -C ../lib log', 'git -C src grep x', 'git grep x', 'git grep --no-index x src', 'git --work-tree=$HOME --git-dir=$HOME/.dotfiles status', 'GIT_WORK_TREE=. git status', 'git add -A', 'git add .', 'cd ~ && git add .zprofile2 && git status', 'cd src && git add -A && git stash -u',
+  'ls [[:alpha:]]*', 'cat src/[[:lower:]]*.ts', 'ls ~/Documents/*(N)', 'cat $X/package.json', 'cat ~/$X/notes.txt', 'ls "$VIRTUAL_ENV/bin"', `python3 -c "import glob; print(glob.glob('src/**/*.ts'))"`,
+]);
+asks('… for a secret and a write too', ['env -C ~/.aws cat credentials', 'cat ~/.[[:alpha:]]ws/credentials', "env -S 'cat ../../.ssh/id_rsa'"], 'reads secrets');
+asks('… and a delete', ['env -C ~ rm -rf .', "env -S 'rm -rf' ~"]);
+check('… so they run in no mode without a word', ['env -C ~/.silo-harness cat spaces/globex/a', 'env -C ~/.aws cat credentials', 'cd ~ && git grep --no-index x', 'cat ~/.silo-harness/[[:alpha:]]paces/globex/a', 'file -f list', 'wc --files0-from=list', 'sort --files0-from list'].every((c) => decide(c).kind !== 'allow'), ['file -f list', 'wc --files0-from=list', 'sort --files0-from list'].map((c) => decide(c).kind));
 
 fs.rmSync(tmp, { recursive: true, force: true });
 done();
