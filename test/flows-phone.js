@@ -148,6 +148,17 @@ function lists(base) {
   check('and a step that is stuck gets its answer', which.why === 'stuck' && (await post({ run: ask, step: 'Ask', hash: which.hash, approve: false, note: 'This one.' })).ok === true, which);
   await t.until(ask, 'done');
 
+  // ---------- Somebody else has to sign ----------
+  {
+    const id = await t.start('others', '## Sign\n- person: Ada (somebody-else)\nMay this go out?\n\n## Send\nSend it.');
+    await t.until(id, 'waiting');
+    const s = await get(`signoff?run=${id}`);
+    check('the phone says who has to sign: it has the account of the Mac', /^somebody-else has to sign this, as the flow says/.test(s.mayNot ?? ''), s);
+    const r = await post({ run: id, step: s.step, hash: s.hash, approve: true });
+    check('… and an answer from it signs nothing', r.status === 409 && /somebody-else/.test(r.error) && !t.journal(id).some((e) => e.t === 'signed'), r);
+    t.runs.stop(id);
+  }
+
   // ---------- Too long to read on a phone ----------
   const third = Math.ceil(MAX_SIGN / 3) + 5;
   for (const name of ['One', 'Two', 'Three']) t.script[name] = gives(name[0].repeat(third));

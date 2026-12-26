@@ -45,7 +45,8 @@ const plugin = (name, files, manifest = {}) => {
   check('check knows cases, and an attachment that ends in .md is none', !r.findings.length && r.facts.parts.length === 2 && partsLine(r.facts) === '2 cases', [r.findings, r.facts?.parts]);
   r = await checkPlugin(svc, kit);
   check('a mistake in a case is found, by file and line', r.findings.some((f) => f.file === 'cases/odd.md' && f.line === 3 && f.wrong && /fils/.test(f.text)), r.findings);
-  check('… and a file that only the project has is no mistake here', !r.findings.some((f) => f.file === 'cases/theirs.md'), r.findings);
+  const theirs = r.findings.filter((f) => f.file === 'cases/theirs.md');
+  check('… and a file that only the project has is no mistake here, but said', theirs.length === 1 && !theirs[0].wrong && theirs[0].line === 3 && /^files: prices\/2026\.csv is not beside the case/.test(theirs[0].text), r.findings);
 
   const FLOW = '---\nname: triage\ndescription: Decides.\nasks:\n  claim: Which claim?\n---\n## Decide\n- gives: one of pay, refer\nDecide on {claim}.\n\n## Sign\n- person: head of claims\nRight?\n\n## Result\nSay it.\n';
   const own = plugin('claims', {

@@ -776,6 +776,20 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
   background: linear-gradient(90deg, var(--text-400) 0 35%, var(--text-100) 50%, var(--text-400) 65% 100%) 0 0 / 300% 100%;
   -webkit-background-clip: text; background-clip: text; animation: shimmer 2s linear infinite;
 }
+/* A command that runs for a while: its last lines under its line, and a quiet way to let it go on in the background at
+   the line's end (live-output.ts). The words take the room between them. */
+:is(.tool, .tool-group) > summary.has-live { flex-wrap: wrap; height: auto; min-height: 24px; row-gap: 4px; -webkit-mask-image: none; mask-image: none; container: live-line / inline-size; }
+summary.has-live > :is(.tool-arg, .group-arg) { flex: 1 1 0; }
+.live-out {
+  order: 3; flex: 0 0 100%; min-width: 0; padding: 0 0 4px 24px; overflow: hidden;
+  font: var(--fs-code)/var(--lh-code) var(--mono); color: var(--text-400); white-space: pre;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 64px), transparent);
+}
+.live-leave { order: 2; flex: none; display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; border-radius: var(--r-control); font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); white-space: nowrap; }
+.live-leave:hover { color: var(--text-100); }
+.live-leave kbd { font: inherit; opacity: 0.8; }
+@container live-line (max-width: 340px) { .live-leave kbd { display: none; } }
+.out.live pre { max-height: 376px; color: var(--text-400); }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @media (prefers-reduced-motion: reduce) {
   .tool-group.live > summary :is(.group-verb, .group-arg) { animation: none; color: var(--text-400); background: none; }
@@ -795,6 +809,11 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .turn-head-chevron .icon { width: 12px; height: 12px; }
 .turn-head.live .turn-head-chevron { display: none; }
 .turn-head-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A turn of one call names it: a long command gives way, how it ended and the time stay */
+.turn-head-label.one { display: flex; white-space: pre; }
+.turn-head-label.one > span { flex: none; }
+.turn-head-label.one > .turn-head-words { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.turn-head-words.mono { font-family: var(--mono); font-size: 0.9em; }
 /* "1 blocked": calls Auto mode blocked in the turn, in a quiet warning tint (their rows are in the fold) */
 .turn-head-blocked { color: color-mix(in srgb, var(--warn) 70%, var(--text-400)); }
 .turn-head-btn[aria-expanded="true"] .turn-head-chevron { transform: rotate(90deg); }
@@ -844,7 +863,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .cmd code { min-width: 0; }
 .cmd-prompt { flex: none; color: var(--text-400); user-select: none; }
 .out { position: relative; min-width: 0; }
-/* 746px: 40 lines of 18px (BODY_LINES in tools.ts cuts longer output) with padding, borders and a scrollbar; only wrapped lines scroll */
+/* 746px: 40 lines of 18px (BODY_LINES in tool-calls/blocks.ts cuts longer output) with padding, borders and a scrollbar; only wrapped lines scroll */
 .out pre {
   margin: 0; padding: 8px 12px; max-height: 746px; overflow: auto;
   background: var(--code-panel); border: 1px solid var(--code-panel-line); border-radius: var(--r-card);
@@ -898,7 +917,8 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .diff .line.del .sg, .diff .line.del .ln { color: var(--git-del); }
 .diff .line.gap { margin: 2px 0; background: var(--bg-200); cursor: pointer; user-select: none; }
 .diff .line.gap .sg, .diff .line.gap .tx { color: var(--text-400); font-family: var(--font); }
-.diff .line.gap:hover .sg, .diff .line.gap:hover .tx { color: var(--text-100); }
+.diff .line.gap.still { cursor: default; }
+.diff .line.gap:not(.still):hover .sg, .diff .line.gap:not(.still):hover .tx { color: var(--text-100); }
 .diff .line.gap:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .diff.fill { flex: 1; min-height: 0; display: flex; flex-direction: column; border: none; border-radius: 0; background: var(--bg-100); }
 .diff.fill .diff-head { flex: none; height: 44px; gap: 10px; padding: 0 8px 0 16px; font-size: var(--fs-ui); line-height: var(--lh-ui); }
@@ -1072,7 +1092,10 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .status-hint span { margin-right: 6px; }
 .status-hint span:last-child { margin-right: 2px; }
 /* A narrow chat keeps the words (the card's buttons show the keys too); in a plan's open field the keys are text */
-@container status-line (max-width: 400px) { .status-line:is(.idle, .waiting) .status-hint { display: none; } }
+@container status-line (max-width: 400px) { .status-line:is(.idle, .waiting) .status-hint:not(.words) { display: none; } }
+/* (that Esc sends what is typed is said nowhere else) */
+@container status-line (max-width: 400px) { .status-hint.words > :nth-child(-n + 2) { display: none; } }
+@container status-line (max-width: 350px) { .status-text:has(~ .status-hint.words) { display: none; } }
 body:has(.plan-card textarea) .status-line:is(.idle, .waiting) .status-hint { display: none; }
 .status-time { margin-left: -4px; color: var(--text-400); font-variant-numeric: tabular-nums; }
 .status-tokens { color: var(--text-400); font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; cursor: default; }
@@ -1525,6 +1548,9 @@ body:has(.plan-card textarea) .status-line:is(.idle, .waiting) .status-hint { di
 /* The Auto mode in the mode menu: amber, like its place among the modes */
 .pop-item.tone-accent .pop-icon { color: var(--warn); }
 .pop-item.tone-success .pop-icon { color: var(--success); }
+/* The messages to go back to: as wide as the chat bar they stand over */
+.rewind-menu { max-width: none; }
+.rewind-menu .pop-label { padding-top: 6px; }
 /* The mode menu: neutral icons, as Claude Code's menus; Bypass keeps only its red words */
 .mode-menu .pop-icon, .mode-menu .pop-item.danger .pop-icon { color: var(--text-400); }
 .pop-text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
@@ -1650,6 +1676,12 @@ dialog.dialog.confirm-dialog { width: 440px; }
 #confirm-more > p { margin-top: 12px; }
 .confirm-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); cursor: pointer; }
 .confirm-check input { margin: 0; accent-color: var(--danger); }
+/* The ways to do it: one choice of a few, above what the chosen one does */
+.confirm-ways { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.confirm-ways[hidden] { display: none; }
+.confirm-ways .confirm-check { margin: 0; }
+.confirm-ways input { flex: none; accent-color: var(--text-100); }
+.confirm-ways:not([hidden]) + p { margin-top: 12px; }
 .confirm-dialog .dialog-foot { border-top: none; padding-top: 8px; padding-bottom: 16px; }
 
 /* Work on another machine: which one, and which folder there (widgets/machine-dialog.ts) */

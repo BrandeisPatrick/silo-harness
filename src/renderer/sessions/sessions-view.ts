@@ -2,7 +2,7 @@
 // one on screen renders its transcript, then what is in flight, then the events that arrived in between), new, delete
 // and fork, and the title editing in the top bar.
 
-import type { AgentEvent, LiveState, PlanInfo, QueuedMessage, SessionMeta, SessionStatus, SiloHarnessApi, TranscriptItem } from '../../shared/types';
+import type { AgentEvent, CommandResult, LiveState, PlanInfo, QueuedMessage, SessionMeta, SessionStatus, SiloHarnessApi, TranscriptItem } from '../../shared/types';
 import { bus, type NoticeKind } from '../bus.js';
 import type { ComposerDrafts } from '../composer/index.js';
 import { byId } from '../dom.js';
@@ -41,7 +41,7 @@ export interface SessionsViewDeps {
   /** What the chat bar holds goes and comes with its session */
   drafts: Pick<ComposerDrafts, 'leave' | 'show'>;
   systemMessage(text: string, kind?: 'info' | 'error' | 'notice'): void;
-  noticeCard(markdown: string): void;
+  noticeCard(markdown: string, fold?: CommandResult['fold']): void;
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
 }
@@ -219,11 +219,11 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
 
   // Lines about something the user did in a session that is not on screen by now (a command's answer, a commit made):
   // they are said when it is.
-  const unsaid = new Map<string, [text: string, kind: NoticeKind][]>();
-  const say = (text: string, kind: NoticeKind): void => void (kind === 'card' ? noticeCard(text) : addSystemMessage(text, kind));
-  bus.on('notice', (id, text, kind) => {
-    if (id === currentSessionId && !syncing) say(text, kind);
-    else unsaid.set(id, [...(unsaid.get(id) ?? []), [text, kind]]);
+  const unsaid = new Map<string, [text: string, kind: NoticeKind, fold?: CommandResult['fold']][]>();
+  const say = (text: string, kind: NoticeKind, fold?: CommandResult['fold']): void => void (kind === 'card' ? noticeCard(text, fold) : addSystemMessage(text, kind));
+  bus.on('notice', (id, text, kind, fold) => {
+    if (id === currentSessionId && !syncing) say(text, kind, fold);
+    else unsaid.set(id, [...(unsaid.get(id) ?? []), [text, kind, fold]]);
   });
 
   /** Bumped by every showSession, so the slower of two quick switches gives way */
@@ -287,7 +287,10 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     }
     // Queued messages from elsewhere (a schedule, another session) get their bubble when delivered (user_message).
     for (const m of live.queue ?? []) if (!m.origin || m.origin === 'user' || m.origin === 'queue') queue.add(m);
-    for (const t of live.tools ?? []) handleEvent({ type: 'tool_start', id: t.id, name: t.name, args: t.args, ...(t.mcp ? { mcp: t.mcp } : {}) });
+    for (const t of live.tools ?? []) {
+      handleEvent({ type: 'tool_start', id: t.id, name: t.name, args: t.args, ...(t.mcp ? { mcp: t.mcp } : {}) });
+      if (t.output) handleEvent({ type: 'tool_output', id: t.id, ...t.output });
+    }
     for (const a of live.approvals ?? []) handleEvent(a);
     for (const q of live.questions ?? []) handleEvent(q);
     if (live.thinking) handleEvent({ type: 'thinking_delta', text: live.thinking });

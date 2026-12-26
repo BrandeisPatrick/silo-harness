@@ -9,9 +9,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowInfo, FlowLimits, FlowOthers } from '../../shared/flows';
+import type { FlowInfo, FlowLimits, FlowMaySign, FlowOthers } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
+import type { FileRead } from '../tools';
 import type { Base, Shown } from './signature';
 
 /** What a step handed over */
@@ -35,8 +36,8 @@ export interface UnitId {
 }
 
 export type Fact =
-  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `reads`: the files its steps read are written down (none in a run without it says nothing) */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; reads?: true }
   /** copy: the worktree the run works in */
   | { t: 'copy'; path: string; branch: string; cwd: string; base: Base }
   /** The run came to this step */
@@ -60,11 +61,13 @@ export type Fact =
   | { t: 'go'; from: string; back?: GoBack }
   /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck. `since`: what changed after they were shown it before */
   | ({ t: 'ask'; step: string; why: AskWhy; since?: string } & Shown)
-  /** `others`: the files that were others' by then, when they are not those that were shown */
-  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone'; others?: FlowOthers[] }
+  /** `others`: the files that were others' by then, when they are not those that were shown. `may`: who might have signed it; 'any': nobody had said (none in a journal from before that was written down) */
+  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' | 'case'; others?: FlowOthers[]; may?: FlowMaySign | 'any' }
   /** Something a step was not allowed to do, and something it did outside this computer or may have (every `run:` command): for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
   | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)
+  /** A file its agent opened, or was given, with what it held at that moment (tools/reads.ts): for the record */
+  | ({ t: 'read'; session: string } & FileRead & UnitId)
   /** A hook of the user's did not let a result pass, and its step had to put that right first */
   | ({ t: 'held'; session: string; why: string } & UnitId)
   /** Nothing runs any more until the user says so. `hand`: it was they who paused it */
@@ -83,6 +86,8 @@ export interface DoneBy {
   model?: string;
   provider?: string;
   mode: PermissionMode;
+  /** The version of the run's plugin that was installed by then, where it is not the one the run goes by: its agents, skills and scripts are of this one */
+  installed?: string;
 }
 
 /** One call of a tool: a line for people, and what it was given (cut at some length) */
@@ -108,9 +113,9 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'read', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
-const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
+const LIGHT = new Set<Fact['t']>(['spent', 'wait', 'read']);
 
 export const runsFolder = (userData: string): string => path.join(userData, 'flows');
 
@@ -126,6 +131,15 @@ export function runIds(root: string): string[] {
     return fs.readdirSync(root).filter((n) => RUN_ID.test(n)).sort().reverse();
   } catch {
     return [];
+  }
+}
+
+/** The flow's text, as it was when the run began ('' when it cannot be read) */
+export function flowText(dir: string): string {
+  try {
+    return fs.readFileSync(path.join(dir, 'flow.md'), 'utf8');
+  } catch {
+    return '';
   }
 }
 

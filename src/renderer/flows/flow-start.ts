@@ -5,6 +5,7 @@ import type { FlowConsent, FlowInfo, FlowRunSummary, FlowsRpc } from '../../shar
 import { escapeHtml, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { relativeTime } from '../transcript/index.js';
+import { flowChange } from '../widgets/index.js';
 import { limitsText, markOf, outsideText, RUN_WORDS } from './flow-model.js';
 import { markHtml } from './flow-graph.js';
 import { runNames } from './run-names.js';
@@ -113,14 +114,15 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
   /** What it runs, when the file is not the user's own: a line each, then Start and Cancel */
   function agreement(flow: FlowInfo, c: FlowConsent, again: boolean): Node[] {
     const from = flow.source === 'plugin' ? 'a plugin' : 'the project';
-    const why = again ? 'The flow changed since you looked. This is what it runs now.' : `This flow came with ${from}, so somebody else may have written it. Read what it runs, then start it.`;
+    const news = c.changed && `This flow came with ${from}, and it changed since you agreed to it. Read what is different, then start it.`;
+    const why = again ? `The flow changed since you looked. ${c.changed ? 'This is what is different from the one you agreed to.' : 'This is what it runs now.'}` : (news ?? `This flow came with ${from}, so somebody else may have written it. ${c.unknown ? 'It changed since you agreed to it, and what it was then is not there any more. ' : ''}Read what it runs, then start it.`);
     const go = h('button', { type: 'button', class: 'btn sm flow-approve' }, 'Start');
     const no = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
     go.onclick = () => performance.now() - askedAt >= SETTLE_MS && agree(c.hash);
     no.onclick = cancel;
-    // A step inside a group is set in, as the engine wrote it
+    // A step inside a group is set in, as the engine wrote it (flowChange does the same)
     const lines = c.runs.map((l) => h('li', { class: /^\s/.test(l) ? 'in' : '' }, l.trim().replace(/^- /, '')));
-    return [h('p', { id: 'flow-consent-why' }, why), h('ul', {}, ...lines), h('div', { class: 'flow-actions' }, go, no)];
+    return [h('p', { id: 'flow-consent-why' }, why), ...(c.changed ? flowChange(c.changed, c.runs) : [h('ul', { class: 'flow-consent-runs' }, ...lines)]), h('div', { class: 'flow-actions' }, go, no)];
   }
 
   /** `held`: not known yet when it is null, and then nothing is said of the limits */

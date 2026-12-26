@@ -18,7 +18,7 @@ import type { McpManager } from '../mcp';
 import { type Part, Parts } from '../parts';
 import { builtInToolNames, SessionRuntime } from '../agent';
 import { DraftStore, SessionStore, toTranscript } from '../sessions';
-import { loadSkills, skillsOn } from '../workspace';
+import { loadSkills, skillsOn, unknownCommand } from '../workspace';
 import type { TerminalManager } from '../tools';
 import { LOAD_TOOLS, type Tool } from '../tools';
 import type { ToolGroup } from '../tools';
@@ -317,6 +317,7 @@ export class AppHost implements App {
     });
 
     this.rpc.handle('commands.list', () => this.commands.list());
+    this.rpc.handle('commands.unknown', (text, names) => unknownCommand(String(text ?? ''), loadSkills(this.config().workingDirectory, this.appRoot), [...(Array.isArray(names) ? names.map(String) : []), ...this.commands.list().map((c) => c.name)], this.config().skillsOff));
     this.rpc.handle('commands.run', async (name, args, session) => {
       const cmd = this.commandMap.get(String(name ?? '').replace(/^\//, ''));
       if (!cmd) return { error: `Unknown command /${name}` };

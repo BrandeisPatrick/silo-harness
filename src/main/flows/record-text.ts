@@ -5,7 +5,8 @@ import type { FlowRunState, FlowStepState } from '../../shared/flows';
 import { modeWords } from '../permissions';
 import { titleOf } from './about';
 import { limitsText } from './limits';
-import type { FlowRecord, RecordAction, RecordAnswer, RecordPart, RecordStep } from './record';
+import type { FlowRecord, RecordAction, RecordAnswer, RecordCommit, RecordPart, RecordRead, RecordStep } from './record';
+import { sameAccount } from './signers';
 
 /** More backticks than the text has in a row, and at least `least` */
 function ticksFor(text: string, least: number): string {
@@ -53,6 +54,10 @@ const STATE: Record<FlowStepState, string> = {
   stopped: 'stopped',
 };
 
+/** "contracts-kit 0.1.2, commit 1a2b…, files' hash 3c4d…" */
+const pluginText = ({ name, version, commit, hash }: NonNullable<FlowRecord['plugin']>): string =>
+  [line([name, version].filter(Boolean).join(' ')), commit && `commit ${commit}`, hash && `SHA-256 of its files ${hash}`].filter(Boolean).join(', ');
+
 const RUN_STATE: Record<FlowRunState, string> = {
   running: 'at work when this was written',
   waiting: 'waits for a signature',
@@ -69,12 +74,27 @@ const HOW = { ok: 'It went through.', failed: 'It failed.', cut: 'It was cut off
 const reachedText = (x: FlowRecord['outside'][number]): string =>
   [x.maybe ? 'It may have reached outside.' : '', x.maybe && x.exit !== undefined ? '' : HOW[x.how], x.exit === undefined ? '' : `Exit code ${x.exit}.`].filter(Boolean).join(' ');
 
+const AS = { attached: 'attached by the text of the step', agent: 'the file of its agent', skill: 'a skill' };
+const readText = (r: RecordRead): string =>
+  `- ${[code(r.file), r.as && AS[r.as], ...(r.parts ?? []).map(line)].filter(Boolean).join(', ')}. ${number(r.bytes)} bytes${r.secret ? '; it may hold keys, so it has no hash here' : `, SHA-256 ${r.sha256}`}`;
+
+/** What stands before the steps: which files are named under them, and which are not */
+const READS = 'Under each step stand the files its agent opened with the file tool or was given, each with the SHA-256 of the whole file as it was at that moment, also where only a part was read. Not among them are the instructions files every session has (AGENTS.md and the like). What a search showed of a file, and what a command or an MCP server read, is not known here.';
+const NO_READS = 'This run is from before Silo wrote down which files its steps read.';
+
+const commitText = ({ git, id, uncommitted = [], more = 0 }: RecordCommit): string => {
+  if (!git) return 'none: the folder is in no git repository';
+  const n = uncommitted.length + more;
+  return `${id ?? 'none yet'}, ${n ? `and ${n === 1 ? '1 file that is' : `${number(n)} files that are`} not as in it: ${uncommitted.map(code).join(', ')}${more ? ` and ${number(more)} more` : ''}` : 'nothing uncommitted'}`;
+};
+
 function partText(p: RecordPart): string {
   const by = [p.agent ? `agent "${line(p.agent)}"` : '', p.model ? line(p.model) + (p.provider ? ` (${line(p.provider)})` : '') : '', p.mode ? `mode ${modeWords(p.mode).name}` : ''].filter(Boolean).join(', ');
   const entry = p.entry === undefined ? '' : `, entry ${p.entry}${p.of ? ` (${line(p.of)})` : ''}`;
   const who = p.agent || p.model ? `By: ${by}` : by && `In the ${by}`;
-  const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, `Session: ${p.session}`];
+  const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, p.installed && `Installed by then: ${line(p.installed)}. Its agents, skills and scripts are of that version`, `Session: ${p.session}`];
   const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.exit === undefined ? '' : `, exit code ${p.exit}`}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
+  if (p.read) out.push('Read:', p.read.map(readText).join('\n'));
   if (p.result) out.push(p.outcome === 'failed' || p.outcome === 'stuck' ? 'Why:' : p.exit === undefined ? 'Result:' : 'What it printed:', block(p.result));
   if (p.problems) out.push('Problems:', list(p.problems));
   return out.join('\n\n');
@@ -91,6 +111,10 @@ function stepText(s: RecordStep, i: number): string {
   return out.join('\n\n');
 }
 
+const SAID_BY = { organisation: "as the organisation's settings say", settings: 'as the settings of that account say (flows.signers)', flow: 'as the flow says' };
+/** Two words for who signs are two people only where somebody has said whose they are */
+const maySignText = ({ may, person }: RecordAnswer): string => (!may ? '' : may !== 'any' ? `May sign: ${may.who.map(line).join(', ')}, ${SAID_BY[may.by]}` : person && person !== 'you' ? `Nobody had said which accounts may sign as ${line(person)}` : '');
+
 function answerText(a: RecordAnswer): string {
   const shown = a.shown.map((s) => `${line(s.title)}${s.round === undefined ? '' : ` (round ${s.round})`}`).join(', ');
   const facts = [
@@ -102,8 +126,12 @@ function answerText(a: RecordAnswer): string {
     ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
     ...(a.others ?? []).map((x) => `Changed meanwhile by ${line(x.by)}, and not signed for: ${x.files.map(code).join(', ')}${x.more ? ` and ${x.more} more` : ''}`),
     a.uncovered ? line(a.uncovered) : '',
+    a.flowNow ? line(a.flowNow) : '',
     `Hash of what was shown: ${a.hash}`,
-    a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
+    a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via === 'case' ? ', by a case in its copy of the project and not by a person' : a.via ? `, on a ${a.via}` : ''}` : '',
+    maySignText(a),
+    a.otherThan ? `Not by who signed ${a.otherThan.map((s) => `"${line(s)}"`).join(' or ')}: the flow wants somebody else` : '',
+    a.sameAs ? line(sameAccount(a.sameAs)) : '',
     a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',
     a.note ? `Note:${said(a.note)}` : '',
   ];
@@ -119,10 +147,12 @@ export function recordText(r: FlowRecord): string {
   const { usd, tokens, minutes } = r.spent;
   const rows: [string, string | undefined][] = [
     ['Run', r.run],
+    ['Plugin', r.plugin && pluginText(r.plugin)],
     ['State', `${RUN_STATE[r.state]}${r.reason ? `: ${line(r.reason)}` : ''}`],
     ['Started', `${when(r.startedAt)}${r.startedBy ? `, by ${line(r.startedBy)}` : ''}${r.startedFrom ? `, from ${line(r.startedFrom)}` : ''}`],
     ['Ended', r.endedAt && when(r.endedAt)],
     ['Folder', code(r.folder)],
+    ['Commit', r.commit && commitText(r.commit)],
     ['In a copy', r.copy && `${code(r.copy.path)}, branch ${code(r.copy.branch)}`],
     ['Permission mode', r.mode && modeWords(r.mode).name],
     ...Object.entries(r.answers).map(([k, v]): [string, string] => [`Answer: ${line(k)}`, line(v)]),
@@ -136,6 +166,7 @@ export function recordText(r: FlowRecord): string {
     '## What this record is worth',
     r.proves.map((p) => `- ${p}`).join('\n'),
     '## Steps',
+    r.reads ? READS : NO_READS,
     ...r.steps.map(stepText),
     '## Signatures',
     ...(r.signatures.length ? r.signatures.map(answerText) : ['Nobody was asked for one.']),

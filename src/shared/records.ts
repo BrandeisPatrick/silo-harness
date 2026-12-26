@@ -1,8 +1,8 @@
 // The records Silo keeps beside the conversations (docs/records.md): the audit log, the usage totals and how long things
 // are kept. Types only.
 
-/** From where a person answered (the command line: a flow's signature only) */
-export type AnsweredFrom = 'window' | 'phone' | 'editor' | 'command line';
+/** From where a person answered (the command line: a flow's signature only). `case`: nobody did, a case of `silo cases` says how it is signed */
+export type AnsweredFrom = 'window' | 'phone' | 'editor' | 'command line' | 'case';
 
 /**
  * What let a tool call run or kept it from running. `mode`: the permission mode, when nothing else had a say (a read in
@@ -80,6 +80,8 @@ export interface AuditNote {
   value?: string;
   /** Whatever a line counts */
   count?: Record<string, number>;
+  /** A flow's signature, step or run that goes: the plugin the flow is from, with the version the run goes by ("contracts-kit 0.1.2") */
+  plugin?: string;
   /** retention: the hash of the last line that went, which the first one left carries as its `prev` */
   cut?: string;
 }

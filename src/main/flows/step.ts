@@ -10,11 +10,13 @@ import type { McpManager } from '../mcp';
 import { actionDetails, actionLine, BASH_TOOLS, narrower } from '../permissions';
 import { isRecord, parseArgs, scrub } from '../platform';
 import { errorLine, resolveProvider, summarize } from '../providers';
+import { type FileRead, hearReads, readFor } from '../tools';
 import { titleIn } from './about';
 import { firstMessage, type Message, nextMessage, reminder } from './brief';
 import { FINISH, finishTool } from './finish';
 import type { Did, DoneBy, Out } from './journal';
 import { clip, exitOf } from './material';
+import { pluginOf } from './release';
 import { briefOf, type RunState, type StepState, type Unit } from './state';
 
 /** A turn that ends without a result is reminded this often */
@@ -40,7 +42,7 @@ export interface StepHost {
 }
 
 /** For the record of the run */
-export type Noted = { t: 'held'; why: string } | (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut'; exit?: number });
+export type Noted = { t: 'held'; why: string } | ({ t: 'read' } & FileRead) | (Did & { t: 'refused'; why: string }) | (Did & { t: 'acted'; how: 'ok' | 'failed' | 'cut'; exit?: number });
 
 /** What a session for a step is made with, worked out before it is made (an agent's model is looked up) */
 export interface Made {
@@ -48,6 +50,8 @@ export interface Made {
   model?: SessionModel;
   /** The permission mode its agent's file asks for */
   asks?: PermissionMode;
+  /** The files its agent's instructions were read from */
+  files?: FileRead[];
 }
 
 /** '<provider>:<model>' */
@@ -67,7 +71,7 @@ export async function prepareStep(app: App, step: FlowStep, from: { sessionId?: 
     const agents = app.service<SubagentsService>('subagents');
     if (!agents) throw new Error('Custom agents are not available here.');
     const ready = await agents.prepare(from.sessionId ?? '', from.cwd, step.agent);
-    return { agent: ready.agent, model: own ?? ready.model, ...(ready.mode ? { asks: ready.mode.mode } : {}), notes: own ? [] : ready.notes };
+    return { agent: ready.agent, model: own ?? ready.model, ...(ready.mode ? { asks: ready.mode.mode } : {}), files: ready.files.flatMap(({ file, as }) => readFor(file, as) ?? []), notes: own ? [] : ready.notes };
   }
   const model = own ?? (from.sessionId ? app.store.get(from.sessionId)?.model : undefined);
   return model ? { model } : {};
@@ -126,6 +130,9 @@ export class StepAtWork {
   private error = '';
   private dropped = false;
   private takeBack: Disposer | null = null;
+  private deaf: Disposer | null = null;
+  /** What was noted of its files already: one read once more, as it was, is no news */
+  private readonly read = new Set<string>();
   private sentBack = 0;
   /** How the command of a `run:` step ended: a code, or a word when it did not end by itself */
   private exit: string | undefined;
@@ -153,11 +160,12 @@ export class StepAtWork {
   static newSession(app: App, state: RunState, s: StepState, unit: Unit, made: Made, run: PermissionMode): string {
     const { step } = s;
     const { mode, may } = worksIn(run, step.may, made.asks);
+    const plugin = pluginOf(state.flow);
     return app.runtime.create({
       cwd: state.cwd,
       origin: 'flow',
       title: titleOf(state, s, unit),
-      flow: { run: state.id, step: step.name, may },
+      flow: { run: state.id, step: step.name, may, ...(plugin ? { plugin } : {}) },
       mode,
       ...(state.sessionId && app.store.get(state.sessionId) ? { parentId: state.sessionId } : {}),
       ...(made.agent ? { agent: made.agent } : {}),
@@ -173,6 +181,7 @@ export class StepAtWork {
     if (step.kind === 'command') {
       return this.say({ text: `[Flow "${this.state.flow.name}", step "${step.name}"]\n\nRuns \`${step.command}\`` }, { call: { name: 'bash', args: { command: step.command, description: clip(`${this.state.flow.name}: ${step.name}`, 80), timeout_ms: COMMAND_MS } } });
     }
+    this.deaf = hearReads(this.session, (r) => this.noteRead(r));
     const check = isCheck(this.state, this.step);
     this.takeBack = this.app.runtime.handTool(this.session, finishTool(step, check, (out) => {
       if (this.dropped) throw new Error('The run was stopped.');
@@ -251,6 +260,14 @@ export class StepAtWork {
     });
   }
 
+  /** The record names each file once for each state it was read in, and each part of it */
+  noteRead(r: FileRead): void {
+    const key = JSON.stringify(r);
+    if (this.dropped || this.read.has(key)) return;
+    this.read.add(key);
+    this.host.did({ t: 'read', ...r });
+  }
+
   /** What the record keeps of its calls */
   private note(ev: AgentEvent): void {
     if (ev.type === 'tool_start') this.calls.set(ev.id, { name: ev.name, args: ev.args });
@@ -321,7 +338,8 @@ export class StepAtWork {
   private leave(): void {
     this.dropped = true;
     this.takeBack?.();
-    this.takeBack = null;
+    this.deaf?.();
+    this.takeBack = this.deaf = null;
   }
 
   /** The run no longer wants it: it is stopped, and nothing more is heard from it */

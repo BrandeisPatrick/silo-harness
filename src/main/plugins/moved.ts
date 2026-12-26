@@ -6,11 +6,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginMoved } from '../../shared/plugins';
-import { isRecord, readJson, writeJsonAtomic } from '../platform';
+import { isRecord, plain, readJson, textDiff, writeJsonAtomic } from '../platform';
 import { digestOf, localFiles, localLayer, movedPath, PluginError, readInstalledFiles, versionDir } from '../workspace';
 import { copyFiles, dropEmpty, type Edits, MAX_FILE_LINES, textAt } from './edits';
-import { plain } from './plain';
-import { textDiff } from './text-diff';
 
 interface Mark {
   /** The plugin's own file then (digestOf); null: it had none of that name */

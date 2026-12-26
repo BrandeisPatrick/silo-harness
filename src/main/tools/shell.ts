@@ -7,8 +7,10 @@ import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, site
 import { machine, quoted } from '../machines';
 import { agentEnv, COMMAND_SHELL, envOf, onMachine, spaceGitEnv, stoppedBy } from '../platform';
 import type { SandboxMark } from '../../shared/types';
+import { type LiveRun, OutputTail, type RunningCommand } from './running';
 import { savedOutputDir, saveOutput } from './saved-output';
-import type { Tool, ToolResult } from './types';
+import { followEnd, goesOn } from './terminal';
+import type { Tool, ToolContext, ToolResult } from './types';
 import { truncateMiddle } from './types';
 
 const MAC = process.platform === 'darwin';
@@ -61,8 +63,8 @@ function hintFor(code: string | number, stderr: string, timeout: number): string
   return null;
 }
 
-/** stdout and stderr cut to OUTPUT_BUDGET together, each keeping its start and end, then a hint, then the exit code, which is never cut. */
-export function shellResult(stdout: string, stderr: string, code: string | number, hint: string | null = null): string {
+/** stdout and stderr cut to OUTPUT_BUDGET together, each keeping its start and end, then a hint, then the exit code (or the `end` in its place), which is never cut. */
+export function shellResult(stdout: string, stderr: string, code: string | number, hint: string | null = null, end = exitLine(code)): string {
   const total = stdout.length + stderr.length;
   if (total > OUTPUT_BUDGET) {
     // stderr gets its share, at least 6,000 characters when it has them (a failing build's errors)
@@ -70,14 +72,16 @@ export function shellResult(stdout: string, stderr: string, code: string | numbe
     stdout = truncateMiddle(stdout, OUTPUT_BUDGET - errBudget);
     stderr = truncateMiddle(stderr, errBudget);
   }
-  return joined(stdout, stderr, code, hint);
+  return joined(stdout, stderr, end, hint);
 }
 
-function joined(stdout: string, stderr: string, code: string | number, hint: string | null): string {
+const exitLine = (code: string | number): string => `[exit code: ${code}]`;
+
+function joined(stdout: string, stderr: string, end: string, hint: string | null): string {
   let out = stdout;
   if (stderr) out += (out ? '\n' : '') + '[stderr]\n' + stderr;
   if (hint) out += `${out.endsWith('\n') || !out ? '' : '\n'}${hint}`;
-  return out + `${out.endsWith('\n') || !out ? '' : '\n'}[exit code: ${code}]`;
+  return out + `${out.endsWith('\n') || !out ? '' : '\n'}${end}`;
 }
 
 function buildPath(from: NodeJS.ProcessEnv): string {
@@ -94,7 +98,14 @@ export interface ShellRun {
   code: string | number;
   /** It printed more than MAX_BUFFER: the end is missing */
   cut?: boolean;
+  /** The user put it in the background: it goes on, and this is what it takes to follow it. `code` says nothing then */
+  left?: RunningCommand;
+  /** What the result ends with in place of the exit code */
+  end?: string;
 }
+
+/** What a run tells while it goes on (ToolContext.live) */
+type Live = ToolContext['live'];
 
 /** The guard's shell options, set before the command: after zsh's login profile has run */
 const OPTIONS: Record<string, string> = {
@@ -125,8 +136,9 @@ export function keepSecretsFromCommands(): void {
  * Runs one command line in the shell (COMMAND_SHELL), in `cwd`, in its own process group, with no stdin; `sandbox` runs it through
  * /usr/bin/sandbox-exec with that profile and an environment without secret-named variables. A stop (the signal) or
  * the timeout ends it and everything it started. `from`: the environment to start with (envOf the session's config).
+ * `live` hears what it prints, and may take it out of the call (ShellRun.left): then neither a stop nor the timeout ends it.
  */
-export function runShell(command: string, cwd: string, opts: { timeout: number; signal?: AbortSignal; sandbox?: Profile; from?: NodeJS.ProcessEnv; env?: Record<string, string> }): Promise<ShellRun> {
+export function runShell(command: string, cwd: string, opts: { timeout: number; signal?: AbortSignal; sandbox?: Profile; from?: NodeJS.ProcessEnv; env?: Record<string, string>; live?: Live }): Promise<ShellRun> {
   const from = opts.from ?? process.env;
   const { timeout } = opts;
   return new Promise((resolve) => {
@@ -134,6 +146,10 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
     let settled = false;
     let stdout = '';
     let stderr = '';
+    const startedAt = Date.now();
+    const recent = new OutputTail();
+    /** Once it goes on in the background: what it prints is no more this call's */
+    let take: ((text: string) => void) | null = null;
     const env = { ...(withoutSecrets ? sandboxEnv(from) : from), PATH: buildPath(from), TERM: 'dumb', CI: '1', ...opts.env };
     const argv = shellArgv(command, opts.env);
     // Its own process group, so that stopping the command also stops what it started (a sleep, a build, a server).
@@ -144,24 +160,55 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
     const child = opts.sandbox
       ? spawn(SANDBOX_EXEC, sandboxArgs(opts.sandbox, argv), { cwd, env: sandboxEnv(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
       : spawn(argv[0], argv.slice(1), { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
-    const finish = (code: string | number) => {
+    const finish = (code: string | number, left?: RunningCommand) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       opts.signal?.removeEventListener('abort', onAbort);
-      resolve({ stdout, stderr, code, ...(stdout.length >= MAX_BUFFER || stderr.length >= MAX_BUFFER ? { cut: true } : {}) });
+      live?.over();
+      resolve({ stdout, stderr, code, ...(left ? { left } : {}), ...(stdout.length >= MAX_BUFFER || stderr.length >= MAX_BUFFER ? { cut: true } : {}) });
     };
     const outcome = (code: number | null, signal: NodeJS.Signals | null): string | number =>
       stopped === 'user' ? stoppedBy(opts.signal) : stopped === 'timeout' ? `killed (timeout after ${timeout} ms)` : signal ? `killed (${signal})` : (code ?? 0);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
+    const printed = (d: string): boolean => {
+      if (take) take(d);
+      else {
+        recent.push(d);
+        live?.push(d);
+      }
+      return !take;
+    };
     child.stdout.on('data', (d: string) => {
-      if (stdout.length < MAX_BUFFER) stdout += d;
+      if (printed(d) && stdout.length < MAX_BUFFER) stdout += d;
     });
     child.stderr.on('data', (d: string) => {
-      if (stderr.length < MAX_BUFFER) stderr += d;
+      if (printed(d) && stderr.length < MAX_BUFFER) stderr += d;
     });
     child.on('error', (err) => finish(`could not start (${err.message})`));
+    /** The user puts it in the background: the call is over, and the command goes on */
+    const leave = () => {
+      if (settled || stopped || !child.pid) return;
+      const ended = new Promise<number>((told) => child.on('close', (code, signal) => told(code ?? 128 + (signal ? os.constants.signals[signal] : 0))));
+      let gone = false;
+      void ended.then(() => (gone = true));
+      let waiting = '';
+      take = (text) => void (waiting += text);
+      finish('in the background', {
+        pid: child.pid,
+        startedAt,
+        printed: recent.all(),
+        onData: (to) => {
+          take = to;
+          if (waiting) to(waiting);
+          waiting = '';
+        },
+        onExit: (told) => void ended.then(told),
+        signal: (sig) => (gone ? undefined : signalGroup(sig)),
+      });
+    };
+    const live: LiveRun | undefined = opts.live?.(leave);
     // 'close' waits for the output pipes too, so nothing a child printed is lost.
     child.on('close', (code, signal) => finish(outcome(code, signal)));
     const signalGroup = (sig: NodeJS.Signals) => {
@@ -193,19 +240,21 @@ export function runShell(command: string, cwd: string, opts: { timeout: number; 
  * Runs one command line on another machine, in the user's own shell there as its login profile sets it up, in `dir`. A stop,
  * the timeout or a lost connection ends it and everything it started. This Mac's environment does not go along.
  */
-async function runThere(host: string, command: string, dir: string, opts: { timeout: number; signal?: AbortSignal; env: Record<string, string> }): Promise<ShellRun> {
+async function runThere(host: string, command: string, dir: string, opts: { timeout: number; signal?: AbortSignal; env: Record<string, string>; live?: Live }): Promise<ShellRun> {
   const m = machine(host);
   const { shell } = await m.connect();
   const name = path.basename(shell);
   const line = `${OPTIONS[name] ?? OPTIONS.sh}${exported(opts.env)}PATH="$PATH:$HOME/.local/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin"; ${command}`;
-  const r = await m.run(`cd ${quoted(dir)} || exit 1\nexport TERM=dumb CI=1\n${quoted(shell)} -lc ${quoted(line)}`, { ...opts, max: MAX_BUFFER });
+  // (it ends with its connection's session here, so it cannot go on without the call)
+  const live = opts.live?.();
+  const r = await m.run(`cd ${quoted(dir)} || exit 1\nexport TERM=dumb CI=1\n${quoted(shell)} -lc ${quoted(line)}`, { ...opts, max: MAX_BUFFER, print: (text) => live?.push(text) }).finally(() => live?.over());
   const code = r.stopped === 'signal' ? stoppedBy(opts.signal) : r.stopped ? `killed (timeout after ${opts.timeout} ms)` : r.lost ? `unknown: the connection to ${host} was lost, and the command ended with it` : (r.code ?? 0);
   return { stdout: r.stdout, stderr: r.stderr, code, ...(r.stdout.length >= MAX_BUFFER || r.stderr.length >= MAX_BUFFER ? { cut: true } : {}) };
 }
 
 /** A run as the model reads it: the output cut to size, a hint, the exit code; `note` says where the whole of it is */
 function rendered(r: ShellRun, timeout: number, note: string | null = null): string {
-  return shellResult(r.stdout, r.stderr, r.code, [note, hintFor(r.code, r.stderr, timeout)].filter(Boolean).join('\n') || null);
+  return shellResult(r.stdout, r.stderr, r.code, [note, hintFor(r.code, r.stderr, timeout)].filter(Boolean).join('\n') || null, r.end);
 }
 
 /**
@@ -215,13 +264,13 @@ function rendered(r: ShellRun, timeout: number, note: string | null = null): str
 function resultOf(r: ShellRun, timeout: number, sessionId: string, words: (output: string) => string = (output) => output): Pick<ToolResult, 'content' | 'exit' | 'whole'> {
   const result = { content: words(rendered(r, timeout)), exit: r.code };
   if (r.stdout.length + r.stderr.length <= OUTPUT_BUDGET) return result;
-  const text = words(joined(r.stdout, r.stderr, r.code, hintFor(r.code, r.stderr, timeout)));
+  const text = words(joined(r.stdout, r.stderr, r.end ?? exitLine(r.code), hintFor(r.code, r.stderr, timeout)));
   return { ...result, whole: { text, keep: (whyNot) => words(rendered(r, timeout, whyNot ? `[the whole output (${text.length.toLocaleString('en-US')} characters) is in no file: ${whyNot}]` : savedNote(r, sessionId))) } };
 }
 
 /** Puts the whole of a long output into a file; the line that says where */
 function savedNote(r: ShellRun, sessionId: string): string | null {
-  const whole = joined(r.stdout, r.stderr, r.code, null);
+  const whole = joined(r.stdout, r.stderr, r.end ?? exitLine(r.code), null);
   const size = `${whole.length.toLocaleString('en-US')} characters, ${whole.split('\n').length.toLocaleString('en-US')} lines`;
   try {
     const file = saveOutput(whole, { dir: savedOutputDir(COMMAND_OUTPUT), sessionId, name: 'command' });
@@ -230,6 +279,16 @@ function savedNote(r: ShellRun, sessionId: string): string | null {
     console.warn('[shell] could not save a long output:', err instanceof Error ? err.message : String(err));
     return null;
   }
+}
+
+/**
+ * A command the user put in the background: a tab of the Terminal pane takes it over, as if terminal_run had left it
+ * running there, and the model reads what it printed so far and how to follow it.
+ */
+function goneOn(command: string, folder: string, r: ShellRun, left: RunningCommand, timeout: number, ctx: ToolContext): Pick<ToolResult, 'content' | 'exit' | 'whole'> {
+  const { id, ended } = ctx.terminal.adopt(command, folder, left);
+  const { exit: _exit, ...result } = resultOf({ ...r, end: `[the user moved it to the background: it goes on in terminal ${id} — ${goesOn(id, followEnd(ctx, id, ended))}]` }, timeout, ctx.sessionId);
+  return result;
 }
 
 /** How much of the run inside the sandbox a row keeps, when the command ran again outside */
@@ -292,16 +351,25 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       if (!approval.ok) return { content: approval.message };
       const timeout = Math.min(Math.max(1000, Number(args.timeout_ms) || 120_000), 600_000);
       if (there) {
-        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env });
+        const r = await runThere(there.host, command, start, { timeout, signal: ctx.signal, env, live: ctx.live });
         return resultOf(r, timeout, ctx.sessionId);
       }
       if (start !== path.resolve(cwd) && !(await fs.stat(start).then((st) => st.isDirectory(), () => false))) throw new Error(`path is not a folder: ${start}`);
-      const told = (r: ShellRun, words?: (output: string) => string) => resultOf(r, timeout, ctx.sessionId, words);
-      const outside = async () => told(await runShell(command, start, { timeout, signal: ctx.signal, from, env }));
+      const told = (r: ShellRun, words?: (output: string) => string) => (r.left ? goneOn(judged, start, r, r.left, timeout, ctx) : resultOf(r, timeout, ctx.sessionId, words));
+      const outside = async () => told(await runShell(command, start, { timeout, signal: ctx.signal, from, env, live: ctx.live }));
       const plan = approval.sandbox;
       if (!plan) return outside();
       const pass = plan.pass?.();
-      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: { ...env, ...pass?.env } }).finally(() => pass?.close());
+      const inside = await runShell(command, start, { timeout, signal: ctx.signal, sandbox: plan.profile, from, env: { ...env, ...pass?.env }, live: ctx.live }).catch((err) => {
+        pass?.close();
+        throw err;
+      });
+      if (inside.left) {
+        // (its way to the websites is open for as long as it runs)
+        inside.left.onExit(() => pass?.close());
+        return { ...told(inside), sandbox: plan.readOnly ? { readOnly: true } : {} };
+      }
+      pass?.close();
       if (brokenProfile(inside.code, inside.stderr)) {
         // Nothing ran: the sandbox is off for the session, and the call is decided again as without it
         plan.broken();
@@ -320,7 +388,7 @@ function makeBash(sandboxed: boolean | 'sites' | 'there'): Tool {
       // Blocked: the check (or a card) decides on a run outside, told what kind of wall the first run hit
       const again = await ctx.approve('bash', judged, undefined, { ...starts, sandboxBlock: blocked });
       if (!again.ok) return { ...told(inside, (output) => `${again.message}\n\n[the run in the sandbox]\n${output}`), exit: undefined, sandbox: { blocked } };
-      const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env });
+      const out = await runShell(command, start, { timeout, signal: ctx.signal, from, env, live: ctx.live });
       return { ...told(out, (output) => `${rerunNote(block.line)}\n${output}`), sandbox: { blocked, outside: true, first: truncateMiddle(rendered(inside, timeout), FIRST_RUN_KEPT) } };
     },
   };

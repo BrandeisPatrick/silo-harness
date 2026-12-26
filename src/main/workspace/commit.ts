@@ -5,8 +5,8 @@
 import path from 'node:path';
 import type { CommitFile, CommitInfo, CommitRequest } from '../../shared/commit';
 import { diskOf } from '../machines';
-import { gitNetwork, onMachine } from '../platform';
-import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, textOf, repoFromRemote, splitLines } from './changes';
+import { gitNetwork, onMachine, splitLines } from '../platform';
+import { forgetGitInfo, gitChangedFiles, gitNumstat, gitTop, textOf, repoFromRemote } from './changes';
 import { git, GitError, quiet } from '../machines';
 
 /** Hooks may run the project's tests; a push may be large */

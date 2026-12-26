@@ -75,7 +75,7 @@ Markdown, one case each; the file's name is the case's name. Where they are read
 | --- | --- |
 | `.silo-harness/cases/` in the project | everyone's who works in it; its cases go before yours of the same name |
 | `~/.silo-harness/cases/` | yours, for every project; in a [space](spaces.md), the space's |
-| `cases/` in a [plugin](plugins.md#making-one) | whoever installs it; `silo plugin check` finds mistakes in them, and holds them against the flows and agents of the plugin: a step or an answer that its flow does not have |
+| `cases/` in a [plugin](plugins.md#making-one) | whoever installs it; `silo plugin check` finds mistakes in them, and holds them against the flows and agents of the plugin: a step or an answer that its flow does not have, and a file or a folder it is asked of that is not in the plugin |
 
 What is asked is the text under the second `---`. Between the lines:
 

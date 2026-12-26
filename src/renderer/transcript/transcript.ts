@@ -3,7 +3,7 @@
 // (tool rows, approvals, plans, artifacts) are drawn by their own modules and appended through addNode; a finished
 // reply tells replyEnded, which puts the pull request and document cards it names under it (chat-cards.ts).
 
-import type { ChangesApi, CompactionInfo, ImageAttachment } from '../../shared/types';
+import type { ChangesApi, CommandResult, CompactionInfo, ImageAttachment } from '../../shared/types';
 import { attachmentLabel } from '../composer/index.js';
 import { createCompactionDivider } from './context.js';
 import { basename, byId, copyWithFeedback, escapeHtml } from '../dom.js';
@@ -259,11 +259,11 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     return el;
   }
 
-  /** A left-aligned notice card rendered from Markdown (used for /skills). */
-  function addNoticeCard(markdown: string): void {
+  /** A left-aligned notice card rendered from Markdown (used for /skills); `fold`: what is under it, behind a click. */
+  function addNoticeCard(markdown: string, fold?: CommandResult['fold']): void {
     const el = document.createElement('div');
     el.className = 'msg system notice card';
-    el.innerHTML = `<div class="md">${renderMarkdown(markdown)}</div>`;
+    el.innerHTML = `<div class="md">${renderMarkdown(markdown)}</div>${fold ? `<details class="flow-change-all"><summary>${escapeHtml(fold.label)}</summary><div class="md">${renderMarkdown(fold.card)}</div></details>` : ''}`;
     addNode(el);
   }
 

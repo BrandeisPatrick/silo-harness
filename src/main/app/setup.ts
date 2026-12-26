@@ -19,7 +19,7 @@ import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { policy, settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { filesBack, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
+import { filesBack, keptNote, rewindSession, rewindTalk, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -252,13 +252,19 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     const s = named(session);
     return filesBack(s, runtime.agentFor(s.id).cwd(), Math.floor(Number(turn)));
   });
-  ipcMain.handle('sessions:rewind', async (_e, session: string, turn: number, agreed?: string[]) => {
+  ipcMain.handle('sessions:rewind', async (_e, session: string, turn: number, agreed?: string[], talkOnly?: boolean) => {
     const s = named(session);
     refuseRunning(s.id, 'rewound');
     const agent = runtime.agentFor(s.id);
     if (agent.compacting) throw new Error('Wait for the compaction to finish, then rewind.');
     const files = Array.isArray(agreed) ? agreed.map(String) : [];
-    const out = await runtime.hold(s.id, () => rewindSession(s, agent.cwd(), Math.floor(Number(turn)), store, files));
+    const to = Math.floor(Number(turn));
+    const out = await runtime.hold(s.id, async () => {
+      if (talkOnly !== true) return rewindSession(s, agent.cwd(), to, store, files);
+      const { text, stay } = await rewindTalk(s, agent.cwd(), to, store);
+      if (stay.length) store.append(s, { role: 'user', content: keptNote(stay) });
+      return { text, restored: [], deleted: [], skipped: [], changed: [], trashed: [] };
+    });
     store.save(s, false);
     agent.notifyChanges();
     agent.emitContext();
@@ -267,15 +273,16 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     return { transcript: toTranscript(s), session: meta, ...out };
   });
   app.rpc.handle('approval.undo', (id) => runtime.undoAnswer(String(id)));
-  app.rpc.handle('sessions.undoTurn', async (id, turn, agreed) => {
+  app.rpc.handle('sessions.toBackground', (id, call) => runtime.toBackground(named(id).id, typeof call === 'string' ? call : undefined));
+  app.rpc.handle('sessions.undoTurn', async (id, turn, agreed, later) => {
     const s = named(id);
     refuseRunning(s.id, 'changed back');
     const agent = runtime.agentFor(s.id);
     if (agent.compacting) throw new Error('Wait for the compaction to finish.');
     const files = Array.isArray(agreed) ? agreed.map(String) : [];
-    const out = await runtime.hold(s.id, () => undoTurn(s, agent.cwd(), Math.floor(Number(turn)), files));
+    const out = await runtime.hold(s.id, () => undoTurn(s, agent.cwd(), Math.floor(Number(turn)), files, later === true));
     const back = [...out.restored, ...out.deleted];
-    if (back.length) store.append(s, { role: 'user', content: undoneNote(back) });
+    if (back.length) store.append(s, { role: 'user', content: undoneNote(back, later === true) });
     store.save(s, false);
     agent.notifyChanges();
     return out;

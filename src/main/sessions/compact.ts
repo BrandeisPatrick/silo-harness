@@ -85,7 +85,7 @@ export function isSyntheticUser(m: Msg): boolean {
   if (m.role !== 'user') return false;
   if (isCompactPreamble(m)) return true;
   const t = textOf(m.content).text;
-  return t.startsWith('[Screenshot returned by') || t === STOPPED_NOTE || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX) || t.startsWith(UNDO_NOTE_PREFIX);
+  return t.startsWith('[Screenshot returned by') || t === STOPPED_NOTE || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX) || t.startsWith(UNDO_NOTE_PREFIX) || t.startsWith(KEPT_NOTE_PREFIX);
 }
 
 /** A user-role message a hook added (context, a Stop hook's reason to keep going): sent to the model, not shown as a turn. */
@@ -101,8 +101,17 @@ export const CONTEXT_NOTE_PREFIX = '[Session context]';
 /** After "Undo" on a turn's files: without it the agent would go on as if its changes were there. Not shown as a turn. */
 export const UNDO_NOTE_PREFIX = '[Files undone] ';
 
-export function undoneNote(files: string[]): string {
-  return `${UNDO_NOTE_PREFIX}The user took back what you changed in an earlier turn. As before that turn again: ${files.join(', ')}. Read a file again before you change it, and do not repeat the change unless asked.`;
+/** `later`: also what the turns after it changed ("Only the files" of a rewind) */
+export function undoneNote(files: string[], later = false): string {
+  const turns = later ? 'since an earlier message. As before that message' : 'in an earlier turn. As before that turn';
+  return `${UNDO_NOTE_PREFIX}The user took back what you changed ${turns} again: ${files.join(', ')}. Read a file again before you change it, and do not repeat the change unless asked.`;
+}
+
+/** After a rewind of the conversation alone: the agent no longer reads that it changed these files. Not shown as a turn. */
+export const KEPT_NOTE_PREFIX = '[Files kept] ';
+
+export function keptNote(files: string[]): string {
+  return `${KEPT_NOTE_PREFIX}The user went back to this point of the conversation and kept your later work on these files, which you no longer see above: ${files.join(', ')}. Read a file again before you change it.`;
 }
 
 export function isContextNote(m: Msg | undefined): boolean {

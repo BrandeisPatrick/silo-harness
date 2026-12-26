@@ -7,7 +7,7 @@
 
 import type { AppConfig } from '../../shared/types';
 import { icon } from '../icons.js';
-import { type ActivityCall, changedFiles, turnPhrases } from '../tool-calls/index.js';
+import { type ActivityCall, changedFiles, type OneCall, oneCall, rowWords, turnPhrases } from '../tool-calls/index.js';
 import type { TurnChanges } from './turn-changes.js';
 import { foldLine, foldWords, foldsWhenDone, nodeKind, turnShape, type TurnShape } from './turn-fold-model.js';
 
@@ -24,6 +24,8 @@ interface Head {
   label: HTMLElement;
   /** What the turn did, in words ("Edited cart.js +1 −1, ran 3 commands"), once it is over */
   words: string;
+  /** Its only call by name ("npm test · exit 1"), in place of the words */
+  one: OneCall | null;
   /** The calls Auto mode blocked in the turn (their rows fold with the rest) */
   blocked: number;
   /** Counting: when the turn began (the header ticks) */
@@ -44,7 +46,7 @@ function callsOf(nodes: HTMLElement[]): ActivityCall[] {
   });
   return rows
     .filter((r) => !r.hidden && r.dataset.tool)
-    .map((r) => ({ name: r.dataset.tool!, path: r.dataset.path, url: r.dataset.url, created: r.dataset.created === 'true', denied: r.classList.contains('denied'), notRun: r.dataset.outcome === 'not-run', failed: r.dataset.outcome === 'failed', added: Number(r.dataset.added) || 0, removed: Number(r.dataset.removed) || 0, server: r.dataset.server }));
+    .map((r) => ({ name: r.dataset.tool!, path: r.dataset.path, url: r.dataset.url, created: r.dataset.created === 'true', denied: r.classList.contains('denied'), notRun: r.dataset.outcome === 'not-run', failed: r.dataset.outcome === 'failed', stopped: r.dataset.outcome === 'interrupted', ...rowWords(r), added: Number(r.dataset.added) || 0, removed: Number(r.dataset.removed) || 0, server: r.dataset.server }));
 }
 
 export function createTurnFold({ messages: messagesEl, config, changes }: TurnFoldDeps) {
@@ -110,7 +112,10 @@ export function createTurnFold({ messages: messagesEl, config, changes }: TurnFo
       parts.push(el);
     };
     if (line.words) {
-      part(line.words, 'turn-head-words');
+      if (h.one) {
+        part(h.one.verb ? `${h.one.verb} ${h.one.what}` : h.one.what, `turn-head-words${h.one.verb ? '' : ' mono'}`);
+        part(h.one.how);
+      } else part(line.words, 'turn-head-words');
       part(line.blocked, 'turn-head-blocked');
       part(line.time, 'turn-head-time');
     } else {
@@ -122,6 +127,7 @@ export function createTurnFold({ messages: messagesEl, config, changes }: TurnFo
       h.label.dataset.parts = want;
       h.label.replaceChildren(...parts.flatMap((p, i) => (i ? [document.createTextNode(' · '), p] : [p])));
     }
+    h.label.classList.toggle('one', !live && !!h.one);
     h.el.classList.toggle('live', live);
     h.btn.disabled = live;
     h.btn.setAttribute('aria-expanded', String(!h.folded));
@@ -156,6 +162,7 @@ export function createTurnFold({ messages: messagesEl, config, changes }: TurnFo
     h.blocked = nodes.filter((n) => n.classList.contains('auto-blocked')).length;
     const calls = callsOf(nodes);
     h.words = foldWords(turnPhrases(calls));
+    h.one = calls.length === 1 ? oneCall(calls[0]) : null;
     const user = h.el.previousElementSibling;
     const answer = h.liveSince === undefined && shape.hasAnswer ? nodes.filter((n) => nodeKind([...n.classList]) === 'text').pop() : undefined;
     changes.sync(nodes, changedFiles(calls), answer, user && isUser(user) ? (user as HTMLElement) : null);
@@ -201,7 +208,7 @@ export function createTurnFold({ messages: messagesEl, config, changes }: TurnFo
     el.className = 'turn-head';
     el.innerHTML = `<button type="button" class="turn-head-btn" aria-expanded="true"><span class="turn-head-label"></span><span class="turn-head-chevron">${icon('chevron-right')}</span></button>`;
     const btn = el.querySelector<HTMLButtonElement>('button')!;
-    const h: Head = { el, btn, label: el.querySelector<HTMLElement>('.turn-head-label')!, words: '', blocked: 0, folded: false };
+    const h: Head = { el, btn, label: el.querySelector<HTMLElement>('.turn-head-label')!, words: '', one: null, blocked: 0, folded: false };
     heads.set(el, h);
     btn.addEventListener('click', () => {
       if (h.liveSince !== undefined) return;

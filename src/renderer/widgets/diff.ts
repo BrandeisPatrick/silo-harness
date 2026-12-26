@@ -12,6 +12,8 @@ export interface DiffRow {
   text: string;
   /** Line number shown in the gutter: the old number for deletions, the new number otherwise. */
   no?: number;
+  /** Lines left out here that are not at hand: `text` says how many */
+  gap?: true;
 }
 
 export function lineDiff(a: string, b: string): DiffRow[] {
@@ -58,6 +60,22 @@ export function numberRows(rows: DiffRow[], startOld: number, startNew = startOl
     o++;
     return { ...r, no: nw++ };
   });
+}
+
+/** The rows of a difference as the main process writes it (text-diff.ts): "@@ line 4 @@", then lines that start with " ", "-" or "+" */
+export function diffRows(text: string): DiffRow[] {
+  const out: DiffRow[] = [];
+  let no = 1;
+  for (const line of text.split('\n')) {
+    const at = /^@@ line (\d+) @@$/.exec(line);
+    if (at) {
+      no = Number(at[1]);
+      if (out.length) out.push({ kind: 'ctx', text: '⋯' });
+    } else if (line.startsWith('-')) out.push({ kind: 'del', text: line.slice(1) });
+    else if (line.startsWith('+')) out.push({ kind: 'add', text: line.slice(1), no: no++ });
+    else out.push(line.startsWith(' ') ? { kind: 'ctx', text: line.slice(1), no: no++ } : { kind: 'ctx', text: line });
+  }
+  return out;
 }
 
 export function diffStats(rows: DiffRow[]): { added: number; removed: number } {
@@ -119,6 +137,7 @@ function drawText(path: string, tracked: DiffOptions['tracked']): (r: DiffRow) =
 }
 
 function lineHtml(r: DiffRow, numbered: boolean, draw: (r: DiffRow) => string, index?: number): string {
+  if (r.gap) return `<div class="line gap still">${numbered ? '<span class="ln"></span>' : ''}<span class="sg">⋯</span><span class="tx">${escapeHtml(r.text)}</span></div>`;
   return `<div class="line ${r.kind}"${index === undefined ? '' : ` data-i="${index}"`}>${numbered ? `<span class="ln">${r.no ?? ''}</span>` : ''}<span class="sg">${SIGN[r.kind]}</span><span class="tx">${
     r.text ? draw(r) : '​'
   }</span></div>`;

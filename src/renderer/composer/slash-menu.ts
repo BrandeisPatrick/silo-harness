@@ -1,8 +1,10 @@
 // The "/" menu above the composer: the skills and the commands that match what was typed, with the keyboard moving the
-// selection and ↵/Tab inserting it. The window's own commands come first, then the app's registered ones (app.commands).
+// selection and ↵/Tab inserting it. The commands are the window's own (window-commands.ts) and the registered ones
+// (app.commands), those of mods before all others.
 
 import type { CommandInfo, SkillInfo } from '../../shared/types';
 import { escapeHtml } from '../dom.js';
+import { orderedCommands, type SlashItem } from './window-commands.js';
 
 export interface SlashMenuDeps {
   menu: HTMLElement;
@@ -16,30 +18,18 @@ export interface SlashMenuDeps {
   autosize(): void;
 }
 
-/** A skill or a command that a message can begin with */
-export interface SlashItem extends SkillInfo {
-  /** What it is, for one that is no skill */
-  tag?: string;
-}
-
 export interface SlashMenu {
   hideSlashMenu(): void;
   /** Shows the rows that match the composer's text (a "/" and a word), or hides the menu */
   updateSlashMenu(): Promise<void>;
   moveSlashSelection(delta: number): void;
-  acceptSlashSelection(): void;
-  /** Every skill, and every command: the window's own first, then those a mod or the app registered. The command palette lists them too. */
+  /** Puts the selected one in the chat bar. False with `enter` when it stands there already, whole: that sends it. */
+  acceptSlashSelection(enter?: boolean): boolean;
+  /** Every skill, and every command. The command palette lists them too. */
   slashItems(): Promise<{ skills: SlashItem[]; commands: SlashItem[] }>;
   /** The chat bar begins with this one; what else is written there stays behind it */
   putCommand(name: string): void;
 }
-
-const BUILTINS: SlashItem[] = [
-  { name: 'skills', description: 'List skills', path: '', source: 'bundled' },
-  { name: 'compact', description: 'Summarise the conversation', path: '', source: 'bundled' },
-  { name: 'mcp', description: 'Show MCP servers', path: '', source: 'bundled' },
-  { name: 'plugins', description: 'Add and manage plugins', path: '', source: 'bundled' },
-];
 
 export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, registeredCommands, closeMentions, autosize }: SlashMenuDeps): SlashMenu {
   let shown: SlashItem[] = [];
@@ -53,15 +43,8 @@ export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, r
 
   async function slashItems(): Promise<{ skills: SlashItem[]; commands: SlashItem[] }> {
     const [skills, registered] = await Promise.all([listSkills(), registeredCommands()]);
-    return {
-      skills: skills.filter((sk) => sk.userInvocable !== false && !sk.off),
-      commands: [
-        ...BUILTINS,
-        ...registered
-          .filter((c) => !BUILTINS.some((b) => b.name === c.name))
-          .map((c): SlashItem => ({ name: c.name, description: c.argsHint ? `${c.argsHint} · ${c.description}` : c.description, path: '', source: c.source === 'mod' ? 'user' : 'bundled', tag: c.source === 'mod' ? 'mod' : 'command' })),
-      ],
-    };
+    const items = registered.map((c): SlashItem => ({ name: c.name, description: c.description, argumentHint: c.argsHint, path: '', source: c.source === 'mod' ? 'user' : 'bundled', tag: c.source === 'mod' ? 'mod' : 'command' }));
+    return { skills: skills.filter((sk) => sk.userInvocable !== false && !sk.off), commands: orderedCommands(items, skills) };
   }
 
   function putCommand(name: string): void {
@@ -86,7 +69,8 @@ export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, r
     const commands = all.commands.filter((c) => c.name.toLowerCase().startsWith(prefix));
     shown = [...skills, ...commands];
     if (!shown.length) return hideSlashMenu();
-    slashIndex = 0;
+    // What stands there whole is the one Enter runs
+    slashIndex = Math.max(0, shown.findIndex((sk) => sk.name.toLowerCase() === prefix));
     slashMenu.innerHTML = '';
     const scroll = document.createElement('div');
     scroll.className = 'slash-scroll';
@@ -133,11 +117,13 @@ export function createSlashMenu({ menu: slashMenu, input: inputEl, listSkills, r
     highlightSlash();
   }
 
-  function acceptSlashSelection(): void {
+  function acceptSlashSelection(enter = false): boolean {
     const sk = shown[slashIndex];
-    if (!sk) return;
+    if (!sk) return false;
     hideSlashMenu();
+    if (enter && inputEl.value.toLowerCase() === `/${sk.name.toLowerCase()}`) return false;
     putCommand(sk.name);
+    return true;
   }
 
   return { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, slashItems, putCommand };

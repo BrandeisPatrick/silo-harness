@@ -8,11 +8,10 @@ import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../..
 import { parseCase } from '../cases';
 import { type SettingsLayer, settingsLayer } from '../config';
 import { parseFlow } from '../flows';
-import { optionValue, unsetOptions } from '../platform';
+import { optionValue, plain, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
 import { clip } from '../sessions';
 import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, pluginInstructions, skillsOfPlugin } from '../workspace';
-import { plain } from './plain';
 import { runsOf } from './runs';
 import { setsOf } from './sets';
 import { showSource } from './source';
@@ -35,6 +34,9 @@ function settingsOf(p: Shown): PluginSetting[] {
   });
 }
 
+/** A setting without a value, where a text of the plugin's names it */
+export const notSet = (title: string): string => `[${title}: not set]`;
+
 /** What an agent's file changes of the system prompt, for its sessions */
 function ownPrompt(a: AgentFile): string {
   const { replace, off } = a.promptChanges ?? {};
@@ -54,7 +56,9 @@ export function pluginFacts(p: Shown, { layer = settingsLayer, on = [], here = o
   const problems = [...p.pkg.problems];
   const { sets, problems: wrong } = setsOf(p, layer, on, here);
   problems.push(...wrong);
-  const instructions = pluginInstructions(p);
+  // (a setting that has no value yet stands there by its name: nobody agrees to a sentence with a hole in it)
+  const unset = p.pkg.options.filter((o) => !o.secret && optionValue(o, p.record.options) === undefined);
+  const instructions = pluginInstructions({ ...p, record: { ...p.record, options: { ...p.record.options, ...Object.fromEntries(unset.map((o) => [o.key, notSet(plain(o.title))])) } } });
   const tooLong = overBudget(instructions, p.name, on);
   if (tooLong) problems.push(tooLong);
   const parts: PluginPart[] = [];

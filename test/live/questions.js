@@ -53,7 +53,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
       if (!g) return null;
       const row = g.querySelector(':scope > .group-body > .tool');
       const t = (e, s) => (e?.querySelector(s)?.textContent ?? '').replace(/\\s+/g, ' ').trim();
-      return { words: t(g, ':scope > summary .group-verb'), meta: t(g, ':scope > summary .group-meta'), rows: g.querySelectorAll(':scope > .group-body > .tool').length, verb: t(row, '.tool-verb'), arg: t(row, '.tool-arg'), rowMeta: t(row, '.tool-meta'), body: t(row, '.tool-body'), decision: t(row, '.tool-decision'), open: g.open, rowOpen: row?.open };
+      return { words: [t(g, ':scope > summary .group-verb'), t(g, ':scope > summary .group-arg')].filter(Boolean).join(' '), meta: t(g, ':scope > summary .group-meta'), rows: g.querySelectorAll(':scope > .group-body > .tool').length, verb: t(row, '.tool-verb'), arg: t(row, '.tool-arg'), rowMeta: t(row, '.tool-meta'), body: t(row, '.tool-body'), decision: t(row, '.tool-decision'), open: g.open, rowOpen: row?.open };
     })()`);
   try {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
@@ -224,7 +224,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.waitIdle(30_000);
     check('Esc denied it (the run went on): the command did not run', !fs.existsSync(path.join(project, 'a.txt')) && /Not made/.test(await app.lastReply()));
     let line = await lastLine();
-    check('…no line of its own: the call folds to "Denied a command", the row says Denied', line.words === 'Denied a command' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
+    check('…no line of its own: the call folds to "touch a.txt · denied", the row says Denied', line.words === 'touch a.txt' && line.meta === 'denied' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b2', name: 'bash', args: { command: 'touch b.txt' } }] });
     replies.push({ content: 'Made b.txt.', when: match.afterTool() });
@@ -235,7 +235,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     line = await lastLine();
-    check('⌘↵ allowed it once: it ran, "Ran a command", "Allowed once" in its row', fs.existsSync(path.join(project, 'b.txt')) && line.words === 'Ran a command' && line.decision === 'Allowed once', line);
+    check('⌘↵ allowed it once: it ran, the line names it, "Allowed once" in its row', fs.existsSync(path.join(project, 'b.txt')) && line.words === 'touch b.txt' && !line.meta && line.decision === 'Allowed once', line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b3', name: 'bash', args: { command: 'touch c.txt' } }] });
     replies.push({ content: '', toolCalls: [{ id: 'b4', name: 'bash', args: { command: 'touch d.txt' } }], when: match.afterTool() });

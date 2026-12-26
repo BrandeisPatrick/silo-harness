@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { FlowAsk, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
-import type { App } from '../app';
+import type { App, GoneRun } from '../app';
 import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
 import { onMachine } from '../platform';
@@ -16,6 +16,7 @@ import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
+import { pluginOf } from './release';
 import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
 import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
@@ -226,8 +227,8 @@ export class Runs {
   }
 
   /** Removes the runs that were over before `time` (retention) */
-  expire(time: number): number {
-    const gone = removeOver(this.root, time);
+  expire(time: number, say?: (run: GoneRun) => void): number {
+    const gone = removeOver(this.root, time, say);
     for (const id of gone) {
       this.past.delete(id);
       this.going.delete(id);
@@ -239,7 +240,8 @@ export class Runs {
   named(id: string): RunNamed | null {
     const state = this.going.get(id)?.now ?? replay(readJournal(this.folderOf(id)));
     const about = state && aboutOf(state.flow, state.words);
-    return state && { name: state.flow.name, ...(about ? { about } : {}), startedAt: state.startedAt };
+    const plugin = state && pluginOf(state.flow);
+    return state && { name: state.flow.name, ...(about ? { about } : {}), ...(plugin ? { plugin } : {}), startedAt: state.startedAt };
   }
 
   run(id: string): FlowRun | null {
@@ -349,7 +351,7 @@ export class Runs {
       const journal = Journal.create(this.root, id, input.raw);
       const base = marked && keepBase(this.folderOf(id), marked);
       const entry = journal.add(
-        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(by ? { by } : {}), ...(input.from ? { from: input.from } : {}), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
+        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(by ? { by } : {}), ...(input.from ? { from: input.from } : {}), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}), reads: true },
         this.host.now(),
         0,
       );

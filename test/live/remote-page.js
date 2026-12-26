@@ -573,6 +573,22 @@ async function main() {
   f.status.set(A, { running: true });
   live.approvals = [];
 
+  // What a write does to its file: the difference, in the card and in the call's row
+  const change = { kind: 'overwrite', added: 2, removed: 1, hunks: [{ old: 3, new: 3, lines: [' ', '-const port = 3000;', '+const port = Number(process.env.PORT);', ' '] }, { old: 40, new: 40, lines: [' }', '+// <the> end'] }] };
+  f.emit(A, { type: 'tool_start', id: 'w1', name: 'write_file', args: { path: 'src/server.ts', content: 'x' } });
+  f.emit(A, { type: 'approval_request', id: 'ap-w', name: 'write_file', detail: '/Users/dev/web/src/server.ts\n(1204 characters)', mode: 'ask', alwaysLabel: 'Allow edits for this session', projectLabel: '', callId: 'w1', change });
+  await waitFor(win, `${lastCard}?.querySelector('.card-title')?.textContent.startsWith('Overwrite')`);
+  const write = await js(win, `(() => { const c = ${lastCard}; const of = (s) => [...c.querySelectorAll(s)].map((x) => x.textContent); return { title: of('.card-title')[0], path: of('.card-path')[0], add: of('.cl.add .cl-no'), text: of('.cl.add .cl-text')[1], del: of('.cl.del .cl-no'), gap: of('.cl.gap').join() }; })()`);
+  check('a write over a file: the card asks to overwrite it and shows what changes', JSON.stringify(write) === JSON.stringify({ title: 'Overwrite server.ts?', path: '/Users/dev/web/src/server.ts +2 −1', add: ['4', '41'], text: '// <the> end', del: ['4'], gap: '34 unchanged lines' }), write);
+  await js(win, `${lastCard}.scrollIntoView({ block: 'end' })`);
+  await shot(win, '5d-overwrite');
+  f.emit(A, { type: 'approval_resolved', id: 'ap-w', ok: true, scope: 'once' });
+  f.emit(A, { type: 'tool_end', id: 'w1', name: 'write_file', result: 'Wrote 1204 bytes to /Users/dev/web/src/server.ts', ok: true, change });
+  const row = `[...document.querySelectorAll('#transcript .tool')].find((t) => t.querySelector('.tool-arg').textContent === 'src/server.ts')`;
+  check('… and its row counts the same', await waitFor(win, `${row}?.querySelector('.tool-meta').textContent.trim() === '+2 −1'`));
+  await js(win, `${row}.open = true`);
+  check('… and opens to the same lines', await waitFor(win, `${row}.querySelectorAll('.cl.add').length === 2`));
+
   // 6. The queued message is delivered and the run ends.
   f.emit(A, { type: 'queue_delivered', id: 'q-1' });
   f.emit(A, { type: 'user_message', text: 'Also add a test for three attempts', images: 0, origin: 'queue' });

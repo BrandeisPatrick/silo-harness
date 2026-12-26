@@ -6,9 +6,8 @@ import type { AppConfig } from '../../shared/types';
 import { belowPlugin, hasSettings, type PluginValue, readPluginSettings, SECRET_FIELDS, type SettingsLayer, textOf } from '../config';
 import fs from 'node:fs';
 import path from 'node:path';
-import { configDir, isRecord } from '../platform';
+import { configDir, isRecord, plain } from '../platform';
 import type { InstalledPlugin } from '../workspace';
-import { plain } from './plain';
 
 type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { local?: string; record?: Partial<Pick<InstalledPlugin['record'], 'options' | 'agreed' | 'held' | 'hash' | 'before'>> };
 

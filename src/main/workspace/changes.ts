@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { ChangeDiff, ChangeEntry, ChangePart } from '../../shared/types';
 import { diskOf, git } from '../machines';
 import { isOfficePath } from '../office';
-import { decodeText, encodeText, isBinary, machinePath, onMachine, type TextEncoding, trashCopy } from '../platform';
+import { countLines, decodeText, encodeText, isBinary, lineChanges, machinePath, onMachine, splitLines, type TextEncoding, trashCopy } from '../platform';
 import { undoPart } from './change-parts';
 import { type Lines, officeLines } from './office-text';
 import { MAX_COPY } from './copies';
@@ -66,38 +66,10 @@ export const textOf = async (file: string): Promise<string | null | undefined> =
   return c && ((await shown(file, c))?.text ?? null);
 };
 
-export function splitLines(s: string): string[] {
-  if (!s) return [];
-  return s.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n');
-}
-
-/** Added/removed line counts between two texts (LCS for moderate sizes, line-multiset otherwise). */
+/** Added/removed line counts between two texts */
 export function countDiff(a: string, b: string): { additions: number; deletions: number } {
-  const x = splitLines(a);
-  const y = splitLines(b);
-  if (x.length * y.length <= 4_000_000) {
-    const m = x.length;
-    const n = y.length;
-    let prev = new Uint32Array(n + 1);
-    let cur = new Uint32Array(n + 1);
-    for (let i = 1; i <= m; i++) {
-      for (let j = 1; j <= n; j++) cur[j] = x[i - 1] === y[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
-      [prev, cur] = [cur, prev];
-    }
-    const lcs = prev[n];
-    return { additions: n - lcs, deletions: m - lcs };
-  }
-  const counts = new Map<string, number>();
-  for (const l of x) counts.set(l, (counts.get(l) ?? 0) + 1);
-  let same = 0;
-  for (const l of y) {
-    const c = counts.get(l) ?? 0;
-    if (c > 0) {
-      same++;
-      counts.set(l, c - 1);
-    }
-  }
-  return { additions: y.length - same, deletions: x.length - same };
+  const { added, removed } = countLines(lineChanges(splitLines(a), splitLines(b)));
+  return { additions: added, deletions: removed };
 }
 
 const topCache = new Map<string, { at: number; top: string | null }>();

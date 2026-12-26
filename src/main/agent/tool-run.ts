@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import type { AgentEvent, AppConfig, PermissionMode, SandboxMark } from '../../shared/types';
+import type { AgentEvent, AppConfig, FileChange, PermissionMode, SandboxMark } from '../../shared/types';
 import { errorMessage, type ToolCall } from '../providers';
 import { localPart, notRun, projectFolder, refusalIn, wasNotRun } from '../platform';
 import { policy } from '../config';
@@ -10,17 +10,18 @@ import { askedByRule, BASH_TOOLS, blockedReason, compileRules, deniedByRule, EDI
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
-import { byHook, type Decisions } from './decided';
+import { byHook, type Decisions, ruleNamed } from './decided';
 import type { Together } from './together';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { plainReason, TIMED_OUT } from './approval-keys';
-import type { Allowed } from './approvals';
+import type { Allowed, CardShows } from './approvals';
 import { type DecisionHost, hookCall, permissionHooks } from './decision-hooks';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
 import type { SkillUse } from './skill-use';
 import { untilStop } from './hooks';
+import { LiveOutput, resultIsHooked } from './live-output';
 
 /** The built-in tools (the reads below are shared only when the tool is the built-in one, not a registered namesake) */
 const BUILT_IN_TOOLS: ReadonlySet<Tool> = new Set([...allTools('ask'), ...allTools('plan'), ...allTools('plan', true), ...allTools('plan', 'sites'), ...allTools('plan', 'there')]);
@@ -43,6 +44,8 @@ export interface ToolRunHost extends DecisionHost {
   readonly together: Together;
   shownArgs: Map<string, Record<string, unknown>>;
   lane: Promise<void>;
+  /** The commands that run now, by their call's id: what they print, and whether they can go to the background */
+  readonly commands: Map<string, LiveOutput>;
   readonly getConfig: () => AppConfig;
   readonly emit: (ev: AgentEvent) => void;
   readonly mcp: McpTools | null;
@@ -51,7 +54,7 @@ export interface ToolRunHost extends DecisionHost {
   sessionConfig(): AppConfig;
   planRefuses(name: string, args: unknown): boolean;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: Allowed, call?: CallRef): Promise<ApprovalResult>;
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult>;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: undefined, folder?: undefined, note?: undefined, together?: undefined, shows?: CardShows): Promise<ApprovalResult>;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
   outcomeOf(ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome;
 }
@@ -213,6 +216,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   let asks = pre?.permission === 'ask';
   let askReason = pre?.permissionReason || 'a PreToolUse hook asks you to confirm this call';
   let byRule = false;
+  /** What that card showed of a write or an edit (nothing, when it could not be made then) */
+  let onCard: { change?: FileChange } | undefined;
   // Permission rules (permissions/rules.ts), after the hook and whatever it said: a deny rule refuses in every mode, Bypass
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
@@ -252,7 +257,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const decided = (): ToolDecision => {
     const d = host.decisions.take(call.id);
     if (d.by !== 'hook' && d.by !== 'person') return d;
-    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : verdict!.rule };
+    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : ruleNamed(verdict!.rule, verdict!.file) };
     if (!pre?.permission || d.hook) return d;
     return d.by === 'hook' ? byHook(d.ok, pre) : { ...d, hook: pre.by };
   };
@@ -266,7 +271,9 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       if (ctx.signal?.aborted) return { ok: false, message: notRun(ctx.signal) };
       const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
       allowed = said ? true : byRule ? 'rule' : 'card';
-      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id);
+      // (a call that cannot be made says so once it runs)
+      if (!said) onCard = { change: await tool.changeOf?.(args, ctx).catch(() => undefined) };
+      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id, undefined, undefined, undefined, undefined, undefined, onCard);
     });
     probe?.settle('hook', answer.ok);
     if (!answer.ok) {
@@ -288,6 +295,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       others: () => host.together.after(call.id),
       approve: async (toolName, detail, target, approveOpts) => {
         const askedAt = Date.now();
+        // What a rule's or a hook's card showed is what may be written: not what the file has become since
+        if (onCard && approveOpts?.change && JSON.stringify(onCard.change) !== JSON.stringify(approveOpts.change)) throw new Error('Not written: the file changed on disk while this waited for an answer. Read it again first.');
         try {
           const answer = await denied(await host.requestApproval(toolName, detail, target, approveOpts, allowed, { id: call.id, args: visible(args), timing }));
           said = answer.ok ? 'yes' : 'no';
@@ -311,6 +320,11 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
         }
       };
     }
+    if (name === 'bash' && opts.row !== false && !resultIsHooked(host.hookEngine(), { cwd: ctx.cwd, ...seen().opts })) {
+      const live = new LiveOutput(call.id, host.emit);
+      host.commands.set(call.id, live);
+      timedCtx.live = (leave) => live.run(leave);
+    }
     const started = Date.now();
     const elapsed = () => Math.max(0, Date.now() - started - waited);
     let result: ToolResult;
@@ -328,6 +342,8 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
         await denied(no);
         result = { content: NOT_READ };
       } else result = { content: `Error: ${errorMessage(err)}`, notAllowed: refusalIn(err) };
+    } finally {
+      host.commands.delete(call.id);
     }
     if (result.notAllowed) host.decisions.note(call.id, { ok: false, by: 'organisation', rule: policy.key(result.notAllowed) });
     timing?.ran();
@@ -378,6 +394,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       if (replaced && sandbox.blocked && sandbox.blocked.kind !== 'site') sandbox = { ...sandbox, blocked: { ...sandbox.blocked, line: '' } };
       if (opts.row !== false) (host.session.sandboxed ??= {})[call.id] = sandbox;
     }
+    if (result.change && opts.row !== false) (host.session.fileChanges ??= {})[call.id] = result.change;
     if (post?.withheld) result = { ...result, content: `${ok ? '' : 'Error: '}The call ran, and what it returned is withheld: a ${event} hook that has to see it failed.`, image: undefined };
     else if (post?.output !== undefined) result = { ...result, content: cut(ok || FAILED_RESULT.test(post.output) ? post.output : `Error: ${post.output}`), image: undefined };
     if (post?.block) {
@@ -387,7 +404,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     if (post?.context.length) extra.push(`${HOOK_NOTE_PREFIX}context: ${event}]\n${post.context.join('\n\n')}`);
     if (extra.length) result = { ...result, content: `${result.content}\n\n${extra.join('\n\n')}` };
     const no = said === 'no' || (!ok && result.notAllowed !== undefined);
-    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(result.exit === undefined ? {} : { exit: result.exit }), ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), decided: decided() });
+    row({ type: 'tool_end', id: call.id, name, result: result.content, ok, ...(result.exit === undefined ? {} : { exit: result.exit }), ...(no || interrupted ? { halted: !no ? ('stopped' as const) : interrupted ? ('skipped' as const) : ('refused' as const) } : {}), image: result.image, durationMs, ...(sandbox ? { sandbox } : {}), ...(result.change ? { change: result.change } : {}), decided: decided() });
     timing?.done(outcome);
     // The skills that are for this file: for the model only, so after the row got its result
     const file = (args as { path?: unknown } | null)?.path;

@@ -38,6 +38,8 @@ export interface MachineRunOptions {
   /** Output kept per stream */
   max?: number;
   input?: string;
+  /** Hears both streams as they come */
+  print?(text: string): void;
 }
 
 const CONNECT_TIMEOUT = 15;
@@ -91,7 +93,7 @@ class Marked {
   seen = false;
   text = '';
   cut = false;
-  constructor(private readonly mark: string, private readonly max: number) {}
+  constructor(private readonly mark: string, private readonly max: number, private readonly print?: (text: string) => void) {}
   push(d: string): void {
     if (!this.seen) {
       this.head += d;
@@ -101,6 +103,8 @@ class Marked {
       d = this.head.slice(at + this.mark.length).replace(/^\n/, '');
       this.head = '';
     }
+    // (the mark comes a second time, before the exit code)
+    if (this.print && d) this.print(d.split(`\n${this.mark}`)[0]);
     if (this.text.length < this.max) this.text += d;
     else this.cut = true;
   }
@@ -289,8 +293,8 @@ exit
     const mark = `silo-${randomBytes(9).toString('hex')}`;
     const max = o.max ?? 20 * 1024 * 1024;
     const child = spawn('ssh', this.argv(['exec sh -s']), { stdio: ['pipe', 'pipe', 'pipe'] });
-    const out = new Marked(mark, max);
-    const err = new Marked(mark, max);
+    const out = new Marked(mark, max, o.print);
+    const err = new Marked(mark, max, o.print);
     child.stdout.setEncoding('utf8').on('data', (d: string) => out.push(d));
     child.stderr.setEncoding('utf8').on('data', (d: string) => err.push(d));
     child.stdin.on('error', () => undefined);

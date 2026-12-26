@@ -41,6 +41,11 @@ export function flowsSection(ctx: Ctx): Section {
     hint: 'Each ## is a step with an agent of its own. The lines under it that start with a dash say what it gets, what it may do and when it goes back.',
     read: (name, folder) => ctx.call('flows.text', name, folder),
     write: (raw, to, folder) => ctx.call('flows.save', raw, to, folder),
+    // (who signs, what a step may do, a limit: a slip of the hand there is told, and nothing is asked)
+    changed: async (was, now) => {
+      const news = await ctx.call('flows.difference', was, now);
+      return news.length ? `Saved. ${news.join('. ')}.` : '';
+    },
     bring: () => ctx.call('flows.import'),
     reload,
     starts: (name) => `/flow ${name} `,
