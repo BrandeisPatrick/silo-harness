@@ -87,8 +87,9 @@ const write = (file, text) => {
   check('3: Window is Appearance, with the wallpaper on its tab', (await settings()).section === 'appearance' && (await ev(`[...document.querySelectorAll('#sp-sec-appearance [role=tab]')].some((t) => t.textContent === 'Background')`)), await settings());
   await press('Escape');
   await app.click('[data-part=flows]');
-  await until(`!document.querySelector('.shell').classList.contains('page-open')`, 'the chat');
-  check('3: Flows opens the Flow tab beside the chat', await until(`document.querySelector('#flow-pane')?.offsetParent !== null`, 'the Flow tab').then(() => true, () => false));
+  await until(`document.querySelector('#settings').open`, 'Settings');
+  check('3: Flows opens their list in Settings', (await settings()).section === 'flows', await settings());
+  await press('Escape');
 
   // ---------- 4. This project ----------
   await app.click('#customize-row');
