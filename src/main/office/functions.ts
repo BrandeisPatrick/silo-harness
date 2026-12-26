@@ -45,6 +45,6 @@ export const nameInFile = (name: string): string => (/^(FILTER|SORT)$/.test(name
 /** What works on whole lists, and may fill the cells below and beside it: such a cell says so in the file, or Excel gives one value only */
 export const LISTS = new Set('BYCOL BYROW CHOOSECOLS CHOOSEROWS DROP EXPAND FILTER GROUPBY HSTACK PIVOTBY RANDARRAY REGEXEXTRACT SEQUENCE SORT SORTBY TAKE TEXTSPLIT TOCOL TOROW TRIMRANGE UNIQUE VSTACK WRAPCOLS WRAPROWS XLOOKUP'.split(' '));
 /** Another result each time, or one of cells that the formula does not name */
-export const UNTOLD = new Set('CELL INDIRECT INFO NOW OFFSET RAND RANDARRAY RANDBETWEEN TODAY'.split(' '));
+export const UNTOLD = new Set('CELL GETPIVOTDATA INDIRECT INFO NOW OFFSET RAND RANDARRAY RANDBETWEEN TODAY'.split(' '));
 /** Asks another program or the web for a value */
 export const ASKS_OUT = new Set('CALL IMAGE REGISTER.ID RTD SQL.REQUEST STOCKHISTORY TRANSLATE DETECTLANGUAGE WEBSERVICE'.split(' '));

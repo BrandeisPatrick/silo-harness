@@ -50,6 +50,7 @@ const TEXT = /"(?:[^"]|"")*"/y;
 const ERROR = /#(?:REF!|N\/A|NAME\?|VALUE!|DIV\/0!|NUM!|NULL!|SPILL!|CALC!|FIELD!|BLOCKED!|CONNECT!|GETTING_DATA)/iy;
 const OPERATOR = /<=|>=|<>|[-+*/^&=<>]/y;
 const SPACE = /\s*/y;
+const SHEETS = /'(?:[^']|'')+'!/gu;
 const CELL_LIKE = /^[A-Za-z]{1,3}\d+$/;
 const TWO_SHEETS = /^:(?:'(?:[^']|'')+'|[\p{L}\p{N}_.]+)!/u;
 
@@ -293,21 +294,37 @@ export class Reader {
       this.at = end;
     }
     let n = 0;
+    /** Where the areas of each argument begin, and whether it is a single one */
+    const parts: { from: number; single: boolean; named: boolean }[] = [];
     this.space();
     if (!this.is(')')) {
       for (;;) {
         n++;
         this.space();
+        const [begin, areas, named] = [this.at, this.areas.length, this.names.length];
         // (an argument may be left out: IF(A1,,2))
         if (this.s[this.at] !== ',' && this.s[this.at] !== ')') this.expression();
+        parts.push({ from: areas, single: this.areas.length === areas + 1 && /^[^()+*/&%^{}\s-]+$/.test(this.s.slice(begin, this.at).trim().replace(SHEETS, '')), named: this.names.length > named });
         this.space();
         if (this.is(')')) break;
         if (!this.is(',')) this.stop();
       }
     }
+    if (/^(SUMIF|AVERAGEIF|LOOKUP)$/.test(name) && n === 3) this.asLarge(parts[name === 'LOOKUP' ? 1 : 0], parts[2]);
     if (this.around && takes && (n < takes[0] || n > takes[1])) this.bad(`gives ${name} ${n === 1 ? '1 argument' : `${n} arguments`}, and it takes ${takes[0] === takes[1] ? takes[0] : takes[1] === 255 ? `at least ${takes[0]}` : `${takes[0]} to ${takes[1]}`}`);
     // (INDEX, IF, CHOOSE, OFFSET and others give cells)
     return 'any';
+  }
+
+  /** SUMIF(A1:A9,">0",C1) adds up C1:C9: its last range is as large as the first, whatever is written */
+  private asLarge(first: { from: number; single: boolean; named: boolean }, last: { from: number; single: boolean; named: boolean }): void {
+    const [a, b] = [this.areas[first.from], this.areas[last.from]];
+    const even = (x: Area) => x.fixed.c1 === x.fixed.c2 && x.fixed.r1 === x.fixed.r2;
+    if (first.single && last.single && even(a)) {
+      const [c2, r2] = [Math.min(MAX_COLUMN, b.c1 + a.c2 - a.c1), Math.min(MAX_ROW, b.r1 + a.r2 - a.r1)];
+      if (c2 > b.c2) Object.assign(b, { c2, fixed: { ...b.fixed, c2: b.fixed.c1 } });
+      if (r2 > b.r2) Object.assign(b, { r2, fixed: { ...b.fixed, r2: b.fixed.r1 } });
+    } else if (first.single || last.single || first.named || last.named) this.untold = true;
   }
 
   /** Sales[Units], Sales[@Units], [@Units] in the table's own rows. In the file it has a longer form */

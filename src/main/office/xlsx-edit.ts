@@ -1,12 +1,13 @@
 // Cells of an Excel workbook that is there: a sheet's text is cut open at the cells that change, and nowhere else, so that
-// everything else stays to the byte. The results of formulas go, since they may be wrong now; Excel works everything out
-// again when it opens the file.
+// everything else stays to the byte. The results of formulas that read one of these cells go, since they may be wrong now
+// (recalc.ts); Excel works everything out again when it opens the file.
 
 import { address, bare, cellAt, columnName, MAX_COLUMN, MAX_ROW, moveFormula, type Range, rangeOf } from './cells';
 import { fillPlain, placeholders } from './docx-edit';
-import type { Around } from './formulas';
+import type { Around, Formula } from './formulas';
 import { Package } from './package';
 import { macroNames } from './parts';
+import { MOST_FORMULAS, readable, Results } from './recalc';
 import { attr, attrIn, type El, els, escapeXml, first, isEl, parse, scan, setAttr, type Tag, textIn } from './xml';
 import { type Sheet, Workbook } from './xlsx-read';
 import { areNames, type CellEdit, type Desk, isId, Lists, Looks, Notes, STYLES, Texts, TYPE, type Value, written, X } from './xlsx-write';
@@ -111,7 +112,7 @@ export function editXlsx(bytes: Buffer, main: string, edits: { sheet?: string; l
   if (oldTexts) scan(oldTexts, { open: (t) => void (t.name === 'x:si' && there++) });
   const texts = new Texts(there);
   const lists = new Lists(file, main);
-  const { around } = aroundOf(file, book, main);
+  const { around, stands } = aroundOf(file, book, main);
   const notes = new Notes();
   const desk: Desk = { around, notes, string: (t) => texts.number(t) };
 
@@ -120,12 +121,13 @@ export function editXlsx(bytes: Buffer, main: string, edits: { sheet?: string; l
   const made = new Map<Sheet, Made>();
   for (const [s, changes] of perSheet) made.set(s, changeCells(grids.get(s)!, changes, { ...desk, prefix: grids.get(s)!.prefix }, looks, lists, s, book, heads.get(s)!, Boolean(fill)));
 
+  const stale = staleIn(grids, perSheet, made, new Results(around, stands));
   let open = 0;
   for (const s of book.sheets) {
     const [grid, xml] = [grids.get(s), s.other ? '' : (zip.text(s.part) ?? '')];
     let next = xml;
     if (grid) {
-      const { text, emptied } = withCells(xml, grid, perSheet.get(s) ?? new Map<string, Change>(), made.get(s), () => true);
+      const { text, emptied } = withCells(xml, grid, perSheet.get(s) ?? new Map<string, Change>(), made.get(s), (c, r) => stale(s.name, c, r));
       next = text;
       open += emptied + (made.get(s)?.formulas ?? 0);
     }
@@ -183,6 +185,38 @@ function aroundOf(file: Package, book: Workbook, main: string): { around: Around
       }),
   );
   return { stands, around: { sheets: book.sheets.map((s) => s.name), names: new Set(stands.keys()), tables, links: book.rels.filter((r) => r.type === 'externalLink').length, macros: macroNames(file.zip) !== null } };
+}
+
+/** The formulas that may come to something else now, by their sheet and cell */
+function staleIn(grids: Map<Sheet, Grid>, perSheet: Map<Sheet, Map<string, Change>>, made: Map<Sheet, Made>, results: Results): (sheet: string, c: number, r: number) => boolean {
+  if (![...perSheet.values()].some((m) => m.size)) return () => false;
+  if ([...grids.values()].reduce((n, g) => n + g.formulas.length, 0) > MOST_FORMULAS) return () => true;
+  const texts = new Map<string, Formula | null>();
+  const read = (text: string): Formula | null => {
+    let f = texts.get(text);
+    if (f === undefined) texts.set(text, (f = readable(text)));
+    return f;
+  };
+  /** Formulas that fill other cells: how many these are is known when Excel has worked them out */
+  const filling: { sheet: string; c: number; r: number }[] = [];
+  for (const [s, grid] of grids) {
+    const changes = perSheet.get(s);
+    const shared = new Map<string, Found>();
+    for (const x of grid.formulas) if (x.formula!.type === 'shared' && x.formula!.text) shared.set(x.formula!.si, x);
+    for (const x of grid.formulas) {
+      const { type, si, ref, text } = x.formula!;
+      if (changes?.has(address(x.c, x.r))) continue;
+      const from = type === 'shared' && !text ? shared.get(si) : x;
+      const f = type === 'dataTable' || !from?.formula?.text ? null : read(from.formula.text);
+      const fills = (type === 'array' || type === 'dataTable') && ref.includes(':') ? rangeOf(ref) : null;
+      results.add(s.name, x.c, x.r, f, fills ?? undefined, from ? x.c - from.c : 0, from ? x.r - from.r : 0);
+      if (type === 'array' && (!f || f.list)) filling.push({ sheet: s.name, c: x.c, r: x.r });
+    }
+  }
+  if ([...made.values()].some((m) => m.lists)) results.everything();
+  const cells = [...perSheet].flatMap(([s, changes]) => [...changes.values()].map(({ c, r }) => ({ sheet: s.name, c, r })));
+  const stale = results.after(cells);
+  return filling.some((x) => stale(x.sheet, x.c, x.r)) ? () => true : stale;
 }
 
 const prefixOf = (raw: string): string => (raw.includes(':') ? `${raw.split(':')[0]}:` : '');

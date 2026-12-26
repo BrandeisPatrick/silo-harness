@@ -281,7 +281,7 @@ code <b>
   await put('shared.xlsx', data('<row r="1" spans="1:2"><c r="A1"><v>1</v></c><c r="B1"><f t="shared" ref="B1:B3" si="0">A1*$A$1</f><v>1</v></c></row><row r="2"><c r="A2"><v>2</v></c><c r="B2"><f t="shared" si="0"/><v>2</v></c></row><row r="3"><c r="B3"><f t="shared" si="0"/><v>0</v></c></row>'));
   await edit({ path: 'shared.xlsx', cells: [{ cell: 'B1', value: 7 }] });
   out = await read('shared.xlsx');
-  check('6: a formula that others share is overwritten: they keep theirs', out.includes('B1: 7') && out.includes('B2: ? (=A2*$A$1)') && out.includes('B3: ? (=A3*$A$1)'), out);
+  check('6: a formula that others share is overwritten: they keep theirs, and their results', out.includes('B1: 7') && out.includes('B2: 2 (=A2*$A$1)') && out.includes('B3: 0 (=A3*$A$1)'), out);
   await put('merged.xlsx', data('<row r="1"><c r="A1"><v>1</v></c><c r="B1"/></row><row r="2"><c r="D2"><f t="array" ref="D2:D3">A1:A2</f><v>1</v></c></row>', '<mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells>'));
   check('6: a cell that merged ones hide', /inside of merged cells\. Write to A1/.test(await edit({ path: 'merged.xlsx', cells: [{ cell: 'B1', value: 1 }] })));
   check('6: a part of an array formula', /part of the array formula over D2:D3/.test(await edit({ path: 'merged.xlsx', cells: [{ cell: 'D3', value: 1 }] })));
