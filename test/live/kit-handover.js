@@ -1,7 +1,8 @@
 // Live check of handing a kit over and keeping it in step, in the real app: a file of yours that an update changed too is
-// marked until you look at both changes or take the plugin's; the review of an update says what holds until you agree; and
-// the page of cases says what a try did not reach.
-// Run: npm run build && node test/live/kit-handover.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
+// marked until you look at both changes or take the plugin's; the review of an update says what holds until you agree;
+// the version you have moves to another address; a flow of yours is told from the plugin's; and the page of cases says
+// what a try did not reach.
+// It takes about three minutes. Run: npm run build && node test/live/kit-handover.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -31,6 +32,7 @@ const root = path.resolve(__dirname, '..', '..');
   write(path.join(kit, '.claude-plugin/plugin.json'), manifest('1.0.0'));
   write(path.join(kit, 'flows/claim.md'), claim());
   write(path.join(kit, 'INSTRUCTIONS.md'), '- Amounts are in euros.\n- Never write to the policy folder.\n');
+  write(path.join(kit, 'cases/claim-1042.md'), '---\nflow: claim\nanswers:\n  claim: "1042"\nexpect:\n  Read: covered\n---\n');
   write(path.join(kit, 'settings.json'), { permissionMode: 'acceptEdits' });
   write(path.join(kit, 'skills/policy/SKILL.md'), '---\nname: policy\ndescription: Finds the clause of a policy.\n---\n\nFind it.\n');
   silo('plugin', 'install', kit, '--yes', '--agree', 'permissionMode');
@@ -90,6 +92,53 @@ const root = path.resolve(__dirname, '..', '..');
     await app.waitFor(`/Updated to 1\\.2\\.0/.test(document.querySelector('${rowEl}').innerText)`, 15_000, 'the update');
     await shot('until-row', `${rowEl} .sp-plug-sets`, 'center');
     check('… and its row, while it waits', /1 setting waits for your yes/.test(await text(rowEl)) && /Until you agree: Ask/.test(await text(rowEl)) && (await ev(`oc.getConfig().then((c) => c.permissionMode)`)) === 'ask', await text(rowEl));
+
+    // ---------- The same version from another place ----------
+    const shop = path.join(tmp, 'fjord-kits/claims-kit');
+    fs.cpSync(kit, shop, { recursive: true });
+    const look = async (from) => {
+      await ev(`document.querySelector('#plugins-new').click(); [...document.querySelectorAll('#sp-sec-plugins [role="menuitem"]')].find((b) => /^Import/.test(b.textContent.trim())).click()`);
+      await app.fill('#plugin-link', from);
+      await press('Look inside', '#plugin-form');
+      await app.waitFor(`document.querySelector('${card}')`, 15_000, 'the review');
+    };
+    await look(shop);
+    check('the version that is here, from another place: only its address would change', /This version is installed, from .*claims-kit\. Its updates would come from .*fjord-kits\/claims-kit from now on\./.test(await text(card)), await text(card));
+    await shot('moves-review', card);
+    await press('Change the source', card);
+    await app.waitFor(`/It comes from .*fjord-kits/.test(document.querySelector('${rowEl}').innerText)`, 15_000, 'the move');
+    check('… and does, with your file still over it', /Yours in place of its own: flows\/claim\.md/.test(await text(rowEl)), await text(rowEl));
+    await shot('moves-done', rowEl);
+
+    // ---------- A flow of yours with the name of one of the plugin's ----------
+    write(path.join(config, 'flows/claim.md'), `${claim()}\n## Result\nWrite the letter.\n`.replace('Read claim {claim}', '- gives: one of covered, refused\nRead claim {claim}'));
+    await app.waitFor(`/Your flow claim is used instead of its own, which is claims-kit:claim\\./.test(document.querySelector('${rowEl}').innerText)`, 15_000, 'yours beside it');
+    await shot('instead-plugin', `${rowEl} .sp-plug-detail`);
+    await app.openSettings('flows');
+    await app.waitFor(`/claims-kit:claim/.test(document.querySelector('.sp-content').innerText)`, 15_000, 'both flows');
+    check('Settings names both, and which of them the name stands for', /Yours, instead of the one of claims-kit/.test(await text('.sp-content')), await text('.sp-content'));
+    await ev(`[...document.querySelectorAll('.sp-row-text')].find((r) => /claims-kit:claim/.test(r.innerText)).click()`);
+    await app.waitFor(`/Comes with the plugin/.test(document.querySelector('.sp-content').innerText)`, 5000, 'the text of the plugin\'s');
+    check('… and the plugin by its own name', /Comes with the plugin claims-kit/i.test(await text('.sp-content')), await text('.sp-content'));
+    await shot('instead-flows', '.sp-content .sp-row', 'center');
+
+    // ---------- A case that ends at a signature ----------
+    await ev(`document.querySelector('dialog[open]').close()`);
+    app.mock.state.replies.push({ content: '', toolCalls: [{ id: 'r1', name: 'finish_step', args: { outcome: 'done', result: 'covered' } }] });
+    await app.click('#customize-row');
+    await app.waitFor(`document.querySelector('[data-part=cases]')`, 8000, 'Customize');
+    await app.click('[data-part=cases]');
+    await app.waitFor(`document.querySelector('.case-row')`, 8000, 'the cases');
+    await ev(`[...document.querySelectorAll('#page-view .pg-head-actions button')].find((b) => b.textContent === 'Run all').click()`);
+    await app.waitFor(`[...document.querySelectorAll('dialog[open] button')].some((b) => b.textContent === 'Run')`, 8000, 'the question').then(() => ev(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.textContent === 'Run').click()`), () => {});
+    await app.waitFor(`/Passed|Failed|Did not run/.test(document.querySelector('.case-row').innerText)`, 40_000, 'the case is over');
+    await ev(`document.querySelector('.case-try') || document.querySelector('.case-row').click()`);
+    await app.waitFor(`document.querySelector('.case-try')`, 5000, 'its tries');
+    check('a case that ended at a signature says what was not tried', /Ended at "Sign": "Result" was not tried/.test(await text('#page-view')), await text('#page-view'));
+    for (const [width, height] of [[1280, 900], [960, 760]]) {
+      await size(width, height);
+      await app.screenshotThemes(path.join(shots, `case-${width}`));
+    }
   } catch (err) {
     check('the run went through', false, err instanceof Error ? err.message : String(err));
     await app.screenshot(path.join(shots, 'failed.png')).catch(() => undefined);
