@@ -209,6 +209,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.evaluate(`document.querySelector('#input').focus()`);
     await app.key('Tab');
     check('Tab moves onto the first answer', await focused('.question-card .q-option'));
+    await cardSeen();
     await app.key('2');
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
@@ -272,8 +273,9 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.key('Escape');
     await app.waitIdle(30_000);
 
-    // The question card takes the focus from nowhere, and still no key that was meant for something else
-    replies.push(askUserReply([LIB]));
+    // The question card takes the focus from nowhere, and still no key that was meant for something else (it comes a
+    // moment later, so that nothing has the focus by then)
+    replies.push({ ...askUserReply([LIB]), delayMs: 600 });
     replies.push({ content: 'Fine.', when: match.afterTool() });
     await app.send('Ask me again.');
     await app.evaluate(`document.activeElement?.blur()`);
@@ -314,6 +316,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await app.key('Enter', { meta: true });
     await app.waitFor(`document.querySelector('#messages').innerText.includes('Built with a Map.')`, 20_000, 'the build').catch(() => undefined);
     check('⌘↵ builds it, from that field too', (await plan()) === 'approved' && /WeakMap/.test(await app.evaluate(`document.querySelector('.plan-card').innerText`)), await plan());
+    check('… and the chat bar has the focus after it', (await app.evaluate(`document.activeElement.id`)) === 'input', await app.evaluate(`document.activeElement.id || document.activeElement.tagName`));
     const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));
     console.log(`screenshots: ${shots}`);

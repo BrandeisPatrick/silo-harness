@@ -66,10 +66,11 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
   let promptSeq = 0;
   const waitChanged = () => onWaiting(pendingApproval ? 'approval' : pendingQuestion ? 'question' : null);
 
-  /** The card goes and had the focus: the chat bar takes it back */
+  /** What had the focus goes, the card or the menu that was open from it: the chat bar takes it back */
   const focusBar = () => {
     if (!dialogOpen()) inputEl.focus();
   };
+  const unfocused = () => !document.activeElement || document.activeElement === document.body;
 
   /**
    * What a key may do to a waiting card. Only a card the user can see is answered: behind a page or a dialog it takes no
@@ -293,7 +294,7 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     /** The card goes; the call's row keeps the outcome. Without a row the card folds to a decided line instead. */
     const settle = (text: string, ok: boolean, note = true) => {
       document.removeEventListener('keydown', onKey, true);
-      if (el.contains(document.activeElement) || (more && menuAnchoredTo(more))) focusBar();
+      if (unfocused() || el.contains(document.activeElement) || (more && menuAnchoredTo(more))) focusBar();
       if (more && menuAnchoredTo(more)) closeMenu();
       if (pendingApproval?.el === el) pendingApproval = null;
       waitChanged();
@@ -317,6 +318,7 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       const at = (card?.el.isConnected ? card.el : el).closest('#messages > *');
       at?.after(
         savedRule(ev.id, what, async () => {
+          if (unfocused()) focusBar();
           setConfig(await api.getConfig());
           await refreshRules();
         }),

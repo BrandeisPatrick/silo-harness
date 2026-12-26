@@ -313,7 +313,7 @@ const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, tu
 const turnFold = createTurnFold({
   messages: messagesEl,
   config: () => config,
-  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message) }),
+  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message), focusComposer: () => inputEl.focus() }),
 });
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)

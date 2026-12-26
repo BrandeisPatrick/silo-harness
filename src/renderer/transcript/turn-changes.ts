@@ -18,6 +18,7 @@ export interface TurnChangesDeps {
   review(paths: string[], first: string): void;
   confirm(opts: ConfirmOptions): Promise<boolean>;
   showError(anchor: HTMLElement, message: string): void;
+  focusComposer(): void;
 }
 
 export type TurnChanges = ReturnType<typeof createTurnChanges>;
@@ -27,7 +28,7 @@ const MAX_FILES = 6;
 
 const count = (n: number): string => `${n} file${n === 1 ? '' : 's'}`;
 
-export function createTurnChanges({ messages, sessionId, review, confirm, showError }: TurnChangesDeps) {
+export function createTurnChanges({ messages, sessionId, review, confirm, showError, focusComposer }: TurnChangesDeps) {
   /** The message that started the turn of a card (its checkpoint is what Undo goes back to) */
   const userOf = new WeakMap<HTMLElement, HTMLElement | null>();
 
@@ -74,7 +75,12 @@ export function createTurnChanges({ messages, sessionId, review, confirm, showEr
       });
       if (!ok || session !== sessionId()) return;
       const res = await rpc('sessions.undoTurn', session, turn, too.checked ? back.changed : []);
-      if (res.undone) user.dataset.undone = 'true';
+      if (res.undone) {
+        // The button goes, and it had the focus back from the question
+        const had = document.activeElement === document.body || card.contains(document.activeElement);
+        user.dataset.undone = 'true';
+        if (had) focusComposer();
+      }
       bus.emit('notice', session, `${res.undone ? 'Undone' : 'Nothing undone'} · ${filesBack(res).parts.join(' · ') || 'no files changed'}`, 'notice');
     } catch (err) {
       showError(card.querySelector<HTMLElement>('.undo')!, `Couldn't undo: ${cleanError(err)}`);

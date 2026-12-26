@@ -91,14 +91,15 @@ const { askUserReply } = require('../support/mock-model.js');
     await app.click('#pane-toggle');
 
     // ---- 3: Undo ----
-    await app.click('#messages > .turn-changes:last-of-type .undo');
+    await app.press('#messages > .turn-changes:last-of-type .undo');
     await app.waitFor(`document.querySelector('#confirm-dialog')?.open === true`, 5000, 'the question');
     await app.settle();
     await app.screenshot(path.join(shots, 'undo-ask.png'));
-    await ev(`[...document.querySelectorAll('#confirm-dialog button')].find((b) => b.textContent.trim() === 'Undo').click()`);
+    await app.press('#confirm-ok');
     await until(() => fs.readFileSync(file('README.md'), 'utf8') === '# Shop\n', 5000);
     check('3: the files are back, the turn before keeps its own', /0\.19/.test(fs.readFileSync(file('src/cart.js'), 'utf8')) && fs.readFileSync(file('README.md'), 'utf8') === '# Shop\n' && fs.existsSync(file('src/rates.json')));
     await app.settle();
+    check('3: the button is gone, so the chat bar has the focus', (await ev(`document.activeElement.id`)) === 'input', await ev(`document.activeElement.id || document.activeElement.tagName`));
     c = await cards();
     check('3: the card says so, and the conversation stays', /Undone Review/.test(c[1]) && !/Undo /.test(c[1]) && (await ev(`/the tax is 20/.test(document.querySelector('#messages').innerText)`)), c);
     await app.screenshot(path.join(shots, 'undone.png'));

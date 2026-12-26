@@ -84,9 +84,10 @@ export function createCards(deps: CardsDeps) {
       }
     }
     if (card === state.activePlan && (statusState() === 'plan-ready' || statusState() === 'plan-wait')) setStatus('off');
+    // The buttons go, and one of them or the plan's own field may have the focus
+    if (!dialogOpen()) inputEl.focus();
     if (decision === 'keep') {
       setBasePlaceholder(KEEP_PLACEHOLDER);
-      if (!dialogOpen()) inputEl.focus();
       return true;
     }
     leavePlanPlaceholder();

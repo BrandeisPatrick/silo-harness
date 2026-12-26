@@ -42,6 +42,7 @@ const { check, done } = checker();
     await cardSeen();
     await app.key('p');
     await app.waitIdle(30_000);
+    const focused = () => app.evaluate(`document.activeElement?.id || document.activeElement?.tagName`);
     let r = await rules();
     check('card: "Always allow git in this project" saves Bash(git:*)', r.allow.some((e) => e.text === 'Bash(git:*)'), { r, cardText });
     const onDisk = JSON.parse(fs.readFileSync(path.join(app.profile, 'config.json'), 'utf8'));
@@ -52,6 +53,27 @@ const { check, done } = checker();
     await app.send('Log [two]');
     await app.waitIdle(30_000);
     check('… and the rule then applies: git runs without a card', (await cards()) === 0 && app.toolResult('g2') !== undefined && !/Not permitted/.test(app.toolResult('g2') ?? ''), app.toolResult('g2'));
+
+    // "Always allow…" from the ⌄ menu, and Undo in the line about the rule: the button used is gone, so the chat bar has the focus
+    replies.push({ content: '', toolCalls: [{ id: 'u1', name: 'bash', args: { command: 'uname -s && hostname' } }], when: match.userSays('[menu]') });
+    replies.push({ content: '', toolCalls: [{ id: 'u2', name: 'bash', args: { command: 'touch menu.txt' } }], when: match.afterTool() });
+    replies.push({ content: 'Done.', when: match.afterTool() });
+    await app.send('Ask the machine [menu]');
+    await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided) .btn.more'))`, 20_000, 'the card');
+    await app.press('.approval:not(.decided) .btn.more');
+    await app.waitFor(`document.querySelector('.scope-menu')`, 5000, 'the menu');
+    await app.evaluate(`[...document.querySelectorAll('.scope-menu .pop-item')].find((b) => /^Always allow/.test(b.innerText)).setAttribute('data-pick', '')`);
+    await app.press('.scope-menu [data-pick]');
+    await app.waitFor(`document.querySelector('.rule-saved .btn') && document.querySelector('.approval:not(.decided)')`, 10_000, 'the line about the rule, and the next card');
+    check('after "Always allow…" from the menu the chat bar has the focus', (await focused()) === 'input', await focused());
+    await app.evaluate(`[...document.querySelectorAll('.rule-saved .btn')].at(-1).setAttribute('data-pick', '')`);
+    await app.press('.rule-saved [data-pick]');
+    await app.waitFor(`/Undone/.test([...document.querySelectorAll('.rule-saved')].at(-1).innerText)`, 5000, 'the rule taken back');
+    await sleep(100);
+    check('… and after Undo in that line', (await focused()) === 'input', await focused());
+
+    await app.approve('deny');
+    await app.waitIdle(30_000);
 
     // ---------- 2. Settings → Permissions: list, validate, add, remove ----------
     await openPermissions();
