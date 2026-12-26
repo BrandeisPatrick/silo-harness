@@ -45,13 +45,16 @@ export const outText = (out: Out | undefined): string => {
   return out.problems?.length ? `${out.text.trim()}\n\nProblems:\n${numbered(out.problems)}`.trim() : out.text;
 };
 
+/** What a step or an entry gave; what a person let through gave nothing, and whoever gets it is told */
+const givenBy = (out: Out | undefined): string => (out?.stuck ? `(Not done: ${outText(out)})` : outText(out));
+
 /** One step's whole result; with `each`, the entries' results in the entries' order */
 export function resultOf(s: StepState): string {
   if (s.phase === 'skipped') return `(This step was skipped: ${s.why}.)`;
   if (s.signed) return s.signed;
-  if (!s.step.each) return outText(s.units[0]?.out);
-  if (!s.units.length) return '(There was nothing to work on: the list was empty.)';
-  const parts = s.units.map((u, i) => `### ${i + 1}. ${u.label ?? ''}\n${u.out?.stuck ? `(Not done: ${outText(u.out)})` : outText(u.out)}`);
+  if (!s.step.each) return givenBy(s.units[0]?.out);
+  if (!s.units.length) return `(There was nothing to work on: ${s.none ? `"${s.none}" gave no list` : 'the list was empty'}.)`;
+  const parts = s.units.map((u, i) => `### ${i + 1}. ${u.label ?? ''}\n${givenBy(u.out)}`);
   if (s.left) parts.push(`(${s.left} more ${s.left === 1 ? 'entry was' : 'entries were'} not worked on: the flow says at most ${s.step.each.max}.)`);
   return parts.join('\n\n');
 }
@@ -72,11 +75,11 @@ export function handed(state: RunState, step: FlowStep): Material[] {
 }
 
 /** What an `each` step works through: the other step's list, or the results of its own entries */
-export function entriesOf(state: RunState, step: FlowStep): { entries: { label: string; text: string }[]; left: number } {
+export function entriesOf(state: RunState, step: FlowStep): { entries: { label: string; text: string }[]; left: number; none?: string } {
   if (!step.each) return { entries: [], left: 0 };
   const values = membersOf(state, step.each.in).flatMap((s): unknown[] => {
     if (s.phase === 'skipped') return [];
-    if (s.step.each) return s.units.map((u) => u.out?.value ?? outText(u.out));
+    if (s.step.each) return s.units.map((u) => u.out?.value ?? givenBy(u.out));
     const v = s.units[0]?.out?.value;
     return Array.isArray(v) ? v : [];
   });
@@ -84,7 +87,8 @@ export function entriesOf(state: RunState, step: FlowStep): { entries: { label: 
   // (what an entry of another `each` step was about says more than the first words of its result)
   const from = membersOf(state, step.each.in);
   if (from.length === 1 && from[0].step.each) entries.forEach((e, i) => (e.label = from[0].units[i].label ?? e.label));
-  return { entries, left: values.length - entries.length };
+  const none = from.find((s) => !s.step.each && s.units[0]?.through)?.step.name;
+  return { entries, left: values.length - entries.length, ...(none ? { none } : {}) };
 }
 
 /** The word a step gave, for `only if` */
@@ -112,6 +116,25 @@ export function openProblems(state: RunState, name: string): { entry?: number; p
 
 /** What a person is told of the changed files, without the rest of what it is taken from */
 export const toldFiles = ({ files, how, folders, more, left, out, mayLeave, others }: FlowFiles): FlowFiles => ({ ...(files ? { files } : {}), ...(how ? { how } : {}), ...(folders ? { folders } : {}), ...(more ? { more } : {}), ...(left ? { left } : {}), ...(out ? { out } : {}), ...(mayLeave ? { mayLeave } : {}), ...(others ? { others } : {}) });
+
+/**
+ * What the run went on without, because a person said so: a line for each of them, and for what gave nothing and what a
+ * check did not approve. It stands above every signature after that, and is part of what is signed.
+ */
+export function throughLines(state: RunState): string[] {
+  const lines = new Map<string, string[]>();
+  for (const s of state.steps.values()) {
+    for (const { through, label } of s.units) {
+      if (!through) continue;
+      const key = JSON.stringify([through.why, through.by ?? '']);
+      lines.set(key, [...(lines.get(key) ?? []), label ? `${s.step.name}: ${label}` : s.step.name]);
+    }
+  }
+  return [...lines].map(([key, what]) => {
+    const [why, by] = JSON.parse(key) as [string, string];
+    return `Let through ${why === 'loop' ? 'though a check did not approve' : 'without a result'}: ${what.join('; ')}${by ? `, by ${by}` : ''}`;
+  });
+}
 
 /** What a person sees before deciding */
 export function shownFor(state: RunState, name: string, why: 'sign' | 'loop' | 'stuck'): Pick<FlowSignoff, 'person' | 'text' | 'why' | 'shows'> {

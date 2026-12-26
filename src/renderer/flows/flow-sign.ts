@@ -52,6 +52,8 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
   const cancel = h('button', { type: 'button', class: 'btn sm' }, 'Cancel');
   const form = h('form', { class: 'flow-back field' }, note, h('div', { class: 'flow-actions' }, send, cancel));
   const error = h('p', { class: 'flow-error', role: 'alert' });
+  /** What the run went on without: above every signature after that */
+  const through = h('div', { class: 'flow-through' });
   /** Above the buttons: the last thing to read before a signature */
   const uncovered = h('p', { class: 'flow-uncovered' });
   /** Files a program keeps writing: under the line that says they changed, a button for each to sign without it */
@@ -62,7 +64,7 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
   /** What others changed meanwhile. It may grow while one reads, and is nothing they sign for */
   const others = h('div', { class: 'flow-others' });
   let othersKey = '';
-  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, uncovered, form, actions, error);
+  const el = h('div', { class: 'flow-sign' }, changed, may, body, others, out, through, uncovered, form, actions, error);
   form.hidden = error.hidden = changed.hidden = may.hidden = others.hidden = out.hidden = uncovered.hidden = true;
 
   /** The question is what becomes of a step that could not be done */
@@ -272,6 +274,8 @@ export function createSignForm({ answer, leaveOut, showDiff, end: endRun, change
         ...next.shows.map(result),
         ...(list ? [list] : []),
       );
+      through.replaceChildren(...(next.through ?? []).map((line) => h('p', {}, line)));
+      through.hidden = !next.through;
       uncovered.textContent = next.uncovered ?? '';
       uncovered.hidden = !next.uncovered;
       name();

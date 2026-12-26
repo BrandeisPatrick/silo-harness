@@ -74,7 +74,7 @@ function partText(p: RecordPart): string {
   const entry = p.entry === undefined ? '' : `, entry ${p.entry}${p.of ? ` (${line(p.of)})` : ''}`;
   const who = p.agent || p.model ? `By: ${by}` : by && `In the ${by}`;
   const facts = [`${when(p.startedAt)}${p.endedAt ? ` to ${when(p.endedAt)}` : ''}${p.seconds === undefined ? '' : `, ${number(p.seconds)} s of work`}`, who, cost(p) && `Used: ${cost(p)}`, `Session: ${p.session}`];
-  const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.exit === undefined ? '' : `, exit code ${p.exit}`}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
+  const out = [`#### Round ${p.round}${entry}: ${p.outcome}${p.exit === undefined ? '' : `, exit code ${p.exit}`}${p.letThrough ? `, let through${p.letThrough.by ? ` by ${line(p.letThrough.by)}` : ''}` : ''}`, facts.filter(Boolean).map((f) => `- ${f}`).join('\n')];
   if (p.result) out.push(p.outcome === 'failed' || p.outcome === 'stuck' ? 'Why:' : p.exit === undefined ? 'Result:' : 'What it printed:', block(p.result));
   if (p.problems) out.push('Problems:', list(p.problems));
   return out.join('\n\n');
@@ -92,6 +92,8 @@ function stepText(s: RecordStep, i: number): string {
 }
 
 function answerText(a: RecordAnswer): string {
+  // (what gave nothing, or what a check refused, is not approved by going on)
+  const answer = a.what === 'decision' ? { approved: 'let through', 'sent back': 'tried again', 'not answered': 'not answered' }[a.answer] : a.answer;
   const shown = a.shown.map((s) => `${line(s.title)}${s.round === undefined ? '' : ` (round ${s.round})`}`).join(', ');
   const facts = [
     `A ${a.what}${a.person ? `, for ${line(a.person)}` : ''}, asked for at ${when(a.askedAt)}:${said(a.question)}`,
@@ -101,13 +103,14 @@ function answerText(a: RecordAnswer): string {
     a.more ? `… and ${a.more} more changed files, which the page only counted. The hash covers them` : '',
     ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
     ...(a.others ?? []).map((x) => `Changed meanwhile by ${line(x.by)}, and not signed for: ${x.files.map(code).join(', ')}${x.more ? ` and ${x.more} more` : ''}`),
+    ...(a.letThrough ?? []).map(line),
     a.uncovered ? line(a.uncovered) : '',
     `Hash of what was shown: ${a.hash}`,
-    a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
+    a.at ? `Answer: ${answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',
     a.entries ? `Only these entries went back: ${a.entries.join(', ')}` : '',
     a.note ? `Note:${said(a.note)}` : '',
   ];
-  return `### ${line(a.step)}: ${a.answer}\n\n${facts.filter(Boolean).map((f) => `- ${f}`).join('\n')}`;
+  return `### ${line(a.step)}: ${answer}\n\n${facts.filter(Boolean).map((f) => `- ${f}`).join('\n')}`;
 }
 
 const actionText = (x: RecordAction, how: string): string => `- ${when(x.at)}, "${line(x.step)}"${x.entry === undefined ? '' : `, entry ${x.entry}`}: ${code(x.what)} (${x.tool}, session ${x.session}). ${how}${x.given ? `\n\n${block(x.given)}\n` : ''}`;
@@ -120,6 +123,7 @@ export function recordText(r: FlowRecord): string {
   const rows: [string, string | undefined][] = [
     ['Run', r.run],
     ['State', `${RUN_STATE[r.state]}${r.reason ? `: ${line(r.reason)}` : ''}`],
+    ['Let through', r.letThrough?.map((x) => line(x.replace(/^Let through (\w)/, (_, c: string) => c.toUpperCase()))).join('. ')],
     ['Started', `${when(r.startedAt)}${r.startedBy ? `, by ${line(r.startedBy)}` : ''}${r.startedFrom ? `, from ${line(r.startedFrom)}` : ''}`],
     ['Ended', r.endedAt && when(r.endedAt)],
     ['Folder', code(r.folder)],

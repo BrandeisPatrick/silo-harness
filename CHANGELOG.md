@@ -22,6 +22,7 @@
 - **Commands you can paste.** What Silo prints to go on with does the same in zsh and bash, names a limit above what is spent, and has `--space` in it from within a space ([details](docs/flows.md#without-the-window)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
 - **A flow gets through the night.** One bad entry of sixty no longer stops the others: there is one question at the end, with Try these again, Go on without them and End. A provider that does not answer is tried again after 1, 10 and 30 minutes, then every hour ([details](docs/flows.md#what-could-not-be-done)).
+- **Let through is not done.** What a flow went on without is counted apart, "59 of 60, 1 let through", and stands above every later signature with the name of who said so ([details](docs/flows.md#what-could-not-be-done)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
 - **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.
 - **Speak to it.** A microphone in the chat bar writes down what you say, through your own OpenAI, Groq or local service ([details](docs/reference.md#voice-input)).

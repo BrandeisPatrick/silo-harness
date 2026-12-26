@@ -9,7 +9,7 @@ import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
-import { exitOf, shownFor, toldFiles } from './material';
+import { exitOf, shownFor, throughLines, toldFiles } from './material';
 import type { Shown } from './signature';
 import { apply, replay, runOf, type RunState } from './state';
 
@@ -33,6 +33,8 @@ export interface RecordPart {
   /** Not there when the price of the model is unknown */
   usd?: number;
   outcome: 'done' | 'approved' | 'not approved' | 'stuck' | 'failed' | 'not finished';
+  /** A person let the run go on without what it gave, or though it did not approve */
+  letThrough?: { at: string; by?: string };
   /** A command */
   exit?: number;
   result?: string;
@@ -77,6 +79,8 @@ export interface RecordAnswer {
   leftOut?: { file: string; at: string; by?: string; via?: 'phone' }[];
   /** Files that another run of a flow, or another session, wrote meanwhile, by whose they are: not signed for either */
   others?: FlowOthers[];
+  /** What the run had gone on without by then: it stood above the buttons, and the hash covers it */
+  letThrough?: string[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
   /** Of the results and changed files that were shown, of the names in `leftOut` and of `uncovered` */
@@ -111,6 +115,8 @@ export interface FlowRecord {
   run: string;
   state: FlowRunState;
   reason?: string;
+  /** What a person let through, a line each: "Let through without a result: Rules: C-050, by ada" */
+  letThrough?: string[];
   startedAt: string;
   startedBy?: string;
   startedFrom?: string;
@@ -252,7 +258,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         happened(e, `"${e.step}" was tried again${e.note ? `, with the note: ${e.note}` : '.'}`);
         break;
       case 'accept':
-        happened(e, `The run went on without what "${e.step}" could not do.`);
+        happened(e, `The run went on without what "${e.step}" could not do${state.verdict?.by ? `, ${state.verdict.by} said so` : ''}.`);
         break;
       case 'go':
         if (e.back) steps.get(e.from)?.back.push({ at: stamp(e.at), to: e.back.to, round: state.steps.get(e.from)?.round ?? 0, problems: e.back.problems.flat(), ...(e.back.note ? { note: e.back.note } : {}) });
@@ -297,6 +303,12 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         break;
     }
     apply(state, e);
+    if (e.t === 'accept' || e.t === 'go')
+      for (const { units } of state.steps.values())
+        for (const u of units) {
+          const part = u.through && u.session ? at.get(u.session)?.part : undefined;
+          if (part) part.letThrough ??= { at: stamp(e.at), ...(u.through!.by ? { by: u.through!.by } : {}) };
+        }
   }
 
   const run = runOf(state);
@@ -316,6 +328,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     run: run.id,
     state: run.state,
     ...(run.reason ? { reason: run.reason } : {}),
+    ...(run.through ? { letThrough: run.through } : {}),
     startedAt: stamp(run.startedAt),
     ...(first.by ? { startedBy: first.by } : {}),
     ...(first.from ? { startedFrom: first.from } : {}),
@@ -343,6 +356,7 @@ const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent
 function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
   const { out, mayLeave: _, ...told } = toldFiles(e);
+  const letThrough = throughLines(state);
   return {
     step,
     what: why === 'sign' ? 'signature' : 'decision',
@@ -353,6 +367,7 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     files: [],
     ...told,
     ...(out ? { leftOut: out.map((x) => ({ file: x.name, at: stamp(x.at), ...(x.by ? { by: x.by } : {}), ...(x.via ? { via: x.via } : {}) })) } : {}),
+    ...(letThrough.length ? { letThrough } : {}),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',

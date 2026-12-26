@@ -69,7 +69,7 @@ export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) 
 export const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
 
 /** 'waits for you, at "Sign"' */
-export const stateLine = (r: FlowRunSummary): string => `${r.state === 'running' && r.later ? laterText(r.later) : STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
+export const stateLine = (r: FlowRunSummary): string => `${r.state === 'running' && r.later ? laterText(r.later) : STATE[r.state]}${r.through ? `, ${r.through} let through` : ''}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
 
 export const runLine = (r: FlowRunSummary): string => `${titleOf(r)} (${r.id}): ${stateLine(r)}`;
 
@@ -82,7 +82,7 @@ export function spentText(run: FlowRun): string {
 export function standingText(run: FlowRun): string {
   const title = titleOf({ name: run.flow.name, about: run.about });
   if (run.signoff && run.state === 'waiting') return `"${title}" waits for a signature on "${run.signoff.step}" (${run.signoff.person}).`;
-  if (run.state === 'done') return `"${title}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}`;
+  if (run.state === 'done') return `"${title}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}${run.through ? ` ${clip(run.through.join('. '), 600)}.` : ''}`;
   if (run.state === 'running' && run.later) return `"${title}" ${laterText(run.later)}. ${clip(run.later.why, 600)}`;
   return `"${title}" ${STATE[run.state].replace(': you decide', '')}. ${run.reason ? clip(run.reason, 600) : ''}`.trim();
 }

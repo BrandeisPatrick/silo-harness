@@ -8,7 +8,7 @@ import path from 'node:path';
 import type { FlowFileChange, FlowFiles, FlowLeftOut, FlowOthers } from '../../shared/flows';
 import { type Changed, changedSince, contentHash, holds, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
 import type { AskWhy } from './journal';
-import { shownFor } from './material';
+import { shownFor, throughLines } from './material';
 import { type Others, othersOf } from './meanwhile';
 import type { RunState } from './state';
 
@@ -158,7 +158,8 @@ export async function whatIsShown(state: RunState, step: string, why: AskWhy, o:
   const theirs = await othersOf(state, found.filter((f) => !isOut.has(named(state.cwd, f.path))), base, listing, o.others);
   const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)) && !theirs.has(f.path));
   const { shows } = shownFor(state, step, why);
-  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : [])]));
+  const through = throughLines(state);
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : []), ...(through.length ? [{ through }] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
   const without = found.filter((f) => isOut.has(named(state.cwd, f.path))).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
   const apart = found.filter((f) => theirs.has(f.path)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ...(f.ignored === undefined ? {} : { ignored: true as const }), by: theirs.get(f.path)!, sum: '' }));
@@ -195,7 +196,7 @@ const inWords = (names: string[]): string => `${names.length > 3 ? `${names.slic
 /** What is new since a person was shown it: "a.csv and b.csv changed" */
 export function whatChanged(before: Shown, was: Listed[] | undefined, now: Shown, is: Listed[]): string {
   const names = moved(was, is);
-  return names?.length ? inWords(names) : before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
+  return names?.length ? inWords(names) : !names && before.uncovered === now.uncovered ? 'A file changed' : 'Something changed';
 }
 
 /** The same when all they asked for is that other files are left out than before: '' when nothing else is new */

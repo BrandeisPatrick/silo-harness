@@ -25,7 +25,15 @@ suite(async ({ script }) => {
     const json = JSON.parse(r.out);
     check('tried again without a note; a program reads why it waits', r.code === 4 && json.waits.why === 'stuck' && journal(id).filter((e) => e.t === 'begin' && e.step === 'Read').length === 7, [r.code, json.waits]);
     r = await run('--resume', id, '--approve');
-    check('gone on without them', r.code === 0 && r.out === 'The report\n', r);
+    check('gone on without them, and it is said that they are not done', r.code === 0 && r.out === 'The report\n' && /done +Read .*3 of 5, 2 let through/.test(r.err) && /\nLet through without a result: Read: C-002; Read: C-004, by /.test(r.err) && /done, 2 let through/.test((await start(['list'], 'flow').ended).out), r);
+    mine('alone', '## Look\nDo.\n\n## Report\nDo.');
+    script.Look = stuck('No access.');
+    r = await run('--flow', 'alone');
+    r = await run('--resume', runName(r), '--approve');
+    check('one step alone: never "done"', /let through +Look .*by /.test(r.err) && !/done +Look/.test(r.err), r.err);
+    r = await run('--flow', 'alone');
+    const over = JSON.parse((await run('--resume', runName(r), '--approve', '--json')).out);
+    check('… and a program reads it too', over.ok && over.through.length === 1 && over.steps[0].through === 1 && !over.steps[1].through, over);
     script.Read = stuck('A scan.');
     r = await run('--flow', 'contracts', '--json');
     const other = JSON.parse(r.out).run;

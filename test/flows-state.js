@@ -223,8 +223,10 @@ const list = (n) => ({ text: 'list', value: Array.from({ length: n }, (_, i) => 
   p.sign(false);
   run = p.go({ Answer: ({ entry }) => (entry === 3 ? bad[3] : { text: 'read it' }) });
   check('tried again: only those, each in its session, and what is left is asked about', same(p.began.slice(-2).map((b) => [b.entry, b.fresh, b.again.why]), [[1, false, 'stuck'], [3, false, 'failed']]) && run.state === 'stuck' && run.signoff.shows.length === 1 && /^1 of 5 .* Try again, .* go on without it\.$/.test(run.reason), [p.began.slice(-2), run.reason]);
-  p.sign(true);
+  p.sign(true, { by: 'ada' });
   run = p.go({ Check: yes });
+  check('let through is not done: neither in the count nor in the note', same(p.step('Answer').progress, { done: 4, of: 5 }) && p.step('Answer').through === 1 && p.step('Answer').note === '4 of 5, 1 let through' && summaryOf(p.state).through === 1, p.step('Answer'));
+  check('… and it stands above the signature after it, with who said so', same(run.signoff.through, ['Let through without a result: Answer: 4, t4, by ada']), run.signoff);
   check('gone on without it, the next steps read that it was not done', run.state === 'waiting' && /### 4\. 4, t4\n\(Not done: It ended in an error: HTTP 400: too long\)/.test(run.signoff.shows[0].markdown), run.signoff?.shows);
 }
 {
@@ -243,6 +245,24 @@ const list = (n) => ({ text: 'list', value: Array.from({ length: n }, (_, i) => 
   check('a run of before that stood at an error stands there still', p.go().state === 'failed' && !p.began.length);
   p.add({ t: 'again', step: 'Answer' });
   check('and goes on when the user says so', p.go({ Check: yes }).state === 'waiting' && p.began.filter((b) => b.step === 'Answer').length === 5);
+}
+
+{
+  const p = new Play('## List\n- gives: list of id\nx\n\n## Do\n- each: thing in List, at most 5\nx {thing}\n\n## Check\n- if not approved: back to List, at most 1 time\n\ny\n\n## Sign\n- person: you\n');
+  p.go({ List: { text: 'nothing found', stuck: true } });
+  p.sign(true, { by: 'ada' });
+  p.go({}, () => p.state.at === 1);
+  check('let through by whoever said so', p.step('List').note === 'let through by ada' && p.run().through.length === 1, p.step('List'));
+  let run = p.go({ List: list(2), Check: no('all of it') });
+  const got = p.began.find((b) => b.step === 'Check').gets[0].text;
+  check('a list that was let through is no empty list', /^\(There was nothing to work on: "List" gave no list\.\)$/.test(got), got);
+  // (the check sent it back: this time there is one)
+  check('done after all, it is let through no longer', run.signoff.why === 'loop' && !run.signoff.through && !run.through && !p.step('List').through, run.signoff);
+  p.sign(true, { by: 'bob' });
+  run = p.go();
+  check('… and a person who goes on: that is no approval by the check', p.step('Check').note === 'let through by bob' && same(run.signoff.through, ['Let through though a check did not approve: Check, by bob']), [p.step('Check'), run.signoff]);
+  p.sign(true);
+  check('it is on the run when it is over', p.go().state === 'done' && p.run().through.length === 1);
 }
 
 // ---------- The provider does not answer ----------

@@ -136,7 +136,7 @@ export type SiloFlowEvent =
   /** `about`: what the run was started with, in a few words */
   | { type: 'start'; run: string; flow: string; about?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean; /** Whose it is, where a plugin has a flow of that name: "yours, instead of the one of claims-kit" */ instead?: string }
   /** A step began, ended, or goes round again */
-  | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
+  | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; /** So much of it was let through: not done */ through?: number; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
   /** `warn`: a limit that was asked for does not hold (said with --json too) */
   | { type: 'notice'; text: string; warn?: true }
@@ -163,7 +163,9 @@ export interface SiloFlowResult {
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
   waits?: { step: string; person: string; text: string; /** Not for a signature: a check that still says no (loop), or what could not be done (stuck) */ why?: 'loop' | 'stuck'; uncovered?: string; all?: string } & FlowFiles;
-  steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
+  /** What a person let through, a line each: "Let through without a result: Rules: C-050, by ada" */
+  through?: string[];
+  steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; through?: number }[];
   spent: FlowRun['spent'];
   worktree?: FlowRun['worktree'];
   refused: RefusedAction[];

@@ -53,7 +53,7 @@ export function createFlowList({ openFlow, openRun, openTree }: ListDeps) {
         ...(subSessions ? [() => row('', icon('sub-session', 16), 'Sub-sessions', '', String(subSessions), false, openTree)] : []),
         ...runs.map((r) => () => runRow(r, name(r), now)),
       ];
-      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, name(r), r.state, r.later?.until, r.at, relativeTime(r.startedAt, now)]);
+      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, name(r), r.state, r.later?.until, r.through, r.at, relativeTime(r.startedAt, now)]);
       const when = facts(runs);
       part('beside', beside.length ? JSON.stringify(facts(beside)) : '', () => (beside.length ? [h('h3', {}, `Waiting for you in ${beside.length > 1 ? 'other sessions' : 'another session'}`), ...beside.map((r) => runRow(r, name(r), now))] : []));
       part('session', JSON.stringify([subSessions, when]), () => (rows.length ? [h('h3', {}, 'In this session'), ...rows.map((make) => make())] : []));

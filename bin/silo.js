@@ -1168,7 +1168,11 @@ function flowOptions(words, flags, given) {
 function flowProgress(say, note) {
   return (ev) => {
     if (ev.type === 'start') note(`${ev.instead ? `${ev.flow}: ${ev.instead}\n` : ''}${ev.run}  ${ev.resumed ? 'goes on with ' : ''}${ev.flow}${ev.about ? ` · ${ev.about}` : ''}, ${ev.model} (${ev.provider}), ${ev.mode} mode, ${ev.folder}`);
-    else if (ev.type === 'step') note(`  ${(FLOW_STATES[ev.state] ?? ev.state).padEnd(12)} ${ev.step}${ev.round > 1 ? `, round ${ev.round}` : ''}${ev.state !== 'running' && ev.seconds ? `  (${seconds(ev.seconds)})` : ''}${ev.note ? `  ${ev.note}` : ''}`);
+    else if (ev.type === 'step') {
+      // (a step that a person let through is over, and nothing of it is done: its note says by whom)
+      const through = ev.through && /^let through/.test(ev.note ?? '');
+      note(`  ${(through ? 'let through' : (FLOW_STATES[ev.state] ?? ev.state)).padEnd(12)} ${ev.step}${ev.round > 1 ? `, round ${ev.round}` : ''}${ev.state !== 'running' && ev.seconds ? `  (${seconds(ev.seconds)})` : ''}${ev.note ? `  ${through ? ev.note.slice('let through'.length).trim() : ev.note}` : ''}`.trimEnd());
+    }
     else if (ev.type === 'refused') note(`  refused      ${ev.step ? `${ev.step}: ` : ''}${ev.action}`);
     else if (ev.type === 'notice') say(ev.text);
   };
@@ -1199,6 +1203,7 @@ function flowSummary(r) {
     ...changedLines(r.waits),
     ...(r.waits?.others ?? []).map((x) => `Changed meanwhile by ${x.by}, so not signed for: ${x.files.join(', ')}${x.more ? ` and ${x.more.toLocaleString('en-US')} more` : ''}`),
     ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
+    ...(r.through ?? []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');

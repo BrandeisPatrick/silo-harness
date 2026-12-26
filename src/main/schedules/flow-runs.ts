@@ -40,7 +40,7 @@ export function howItStands(run: FlowRun): Pick<ScheduleRun, 'status' | 'note'> 
     case 'stopped':
       return { status: 'stopped', ...note(run.reason) };
     case 'done':
-      return { status: 'ok', ...note(run.worktree && `What it made is on the branch ${run.worktree.branch}.`) };
+      return { status: 'ok', ...note([...(run.through ? [`${run.through.join('. ')}.`] : []), ...(run.worktree ? [`What it made is on the branch ${run.worktree.branch}.`] : [])].join(' ')) };
   }
 }
 

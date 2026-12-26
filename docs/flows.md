@@ -101,6 +101,8 @@ A step can say that it cannot do its work, or end in an error. The run then asks
 - **Go on without them.** The steps that get the results are told what is missing and why.
 - **End run.**
 
+**Let through is not done.** The step then says "59 of 60, 1 let through", and so do the sidebar, the terminal and the [record](#the-record-of-a-run). Above every signature after that stands "Let through without a result: Rules: C-050, by ada", and it is part of what is signed. The same goes for a check that did not approve to the end and a person who went on.
+
 For a step without `each` it is the same question about the one step.
 
 ### When the provider does not answer
@@ -194,7 +196,7 @@ silo flow record --all records
 silo run --flow weekly-report --record record.json
 ```
 
-One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
+One file to keep, or to hand over with the work: the flow file as it was; each step with its model, agent, mode, time, tokens and cost; what each round gave and what was wrong with it; what was [let through](#what-could-not-be-done) and by whom; every signature with name, time, note, the changed files as they were listed and the hash of what was shown; what a step was refused; and what it did outside this computer. As Markdown, or as JSON with the same content when the name ends in `.json`.
 
 In the app a run that is done or was ended has **Export** at the top of the Flow tab, as Markdown or JSON.
 

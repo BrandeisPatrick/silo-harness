@@ -2,7 +2,7 @@
 // the loops between them, every text ready), and a Picture and a width become boxes and lines. Pure, so
 // test/flow-panel.js holds it. The drawing is flow-graph.ts: it measures the cards' heights and passes them in.
 
-import type { FlowInfo, FlowLater, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowInfo, FlowLater, FlowLimits, FlowRun, FlowRunState, FlowSession, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { SessionMeta, SessionStatus } from '../../shared/types';
 import { formatCount } from '../dom.js';
 
@@ -87,7 +87,11 @@ export const RUN_WORDS: Record<FlowRunState, string> = {
 const hour = (at: number): string => new Date(at).toTimeString().slice(0, 5);
 
 /** How a run stands, in a few words */
-export const runWords = (run: Pick<FlowRunSummary, 'state' | 'later'>): string => (run.state === 'running' && run.later ? `Tries again at ${hour(run.later.until)}` : RUN_WORDS[run.state]);
+export const runWords = (run: { state: FlowRunState; later?: FlowLater; through?: number }): string =>
+  run.state === 'running' && run.later ? `Tries again at ${hour(run.later.until)}` : `${RUN_WORDS[run.state]}${run.state === 'done' && run.through ? `, ${run.through} let through` : ''}`;
+
+/** Parts of a run that a person let through, all together */
+export const letThrough = (run: FlowRun): number => run.steps.reduce((n, s) => n + (s.through ?? 0), 0);
 
 /** Why nothing runs just now, though the run goes on by itself */
 export const laterWords = ({ until, why }: FlowLater): string => `Waits for the provider, tries again at ${hour(until)}. ${why}`;
@@ -231,8 +235,10 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
   const paused = run?.state === 'paused' && (state === 'running' || (state === 'waiting' && !st?.waits));
   /** Nothing of it runs: it waits for its provider */
   const later = !!st?.later && !st.sessions.some((s) => s.state === 'running');
+  /** It is over, and nothing of it is done */
+  const passed = state === 'done' && !!st?.through && st.through >= (st.progress?.of ?? 1);
   const signs = !!run && signCard(run) === step.name;
-  const stateWords = paused ? 'paused' : STATE_WORDS[state];
+  const stateWords = paused ? 'paused' : passed ? 'let through' : STATE_WORDS[state];
   const who = whoDoes(step);
   // (why it is stuck stands in what is to be signed)
   const note = paused ? 'paused' : (signs || asked) && state === 'stuck' ? STATE_WORDS.stuck : st ? noteOf(st) : '';
@@ -252,7 +258,7 @@ function stepCard(step: FlowStep, st: FlowStepRun | undefined, run: FlowRun | nu
     bad: markOf(state) === 'failed',
     time,
     used,
-    mark: paused || later ? 'paused' : markOf(state),
+    mark: paused || later ? 'paused' : passed ? 'skipped' : markOf(state),
     signs,
     opens: !sessions.length ? (signs ? 'sign' : 'text') : sessions.length === 1 && !step.each ? { session: sessions[0].id } : { entries: entriesOf(sessions, !!step.each) },
     label: [...new Set(words.filter(Boolean))].join(', '),

@@ -180,6 +180,7 @@ const { check, done } = require('./support/check.js');
     }) && runLine({ state: 'stuck', at: 'Check' }) === 'Stuck: Check' && runLine({ state: 'paused' }) === 'Paused');
     const night = new Date(2026, 11, 26, 2, 10).getTime();
     const [waits] = withRuns([], [{ id: 'r9', name: 'claim', state: 'running', at: 'Read', later: { until: night, why: 'x' }, startedAt: 1 }]);
+    check('one that is over without all of it says so', runLine({ state: 'done', through: 1 }) === 'Done, 1 let through' && runLine({ state: 'done' }) === null);
     check('one whose provider does not answer: until when, and it does not turn', runLine(waits.run) === 'Tries again at 02:10: Read' && runLine({ ...waits.run, state: 'waiting' }) === 'Waits for you: Read' && !waits.status.running, waits);
     check('… and the session that started it has the dot, unfolded too', JSON.stringify(row('q', waitRows).indicator) === '{"kind":"attention","reason":"approval","inside":true}' && row('q', waitRows).collapsed === false && JSON.stringify(row('q', flowRows([runOf({ state: 'waiting' })], opts({ parentCollapsed: () => true }))).indicator) === '{"kind":"attention","reason":"approval","inside":true}', row('q', waitRows).indicator);
     check('… one that works, failed or is over leaves it as it was', ['running', 'failed', 'done'].every((state) => row('q', flowRows([runOf({ state })])).indicator.kind === 'family'));

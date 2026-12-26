@@ -131,6 +131,8 @@ export interface FlowStepRun {
   tokens?: number;
   /** Not there when a price is unknown */
   usd?: number;
+  /** Parts of it (entries, or the step itself) that a person let through: they gave nothing, or a check did not approve them. They are not `done`. */
+  through?: number;
   /** each: entries done, and how many there are. open: could not be done so far; a person is asked once the others are through */
   progress?: { done: number; of: number; open?: number };
   /** Its provider does not answer: when the step tries again (ms) */
@@ -213,6 +215,8 @@ export interface FlowSignoff extends FlowFiles {
   why?: 'loop' | 'stuck';
   /** What is signed: the results the step gets, as Markdown, and all the files that changed */
   shows: { title: string; markdown: string }[];
+  /** What the run went on without before this, a line each: "Let through without a result: Rules: C-050, by ada". It is part of what is signed. */
+  through?: string[];
   /** Which changes to files the signature does not cover and why, in words; not there when it covers all of them */
   uncovered?: string;
   /** What changed after it was shown before, in a few words: "a.csv changed" */
@@ -236,6 +240,8 @@ export interface FlowRun {
   state: FlowRunState;
   /** Why it is paused, stuck or failed, in a sentence */
   reason?: string;
+  /** What a person let through, a line each, as in FlowSignoff */
+  through?: string[];
   /** state running, and nothing is at work: it waits for the provider */
   later?: FlowLater;
   /** The session it was started from (a schedule's run has one of its own); none: from a script */
@@ -277,6 +283,8 @@ export interface FlowRunSummary {
   at?: string;
   /** As FlowRun.later */
   later?: FlowLater;
+  /** So much of it was let through (FlowStepRun.through) */
+  through?: number;
 }
 
 /** What the flow file of a project or a plugin runs, for the user to agree to: before its first start, and after each change of it */

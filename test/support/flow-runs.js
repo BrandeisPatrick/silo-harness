@@ -160,7 +160,7 @@ function auditRun(moment, { now = 1_000_000_000, ids = [], session = 'main' } = 
 
 /**
  * The letters, in the middle of reading them: 7 of 30, one agent each. `moment`: 'later', their provider does not
- * answer; 'undone', all are read but three
+ * answer; 'undone', all are read but three; 'through', one was let through, and it is over
  */
 function lettersRun({ moment, now = 1_000_000_000, ids = [], session = 'main' } = {}) {
   const id = (n) => ids[n % (ids.length || 1)] ?? `s${n}`;
@@ -170,6 +170,7 @@ function lettersRun({ moment, now = 1_000_000_000, ids = [], session = 'main' } 
   const reading = {
     later: { state: 'running', progress: { done: 7, of: 30 }, later: now + 1_800_000, sessions: sessions.map((s) => ({ ...s, state: 'done' })) },
     undone: { state: 'stuck', progress: { done: 27, of: 30, open: 3 }, note: '3 of 30 could not be done', endedAt: now },
+    through: { state: 'done', progress: { done: 29, of: 30 }, through: 1, note: '29 of 30, 1 let through', endedAt: now, sessions: sessions.map((s, n) => ({ ...s, state: n === 2 ? 'stuck' : 'done' })) },
   }[moment];
   const text = '3 of 30 in "Read each letter" could not be done. Try these again, with a note if there is something they need to know. Or go on without them.';
   const run = {
@@ -191,6 +192,10 @@ function lettersRun({ moment, now = 1_000_000_000, ids = [], session = 'main' } 
   };
   if (moment === 'later') run.later = { until: now + 1_800_000, why: 'Acme is overloaded. (HTTP 529)' };
   if (moment === 'undone') Object.assign(run, { state: 'stuck', reason: text, signoff: { step: 'Read each letter', person: 'you', why: 'stuck', text, shows: undone.map(([label, markdown]) => ({ title: `Read each letter: ${label}`, markdown })), hash: 'u1' } });
+  if (moment === 'through') {
+    Object.assign(run, { state: 'done', endedAt: now, through: ['Let through without a result: Read each letter: Stadtwerke, meter reading, by Ada'] });
+    Object.assign(run.steps[3], { state: 'done', round: 1, startedAt: now - 60_000, endedAt: now, sessions: [{ id: id(1), round: 1, state: 'done' }] });
+  }
   return run;
 }
 

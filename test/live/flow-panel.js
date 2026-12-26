@@ -267,8 +267,16 @@ const js = (v) => JSON.stringify(v);
     await sleep(80);
     check('… tried again without a note', js((await calls()).at(-1)) === js(['sign', 'run-letters', { step: 'Read each letter', hash: 'u1', approve: false, note: '' }]), (await calls()).at(-1));
 
+    await mock([letters], [lettersRun({ moment: 'through', now: Date.now(), session: me })]);
+    check('let through is not done: the count leaves it out, and its head says which and by whom', (await text('.flow-words')) === 'Done, 1 let through' && /^Let through without a result: Read each letter: Stadtwerke, meter reading, by Ada\.$/.test(await text('.flow-notice p')) && !(await shown('.flow-notice .flow-actions')) && /29 of 30, 1 let through/.test(await text('.flow-graph')) && !(await drawnWell()).length, [await text('.flow-words'), await text('.flow-notice')]);
+    await shoot('8d-through');
+
     // ---------- A signature ----------
+    await mock([audit], [at('signing', { signoff: signoff('t1', { through: ['Let through without a result: Audit tax rates, by Ada'], uncovered: 'Not covered: changes in data/ (too many files to look at).' }) })]);
+    check('what was let through stands above the buttons', (await text('.flow-through')) === 'Let through without a result: Audit tax rates, by Ada' && !(await drawnWell()).length, await text('.flow-sign'));
+    await shoot('8e-sign-through', '.flow-sign > .flow-actions');
     await mock([audit], [at('signing')]);
+    check('… and nothing does where nothing was', !(await shown('.flow-through')));
     check('the step that waits holds the results, the changed files and both answers', (await shown('.flow-sign')) && /Three problems, all fixed/.test(await text('.flow-sign')) && /5 changed files/.test(await text('.flow-sign')) && (await text('.flow-words')) === 'Waiting for you', await text('.flow-sign'));
     check('… a long result is folded, a short one is not', js(await ev(`[...document.querySelectorAll('#flow-pane .flow-result')].map((r) => r.classList.contains('folded'))`)) === '[true,false]');
     check('… it is in view', await ev(`(() => { const b = document.querySelector('#flow-pane .flow-sign .flow-approve').getBoundingClientRect(); return b.bottom <= innerHeight; })()`));

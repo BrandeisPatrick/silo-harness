@@ -2,6 +2,8 @@
 // and a provider that does not answer is waited for (patience.ts). On the mock model; the state alone is in
 // test/flows-state.js, the command line in test/flows-run-batch.js.
 // Run: npm run build && node test/flows-batch.js
+const fs = require('node:fs');
+const path = require('node:path');
 const { flowApp, dist, gives, stuck } = require('./support/flow-app.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 
@@ -30,6 +32,40 @@ const EACH = `${LIST}## Read\n- each: contract in List, at most 60\nRead {contra
     check('and the user hears of it once', t.notices.filter((n) => /contracts/.test(n.body)).length === 1, t.notices);
     script.Report = gives('done');
     check('tried again without a word, they are done and nothing else is', (await t.sign(id, false)).ok && (await t.until(id, 'done', 'stuck')).state === 'done' && t.requestsOf('Read').filter((r) => !r.payload.stream).length <= 1 && t.toldTo(t.step(id, 'Report').sessions[0].id)[0].includes('read 27 again'));
+  }
+
+  // ---------- Let through is not done ----------
+  {
+    script.List = items(60);
+    script.Rules = ({ entry }) => (entry === 50 ? stuck('The annex is missing.') : gives(`rule ${entry}`));
+    script.Report = gives('59 contracts read, one could not be.');
+    const id = await t.start('rules', `${LIST}## Rules\n- each: contract in List, at most 60\nRead {contract}.\n\n## Report\n- gets: Rules\nDo.\n\n## Sign\n- person: you\n- gets: Report\nGood?`);
+    await t.until(id, 'stuck');
+    await t.sign(id, true);
+    const { signoff } = await t.until(id, 'waiting');
+    const line = `Let through without a result: Rules: C-050, by ${t.journal(id).find((e) => e.t === 'signed').by}`;
+    check('59 of 60: it stands above the next signature, with who said so', same(signoff.through, [line]) && same(t.step(id, 'Rules').progress, { done: 59, of: 60 }) && t.step(id, 'Rules').note === '59 of 60, 1 let through', [signoff.through, t.step(id, 'Rules')]);
+    check('and whoever writes the report is told', t.toldTo(t.step(id, 'Report').sessions[0].id)[0].includes('(Not done: The annex is missing.)'));
+    // It is part of what is signed: the same run with another word there is another signature
+    const file = path.join(path.join(t.tmp, 'data', 'flows', id), 'journal.jsonl');
+    const was = fs.readFileSync(file, 'utf8');
+    await t.quit();
+    fs.writeFileSync(file, was.replace(/("t":"signed"[^\n]*"by":")[^"]*/, '$1somebody else'));
+    t.open();
+    await t.until(id, 'waiting');
+    const r = await t.sign(id, true, undefined, signoff.hash);
+    check('who let it through is part of what is signed', !r.ok && t.run(id).signoff.hash !== signoff.hash && t.run(id).signoff.since === 'Something changed', [r, t.run(id).signoff]);
+    await t.quit();
+    fs.writeFileSync(file, was);
+    t.open();
+    check('and as it was shown it is signed', (await t.sign(id, true, undefined, signoff.hash)).ok && (await t.until(id, 'done')).state === 'done', t.run(id));
+    const told = await waitFor(() => t.notices.find((n) => n.title === 'A flow is done' && n.body.startsWith('"rules"')), 3000, 'the word at the end');
+    check('the list of runs, and the word when it is over', (await t.rpc('flows.runs')).find((x) => x.id === id).through === 1 && told.body.includes(line), told);
+    const { recordText } = dist('flows/record-text.js');
+    const { readRecord } = dist('flows/index.js');
+    const record = readRecord(path.join(t.tmp, 'data', 'flows', id));
+    const text = recordText(record);
+    check('the record says it: at the run, at the entry, above the signature', same(record.letThrough, [line]) && record.steps.find((s) => s.step === 'Rules').parts.filter((p) => p.letThrough).map((p) => p.of).join() === 'C-050' && same(record.signatures.at(-1).letThrough, [line]) && /\| Let through \| Without a result: Rules: C-050, by /.test(text) && /entry 50 \(C-050\): stuck, let through by /.test(text) && /### Rules: let through\n/.test(text), [record.letThrough, record.signatures.map((s) => [s.step, s.answer, s.letThrough])]);
   }
 
   // ---------- A provider that is down for a while ----------

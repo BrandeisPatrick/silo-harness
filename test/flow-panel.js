@@ -68,6 +68,16 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
     check('while the others go on, both numbers', card(M.pictureOf(letters, { ...undone, state: 'running', signoff: undefined }, at), 'Read each letter').note === '27 of 30, 3 could not be done');
   }
 
+  // ---------- Let through is not done ----------
+  {
+    const over = lettersRun({ moment: 'through' });
+    const c = card(M.pictureOf(letters, over, NOW), 'Read each letter');
+    check('the count leaves out what was let through', c.note === '29 of 30, 1 let through' && c.mark === 'done' && M.runWords({ ...over, through: M.letThrough(over) }) === 'Done, 1 let through', c);
+    Object.assign(over.steps[3], { state: 'done', through: 1, note: 'let through by Ada' });
+    const w = card(M.pictureOf(letters, over, NOW), 'Write the answers');
+    check('a step that gave nothing has no tick, and is not called done', w.mark === 'skipped' && w.note === 'let through by Ada' && !/\bdone\b/.test(w.label), w);
+  }
+
   // ---------- Words ----------
   let pic = M.pictureOf(audit, auditRun('refixing', { now: NOW }), NOW);
   let c = card(pic, 'Fix');
