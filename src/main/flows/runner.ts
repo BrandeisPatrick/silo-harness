@@ -645,11 +645,19 @@ export class Runner {
   wake(): void {
     if (this.over) return;
     const cut = [...this.state.steps.values()].flatMap((step) => step.units.filter((u) => u.state === 'running').map((unit) => ({ step, unit })));
-    const risky = cut.find(({ step: { step } }) => step.kind === 'command' || step.may === 'outside');
+    const risky = cut.filter(({ step: { step } }) => step.kind === 'command' || step.may === 'outside').sort((a, b) => Number(!!a.unit.waits) - Number(!!b.unit.waits))[0];
     try {
       if (risky) {
         const { step } = risky.step;
-        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or end the run.` });
+        const command = step.kind === 'command';
+        // (the line that says the card is answered is on the disk before anything runs: Journal.add)
+        const waited = risky.unit.waits && `waited for your ${risky.unit.waits === 'approval' ? 'yes' : 'answer'}`;
+        const how = !waited
+          ? `in the middle of "${step.name}", which ${command ? 'runs a command' : 'acts outside'}. Look at what it did already.`
+          : command
+            ? `while "${step.name}" ${waited}. Its command has not run.`
+            : `while "${step.name}", which acts outside, ${waited}. ${risky.unit.waits === 'approval' ? 'What it asked for was not done. ' : ''}What it did before that is in its session.`;
+        this.write({ t: 'pause', reason: `The app was closed ${how} Go on, and ${command ? (waited ? 'it asks again' : 'the command runs again') : 'it takes up where it was'}; or end the run.` });
         return;
       }
       for (const { step, unit } of cut) this.write({ t: 'cut', step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) });

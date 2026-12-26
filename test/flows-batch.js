@@ -4,7 +4,7 @@
 // Run: npm run build && node test/flows-batch.js
 const fs = require('node:fs');
 const path = require('node:path');
-const { flowApp, dist, gives, stuck } = require('./support/flow-app.js');
+const { flowApp, dist, call, gives, stuck } = require('./support/flow-app.js');
 const { check, done, same, sleep, waitFor } = require('./support/check.js');
 
 const LIST = '## List\n- gives: list of id\nDo.\n\n';
@@ -150,6 +150,38 @@ const EACH = `${LIST}## Read\n- each: contract in List, at most 60\nRead {contra
       const at = t.run(p);
       return held.ok && at.state === 'paused' && !at.later && (await t.rpc('flows.stop', p)).ok && t.run(p).state === 'stopped';
     })());
+  }
+
+  // ---------- Closed while a card was open ----------
+  {
+    const why = async (id, text, step, until) => {
+      await t.start(id, text);
+      const run = (await t.rpc('flows.runs')).find((r) => r.name === id).id;
+      await until(run, step);
+      await t.quit();
+      t.open();
+      const { reason, state } = await t.until(run, 'paused', 'running', 'done');
+      return { run, reason, state };
+    };
+    const card = (run, step) => waitFor(() => t.step(run, step).waits === 'approval', 8000, 'the card');
+    t.app.updateConfig({ permissionMode: 'ask' });
+    let r = await why('asks', '## Push\n- run: touch pushed', 'Push', card);
+    check('a command that waited for a yes has not run, and that is what it says', r.state === 'paused' && /closed while "Push" waited for your yes\. Its command has not run\./.test(r.reason) && !fs.existsSync(path.join(t.project, 'pushed')), r);
+    await t.rpc('flows.resume', r.run);
+    await card(r.run, 'Push');
+    check('gone on with, it asks again', !fs.existsSync(path.join(t.project, 'pushed')) && t.step(r.run, 'Push').waits === 'approval');
+    await t.rpc('flows.stop', r.run);
+    script.Send = ({ n }) => call('bash', { command: `touch sent-${n}`, description: 'x' });
+    r = await why('sends', '## Send\n- may: act outside\nDo.', 'Send', card);
+    check('a step that acts outside: what it asked for was not done, what it did before is in its session', r.state === 'paused' && /closed while "Send", which acts outside, waited for your yes\. What it asked for was not done\./.test(r.reason), r);
+    await t.rpc('flows.stop', r.run);
+    // The yes is on the disk before the command starts
+    r = await why('ran', '## Push\n- run: touch began; sleep 20', 'Push', async (run, step) => {
+      await card(run, step);
+      t.app.runtime.respondApproval(t.events.findLast((e) => e.type === 'approval_request').id, true);
+      await waitFor(() => fs.existsSync(path.join(t.project, 'began')), 8000, 'the command');
+    });
+    check('one that had its yes was in the middle, as before', r.state === 'paused' && /closed in the middle of "Push", which runs a command\. Look at what it did already/.test(r.reason), r);
   }
   await t.end();
   done();

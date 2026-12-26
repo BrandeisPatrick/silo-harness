@@ -121,6 +121,7 @@
 
 ### Fixed
 
+- **Closed while a flow waited for your yes.** The run said that its command had been in the middle; it says now that it waited and nothing had run ([details](docs/flows.md#how-it-runs)).
 - **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
 - **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
 - **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).

@@ -91,7 +91,7 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 - **Your [organisation](enterprise.md) may close things**: flows as a whole, a mode, a model. Then a flow does not start or stands still, and says why.
 - **You can pause it.** **Pause** in the Flow tab, or in the menu of its row, stops the step at work, as **Stop** in the chat of that step does. The run stands still, and **Go on** takes the step up where it was; a command runs again from the start. A run that is paused, stuck or waits for you has **End run**, which asks once: it cannot go on after that, but what its steps gave stays. **Start again** opens the flow's page with the answers of that run.
 - **One bad entry does not stop the others.** With `each`, the other entries go on to their end. What could not be done is collected, and there is [one question at the end of the step](#what-could-not-be-done).
-- **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got.
+- **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got. One that was still waiting for your yes says so: nothing of it had run.
 
 ### What could not be done
 

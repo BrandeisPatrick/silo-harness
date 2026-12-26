@@ -111,7 +111,7 @@ export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
 const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
-/** Written often, and nothing is lost with the last one of them: they do not wait for the disk */
+/** Written often, and nothing is lost with the last one of them: they do not wait for the disk. (But the end of a wait does: a command that had its yes may have run) */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 
 export const runsFolder = (userData: string): string => path.join(userData, 'flows');
@@ -183,7 +183,7 @@ export class Journal {
     if (this.fd === null) throw new Error('the journal of this run is closed');
     const entry: Entry = { at, ms: Math.round(ms), ...fact };
     fs.writeSync(this.fd, `${JSON.stringify(entry)}\n`);
-    if (!LIGHT.has(fact.t)) fs.fsyncSync(this.fd);
+    if (!LIGHT.has(fact.t) || (fact.t === 'wait' && fact.on === null)) fs.fsyncSync(this.fd);
     return entry;
   }
 
