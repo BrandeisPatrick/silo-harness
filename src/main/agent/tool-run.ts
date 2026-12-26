@@ -10,7 +10,7 @@ import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, gua
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
-import { byHook, type Decisions } from './decided';
+import { byHook, type Decisions, ruleNamed } from './decided';
 import type { Together } from './together';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
@@ -240,7 +240,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const decided = (): ToolDecision => {
     const d = host.decisions.take(call.id);
     if (d.by !== 'hook' && d.by !== 'person') return d;
-    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : verdict!.rule };
+    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : ruleNamed(verdict!.rule, verdict!.file) };
     if (!pre?.permission || d.hook) return d;
     return d.by === 'hook' ? byHook(d.ok, pre) : { ...d, hook: pre.by };
   };

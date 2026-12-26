@@ -23,7 +23,7 @@ silo audit --from 7d
 | Line | What it says |
 | --- | --- |
 | A run starts, ends | The folder, permission mode, model and its host; why it ended, how long it took, calls, tokens and cost. |
-| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. Where [your organisation](enterprise.md) said yes or no, or had you asked, it says so with the key and the entry of its file (`permissions.deny: Bash(curl:*)`). |
+| A tool call | The tool and what it was about: a path, a host or a command. Whether it was allowed, and by what: the mode, a rule (its text, and the plugin it came with: `Bash(npm test:*) of the plugin acme-kit`), a hook (its name), Auto mode's check, the sandbox, an earlier answer, or a person, in the window, on the phone or in an editor. Where [your organisation](enterprise.md) said yes or no, or had you asked, it says so with the key and the entry of its file (`permissions.deny: Bash(curl:*)`). |
 | A changed mode, setting or rule | What it was and what it is now. |
 | Trust given to a project's file, MCP server or flow | The folder and what was trusted. |
 | A key added or removed | Its name, never the key. |

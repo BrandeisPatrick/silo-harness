@@ -10,6 +10,7 @@ import type { McpTools } from '../mcp';
 import { compileRules, deniedByRule, refusesWhole } from '../permissions';
 import { projectFolder } from '../platform';
 import { allowsTool, readTools } from '../workspace';
+import { ruleNamed } from './decided';
 import { builtInToolNames } from './tool-set';
 
 /** `tools.off` in this app's names ("WebSearch" is web_search), read once per list */
@@ -48,7 +49,7 @@ export function offBy(cfg: AppConfig, name: string, mcp?: Pick<McpTools, 'lookup
 }
 
 /** A deny rule refused it: yours, or one of the organisation's */
-export const refusedByRule = (rule: string, file?: string): ToolDecision => ({ ok: false, ...(policy.owns(file) ? { by: 'organisation', rule: `permissions.deny: ${rule}` } : { by: 'rule', rule }) });
+export const refusedByRule = (rule: string, file?: string): ToolDecision => ({ ok: false, ...(policy.owns(file) ? { by: 'organisation', rule: `permissions.deny: ${rule}` } : { by: 'rule', rule: ruleNamed(rule, file) }) });
 
 /** What the system prompt says of them, since the rest of it speaks of the usual tools; '' when none is off. */
 export function toolsOffNote(cfg: AppConfig): string {
