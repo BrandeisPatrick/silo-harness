@@ -4,6 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { entriesOf } from './disk';
 import { filesNamed, isSecretPath, leadsToSecret, type LineFolders, LOOKED_LAST, MAX_BELOW, operands, placements, realish, searchWalk } from './paths';
 
 /** A file that can be a secret by its name and place; not each *.pem and *.key, which packages bring for their tests */
@@ -93,13 +94,7 @@ function holdsLinkToSecret(roots: string[], cwd: string, links: Reads['links']):
   for (let at = next.shift() ?? last.shift(); at && left > 0; at = next.shift() ?? last.shift()) {
     if (seen.has(at.dir)) continue;
     seen.add(at.dir);
-    let entries: fs.Dirent[];
-    try {
-      entries = fs.readdirSync(at.dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const e of entries) {
+    for (const e of entriesOf(at.dir)) {
       if (left-- <= 0) break;
       const p = path.join(at.dir, e.name);
       if (e.isSymbolicLink()) {

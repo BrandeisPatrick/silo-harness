@@ -5,11 +5,11 @@
 
 import path from 'node:path';
 import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, otherSpaces, spaceName, SPACES_DIR_NAME } from '../platform';
+import { onceEach } from './disk';
 import { depthOf, expandHome, filesNamed, leadingCd, lineFolders, type LineFolders, operands, placements, reachesSpace, realish, searchWalk } from './paths';
 import { codeOf } from './shell-line';
 import { saysSpace, siloReaches } from './silo-guard';
-import { spelledCommands } from './shell-values';
-import { argvOf } from './shell-words';
+import { spelledLine } from './shell-values';
 
 /** Programs that take a folder's name without what is in it, or fail on a folder */
 const NOT_WHOLE = new Set([
@@ -93,7 +93,9 @@ function pathsOf(word: string): string[] {
 }
 
 /** True for the folder right above the spaces when another one is in it: a search below it goes through them all */
-export const holdsSpaces = (p: string, cwd = '/'): boolean => otherSpaces().some(({ root }) => path.dirname(root) === realish(path.resolve(cwd, expandHome(p))).toLowerCase());
+export const holdsSpaces = (p: string, cwd = '/'): boolean => aboveSpaces().has(realish(path.resolve(cwd, expandHome(p))).toLowerCase());
+const others = onceEach('other spaces', otherSpaces);
+const aboveSpaces = onceEach('above spaces', () => new Set(others().map(({ root }) => path.dirname(root))));
 
 const within = (dir: string, p: string): boolean => p === dir || p.startsWith(dir === '/' ? dir : `${dir}/`);
 const quote = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -101,8 +103,8 @@ const quote = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** True when a command line reaches into another space, as far as its text shows */
 export function reachesOtherSpace(raw: string, cwd: string): boolean {
   const folders = lineFolders(raw, cwd);
-  const others = otherSpaces();
-  const names = [...new Set(others.flatMap((o) => o.names))];
+  const spaces = others();
+  const names = [...new Set(spaces.flatMap((o) => o.names))];
   const siloToo = names.length > 0 || spaceName() !== null;
   // The folder a command that names none works in: the last one of cd a && cd b && …; any the line may be in, else
   const cds = leadingCd(raw);
@@ -111,15 +113,15 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
   /** True for a folder that has other spaces in it, `depth` levels down at most: the names of the spaces already say whose they are */
   const holdsOthers = (dir: string, depth = Infinity): boolean => {
     const at = realish(dir).toLowerCase();
-    return others.some(({ root }) => within(at, root) && path.relative(at, root).split('/').filter(Boolean).length + 1 <= depth);
+    return spaces.some(({ root }) => within(at, root) && path.relative(at, root).split('/').filter(Boolean).length + 1 <= depth);
   };
 
   // Its path as text: in the code a program is given, in a list, in an option
   const folder = [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => `${quote(d)}/+${SPACES_DIR_NAME}`);
-  const roots = [...others.map((o) => quote(o.root)), ...folder.map((f) => `(?:~|home\\}?)/+${f}`)];
+  const roots = [...spaces.map((o) => quote(o.root)), ...folder.map((f) => `(?:~|home\\}?)/+${f}`)];
   const said = [
-    ...(names.length ? [new RegExp(`(?:${[...others.map((o) => quote(o.root)), ...folder].join('|')})/+(?:${names.map(quote).join('|')})(?![\\w-])`), new RegExp(`silo harness \\((?:${names.map(quote).join('|')})\\)`)] : []),
-    ...(others.length ? [new RegExp(`(?:${roots.join('|')})/*(?![\\w./-])`)] : []),
+    ...(names.length ? [new RegExp(`(?:${[...spaces.map((o) => quote(o.root)), ...folder].join('|')})/+(?:${names.map(quote).join('|')})(?![\\w-])`), new RegExp(`silo harness \\((?:${names.map(quote).join('|')})\\)`)] : []),
+    ...(spaces.length ? [new RegExp(`(?:${roots.join('|')})/*(?![\\w./-])`)] : []),
   ];
   const last = names.length ? new RegExp(`(?:^|/)${SPACES_DIR_NAME}/+(?:${names.map(quote).join('|')})(?:/|$)`) : null;
 
@@ -136,9 +138,10 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
 
   if (codeOf(raw).some((text) => said.some((re) => re.test(text.toLowerCase())) || saysSpace(text, names))) return true;
 
-  return spelledCommands(raw).some((simple) => {
-    const { argv, lexed } = argvOf(simple);
-    const prog = path.basename(argv[0] ?? '');
+  const { distinct, loose } = spelledLine(raw);
+  // (values there was no room to put in: one that leads there is enough)
+  if (loose.some((v) => names.includes(v.toLowerCase()) || said.some((re) => re.test(v.toLowerCase())) || (placements(v, folders) ?? []).some((p) => reachesSpace(p) || holdsSpaces(p)))) return true;
+  return [...distinct].some(({ argv, prog, lexed }) => {
     const args = argv.slice(1);
     const told = toldTo(args).flatMap((d) => placements(d, folders) ?? []);
     const at: LineFolders = told.length ? { dirs: [...folders.dirs, ...told], unknown: folders.unknown } : folders;
@@ -149,7 +152,7 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
         if (!places ? leadsThere(p, at) : places.flatMap(filesNamed).some((f) => reachesSpace(f) || (!NOT_WHOLE.has(prog) && !/^[A-Za-z_]\w*=/.test(word) && holdsSpaces(f)))) return true;
       }
     }
-    const walk = others.length ? walked(prog, args) : null;
+    const walk = spaces.length ? walked(prog, args) : null;
     if (walk) {
       const from = told.length ? { dirs: told, unknown: false } : inHere;
       if (walk.roots.some((r) => (placements(r, from) ?? []).flatMap(filesNamed).some((dir) => holdsOthers(dir, walk.depth)))) return true;

@@ -1,13 +1,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, spaceDataDir, spaceName, tempDir } from '../platform';
+import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, spaceDataDir, spaceName, tempDir } from '../platform';
+import { entriesOf, lookedUp, namedIn, onceEach } from './disk';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
-import { spelledCommands } from './shell-values';
-import { argvOf, NULL_DEVICES, splitParts } from './shell-words';
+import { spelledLine } from './shell-values';
+import { NULL_DEVICES, splitParts } from './shell-words';
 
 export function expandHome(p: string): string {
-  return p.replace(/^~(?=$|\/)/, os.homedir()).replace(/^\$\{?HOME\}?(?=$|\/)/, os.homedir());
+  return p.replace(/^(?:~|\$\{?HOME\}?)(?=$|\/)/, () => os.homedir());
 }
 
 /** True when `target` is the working directory, one of the session's other folders (`folders`), or inside one of them (all resolved). */
@@ -46,9 +47,7 @@ export function lineFolders(command: string, cwd: string): LineFolders {
     if (out.dirs.length >= MAX_FOLDERS) out.unknown = true;
     else out.dirs.push(d);
   };
-  for (const simple of spelledCommands(command)) {
-    const argv = argvOf(simple).argv;
-    const prog = path.basename(argv[0] ?? '');
+  for (const { argv, prog } of spelledLine(command).commands) {
     if (!CD_PROGRAMS.has(prog)) continue;
     const args = argv.slice(1);
     const dash = args.indexOf('--');
@@ -122,7 +121,7 @@ export function secretAt(p: string, folders: LineFolders): boolean {
   const own = realish(folders.dirs[0]);
   return (placements(p, folders) ?? []).flatMap(filesNamed).some((f) => {
     const real = realish(f);
-    return holds(own, real) ? isSecretPath(path.relative(own, real)) || inOtherSpace(real) : leadsToSecret(f, '/', real);
+    return holds(own, real) ? isSecretPath(path.relative(own, real)) || inSpace(real) : leadsToSecret(f, '/', real);
   });
 }
 
@@ -132,8 +131,14 @@ export function secretAt(p: string, folders: LineFolders): boolean {
  */
 export const SPACE_REASON = 'reaches into another space';
 
+const spaceTest = onceEach('space test', otherSpaceTest);
+const inSpace = (abs: string): boolean => lookedUp('space', abs, () => spaceTest()(abs));
+
 /** True for a path in another space, or the folder of them all (not the one above it) */
-export const reachesSpace = (p: string, cwd = '/'): boolean => inOtherSpace(path.join(realish(path.resolve(cwd, expandHome(p))), '.in'));
+export function reachesSpace(p: string, cwd = '/'): boolean {
+  const abs = path.resolve(cwd, expandHome(p));
+  return inSpace(path.join(realish(abs), '.in'));
+}
 
 /** Files looked at for one word of a command, at most */
 const MAX_NAMED = 500;
@@ -143,21 +148,9 @@ export const MAX_BELOW = 5000;
 export const LOOKED_LAST = new Set(['.git', 'node_modules']);
 
 /** The files a word with wildcards names (docs/*.md, src/**\/*.md), as the shell does: links too, dotfiles only when asked for */
-export function filesNamed(abs: string): string[] {
-  if (!/[*?[]/.test(abs)) return [abs];
-  const read = new Map<string, fs.Dirent[]>();
-  const entries = (dir: string): fs.Dirent[] => {
-    let list = read.get(dir);
-    if (!list) {
-      try {
-        list = fs.readdirSync(dir, { withFileTypes: true });
-      } catch {
-        list = [];
-      }
-      read.set(dir, list);
-    }
-    return list;
-  };
+export const filesNamed = (abs: string): string[] => (/[*?[]/.test(abs) ? lookedUp('files', abs, () => matching(abs)) : [abs]);
+
+function matching(abs: string): string[] {
   // (*(N) and *(.om[1]) are zsh's, and only choose among them)
   const segs = abs.replace(/([*?\]])\([^()|/]*\)$/, '$1').split('/').filter(Boolean);
   if (/^\*{2,}$/.test(segs[segs.length - 1])) segs.push('*');
@@ -166,37 +159,39 @@ export function filesNamed(abs: string): string[] {
   for (const [i, seg] of segs.entries()) {
     if (/^\*{2,}$/.test(seg)) {
       deep = true;
-      at = at.flatMap((d) => foldersBelow(d, entries));
+      at = at.flatMap(foldersBelow);
       continue;
     }
     const last = i === segs.length - 1;
-    if (!/[*?[]/.test(seg) && !(deep && last)) {
+    const wild = /[*?[]/.test(seg);
+    if (!wild && !(deep && last)) {
       at = at.map((d) => path.join(d, seg));
       continue;
     }
     // (a set of characters counts as any one of them)
-    const re = new RegExp(`^${seg.split(/(\*+|\?|\[[^\]]+\])/).map((t, n) => (n % 2 ? (t[0] === '*' ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's');
-    at = at.flatMap((d) => entries(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.')
-      // Of the many files below a folder, only those that may be a secret (packages bring a *.pem for their tests)
-      && (!deep || !last || e.isSymbolicLink() || (!d.includes('/node_modules') && isSecretPath(path.join(d, e.name))))).map((e) => path.join(d, e.name))).slice(0, deep && !last ? MAX_BELOW : MAX_NAMED);
+    const re = wild ? new RegExp(`^${seg.split(/(\*+|\?|\[[^\]]+\])/).map((t, n) => (n % 2 ? (t[0] === '*' ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
+    const named = (d: string): fs.Dirent[] => (re ? entriesOf(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.')) : [namedIn(d).get(seg) ?? []].flat());
+    // Of the many files below a folder, only those that may be a secret (packages bring a *.pem for their tests)
+    const counts = (d: string, e: fs.Dirent): boolean => !deep || !last || e.isSymbolicLink() || (!d.includes('/node_modules') && isSecretPath(path.join(d, e.name)));
+    at = at.flatMap((d) => named(d).filter((e) => counts(d, e)).map((e) => path.join(d, e.name))).slice(0, deep && !last ? MAX_BELOW : MAX_NAMED);
   }
   return at;
 }
 
 /** A folder and those below it, as `**` goes through them: no link followed, no hidden one */
-function foldersBelow(top: string, entries: (dir: string) => fs.Dirent[]): string[] {
+const foldersBelow = (top: string): string[] => lookedUp('below', top, () => {
   const out: string[] = [];
   const next = [top];
   const last: string[] = [];
   let left = MAX_BELOW;
   for (let dir = next.shift(); dir !== undefined && left > 0; dir = next.shift() ?? last.shift()) {
     out.push(dir);
-    const list = entries(dir);
+    const list = entriesOf(dir);
     left -= list.length;
     for (const e of list) if (e.isDirectory() && e.name[0] !== '.') (LOOKED_LAST.has(e.name) ? last : next).push(path.join(dir, e.name));
   }
   return out;
-}
+});
 
 /** A word `cd` may take as one plain literal folder: bare (no expansion, glob or escape), or one quoted word */
 const CD_LINE = /^(?:cd|pushd)[ \t]+(?:([A-Za-z0-9_@%+=:,./~-]+)|'([^']*)'|"([^"$`\\!]*)")[ \t]*$/;
@@ -227,6 +222,7 @@ function plainCdTarget(simple: string): string | null {
  */
 export function leadingCd(command: string): { dirs: string[]; rest: string } | null {
   const raw = command.trim();
+  if (!/^(?:cd|pushd)[ \t]/.test(raw)) return null;
   const parts = splitParts(raw);
   const dirs: string[] = [];
   let k = 0;
@@ -311,16 +307,16 @@ function holds(a: string, b: string): boolean {
 }
 
 /** In a space: its data folder, which is to it what APP_DATA is to the app, and what the app keeps outside every space: its data, plugins (and their secrets) and long output */
-const spaceSecrets = forASecond(() => {
+const spaceSecrets = onceEach('space secrets', forASecond(() => {
   const space = spaceName();
   if (!space) return [];
   const outside = [outerDataDir(), path.join(outerConfigDir(), 'plugins'), tempDir('', null)];
   // (a test's data folder may have the config folder in it)
   return [spaceDataDir(space), ...outside.filter((d) => !holds(d, configDir()))];
-});
+}));
 
 /** The config folders: the one in use, and the user's under every name it has had, in each home folder. Not those of other spaces */
-const configDirs = forASecond(() => [...new Set([configDir(), outerConfigDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])])]);
+const configDirs = onceEach('config folders', forASecond(() => [...new Set([configDir(), outerConfigDir(), ...homes().flatMap((h) => [path.join(h, '.silo-harness'), path.join(h, '.open-harness')])])]));
 
 /**
  * True when a path names keys or credentials: ~/.ssh, ~/.aws, .env files (not .env.example and the like), *.pem …,
@@ -331,8 +327,12 @@ export function isSecretPath(p: string, cwd = '/'): boolean {
   const e = expandHome(p);
   if (SECRET_PATH_RE.test(e)) return true;
   const abs = path.resolve(cwd, e);
-  if (PROCESS_ENV_RE.test(abs) || inOtherSpace(abs) || spaceSecrets().some((d) => holds(d, abs))) return true;
-  if (homes().some((h) => [...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs)))) return true;
+  return lookedUp('secret', abs, () => isSecretPlace(abs));
+}
+
+function isSecretPlace(abs: string): boolean {
+  if (PROCESS_ENV_RE.test(abs) || inSpace(abs) || spaceSecrets().some((d) => holds(d, abs))) return true;
+  if (lookedUp('secrets at home', '', () => homes().flatMap((h) => [...APP_DATA, ...SECRET_IN_HOME].map((d) => path.join(h, d)))).some((d) => holds(d, abs))) return true;
   return configDirs().some((dir) => abs === path.join(dir, 'settings.json'));
 }
 
@@ -525,7 +525,9 @@ export function setAppDataDir(dir: string | null): void {
 }
 
 /** The real path of `p`, or of its nearest existing folder with the rest appended */
-export function realish(p: string): string {
+export const realish = (p: string): string => lookedUp('real', p, () => realOf(p));
+
+function realOf(p: string): string {
   let cur = p;
   const rest: string[] = [];
   for (let i = 0; i < 64; i++) {
@@ -561,8 +563,11 @@ export function writesRuleFile(p: string, cwd: string): boolean {
   const real = realish(abs);
   // The file itself, or the folder that holds it (moved or removed): not every folder above it, whose removal the
   // guard's own reasons (a critical folder, a broad path) already ask about
-  const files = [...ruleFiles(), ...[PROJECT_DIR_NAME, OLD_PROJECT_DIR_NAME].map((d) => path.join(projectFolder(cwd), d, 'settings.json'))];
-  return files.some((f) => [f, realish(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
+  const files = lookedUp('rule files', cwd, () => {
+    const all = [...ruleFiles(), ...[PROJECT_DIR_NAME, OLD_PROJECT_DIR_NAME].map((d) => path.join(projectFolder(cwd), d, 'settings.json'))];
+    return new Set(all.flatMap((f) => [f, realish(f)]).flatMap((f) => [f, path.dirname(f)]));
+  });
+  return files.has(abs) || files.has(real);
 }
 
 /** Why a command that answers a flow's sign-off asks, in every mode: a signature is a person's (silo-guard.ts) */
@@ -599,6 +604,10 @@ function protectedInProject(file: string, root: string): string | null {
  */
 export function protectedWrite(abs: string, cwd: string, folders: readonly string[] = []): string | null {
   const file = path.resolve(cwd, expandHome(abs));
+  return lookedUp('protected', [file, cwd, ...folders].join('\n'), () => protectedPlace(file, cwd, folders));
+}
+
+function protectedPlace(file: string, cwd: string, folders: readonly string[]): string | null {
   const root = path.resolve(cwd);
   // The files that hold permission rules, wherever the session works (even inside the config folder)
   if (writesRuleFile(file, cwd)) return 'writes a protected file';

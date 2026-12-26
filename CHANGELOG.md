@@ -80,6 +80,7 @@
 
 ### Fixed
 
+- **Long scripts no longer hold the app up.** Judging a command with loops, variables or a long here-document takes milliseconds; it could stop every window for seconds.
 - **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
 - **What you type stays.** Each session keeps its text and images over a switch, a reload and a quit, and a message that did not arrive comes back ([details](docs/reference.md#sessions)).
 - **The right session.** A message, a commit or a pull request goes to the session you made it in, also when you open another one meanwhile.
@@ -119,6 +120,7 @@
 
 ### Security
 
+- **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
 - **An apostrophe hid the commands after it.** A quote in a comment or a here-document (`don't`) no longer keeps Silo from reading the lines below it: a deny rule or the guard missed `rm -rf ~` there. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).
 - **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them.
 - **A flow's file from elsewhere is not your own.** `silo run --flow <path>` shows what it runs and needs `--yes`, unless the file lies in your own flows folder ([details](docs/flows.md#without-the-window)).

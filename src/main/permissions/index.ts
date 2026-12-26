@@ -14,5 +14,6 @@ export { askedByRule, bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRu
 export { holdsSpaces } from './space-guard';
 export { BLOCK_KIND_WORDS, brokenProfile, deniedPorts, detectBlock, outputLines, probeSandbox, profileFor, realish, SANDBOX_EXEC, sandboxableFolder, sandboxEnv, sandboxHostNow, sandboxSettings, sandboxWord, siteBlock, skipsSandbox } from './sandbox';
 export { escapeRegex, type Profile, sandboxArgs } from './sandbox-profile';
+export { oneLook } from './disk';
 export { NOT_READ_WHOLE, programsOf, readsWhole, splitCommands } from './shell-line';
 export { commandArgv, words } from './shell-words';

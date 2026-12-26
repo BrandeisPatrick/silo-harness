@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { isAwsRead } from './aws';
 import { gitWords, leadingCd, lineFolders, searchWalk } from './paths';
-import { lineValues, spelled } from './shell-values';
-import { lineCommands, splitCommands } from './shell-line';
+import { readLine, type Simple, splitCommands } from './shell-line';
+import { spelledLine } from './shell-values';
 import { argvOf, lex, NULL_DEVICES, substitutions } from './shell-words';
 
 const READ_ONLY_PROGRAMS = new Set([
@@ -281,21 +281,19 @@ const PATTERN_FIRST = new Set(['grep', 'rg', 'ag', 'fd', 'sed', 'awk', 'jq', 'yq
  * loop's too, is read with its values. `part`: only that command of the line.
  */
 export function readsUnknown(line: string, part?: string): boolean {
-  const values = lineValues(line);
   const lost = lineFolders(line, '/').unknown;
-  return (part === undefined ? lineCommands(line) : [part]).some((simple) => {
-    const ways = spelled(simple, values);
-    return (ways.length ? ways : [simple]).some((way) => opensUnknown(way, lost));
+  const { ways } = spelledLine(line);
+  return readLine(line).all.filter((s) => part === undefined || s.text === part).some((s) => {
+    const put = (ways.get(s.text) ?? []).flatMap((w) => w.parts);
+    return (put.length ? put : [s]).some((way) => opensUnknown(way, lost));
   });
 }
 
 /** `lost`: the line may be in a folder nobody can tell */
-function opensUnknown(simple: string, lost: boolean): boolean {
-  const { argv, lexed } = argvOf(simple);
-  const prog = path.basename(argv[0] ?? '');
+function opensUnknown({ text, argv, prog, lexed }: Simple, lost: boolean): boolean {
   const args = argv.slice(1);
   if (!READ_ONLY_PROGRAMS.has(prog)) return false;
-  const written = writtenWords(simple).filter((w) => w.open).map((w) => lex(w.text));
+  const written = writtenWords(text).filter((w) => w.open).map((w) => lex(w.text));
   const unknown = new Set(written.flatMap((w) => [...w.words, ...w.reads]).filter((w) => w.replace(/\$(?:HOME\b|\{HOME\})/g, '').includes('$')));
   if (lexed.reads.some((r) => unknown.has(r))) return true;
   if (OPENS_NOTHING.has(prog)) return false;

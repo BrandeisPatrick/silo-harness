@@ -28,8 +28,8 @@ export interface Line {
   whole: boolean;
   /** Its here-documents, with what becomes of them and where they are in it (not those inside a quoted text) */
   docs: { at: number; end: number; use: Use; body: string }[];
-  /** The commands of the line itself, not those inside others */
-  parts: { cmd: string; op: string }[];
+  /** The commands of the line itself, not those inside others, and the operator before each */
+  parts: (Simple & { op: string })[];
 }
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
@@ -147,7 +147,8 @@ interface Among {
 /** Lines of a client's script that a shell gets: \\! rm x, .shell rm x */
 const SHELL_LINE = /^[ \t]*(?:\\!|\.shell|\.system)[ \t]+(.+)$/gm;
 
-function read(line: string): Line {
+/** readLine for a text that is not asked for again */
+export function readNew(line: string): Line {
   const taken: HereDoc[] = [];
   let sure = true;
   let whole = true;
@@ -193,7 +194,7 @@ function read(line: string): Line {
     }
   }
 
-  const out: Line = { commands: [], all: [], whole: true, docs: [], parts: top.list.map((n) => ({ cmd: n.text, op: n.op })) };
+  const out: Line = { commands: [], all: [], whole: true, docs: [], parts: top.list };
   const seen = new Set<number>();
   const add = (among: Among, depth: number, sudo: number, alone: boolean): void => {
     for (const node of among.list) {
@@ -239,12 +240,12 @@ export function kept<T>(make: (text: string) => T): (text: string) => T {
 /** The texts of a line that a program of another language runs, or may load: not read as commands, but looked through */
 export const codeOf = (command: string): string[] => readLine(command).docs.filter((d) => d.use === 'code').map((d) => d.body);
 
-const lineOf = kept(read);
+const lineOf = kept(readNew);
 /** A command line, read (its spaces at both ends left out) */
 export const readLine = (command: string): Line => lineOf(command.trim());
 
 /** The commands of a line as it is written: split on newlines, ;, &, &&, |, ||, without the text of here-documents */
-export const splitCommands = (command: string): string[] => readLine(command).parts.map((p) => p.cmd);
+export const splitCommands = (command: string): string[] => readLine(command).parts.map((p) => p.text);
 
 /**
  * Every simple command a command line runs as far as its text shows: the top-level ones, then (to a bounded depth)

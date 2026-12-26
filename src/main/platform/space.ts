@@ -249,13 +249,19 @@ const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...homes().flatMap
  * True for a path (absolute) in a space that is not this process's own, for the folder that holds them all, and for the one
  * above it, whose reading takes them along. In any case, since a Mac's disk takes SPACES/ACME for spaces/acme.
  */
-export function inOtherSpace(p: string): boolean {
+export const inOtherSpace = (p: string): boolean => otherSpaceTest()(p);
+
+/** inOtherSpace for many paths at once: the folders of spaces are looked for a single time */
+export function otherSpaceTest(): (p: string) => boolean {
   const own = spaceName()?.toLowerCase();
-  const at = p.toLowerCase();
-  return spaceRoots().map((r) => r.toLowerCase()).some((root) => {
-    if (at.startsWith(root + path.sep)) return at.slice(root.length + 1).split(path.sep)[0] !== own;
-    return at === root || (at === path.dirname(root) && fs.existsSync(path.join(p, SPACES_DIR_NAME)));
-  });
+  const roots = spaceRoots().map((r) => r.toLowerCase());
+  return (p) => {
+    const at = p.toLowerCase();
+    return roots.some((root) => {
+      if (at.startsWith(root + path.sep)) return at.slice(root.length + 1).split(path.sep)[0] !== own;
+      return at === root || (at === path.dirname(root) && fs.existsSync(path.join(p, SPACES_DIR_NAME)));
+    });
+  };
 }
 
 /** Where removed spaces wait for the app to send them to the Trash */

@@ -5,8 +5,7 @@
 import path from 'node:path';
 import { spaceName } from '../platform';
 import { codeOf } from './shell-line';
-import { spelledCommands } from './shell-values';
-import { argvOf } from './shell-words';
+import { spelledLine } from './shell-values';
 
 const SILO = /^(silo|silo\.js|silo-harness|silo harness(\.app)?|electron)(@[\w.^~-]+)?$/i;
 /** A word nobody can read before the line runs: a variable the line does not set, a substitution */
@@ -74,15 +73,14 @@ function saysSigns(text: string): boolean {
  * --send-back): what is signed there carries the user's name, and an agent has none to sign with.
  */
 export function signsForPerson(command: string): boolean {
-  return codeOf(command).some(saysSigns) || spelledCommands(command).some((simple) => {
-    const { argv, lexed } = argvOf(simple);
+  return codeOf(command).some(saysSigns) || [...spelledLine(command).distinct].some(({ prog, lexed }) => {
     const args = siloArgs(lexed.words);
     if (args) {
       if (args.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
       // (a word that may be one of them: not the value of an option)
       if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
     }
-    if (onlyText(path.basename(argv[0] ?? ''), command)) return false;
+    if (onlyText(prog, command)) return false;
     return lexed.words.some(saysSigns);
   });
 }
