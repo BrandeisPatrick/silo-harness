@@ -120,8 +120,16 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   c = card(M.pictureOf(audit, run, NOW), 'Pull request');
   check('a stuck step that waits for an answer: its session still opens, and why is said once, by what is to be signed', M.signCard(run) === 'Pull request' && c.mark === 'failed' && c.note === 'stuck' && c.opens.session === 's3' && !M.isOver('stuck') && M.needsYou('stuck'), c);
   const inLook = { ...run, steps: run.steps.map((s) => (s.step === 'Audit tax rates' ? { ...s, state: 'stuck' } : s)), signoff: { ...run.signoff, step: 'Look' } };
-  check('… one in a group: at its stuck step, and the group stands under each other to make room', M.signCard(inLook) === 'Audit tax rates' && M.columnsOf(M.pictureOf(audit, inLook, NOW), 900).across.get('Look') === 1);
-  check('… and a group that did not approve: at its last step', M.signCard({ ...inLook, steps: auditRun('sending', { now: NOW }).steps }) === 'Security review of checkout');
+  const asks = M.pictureOf(audit, inLook, NOW);
+  const row = asks.rows.find((r) => r.group === 'Look');
+  check('… one in a group: the question is the whole group\'s, and stands in none of its steps', M.signCard(inLook) === 'Look' && row.signs && row.time === 'stuck' && cards(asks).every((x) => !x.signs) && card(asks, 'Audit tax rates').note === 'stuck', row);
+  const loose = M.pictureOf(audit, { ...inLook, steps: auditRun('sending', { now: NOW }).steps }, NOW);
+  check('… nor when a group did not approve', loose.rows.find((r) => r.group === 'Look').signs && cards(loose).every((x) => !x.signs));
+  const asked = M.columnsOf(asks, 900);
+  const at = (h) => M.place(asks, asked, (id) => (id === 'Look' ? h : 40));
+  const [bare, full] = [at(0), at(300)];
+  const under = (p) => p.boxes.get('Look').h - bare.boxes.get('Look').h;
+  check('… its steps stay side by side, and the box grows by the question', asked.across.get('Look') === 3 && under(full) === 300 && full.boxes.get('Fix').y - bare.boxes.get('Fix').y === 300 && full.boxes.get('Audit tax rates').y === bare.boxes.get('Audit tax rates').y, [asked.across.get('Look'), under(full)]);
   const failed = { ...run, state: 'failed', signoff: undefined, reason: 'The model did not answer.' };
   check('a failed run is not over: it can be tried again', !M.isOver('failed') && M.needsYou('failed') && M.goOn(failed).label === 'Try again' && M.goOn({ ...failed, state: 'stuck' }).label === 'Go on' && !M.signCard(failed));
   const cut = auditRun('paused', { now: NOW });

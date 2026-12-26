@@ -570,7 +570,7 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
 
   /** The step at work is brought into view once, and again when one begins to wait for the user */
   function reveal(r: FlowRun): void {
-    const step = (cards().find((c) => c.signs) ?? cards().find((c) => c.mark === 'waiting') ?? cards().find((c) => c.mark === 'running') ?? cards().find((c) => c.mark === 'failed'))?.id;
+    const step = r.signoff ? signCard(r) : (cards().find((c) => c.mark === 'waiting') ?? cards().find((c) => c.mark === 'running') ?? cards().find((c) => c.mark === 'failed'))?.id;
     const waits = needsYou(r.state);
     const key = `${r.id} ${waits ? step : ''}`;
     if (!step || key === revealed) return;

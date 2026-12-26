@@ -68,6 +68,11 @@ const js = (v) => JSON.stringify(v);
         if (a.needs > 1) bad.push(a.id + ' is ' + a.needs + ' px too low');
         for (const b of cards.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) bad.push(a.id + ' lies over ' + b.id);
       }
+      for (const g of document.querySelectorAll('#flow-pane .flow-group')) {
+        const m = g.querySelector(':scope > .flow-more').getBoundingClientRect();
+        const last = Math.max(...[...g.querySelectorAll('.flow-card')].map((e) => e.getBoundingClientRect().bottom));
+        if (m.height && (m.top < last || m.bottom > g.getBoundingClientRect().bottom)) bad.push('the question of a group lies over it');
+      }
       for (const li of document.querySelectorAll('#flow-pane .flow-files li')) for (const e of li.children) if (e.getBoundingClientRect().right > li.closest('.flow-sign').getBoundingClientRect().right + 1) bad.push(li.textContent + ' runs out of the card');
       const s = document.querySelector('#flow-pane .flow-scroll');
       if (s.scrollWidth > s.clientWidth) bad.push('scrolls sideways');
@@ -353,6 +358,20 @@ const js = (v) => JSON.stringify(v);
     await press('Send back');
     await sleep(80);
     check('… it is sent back with what it needs to know', js((await calls()).at(-1)) === js(['sign', 'run-audit', { step: 'Pull request', hash: 'x1', approve: false, note: 'Push to a branch of your own.' }]), (await calls()).at(-1));
+    // One of those side by side is stuck: the question is about the group, and stands in its box
+    const looked = at('stuck');
+    const why = '"Audit tax rates" could not be done. Send it back with what it needs to know, and it tries again. Or approve it as it is, and the flow goes on without it.';
+    await push({ ...looked, reason: why, steps: looked.steps.map((s) => (s.step === 'Look' ? { ...s, state: 'waiting' } : s.step === 'Audit tax rates' ? { ...s, state: 'stuck', note: 'The table of rates is not in the project.' } : ['Look', 'Audit cart totals', 'Security review of checkout'].includes(s.step) ? s : { step: s.step, state: 'todo', round: 0, sessions: [] })), signoff: { step: 'Look', person: 'you', text: why, shows: [{ title: 'Audit tax rates', markdown: 'The table of rates is not in the project.' }], hash: 'g1' } });
+    await sleep(200);
+    check('a stuck group: the question stands in its box, below its steps, and in none of them', (await ev(`!!document.querySelector('#flow-pane .flow-group > .flow-more .flow-sign') && !document.querySelector('#flow-pane .flow-card .flow-sign')`)) && /The table of rates/.test(await text('.flow-group > .flow-more')) && !(await drawnWell()).length, [await text('.flow-sign'), await drawnWell()]);
+    await shoot('13b-stuck-group');
+    await press('Send back…');
+    await app.fill('#flow-pane .flow-back textarea', 'It is in rates.csv.');
+    await sleep(80);
+    check('… it makes room for the note', !(await drawnWell()).length, await drawnWell());
+    await press('Send back');
+    await sleep(80);
+    check('… and what is sent back is the group', js((await calls()).at(-1)) === js(['sign', 'run-audit', { step: 'Look', hash: 'g1', approve: false, note: 'It is in rates.csv.' }]), (await calls()).at(-1));
     await push(at('stuck', { state: 'failed', signoff: undefined, reason: '"Pull request" ended in an error: the model did not answer.' }));
     check('failed: the reason in red, and it can be tried again or stopped', /did not answer/.test(await text('.flow-notice.bad p')) && (await text('.flow-notice .flow-actions')).trim() === 'Try again' && (await shown('.flow-end')) && (await press('Try again')) === 'ok', await text('.flow-notice'));
     await sleep(80);
