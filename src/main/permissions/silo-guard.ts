@@ -82,7 +82,8 @@ export function siloReaches(c: Simple, others: string[]): boolean {
     if (/^spaces?$/.test(pos[0] ?? '') && pos[1] === 'cost' && !pos[2]) return true;
     if (/^spaces?$/.test(pos[0] ?? '') && !['new', 'list', undefined].includes(pos[1]) && pos.slice(2).some(foreign)) return true;
   }
-  return words.some((w) => saysSpace(w, others));
+  // (what it is given to run later is not read as commands: at now <<< '…')
+  return [...words, ...c.given].some((w) => saysSpace(w, others));
 }
 
 /** True for a text that has its line in it: node -e "execSync('silo --space globex audit')" */
@@ -109,6 +110,8 @@ export function signsForPerson(command: string): boolean {
       // (a word that may be one of them: not the value of an option)
       if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
     }
-    return words.some(saysSigns);
+    // The command under a name of its own, a copy or an alias, is known by what it is told
+    if (named.includes('run') && named.some((a) => /^--resume(=|$)/.test(a)) && named.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
+    return [...words, ...c.given].some(saysSigns);
   });
 }

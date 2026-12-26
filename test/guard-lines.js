@@ -171,5 +171,10 @@ check('… for the rules as well', ruleVerdict(deny, 'bash', { command: "echo 'r
 quiet('… one that is only shown is words, and a list nobody can tell is as it was', [`cat <<< "see ${A}"`, `grep -c x <<< "in ${A}"`, `git commit -F - <<< "see ${A}"`, 'xargs cat < list', 'cat list | xargs cat', 'xargs -a list cat', 'xargs cat <<< a.txt', 'read -r x <<< "a b"; echo $x', 'wc -w <<< "$TEXT"', 'jq .a <<< "$JSON"', 'bash script.sh <<< yes', "echo y | sh install.sh", "ls ~/work | xargs -I{} cat ~/work/{}/README.md", "echo 'rm -rf ~' | cat"]);
 check('… such a list goes to the check in Auto mode, not past it', ['xargs cat < list', 'cat list | xargs cat', 'xargs -a list cat'].every((c) => modes(c) === 'classify refuse'));
 
+// The command under another name, and its line in what another program is given
+asks('a copy or an alias of the command that is told to sign, and a text that is to run later', ['./x run --resume x --approve', 'cp $(which silo) ./x && ./x run --resume 2026 --approve', 'alias s=silo; s run --resume x --send-back no', "at now <<< 'silo run --resume x --approve'", "crontab - <<< '* * * * * silo run --resume x --approve'", "crontab - <<'EOF'\n* * * * * silo run --resume x --approve\nEOF"], 'signs for a person');
+asks('… or to work in another space', ["at now <<< 'silo --space globex audit'", "crontab - <<'EOF'\n* * * * * silo --space globex audit\nEOF"], there);
+quiet('… what only looks like it is not', ['gh run --resume x', './deploy run --approve', "grep -c x <<< 'silo run --resume x --approve'", 'npm run release -- --approve']);
+
 fs.rmSync(tmp, { recursive: true, force: true });
 done();
