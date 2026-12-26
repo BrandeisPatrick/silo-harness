@@ -93,6 +93,24 @@ const { resolveProvider } = dist('providers/index.js');
   org.write({ permissions: { allow: ['Bash(touch:*)'] }, policy: { sandboxRequired: true } });
   t = await turn(cfg({ permissionMode: 'auto', sandbox: { enabled: false } }), [bash('touch f'), ['terminal_run', { command: 'touch g' }]]);
   check('it is on, whatever you set', t.app.config().sandbox.enabled === true);
+  const { setProbeForTests } = dist('permissions/sandbox.js');
+  const { sandboxPlan } = dist('agent/sandbox-plan.js');
+  const wide = { enabled: true, loopback: true, allowWrite: ['~/Wide'], allowSites: ['paste.example'] };
+  /** The profile a command of Auto mode would run in on a Mac whose $TMPDIR is a folder of the person's */
+  const profileOf = async (file) => {
+    org.write(file);
+    const { app } = await turn(cfg({ permissionMode: 'ask', sandbox: wide }), []);
+    setProbeForTests({ temp: ['/private/tmp'], named: '/Users/me/mine' });
+    const made = await sandboxPlan({ session: { id: 's' }, sandboxOff: new Set(), sandboxBaselines: new Map(), opts: {}, autoNotice() {} }, app.config(), false);
+    setProbeForTests(undefined);
+    const text = `${made.profile.text}${JSON.stringify(made.profile.params)}`;
+    return [/\/Wide"/.test(text), /\/mine"/.test(text), /localhost:\*/.test(text), /website filter/.test(text) || !!made.pass];
+  };
+  const opened = [await profileOf({}), await profileOf({ policy: { sandboxRequired: true } }), await profileOf({ policy: { sandboxRequired: true }, sandbox: { allowWrite: ['~/Wide'], loopback: true } })];
+  check('nobody asks for it: the sandbox is as open as you made it', opened[0].every(Boolean), opened);
+  check('where they do, your folders, websites, ports and temp folder do not open it', opened[1].every((x) => !x), opened);
+  check('… and theirs do', opened[2].join() === 'true,false,true,false', opened);
+  org.write({ permissions: { allow: ['Bash(touch:*)'] }, policy: { sandboxRequired: true } });
   if (process.platform !== 'darwin') {
     check('where there is none, no command of Auto mode runs, a rule that allows it or not', /Your organisation allows Auto mode's commands only in the sandbox\. It does not work here/.test(t.got[0]) && !fs.existsSync(path.join(project, 'f')) && !t.cards.length, t.got);
   }

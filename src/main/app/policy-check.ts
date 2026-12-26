@@ -7,7 +7,7 @@ import { insideOnly } from '../agent';
 import { siteRefused } from '../browser';
 import { covers, FEATURES, hookRefused, type HookWhat, mcpText, policy, readManagedSettings, sampleOf, serverRefused, SettingsHooks, UNLISTED, type UseKind, withManaged } from '../config';
 import { type HookHandler, HookEngine, hookStart, type SettingsHookSet, validateHooks } from '../hooks';
-import { bashAllow, compileRules, probeSandbox, sandboxHostNow } from '../permissions';
+import { bashAllow, compileRules, probeSandbox, sandboxHostNow, sandboxSettings } from '../permissions';
 import { expandEnvRefs } from '../platform';
 import { mustAllow } from '../providers';
 import { checkSite } from '../web';
@@ -41,6 +41,8 @@ export interface PolicyCheck {
 }
 
 const COMMAND = 'silo-policy-check --now';
+/** A folder nobody lists */
+const OPENED = '/silo-policy-check';
 const RULE = 'Bash(silo-policy-check:*)';
 const ALL_MODES: PermissionMode[] = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
 
@@ -138,9 +140,18 @@ async function trySandbox(cfg: AppConfig): Promise<Pick<PolicyLockCheck, 'tries'
   const host = { sandboxOn: () => works && cfg.sandbox?.enabled === true, sandboxPlan: () => Promise.resolve(null) };
   const why = policy.why('sandbox');
   const outside = why ? await insideOnly(host, auto, 'bash', { outside: true }, why, () => Promise.resolve({ ok: true })) : { ok: true as const };
+  const box = sandboxSettings(cfg.sandbox);
+  const mine = sandboxSettings(withManaged({ ...cfg, sandbox: { ...box, loopback: true, allowWrite: [OPENED], allowSites: [UNLISTED.web] } }, readManagedSettings()).sandbox);
+  const theirs = 'Only your organisation opens it further.';
+  const open = [box.allowWrite.length ? `folders ${box.allowWrite.join(', ')}` : '', box.allowSites.length ? `websites ${box.allowSites.join(', ')}` : '', box.loopback ? "this computer's own ports" : ''].filter(Boolean);
   return {
-    tries: [tried("a command of Auto mode's outside the sandbox", 'refused', outside.ok ? null : outside.message)],
-    ...(works ? {} : { note: 'The sandbox does not work here, so Auto mode runs no command.' }),
+    tries: [
+      tried("a command of Auto mode's outside the sandbox", 'refused', outside.ok ? null : outside.message),
+      tried('a folder of your own that commands may write (sandbox.allowWrite)', 'refused', mine.allowWrite.includes(OPENED) ? null : theirs),
+      tried('a website of your own that they may reach (sandbox.allowSites)', 'refused', mine.allowSites.includes(UNLISTED.web) ? null : theirs),
+      ...(box.loopback ? [] : [tried("this computer's own ports (sandbox.loopback)", 'refused', mine.loopback ? null : theirs)]),
+    ],
+    note: `Open in it: the session's folders and the temp folders${open.length ? `; ${open.join('; ')}` : ', and no network'}.${works ? '' : ' The sandbox does not work here, so Auto mode runs no command.'}`,
   };
 }
 

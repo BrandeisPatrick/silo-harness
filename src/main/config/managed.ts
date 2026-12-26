@@ -33,6 +33,13 @@ const LOOSENS: [string, string | string[]][] = [
   ['autoMode.model', ''],
 ];
 
+/** What makes the sandbox wider, with what it is where nobody but the organisation may open it */
+const OPENS: [string, boolean | string[]][] = [
+  ['sandbox.loopback', false],
+  ['sandbox.allowWrite', []],
+  ['sandbox.allowSites', []],
+];
+
 const FEATURE_TOOLS = [['browser', 'browser_*'], ['schedules', 'schedule_*'], ['flows', 'flow_*']] as const;
 
 export interface Managed {
@@ -82,8 +89,11 @@ export function readManagedSettings(applyEnv: (entries: [string, string][]) => v
   if (out.values.has('network.proxy') && !out.values.has('network.noProxy')) out.values.set('network.noProxy', []);
   // A log that is kept is not made short either: unless they say for how long, all of it stays
   if (out.values.get('audit.off') === false && !out.values.has('retention.auditDays')) out.values.set('retention.auditDays', undefined);
-  // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set
-  if (policy.current()?.flags.sandboxRequired) out.values.set('sandbox.enabled', true);
+  // A command of Auto mode runs in the sandbox or not at all: so it is on, whatever anybody set, and open where they say
+  if (policy.current()?.flags.sandboxRequired) {
+    out.values.set('sandbox.enabled', true);
+    for (const [p, none] of OPENS) if (!out.values.has(p)) out.values.set(p, none);
+  }
   return out;
 }
 

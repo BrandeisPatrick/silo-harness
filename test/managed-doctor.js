@@ -91,6 +91,9 @@ const silo = (...args) => {
   r = silo('doctor', '--policy', '--json');
   check('… and where no other hook runs at all, one that is on it does not either', r.json.ok && r.json.locks.every((l) => l.holds), r.json.locks);
 
+  org.write({ policy: { sandboxRequired: true }, sandbox: { allowSites: ['registry.acme.com'] } });
+  r = silo('doctor', '--policy', '--json');
+  check('the sandbox: what opens it further is theirs alone, and is told', r.json.ok && r.json.locks[0].tries.length === 4 && r.json.locks[0].tries.every((t) => t.is === 'refused') && /^Open in it: the session's folders and the temp folders; websites registry\.acme\.com\./.test(r.json.locks[0].note), r.json.locks[0]);
   org.write({ providers: { org: { type: 'openai-compatible', baseURL: 'https://api.acme.com/v1', model: 'm', keyCommand: 'org-key' } }, policy: { features: { keyCommand: false } } });
   r = silo('doctor', '--policy', '--json');
   check('the command of their own service is tried at its address and at another', r.json.ok && r.json.locks[0].tries.map((t) => t.is).join() === 'allowed,refused,refused', r.json.locks[0]);

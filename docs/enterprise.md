@@ -70,7 +70,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | Nothing from the public internet | `"network": { "offline": true }` ([what that is](configure.md#offline)) | Settings → Developer → Network |
 | Keys are typed in, never fetched by a command | `policy.features`: `keyCommand` `false`. The [command](configure.md#a-key-from-a-command) of a service in this file still runs, for that service's address alone | Settings → Models: a service with one is grey |
 | Nobody runs without questions | `policy.allowedModes`: `plan`, `ask`, `acceptEdits`, `auto`, `bypass` | `silo run --mode bypass "hi"` ends with exit code 5 |
-| Auto mode's commands stay in a sandbox | `policy.sandboxRequired` | `silo doctor --policy` |
+| Auto mode's commands stay in a sandbox | `policy.sandboxRequired`. What opens it further ([`sandbox`](configure.md#shell-sandbox): `allowWrite`, `allowSites`, `loopback`) is only what this file says | `silo doctor --policy`, which names what is open |
 | Nobody loosens the rules | `policy.managedRulesOnly`: only this file's `allow` rules count, no card offers a lasting yes, and no hook but yours says yes for anyone (to a call, in Auto mode's check, to a goal). What that check runs on and is told (`autoMode`: `model`, `environment`, `allow`) is only what this file says | Settings → Permissions |
 | Some files and commands are never touched | `permissions.deny`, [the format](reference.md#permission-rules) | Ask the agent to read one |
 | What the agent did can be looked up | `"audit": { "off": false }`: the [audit log](records.md#the-audit-log) stays on, and all of it is kept, or `retention.auditDays` days. A call this file refused is in it with the key and the entry behind it | `silo audit`: "refused by your organisation (permissions.deny: Bash(curl:*))" |
@@ -97,7 +97,7 @@ With `flows` off, none starts from anywhere. One that is at work stands still be
 
 **A limit in dollars is counted with prices nobody lowers.** With `prices` in this file, only those count. Without, a person's own price counts for a Claude model whose list price the app knows, and where it is no lower than that; for any other model it is none. Models on Ollama cost nothing, and a ChatGPT plan is paid for already: both are used as before, and only `limits.tokens` ends those.
 
-With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
+With `sandboxRequired`, a command that cannot run in the sandbox does not run in Auto mode. It writes in the folder the person opened, those they added to the session, and the temp folders. The sandbox is macOS's own, so on Linux Auto mode then runs no command.
 
 A proxy set here is for every host: only the exceptions in this file count, not those of the person or their shell. Write it under `network`, not in `env`, where it would be skipped and reported. The Browser pane believes the certificates macOS believes, so hand your authority to macOS too.
 

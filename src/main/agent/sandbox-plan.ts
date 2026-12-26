@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
+import { policy } from '../config';
 import { deniedPorts, outputLines, profileFor, realish, sandboxHostNow, sandboxSettings } from '../permissions';
 import { envOf, sitesOf, tempDir } from '../platform';
 import { runShell, type SandboxPlan } from '../tools';
@@ -54,7 +55,9 @@ export async function sandboxPlan(host: SandboxHostSession, cfg: AppConfig, read
         return null;
       })
     : null;
-  const profile = profileFor({ cwd, folders: cfg.folders, settings, host: probed, readOnly, deniedPorts: deniedPorts(cfg, [cfg.remote?.port, live]), sitesPort: filter?.port });
+  // (where an organisation asks for the sandbox, only it opens more: not a temp folder of the person's choice)
+  const temp = probed.named && !policy.why('sandbox') ? [...probed.temp, probed.named] : probed.temp;
+  const profile = profileFor({ cwd, folders: cfg.folders, settings, temp, readOnly, deniedPorts: deniedPorts(cfg, [cfg.remote?.port, live]), sitesPort: filter?.port });
   if (!profile) return null;
   const key = `${session.id}\u0000${profile.text}\u0000${JSON.stringify(profile.params)}`;
   return {
