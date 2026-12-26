@@ -1623,8 +1623,8 @@ async function pluginCmd(sub, args, flags) {
       // (first those an organisation requires that are not here)
       const had = svc.list().map((p) => p.name);
       const lacked = [];
-      if (!name && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
-      const got = name ? [] : svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
+      if ((!name || svc.behind(name)) && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
+      const got = svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
       for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
       if (lacked.length) process.exitCode = 1;
       for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
@@ -1632,6 +1632,13 @@ async function pluginCmd(sub, args, flags) {
       if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {
+        const behind = svc.behind(n);
+        if (behind) {
+          // (said above: what is here is not the version they require)
+          results.push({ name: n, state: 'failed', error: behind });
+          process.exitCode = 1;
+          continue;
+        }
         try {
           const review = await svc.check(n);
           if (review.same) {

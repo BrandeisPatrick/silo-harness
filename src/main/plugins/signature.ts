@@ -7,8 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isRecord, readJson, safeGit, tilde } from '../platform';
-import { PluginError, publicKey } from '../workspace';
+import { policy } from '../config';
+import { PluginError, type PluginRecord, publicKey, signedBy } from '../workspace';
 import { copyPlugin, SIGNATURE } from './fetch';
+import { plain } from './plain';
 
 /** What is signed. The first line keeps a signature that the key gave to anything else from counting here */
 const statement = (hash: string): Buffer => Buffer.from(`silo plugin 1\n${hash}\n`);
@@ -50,6 +52,17 @@ function privateKey(file: string, make: boolean): KeyObject {
     /* said below */
   }
   throw new PluginError(`${tilde(file)} is not an Ed25519 private key in a PEM file without a password.`);
+}
+
+/**
+ * Why a copy (`what`) does not take the place of the signed one that is there: whoever can write to its repository is not
+ * who has the key. An organisation's word that a key is one of its own is enough. `required`: it requires this plugin.
+ */
+export function otherKey(old: Pick<PluginRecord, 'signed'>, now: Pick<PluginRecord, 'signed'>, what: string, required: boolean): string {
+  if (!old.signed || old.signed.key === now.signed?.key || signedBy(now, policy.current()?.signers ?? {})) return '';
+  const no = `${what} is not signed with the key of the version you have${old.signed.by ? ` (${plain(old.signed.by)})` : ''}, so it does not take its place.`;
+  if (!required) return `${no} If its makers say that they have another key now, remove it and install it again.`;
+  return `${no} Your organisation requires this plugin, so you cannot remove it. ${now.signed ? 'Whoever writes its managed settings names the new key there, under "plugins.keys".' : 'Its makers sign this version, or whoever writes the managed settings, "ref", names a signed one.'}`;
 }
 
 /** Files in the folder that Git leaves out: they would be signed for, and nobody who installs it from there gets them */

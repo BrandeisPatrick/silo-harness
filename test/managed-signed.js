@@ -140,11 +140,41 @@ const no = (work) => work.then(() => '', (err) => err.message);
   signed({ allow: [{ signedBy: 'Acme' }] }, { keys: { Acme: pub.new } });
   check('4: … required or not', /not signed by Acme/.test(await no(svc.rollback('tools'))) && one('tools').version === '2.0.0');
 
-  // ---------- 5. silo doctor --policy ----------
+  // … and one the managed file says nothing of the signer of
   const silo = (...args) => {
     const r = spawnSync(process.execPath, [path.join(root, 'bin/silo.js'), ...args], { cwd: tmp, encoding: 'utf8', env: org.env({ ...process.env, NODE_OPTIONS: '', HOME: path.join(tmp, 'home') }) });
     return { code: r.status, out: r.stdout, err: r.stderr, json: () => JSON.parse(r.stdout) };
   };
+  wipe();
+  const tag = (name) => git(path.join(web, 'acme/keyed'), 'tag', name);
+  await repo('acme/keyed', '1.0.0', 'acme');
+  tag('v1');
+  await repo('acme/keyed', '2.0.0', 'new');
+  tag('v2');
+  await repo('acme/keyed', '3.0.0');
+  tag('v3');
+  const wants = (ref, more = {}) => org.write({ plugins: { required: [{ source: 'acme/keyed', ref }], ...more } });
+  wants('v1');
+  await due();
+  wants('v2');
+  const WAY = /keyed 2\.0\.0 is not signed with the key of the version you have, so it does not take its place\. Your organisation requires this plugin, .*managed settings.*"plugins\.keys"/;
+  check('4: another key, and the file does not name it: refused, with what its administrator writes', WAY.test(await due()) && !/install it again/.test(heard.join()) && one('keyed').version === '1.0.0', heard);
+  let up = silo('plugin', 'update');
+  check('4: … the terminal says that alone, and not that it is the newest', up.code === 1 && WAY.test(up.err) && !/newest/.test(up.out), up);
+  up = silo('plugin', 'update', '--json');
+  check('4: … and so does the answer for a script', up.code === 1 && up.json().updated.map((u) => `${u.name} ${u.state}`).join() === 'keyed failed' && WAY.test(up.json().updated[0].error), up);
+  up = silo('plugin', 'update', 'keyed', '--yes');
+  check('4: … also asked for by its name', up.code === 1 && WAY.test(up.err) && !/newest/.test(up.out), up);
+  up = silo('plugin', 'install', 'acme/keyed#v2', '--yes');
+  check('4: … or by its link: it is the one they require', up.code === 1 && WAY.test(up.err), up);
+  const { problems } = await svc.check('keyed');
+  check('4: the refresh button shows the version they ask for, and why it does not go in', problems.some((p) => WAY.test(p)), problems);
+  wants('v2', { keys: { Acme: pub.new } });
+  check('4: the file names the new key: it goes in', !(await due()) && one('keyed').version === '2.0.0' && !policy.info().lacks, heard);
+  wants('v3', { keys: { Acme: pub.new } });
+  check('4: a version nobody signed does not, and what to do is another thing', /keyed 3\.0\.0 is not signed.* managed settings, "ref"/.test(await due()) && one('keyed').version === '2.0.0', heard);
+
+  // ---------- 5. silo doctor --policy ----------
   const tries = () => silo('doctor', '--policy', '--json').json().locks.find((l) => l.key === 'policy.use.plugin');
   signed({ allow: [{ signedBy: 'Acme' }], deny: ['github.com/evil/*'] });
   let lock = tries();
@@ -190,6 +220,7 @@ const no = (work) => work.then(() => '', (err) => err.message);
   write(file('tools'), { 'setup.sh': 'echo theirs\n' });
   fs.rmSync(file('local/tools'), { recursive: true });
   texts();
+  await later();
   signed({ allow: [{ signedBy: 'Acme' }] });
   check('6: with nothing of yours in it, it runs where it is', pluginsOn()[0].root === file('tools') && !one('tools').unused, [pluginsOn()[0].root, one('tools').unused]);
   write(file('tools/node_modules/x'), { 'index.js': 'x' });

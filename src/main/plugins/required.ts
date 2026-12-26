@@ -33,6 +33,9 @@ const atRef = (r: RequiredPlugin, record: Pick<PluginRecord, 'ref'>): boolean =>
 /** … and signed as it is to be */
 const isSigned = (r: RequiredPlugin, record: Pick<PluginRecord, 'signed'>): boolean => !r.signed || signedBy(record, { [r.signed.signedBy]: r.signed.keys }) !== null;
 
+/** As a review names where it is from */
+const wanted = (r: RequiredPlugin): string => `${showSource(sourceOf(r))}${r.name ? ` · ${r.name}` : ''}`;
+
 /** Why the last try to get one failed, by what is required */
 const failed = new Map<string, string>();
 
@@ -81,13 +84,30 @@ export class Plugins extends AnyPlugins {
   }
 
   override async check(name: string): Promise<PluginReview> {
-    return this.look(await super.check(name));
+    const entry = this.entry(name);
+    // (they name another version than the one that is here: that is the newest one here)
+    return this.look(await (entry && this.isBehind(entry, name) ? this.fetched(entry) : super.check(name)));
+  }
+
+  protected override isRequired(name: string): boolean {
+    return this.entry(name) !== null;
+  }
+
+  private isBehind(r: RequiredPlugin, name: string): boolean {
+    const record = readRecords(this.dir)[name];
+    return !!record && !(atRef(r, record) && isSigned(r, record));
+  }
+
+  /** Why the installed plugin of this name is not the one the organisation requires, or null */
+  behind(name: string): string | null {
+    const entry = this.entry(name);
+    return entry && this.isBehind(entry, name) ? lacks(entry, this.dir) : null;
   }
 
   override async install(token: string, values: Record<string, unknown> = {}, answers: PluginAnswers = {}): Promise<PluginInfo> {
     const look = this.looks.get(token);
     const entry = look && this.entry(look.name);
-    const now = entry && super.list().find((p) => p.name === look.name)!.source;
+    const now = entry && (this.isBehind(entry, look.name) ? wanted(entry) : super.list().find((p) => p.name === look.name)!.source);
     if (entry && now !== look.source) throw new PluginError(`Your organisation requires the plugin ${look.name} from ${now}, so another one does not take its place.`);
     this.looks.delete(token);
     return super.install(token, values, entry ? { ...answers, agree: { ...answers.agree, [look.name]: [...(answers.agree?.[look.name] ?? []), ...entry.agreed] } } : answers);

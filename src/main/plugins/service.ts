@@ -18,7 +18,7 @@ import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
 import { newlySent, sentKey } from './runs';
-import { signerOf } from './signature';
+import { otherKey, signerOf } from './signature';
 import { parseSource, type PluginSource, showSource, sourceName } from './source';
 
 export interface PluginsOptions {
@@ -173,7 +173,7 @@ export class Plugins {
         mustAllow(x.record);
         const now = this.installedAs(x.name)?.hash ?? '';
         if (now !== x.over && now !== x.record.hash) throw new PluginError(`${x.name} was changed since. Look at it again.`);
-        const no = otherKey(this.installedAs(x.name), x);
+        const no = this.otherKey(x);
         if (no) throw new PluginError(no);
       }
       const { given, held } = this.handed(s, answers);
@@ -677,6 +677,16 @@ export class Plugins {
     return { id: randomBytes(8).toString('hex'), name, copy, pkg, record, over: this.installedAs(name)?.hash ?? '', brings: [] };
   }
 
+  /** Whether an organisation requires the installed plugin of this name, so that nobody here removes it (required.ts) */
+  protected isRequired(_name: string): boolean {
+    return false;
+  }
+
+  private otherKey(s: Staged): string {
+    const old = this.installedAs(s.name);
+    return old && sameOrigin(old, s.record) ? otherKey(old, s.record, plain([s.name, s.pkg.version].filter(Boolean).join(' ')), this.isRequired(s.name)) : '';
+  }
+
   private review(token: string, s: Staged): PluginReview {
     const old = this.installedAs(s.name);
     const installed = installedPlugins(this.dir);
@@ -695,17 +705,12 @@ export class Plugins {
     const brings = s.brings.map((b) => asks(b, shown(will(b), after)));
     if (!old || !now) return { ...facts, token, brings, gone: [] };
     const was = shown(now);
-    const no = otherKey(old, s);
+    const no = this.otherKey(s);
     if (no) facts.problems.push(no);
     return { ...facts, ...asks(s, against(facts, was)), token, brings, replaces: { version: was.version, commit: was.commit, source: was.source }, ...(!s.brings.length && old.hash === s.record.hash && JSON.stringify(old.entry) === JSON.stringify(s.record.entry) ? { same: true } : {}) };
   }
 }
 
-/** Why a copy does not take the place of the signed one that is there: whoever can write to its repository is not who has the key. An organisation's word that a key is one of its own is enough. */
-function otherKey(old: PluginRecord | null, s: Staged): string {
-  if (!old?.signed || !sameOrigin(old, s.record) || old.signed.key === s.record.signed?.key || signedBy(s.record, policy.current()?.signers ?? {})) return '';
-  return `${[s.name, plain(s.pkg.version)].filter(Boolean).join(' ')} is not signed with the key of the version you have${old.signed.by ? ` (${plain(old.signed.by)})` : ''}, so it does not take its place. If its makers say that they have another key now, remove it and install it again.`;
-}
 
 /** Throws why the organisation does not allow a plugin from there (pluginRefused) */
 function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {
