@@ -245,10 +245,9 @@ export class Runs {
     return this.peek(id);
   }
 
-  /** The same for who looks at it now (Runner.look) */
-  looked(id: string): FlowRun | null {
-    void this.find(id)?.look().catch((err: unknown) => console.warn('[flows] could not look at what waits:', err));
-    return this.peek(id);
+  /** Somebody looks at it now (Runner.look) */
+  async look(id: string): Promise<void> {
+    await this.find(id)?.look().catch((err: unknown) => console.warn('[flows] could not look at what waits:', err));
   }
 
   /** The same without opening the runs: what the journal says of one that sleeps still */

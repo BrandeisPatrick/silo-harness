@@ -95,7 +95,11 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   });
   app.rpc.handle('flows.runs', (sessionId) => runs.list(sessionId === undefined ? undefined : id(sessionId)));
   app.rpc.handle('flows.waiting', (sessionId) => flows.waitingBeside(id(sessionId)));
-  app.rpc.handle('flows.run', (runId) => runs.looked(id(runId)));
+  app.rpc.handle('flows.run', (runId) => {
+    // (what is new by then comes as an event of the run)
+    void runs.look(id(runId));
+    return runs.run(id(runId));
+  });
   app.rpc.handle('flows.start', async (sessionId, name, answers, agreed) => {
     const session = id(sessionId);
     const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}) });

@@ -63,7 +63,11 @@ export class Api {
       return true;
     }
     if (route === 'state') return json(res, 200, this.state()), true;
-    if (route === 'signoff') return json(res, 200, this.signoff(url.searchParams.get('run') ?? '')), true;
+    if (route === 'signoff') {
+      const run = url.searchParams.get('run') ?? '';
+      await this.flows()?.opened(run);
+      return json(res, 200, this.signoff(run)), true;
+    }
     if (route === 'changed') return json(res, 200, this.changed(url.searchParams.get('run') ?? '')), true;
     if (route === 'transcript') return json(res, 200, this.transcript(url.searchParams.get('session') ?? '')), true;
 

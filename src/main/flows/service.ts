@@ -134,6 +134,10 @@ export class Flows implements FlowsService {
     return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
   }
 
+  opened(id: string): Promise<void> {
+    return this.runs.look(id);
+  }
+
   changed(id: string): FlowFileChange[] | null {
     return this.runs.changed(id);
   }

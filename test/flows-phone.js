@@ -10,6 +10,7 @@ const { check, done, same, eventually } = require('./support/check.js');
 const { setupRemote } = dist('remote/setup.js');
 const { MAX_SIGN } = dist('remote/sanitize.js');
 const { readRecord } = dist('flows/record-file.js');
+const { noteChange } = dist('sessions/index.js');
 const { recordText } = dist('flows/record-text.js');
 
 /** The page's event stream: each list of waiting flows it was sent */
@@ -89,6 +90,16 @@ function lists(base) {
   check('and the page is told of the new one', await eventually(() => phone.got.at(-1)?.[0]?.hash === fresh.hash), phone.got.at(-1));
   check('which can be signed', (await post({ run: made, step: 'Look', hash: fresh.hash, approve: true })).ok === true);
   await t.until(made, 'done');
+
+  // What another session wrote since it was asked for: named at once, and nothing to sign for
+  const beside = await t.start('beside', '## Look\n- person: you\nGood?');
+  await t.until(beside, 'waiting');
+  const chat = t.app.store.create({ title: 'Tidy up' });
+  await noteChange(chat, null, path.join(t.project, 'tidy.txt'), Buffer.from('x'), t.app.store);
+  fs.writeFileSync(path.join(t.project, 'tidy.txt'), 'x');
+  const both = await get(`signoff?run=${beside}`);
+  check('what another session wrote meanwhile stands apart at the first look, and the signature holds', same(both.others, [{ by: 'Tidy up', files: ['tidy.txt'] }]) && !both.files && (await post({ run: beside, step: 'Look', hash: both.hash, approve: true })).ok === true, both);
+  await t.until(beside, 'done');
 
   // Many of them: the first ones and a number, and the whole list when it is asked for
   const many = await t.start('many', '## Make\n- run: mkdir data; for i in $(seq 1 260); do echo $i > data/$i.txt; done; echo three > page.html\n\n## Look\n- person: you\nGood?');
