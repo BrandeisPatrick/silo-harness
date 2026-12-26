@@ -226,8 +226,8 @@ export const editDocument: Tool = {
     await disk.write(file, made.bytes!);
     await remember(ctx.sessionId, key, 0);
     if (!word) return { content: `Edited ${file}. Formulas have no results until Excel opens the file and works them out.` };
-    const places = Number(made.text) || 0;
-    return { content: `Edited ${file} (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})` };
+    const places = made.places ?? 0;
+    return { content: [`Edited ${file} (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})`, ...(made.notes ?? [])].join('\n') };
   },
 };
 

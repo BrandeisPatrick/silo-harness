@@ -2,6 +2,9 @@
 // went wrong once, then a few hundred made-up documents with made-up changes, tracked and not. What must come out is known
 // from how a document was made; tracked changes give the new text when they are accepted and the old one when rejected.
 // Run: npm run build && node test/office-edit.js [folder] [first seed] [how many]
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done, same } = require('./support/check.js');
@@ -9,7 +12,7 @@ const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { work } = dist('office/child.js');
 const { Zip } = dist('office/zip.js');
 const { parse, els, below } = dist('office/xml.js');
-const { docx, paragraphsOf, thingsOf, W } = require('./support/docx.js')(dist);
+const { docx, paragraphsOf, thingsOf, W, R } = require('./support/docx.js')(dist);
 
 const ME = 'Silo';
 const edit = (bytes, edits, track = true) => work({ do: 'edit', ext: 'docx', edits, ...(track ? { track: { author: ME, date: '2026-03-04T10:00:00Z' } } : {}) }, [bytes]);
@@ -76,26 +79,107 @@ const both = (bytes, edits) => {
   check('2: a cell still ends with a paragraph behind the table in it', orders(edit(end, gone, false).bytes).length === 3 && !/<w:del [^>]*\/>/.test(Zip.read(edit(end, gone).bytes).text('word/document.xml')));
 }
 
-// ---- 1. The check behind it: a change that would touch anything else is not made ----
+// ---- 3. The fields of a form ----
+const DATA = '{11111111-1111-1111-1111-111111111111}';
+const CORE = '{6C3C8BC8-F283-45AE-878A-BAB7291924A1}';
+const field = (inside, props = '') => `<w:sdt><w:sdtPr>${props}</w:sdtPr><w:sdtContent>${inside}</w:sdtContent></w:sdt>`;
+const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:prefixMappings="${spaces}" `}w:xpath="${path}" w:storeItemID="${id}"/>`;
+{
+  const parts = {
+    'customXml/item1.xml': '<c:root xmlns:c="urn:customer"><c:name>Acme</c:name><c:name>Second</c:name><c:day>2026-03-04</c:day><c:kind>1</c:kind></c:root>',
+    'customXml/_rels/item1.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/customXmlProps" Target="itemProps1.xml"/></Relationships>`,
+    'customXml/itemProps1.xml': `<ds:datastoreItem ds:itemID="${DATA}" xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml"/>`,
+    '_rels/.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`,
+    'docProps/core.xml': '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>Ann</dc:creator></cp:coreProperties>',
+    'word/header1.xml': `<w:hdr xmlns:w="${W}">${para(run('Agreement with ') + field(run('Acme'), `<w:lock w:val="sdtContentLocked"/>${bound('/c:root[1]/c:name[1]', DATA, "xmlns:c='urn:customer'")}<w:text/>`))}</w:hdr>`,
+  };
+  const more = { parts, rels: `<Relationship Id="rId1" Type="${R}/customXml" Target="../customXml/item1.xml"/><Relationship Id="rId2" Type="${R}/header" Target="header1.xml"/>` };
+  const customer = bound('/ns0:root[1]/ns0:name[1]', DATA, "xmlns:ns0='urn:customer'");
+  const customers = docx(para(run('Customer: ') + field(run('Acme'), `<w:alias w:val="Customer"/>${customer}<w:text/>`)) + para(field(run('Acme'), `${customer}<w:text/>`)), more);
+  const text = (bytes, name) => Zip.read(bytes).text(name);
+  for (const track of [true, false]) {
+    const out = edit(customers, [{ old_text: 'Customer: Acme', new_text: 'Customer: Globex & Co' }], track);
+    const now = out.bytes && [paragraphsOf(out.bytes, { by: ME }), paragraphsOf(out.bytes, { by: ME, part: 'word/header1.xml' }), /<c:name>.*<\/c:name>/.exec(text(out.bytes, 'customXml/item1.xml'))[0]];
+    check(`3: a field that shows data: the data changes too, and every other field that shows it${track ? ', tracked' : ''}`, same(now, [['Customer: Globex & Co', 'Globex & Co'], ['Agreement with Globex & Co'], '<c:name>Globex &amp; Co</c:name><c:name>Second</c:name>']), out.error ?? now);
+    check('3: … and the answer says so', out.notes?.length === 1 && /^The field "Customer" shows data of the document, which has the new text now, and so have the 2 other places/.test(out.notes[0]) && /Rejecting the change/.test(out.notes[0]) === track, out.notes);
+  }
+  for (const track of [true, false]) {
+    const out = edit(customers, [{ old_text: 'Customer: Acme', new_text: 'Customer:' }], track);
+    check(`3: words taken out of such a field are gone there alone${track ? ', tracked' : ''}`, same([paragraphsOf(out.bytes, { by: ME }), paragraphsOf(out.bytes, { by: ME, part: 'word/header1.xml' })], [['Customer:', 'Acme'], ['Agreement with Acme']]) && /<c:name>Acme</.test(text(out.bytes, 'customXml/item1.xml')) && text(out.bytes, 'word/document.xml').split('dataBinding').length === 2 && !out.notes.length, out.error ?? paragraphsOf(out.bytes, { by: ME }));
+  }
+  const soffice = spawnSync('soffice', ['--version']).status === 0;
+  if (soffice) {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-office-edit-'));
+    fs.writeFileSync(path.join(tmp, 'f.docx'), edit(customers, [{ old_text: 'Customer: Acme', new_text: 'Customer: Globex' }], false).bytes);
+    spawnSync('soffice', ['--headless', `-env:UserInstallation=file://${tmp}/profile`, '--convert-to', 'txt:Text (encoded):UTF8', '--outdir', tmp, path.join(tmp, 'f.docx')], { timeout: 90_000 });
+    const shows = fs.readFileSync(path.join(tmp, 'f.txt'), 'utf8').replace(/^\ufeff/, '').trim();
+    check('3: LibreOffice shows the new text', shows === 'Customer: Globex\nGlobex', shows);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  } else console.log('skip 3: LibreOffice is not installed');
+
+  // The title of the document, which it has not had yet; its field showed what to write there
+  const title = docx(para(field(run('[Title]', '<w:rStyle w:val="PlaceholderText"/><w:b/>'), `<w:alias w:val="Title"/><w:showingPlcHdr/>${bound('/ns1:coreProperties[1]/ns0:title[1]', CORE, "xmlns:ns0='http://purl.org/dc/elements/1.1/' xmlns:ns1='http://schemas.openxmlformats.org/package/2006/metadata/core-properties'")}<w:text/>`)), more);
+  const named = edit(title, [{ old_text: '[Title]', new_text: 'Lease' }], false);
+  const xml = named.bytes && text(named.bytes, 'word/document.xml');
+  check('3: a title that was not there yet is made', same(named.bytes && paragraphsOf(named.bytes), ['Lease']) && /<dc:creator>Ann<\/dc:creator><dc:title>Lease<\/dc:title>/.test(text(named.bytes, 'docProps/core.xml')), named.error);
+  check('3: a placeholder that was filled is none any more, and has no look of one', xml && !/showingPlcHdr|PlaceholderText/.test(xml) && /<w:rPr><w:b\/><\/w:rPr>/.test(xml));
+  const marked = text(edit(title, [{ old_text: '[Title]', new_text: 'Lease' }]).bytes, 'word/document.xml');
+  check('3: … tracked, the old words keep theirs', !/showingPlcHdr/.test(marked) && /<w:del [^>]*><w:r><w:rPr><w:rStyle w:val="PlaceholderText"\/>/.test(marked) && !/<w:ins [^>]*><w:r><w:rPr><w:rStyle/.test(marked));
+
+  const template = docx(para(field(run('{{name}}', '<w:rStyle w:val="PlaceholderText"/>'), `<w:showingPlcHdr/>${customer}<w:text/>`)), more);
+  const letter = work({ do: 'docx', template: 'docx', values: { name: 'Globex' }, images: [], letter: false, author: 'Ann', date: '2026-03-04T10:00:00Z' }, [template]);
+  check('3: a template that is filled changes such data too', same(paragraphsOf(letter.bytes), ['Globex']) && /<c:name>Globex</.test(text(letter.bytes, 'customXml/item1.xml')) && !/showingPlcHdr/.test(text(letter.bytes, 'word/document.xml')), letter.error);
+
+  /** null when it is refused both ways, with this reason */
+  const refused = (inside, edits, why) => [true, false].map((track) => edit(docx(inside, more), edits, track)).map((o) => (o.bytes || !why.test(o.error) ? (o.error ?? 'it was changed') : null)).find(Boolean) ?? null;
+  const day = field(run('4 March 2026'), `<w:alias w:val="Day"/><w:date/>${bound('/c:root/c:day', DATA, "xmlns:c='urn:customer'")}`);
+  const kind = field(run('Buyer'), `<w:dropDownList><w:listItem w:displayText="Buyer" w:value="1"/><w:listItem w:displayText="Seller" w:value="2"/></w:dropDownList>${bound('/c:root/c:kind', DATA, "xmlns:c='urn:customer'")}`);
+  const none = [
+
+    refused(para(day), [{ old_text: '4 March', new_text: '5 March' }], /the field "Day" shows data of the document, and that is a date, which is not changed here\. Ask the user/),
+    refused(field(para(run('Acme AG')), `${customer}<w:text/>`), [{ old_text: 'Acme AG', new_text: 'A\nB' }], /takes one line/),
+    refused(para(kind), [{ old_text: 'Buyer', new_text: 'Friend' }], /takes only "Buyer", "Seller"/),
+    refused(para(field(run('x'), bound('/c:root/c:no/c:where', DATA, "xmlns:c='urn:customer'"))), [{ old_text: 'x', new_text: 'y' }], /which was not found/),
+  ];
+  check('3: data that cannot be changed: a date, two lines, a choice that is none, a way that leads nowhere', none.every((x) => x === null), none);
+  check('3: a choice from a list is written as the value it has', /<c:kind>2<\/c:kind>/.test(text(edit(docx(para(kind), more), [{ old_text: 'Buyer', new_text: 'Seller' }]).bytes, 'customXml/item1.xml')));
+
+  const locked = (inside, how = '<w:lock w:val="contentLocked"/>') => field(inside, `<w:alias w:val="Clause 7"/>${how}`);
+  const lock = /^was not changed: ".*" is in the field "Clause 7", which is locked/;
+  const shut = [
+
+    refused(para(run('See ') + locked(run('this clause')) + run(' here')), [{ old_text: 'this clause', new_text: 'that' }], lock),
+    refused(para(run('See ') + locked(run('this clause')) + run(' here')), [{ old_text: 'this clause', new_text: 'this new clause' }], lock),
+    refused(locked(para(run('Do not change this clause')), '<w:lock w:val="sdtContentLocked"/>'), [{ old_text: 'not change', new_text: 'change' }], lock),
+    refused(locked(para(run('Name: ') + field(run('x'))), '<w:group/>'), [{ old_text: 'Name', new_text: 'Who' }], lock),
+    refused(para(run('a ') + locked(run('a')) + run(' a')), [{ old_text: 'a', new_text: 'b', all: true }], lock),
+  ];
+  check('3: a locked field is not changed: in a paragraph, around one, in a group', shut.every((x) => x === null), shut);
+  const beside = docx(para(run('See ') + locked(run('this clause')) + run(' here')) + locked(para(run('Name: ') + field(run('x'))), '<w:group/>'));
+  const out = edit(beside, [{ old_text: 'this clause here', new_text: 'this clause, now here' }, { old_text: 'Name: x', new_text: 'Name: Ann' }], false);
+  check('3: … but the words beside it are, and the fields in a group', same(out.bytes && paragraphsOf(out.bytes), ['See this clause, now here', 'Name: Ann']) && /this clause<\/w:t><\/w:r><\/w:sdtContent><\/w:sdt><w:r><w:t xml:space="preserve">, now/.test(text(out.bytes, 'word/document.xml')), out.error);
+}
+
+// ---- 4. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
   const root = (inside) => parse(`<w:document xmlns:w="${W}"><w:body>${inside}</w:body></w:document>`);
   const said = (inside, ...how) => whatItSays([root(inside)], ...how);
   const start = `${para(run('one two'))}${para(`${run('three')}<w:r><w:br w:type="page"/></w:r><w:del w:id="3" w:author="Berta"><w:r><w:delText>four</w:delText></w:r></w:del>`)}`;
   const other = (inside) => firstOther(said(start).words, said(inside).words);
-  check('1: it sees a word that is another one, one that moved, a paragraph too few', other(start.replace('two', 'too')) === 'one two' && other(start.replace('one two', 'one').replace('three', 'two three')) === 'one two' && other(start.replace(/<\/w:p><w:p>/, '')) === 'one two' && other(start) === null);
-  check('1: … an empty paragraph and a space at an end are none', other(start.replace('one two', 'one two ').replace('</w:p>', '</w:p><w:p/>')) === null);
+  check('4: it sees a word that is another one, one that moved, a paragraph too few', other(start.replace('two', 'too')) === 'one two' && other(start.replace('one two', 'one').replace('three', 'two three')) === 'one two' && other(start.replace(/<\/w:p><w:p>/, '')) === 'one two' && other(start) === null);
+  check('4: … an empty paragraph and a space at an end are none', other(start.replace('one two', 'one two ').replace('</w:p>', '</w:p><w:p/>')) === null);
   const things = (inside) => sameThings(said(start), said(inside));
-  check('1: … a page break that is gone, and what somebody else deleted', things(start) && !things(start.replace('<w:br w:type="page"/>', '')) && !things(start.replace('four', 'fo')), said(start).taken);
+  check('4: … a page break that is gone, and what somebody else deleted', things(start) && !things(start.replace('<w:br w:type="page"/>', '')) && !things(start.replace('four', 'fo')), said(start).taken);
   const mine = para(`<w:del w:id="7"><w:r><w:delText>old</w:delText><w:footnoteReference w:id="2"/></w:r></w:del><w:ins w:id="8">${run('new')}</w:ins>`);
-  check('1: … and tracked changes as they are accepted and rejected', same([said(mine, { from: 7, to: 9 }).words, said(mine, { from: 7, to: 9 }, true).words], [['new'], ['old']]) && said(mine, { from: 7, to: 9 }).things.size === 0 && said(mine, { from: 7, to: 9 }, true).things.size === 1);
+  check('4: … and tracked changes as they are accepted and rejected', same([said(mine, { from: 7, to: 9 }).words, said(mine, { from: 7, to: 9 }, true).words], [['new'], ['old']]) && said(mine, { from: 7, to: 9 }).things.size === 0 && said(mine, { from: 7, to: 9 }, true).things.size === 1);
   // (a field is worked out again as a whole, so half of one is no field)
-  const field = docx(para(`<w:fldSimple w:instr=" AUTHOR ">${run('Anna Smith')}</w:fldSimple>${run(' wrote it')}`));
-  const out = edit(field, [{ old_text: 'Anna ', new_text: 'Anna\n' }]);
-  check('1: nothing is written then, and the answer says so', /^was not changed: .* would have been changed or lost with it\. Change fewer words/.test(out.error) && !out.bytes, out);
+  const simple = docx(para(`<w:fldSimple w:instr=" AUTHOR ">${run('Anna Smith')}</w:fldSimple>${run(' wrote it')}`));
+  const out = edit(simple, [{ old_text: 'Anna ', new_text: 'Anna\n' }]);
+  check('4: nothing is written then, and the answer says so', /^was not changed: .* would have been changed or lost with it\. Change fewer words/.test(out.error) && !out.bytes, out);
 }
 
-// ---- 3. Made-up documents, made-up changes ----
+// ---- 5. Made-up documents, made-up changes ----
 {
   let state = 0;
   const next = () => {
@@ -233,7 +317,7 @@ const both = (bytes, edits) => {
     const tracked = edit(bytes, edits).bytes;
     for (const now of [thingsOf(edit(bytes, edits, false).bytes), thingsOf(tracked, { by: ME }), thingsOf(tracked, { by: ME, accept: false })]) if (!same(now, things)) wrong.push({ seed, edits, things, now });
   }
-  check(`3: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
+  check(`5: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
   // (one of them alone: node test/office-edit.js . <seed> 1)
   for (const w of wrong.slice(0, 5)) console.log(JSON.stringify(w, null, 1));
 }

@@ -12,7 +12,7 @@ import { type Given, Package } from './package';
 import { openOffice, pictureType, plural } from './parts';
 import { readPptx } from './pptx-read';
 import { previewCsv, previewDocx, previewPptx, previewXlsx } from './preview';
-import { attr, first, write } from './xml';
+import { attr, first } from './xml';
 import { linesOfXlsx, readXlsx } from './xlsx-read';
 import { type CellEdit, cellsBefore, changesOf, editXlsx, type NewSheet, newXlsx, type Value } from './xlsx-write';
 import { DAMAGED, OfficeError, Zip } from './zip';
@@ -55,6 +55,9 @@ export interface OfficeAnswer {
   /** What a change of cells took away and what it put there, a line each, for the user to see */
   old?: string;
   next?: string;
+  /** How many places a change of a document had, and what else to say of it, a sentence each */
+  places?: number;
+  notes?: string[];
   /** Placeholders of a template that no value was given for */
   open?: string[];
   bytes?: Buffer;
@@ -223,12 +226,8 @@ function edit(ask: Extract<OfficeAsk, { do: 'edit' }>, bytes: Buffer): OfficeAns
   const file = new Package(Zip.read(bytes));
   unsigned(file, 'was not changed');
   unprotected(file, main, Boolean(ask.track));
-  const parts = [main, ...file.rels(main).filter((r) => !r.external && /^(header|footer|footnotes|endnotes)$/.test(r.type)).map((r) => r.target)];
-  const roots = parts.map((p) => file.tree(p));
-  const was = roots.map(write);
-  const places = editDocument(roots, ask.edits, ask.track ?? null);
-  parts.forEach((p, i) => write(roots[i]) !== was[i] && file.put(p, roots[i]));
-  return { bytes: file.zip.bytes(), text: String(places) };
+  const { places, notes } = editDocument(file, main, ask.edits, ask.track ?? null);
+  return { bytes: file.zip.bytes(), places, notes };
 }
 
 export function work(ask: OfficeAsk, files: Buffer[]): OfficeAnswer {
