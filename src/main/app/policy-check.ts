@@ -174,6 +174,7 @@ export async function checkPolicy(cfg: AppConfig): Promise<PolicyCheck | null> {
     } else if (name === 'managedRulesOnly') r = { tries: tryRules(cfg) };
     else if (name === 'managedHooksOnly') r = { tries: hooks.tries };
     else if (name === 'sandboxRequired') r = await trySandbox(cfg);
+    else if (name === 'plugins.required') r = { tries: (p?.required.plugins ?? []).map((x) => tried(`the plugin ${[x.source, x.name].filter(Boolean).join(' ')}`, 'allowed', policy.lacks(x))) };
     else if (name === 'minimumVersion') r = { tries: [tried('this version', 'allowed', policy.tooOld()), ...(p?.minimum === '0.0.0' ? [] : [tried('version 0.0.0', 'refused', policy.tooOld('0.0.0'))])] };
     else if (name === 'features.keyCommand') {
       const own = p?.keyCommands[0];

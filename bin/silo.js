@@ -245,6 +245,7 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
   plugin list                                     what is installed: version, commit, and what of yours stands above it
   plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
+                                                  without a name also gets those your organisation requires
   plugin rollback <name>                          the version before the last update again
   plugin agree <name> [<key> ...] [--undo]        what it would change of your settings, and your yes to it
   plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
@@ -911,6 +912,7 @@ function managedLines(m) {
 async function doctorPolicy() {
   const { cfg, info, layer } = effective();
   const { policy } = load('config/index.js');
+  load('plugins/index.js'); // says which required plugins are there
   const r = await load('app/index.js').checkPolicy(cfg);
   if (!r) {
     const at = policy.place();
@@ -1264,6 +1266,7 @@ async function runCmd(words, flags) {
   }
   // Standard output is the answer's alone: what the app's code logs goes to standard error
   console.log = console.info = console.error;
+  await requiredPlugins(PLUGIN_WAIT_MS.run);
   if (flags['show-prompt'] && !flow) return showPrompt(runPrompt, { ...runHow(flags, mode), agent: flags.agent, schema });
   const quiet = flags.quiet || flags.json || flags.stream;
   const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
@@ -1345,6 +1348,7 @@ async function acpCmd(words, flags) {
   console.log = console.info = console.error;
   const { serveEditor } = load('acp.js');
   load('platform/index.js').noteRunning("an editor's panel");
+  await requiredPlugins(PLUGIN_WAIT_MS.acp);
   // An editor that is closed ends its agents: what they started ends with them
   for (const name of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(name, () => process.stdin.destroy());
   await serveEditor({
@@ -1461,9 +1465,22 @@ async function agreeAndInstall(svc, r, verb, flags) {
 /** A folder may be given as a shell gives one: "./tools", "../tools" */
 const linkOf = (text) => (/^\.{1,2}(\/|$)/.test(text) || (!/^[\w.-]+\/[\w.-]+(?:#.*)?$|^[~/]|:/.test(text) && fs.statSync(text, { throwIfNoEntry: false })?.isDirectory()) ? path.resolve(text) : text);
 
-async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new or check (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, listText, needOf, newPlugin, Plugins, REMOVED_DIR, settingLines, setText } = load('plugins/index.js');
+/** How long a run, and an editor that starts one, wait for a plugin their organisation requires */
+const PLUGIN_WAIT_MS = { run: 60_000, acp: 20_000 };
+
+/** Gets the plugins an organisation requires that are not here; what could not be had is said, and the run goes on (or is refused: policy.why) */
+async function requiredPlugins(waitMs) {
+  const { policy } = load('config/index.js');
+  if (!policy.current()?.required.plugins.length) return;
+  // (loaded in any case: it is what says whether they are there)
+  const { svc } = openPlugins();
+  if (svc.due()) await noted(() => svc.getRequired((text) => void process.stderr.write(`silo: ${text}\n`), { waitMs }));
+  svc.close();
+}
+
+/** The installed plugins, held against your settings. `aside`: where what was replaced or removed last is */
+function openPlugins() {
+  const { Plugins, REMOVED_DIR } = load('plugins/index.js');
   const { cfg, layer } = effective();
   // The Trash is the app's to use: what is removed here waits in a folder until the app moves it there
   let aside = '';
@@ -1477,6 +1494,13 @@ async function pluginCmd(sub, args, flags) {
       fs.renameSync(dir, aside);
     },
   });
+  return { svc, aside: () => aside };
+}
+
+async function pluginCmd(sub, args, flags) {
+  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new or check (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, listText, needOf, newPlugin, settingLines, setText } = load('plugins/index.js');
+  const { svc, aside } = openPlugins();
   const [name, extra] = args;
   const only = (n, what) => {
     if (extra || (!name && n)) fail(`plugin ${sub} takes ${what} (see: silo plugin --help)`, 2);
@@ -1520,8 +1544,16 @@ async function pluginCmd(sub, args, flags) {
     }
     if (sub === 'update') {
       only(0, 'one name, or none for all');
-      const names = name ? [name] : svc.list().map((p) => p.name);
-      if (!names.length) return emit('No plugins.', { updated: [] });
+      // (first those an organisation requires that are not here)
+      const had = svc.list().map((p) => p.name);
+      const lacked = [];
+      if (!name && svc.due()) await svc.getRequired((text) => lacked.push(text), { asked: true });
+      const got = name ? [] : svc.list().filter((p) => !had.includes(p.name)).map((p) => p.name);
+      for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
+      if (lacked.length) process.exitCode = 1;
+      for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
+      const names = name ? [name] : had;
+      if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {
         try {
@@ -1542,7 +1574,7 @@ async function pluginCmd(sub, args, flags) {
           process.exitCode = 1;
         }
       }
-      return emit('', { updated: results });
+      return emit('', { updated: results, ...(got.length ? { installed: got } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
     }
     if (sub === 'rollback') {
       only(1, 'one name');
@@ -1574,7 +1606,7 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'remove') {
       only(1, 'one name');
       await svc.remove(name);
-      return emit(`Removed ${name}. Its files are in ${path.dirname(aside)}; the app moves them to the Trash.`, { name, removed: true });
+      return emit(`Removed ${name}. Its files are in ${path.dirname(aside())}; the app moves them to the Trash.`, { name, removed: true });
     }
   } finally {
     svc.close();

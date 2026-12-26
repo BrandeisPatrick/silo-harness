@@ -36,6 +36,33 @@ function policySchema(): Record<string, unknown> {
   });
 }
 
+function pluginsSchema(): Record<string, unknown> {
+  const text = (description: string) => ({ type: 'string', minLength: 1, description });
+  return {
+    type: 'object',
+    additionalProperties: false,
+    description: 'The plugins everybody has.',
+    properties: {
+      required: {
+        type: 'array',
+        description: 'Installed at the next start and by silo plugin update. Nobody here can switch one off or remove it.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['source'],
+          properties: {
+            source: text('A repository (acme/tools, https://git.acme.com/tools/silo, git@git.acme.com:tools/silo.git), a link to a folder in one, or a folder of this computer.'),
+            ref: text("Its branch, tag or commit. Without it, the repository's own default."),
+            name: text('Which plugin, when the repository holds several (a marketplace).'),
+            agreed: { type: 'array', items: text('A setting, as silo plugin agree names it: permissions.allow, providers.acme'), description: "What it changes of a person's settings that would otherwise wait for their yes, also after an update. Anything else asks them as usual." },
+          },
+        },
+      },
+      failClosed: { type: 'boolean', description: 'true: no run starts while one of them is not in use. By itself, the app says what is missing and goes on.' },
+    },
+  };
+}
+
 /** settings.json's `prompt`, with what is different here */
 function promptSchema(own: { properties: Record<string, object> }): Record<string, unknown> {
   const parts = Object.keys(PROMPT_PARTS).join(', ');
@@ -57,6 +84,6 @@ export function managedSchema(): Record<string, unknown> {
     $id: SITE,
     title: 'Silo Harness managed-settings.json',
     description: "An organisation's settings for Silo Harness, over everybody else's: /Library/Application Support/Silo Harness/managed-settings.json on a Mac, /etc/silo-harness/managed-settings.json on Linux. See https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/enterprise.md",
-    properties: { ...own.properties, prompt: promptSchema(own.properties.prompt as Parameters<typeof promptSchema>[0]), policy: policySchema() },
+    properties: { ...own.properties, prompt: promptSchema(own.properties.prompt as Parameters<typeof promptSchema>[0]), plugins: pluginsSchema(), policy: policySchema() },
   };
 }

@@ -1387,6 +1387,54 @@
       "type": "boolean",
       "description": "Turn off every hook from the settings files and from plugins (mods' hooks still run). In a project's file: that file's own hooks only."
     },
+    "plugins": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The plugins everybody has.",
+      "properties": {
+        "required": {
+          "type": "array",
+          "description": "Installed at the next start and by silo plugin update. Nobody here can switch one off or remove it.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A repository (acme/tools, https://git.acme.com/tools/silo, git@git.acme.com:tools/silo.git), a link to a folder in one, or a folder of this computer."
+              },
+              "ref": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Its branch, tag or commit. Without it, the repository's own default."
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Which plugin, when the repository holds several (a marketplace)."
+              },
+              "agreed": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A setting, as silo plugin agree names it: permissions.allow, providers.acme"
+                },
+                "description": "What it changes of a person's settings that would otherwise wait for their yes, also after an update. Anything else asks them as usual."
+              }
+            }
+          }
+        },
+        "failClosed": {
+          "type": "boolean",
+          "description": "true: no run starts while one of them is not in use. By itself, the app says what is missing and goes on."
+        }
+      }
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,

@@ -81,6 +81,7 @@ Lists are `{ "allow": [...], "deny": [...] }`. No list: everything is allowed. A
 | The agent is told our rules | `prompt`: `replace`, `off`, `append` | `/prompt` in a session |
 | Only MCP servers we know | `policy.use.mcp`: an address (`https://mcp.acme.example/*`) or a command (`npx -y @acme/server *`; a `*` at the end takes any more arguments) | Settings → MCP servers |
 | Only plugins from our repositories | `policy.use.plugin`: `github.com/acme/*`, or a folder | Settings → Plugins → a link from elsewhere |
+| Everybody has our plugins | `plugins.required` ([below](#plugins-everybody-has)) | Settings → Plugins: a lock at its switch |
 | Only some websites, or all but some | `policy.use.web`: hosts, for the Browser pane, pages the agent reads, the search service, mods and commands in the sandbox | Open one that is not allowed |
 | No remote control, voice, mods, browser, plugins, schedules, flows or other machines | `policy.features`: `remoteControl`, `voice`, `mods`, `browser`, `plugins`, `schedules`, `flows`, `machines`, each `false` | The page in Settings says so; for flows, the Flow tab |
 | No old versions | `policy.minimumVersion`: an older one starts no run and asks no model for anything. Raise it when everyone has the new one | `silo doctor --policy` |
@@ -102,6 +103,27 @@ With `sandboxRequired`, a command that cannot run in the sandbox does not run in
 A proxy set here is for every host: only the exceptions in this file count, not those of the person or their shell. Write it under `network`, not in `env`, where it would be skipped and reported. The Browser pane believes the certificates macOS believes, so hand your authority to macOS too.
 
 An `allow` list for websites also closes `localhost`, the search service and the hosts a page loads its parts from. Name the ones people need.
+
+### Plugins everybody has
+
+```json
+"plugins": {
+  "required": [
+    { "source": "acme/silo-setup", "ref": "v3", "agreed": ["permissions.allow"] },
+    { "source": "https://git.acme.example/tools/market", "name": "review" }
+  ],
+  "failClosed": false
+}
+```
+
+`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. It needs no entry in `policy.use.plugin`.
+
+- **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.
+- **New versions** come with `silo plugin update` or the refresh button, or at the next start when you change `ref`. A tag or a commit keeps everybody on the version you looked at.
+- **One that cannot be had** is said once, and work goes on with what is there; the app tries again every five minutes. With `"failClosed": true` no run starts until all of them are in use.
+- **With `network.offline`** nothing is fetched by itself: name a folder your management tool fills.
+- **One that asks for a setting** it cannot do without is not installed by itself. The person adds it in Settings → Plugins, where they fill it in.
+- **It is no lock.** Its files are in the person's folder, so its hooks and allow rules do not count where `managedHooksOnly` and `managedRulesOnly` hold. What must hold is in this file.
 
 ## Three files to start from
 

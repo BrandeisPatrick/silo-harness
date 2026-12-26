@@ -6,7 +6,7 @@ export { baseConfig, bundledProviders, DEFAULT_DREAMING, loadConfig, normalizeCo
 export { hooksOfPlugin, SettingsHooks } from './hooks-source';
 export { hookRefused, serverRefused } from './starts';
 export { policy } from './gates';
-export { FEATURES, type HookWhat, LOOK_MS, type McpWhat, type PolicyAction, type UseKind, WHO } from './policy';
+export { FEATURES, gateRequired, type HookWhat, LOOK_MS, type McpWhat, type PolicyAction, type RequiredPlugin, type UseKind, WHO } from './policy';
 export { managedValue, mostDays, readManagedSettings, toolsTaken, withManaged } from './managed';
 export { listPriced, longPrice, ownPrice, priced, type Rates, ratesFor, tableEntry } from './prices';
 export { managedText } from './managed-file';

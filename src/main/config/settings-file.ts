@@ -576,8 +576,8 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
   for (const [key, rawValue] of Object.entries(parsed)) {
     let value = rawValue;
     if (key === 'env' || IGNORED.has(key)) continue;
-    if (key === 'policy') {
-      // (theirs is read by policy.ts)
+    if (key === 'policy' || key === 'plugins') {
+      // (theirs are read by policy.ts)
       if (!managed) bad(key, 'only an organisation sets it, in its managed settings (docs/enterprise.md)');
       continue;
     }
