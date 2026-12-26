@@ -452,7 +452,7 @@ A plugin is a Git repository that brings skills, commands, custom agents, flows,
 
 ## Context and compaction
 
-Near the limit (`compactThreshold`, 80% by default) old tool output is shortened first, which often is enough. Otherwise the older part of the conversation is summarised into a brief and the recent part is kept word for word; the brief carries your latest request verbatim and lists the files touched. A summary that would not be smaller is not used, and the session is never left over the limit. `/compact [focus]` does the same on demand. The Context panel shows what fills the window, slice by slice. A [`Compact` hook](hooks.md#writing-the-summary) can write the brief itself.
+Near the limit (`compactThreshold`, 80% by default) old tool output is shortened first, which often is enough. Otherwise the older part of the conversation is summarised into a brief and the recent part is kept word for word; the brief carries your latest request verbatim and lists the files touched. A summary that would not be smaller is not used, and the session is never left over the limit. `/compact [focus]` does the same on demand. The Context panel shows what fills the window, slice by slice; one with a small arrow opens to what is in it (each instructions file, each MCP server). A [`Compact` hook](hooks.md#writing-the-summary) can write the brief itself.
 
 **Before a higher price.** Some models charge more for every token of a request once its prompt is over a length. There a session is shortened at 90% of that length, however much room the window has: the summary costs one call, and each request after it would have cost more.
 
