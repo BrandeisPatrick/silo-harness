@@ -131,7 +131,7 @@ async function settingsUi() {
     const groups = await ev(`[...document.querySelectorAll('${row('files')} .mcp-tools-group')].map((g) => g.innerText)`);
     check('tools: two groups', js(groups) === js(['Read-only · 1', 'Can make changes · 1']), groups);
     await ev(`(() => { const b = document.querySelector('${row('files')} input.switch[data-tool="write_file"]'); b.checked = false; b.dispatchEvent(new Event('change')); })()`);
-    await sleep(300);
+    await app.waitFor(`document.querySelector('${row('files')} .mcp-tool.off') && /1 tool$/.test(document.querySelector('${row('files')} .mcp-words').innerText.trim())`, 5000, 'the tool off').catch(() => false);
     check('a tool turned off is listed as off', (await app.exists(`${row('files')} .mcp-tool.off`)) && norm(await app.text(`${row('files')} .mcp-words`)) === 'Connected · 1 tool');
 
     // The Add form
