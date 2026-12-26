@@ -105,7 +105,7 @@ async function inTheApp() {
   }
   terminal.closeAll();
   a.mock.close();
-  for (const d of [a.tmp, tabs]) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of [a.tmp, tabs]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
 async function thePrograms() {

@@ -49,7 +49,7 @@ async function suite(fn) {
     settings();
     await fn({ state: mock.state, script, settings });
     mock.close();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     done();
   } catch (err) {
     console.error(err);

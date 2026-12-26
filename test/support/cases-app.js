@@ -90,7 +90,7 @@ async function casesApp(name) {
     /** A case of the project: its header and its text */
     case: (n, top, text = '') => write(path.join(cwd, '.silo-harness', 'cases', `${n}.md`), `---\n${top}\n---\n${text}\n`),
     noCases: () => fs.rmSync(path.join(cwd, '.silo-harness', 'cases'), { recursive: true, force: true }),
-    end: () => (mock.close(), fs.rmSync(tmp, { recursive: true, force: true })),
+    end: () => (mock.close(), fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })),
   };
 }
 
