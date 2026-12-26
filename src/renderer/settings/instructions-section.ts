@@ -63,8 +63,10 @@ export function instructionsSection(ctx: Ctx): Section {
         field,
       );
       editors.set(f.path, { el: box, field });
-      r.el.after(box);
-      r.el.classList.add('editing');
+      // (the list may have been drawn anew while the file was read)
+      const at = left ? r.el : (rowOf(f.path) ?? r.el);
+      at.after(box);
+      at.classList.add('editing');
       if (!left) field.focus();
     } catch (err) {
       r.problem(ctx.cleanError(err));
