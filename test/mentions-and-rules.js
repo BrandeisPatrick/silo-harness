@@ -126,12 +126,12 @@ const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
   state.replies.push({ content: 'ok' });
   await agent.run('git?');
   let ap = approvals()[0];
-  check('approval event carries the project label', ap && ap.alwaysLabel === 'Allow git for this session' && ap.projectLabel === 'Always allow git in this project', ap && ap.projectLabel);
-  check('project scope returns a program rule', outcomes()[0] && outcomes()[0].rule && outcomes()[0].rule.kind === 'program' && outcomes()[0].rule.values[0] === 'git' && !outcomes()[0].setMode && config.allowRules[cwd].programs.includes('git'));
+  check('approval event carries the project label', ap && ap.alwaysLabel === 'Allow git status for this session' && ap.projectLabel === 'Always allow git status in this project', ap && ap.projectLabel);
+  check('project scope returns a program rule', outcomes()[0] && outcomes()[0].rule && outcomes()[0].rule.kind === 'program' && outcomes()[0].rule.values[0] === 'git status' && !outcomes()[0].setMode && config.allowRules[cwd].programs.includes('git status'));
   reset();
   answer = null; // nobody answers: a card would hang the run
   agent.session = store.create(); // new session: session allow-lists are gone, the project rule stays
-  state.replies.push({ toolCalls: [call('bash', { command: 'git log -1' })] });
+  state.replies.push({ toolCalls: [call('bash', { command: 'git status --short' })] });
   state.replies.push({ content: 'ok' });
   await agent.run('log?');
   check('a saved program rule skips the card in a new session', approvals().length === 0 && events.some((e) => e.type === 'tool_end' && e.name === 'bash'));

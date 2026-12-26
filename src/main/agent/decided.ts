@@ -40,16 +40,16 @@ const MOST = 200;
 export function rulesBehind(saved: StoredRules | undefined, files: FileRules | undefined, runs: (project: StoredRules, files: FileRules) => boolean): { by: DecidedBy; rule: string } | null {
   const own = storedLists(saved);
   const theirs = files?.managed;
-  const all = [...(theirs?.files ?? []).flatMap((f) => f.allow).map((text) => ({ text, in: 'managed' as const })), ...own.allow.map((text) => ({ text, in: 'allow' as const })), ...own.reasons.map((text) => ({ text, in: 'reasons' as const })), ...(files?.allow ?? []).map((text) => ({ text, in: 'global' as const }))];
+  const all = [...(theirs?.files ?? []).flatMap((f) => f.allow).map((text) => ({ text, in: 'managed' as const })), ...own.allow.map((text) => ({ text, in: 'allow' as const })), ...(own.programs ?? []).map((text) => ({ text, in: 'programs' as const })), ...own.reasons.map((text) => ({ text, in: 'reasons' as const })), ...(files?.allow ?? []).map((text) => ({ text, in: 'global' as const }))];
   type Item = (typeof all)[number];
   const of = (items: Item[], where: Item['in']) => items.filter((i) => i.in === where).map((i) => i.text);
   const enough = (items: Item[]) => runs(
-    { allow: of(items, 'allow'), reasons: of(items, 'reasons') },
+    { allow: of(items, 'allow'), programs: of(items, 'programs'), reasons: of(items, 'reasons') },
     { ...files, allow: of(items, 'global'), ...(theirs ? { managed: { ...theirs, files: theirs.files.map((f) => ({ ...f, allow: f.allow.filter((text) => of(items, 'managed').includes(text)) })) } } : {}) },
   );
   const say = (items: Item[]) => ({
     by: items.every((i) => i.in === 'managed') ? ('organisation' as const) : ('rule' as const),
-    rule: items.map((i) => (i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : i.text)).join(', '),
+    rule: items.map((i) => (i.in === 'programs' ? `Bash(${i.text}:*)` : i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : i.text)).join(', '),
   });
   const many = { by: 'rule', rule: 'saved rules' } as const;
   if (enough([])) return null;

@@ -956,6 +956,8 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 }
 .prompt-card .btn:disabled { opacity: 0.4; }
 /* The wider scopes under ⌄, with the keys that pick them */
+/* (what an answer allows is read whole, on two lines where it must) */
+.scope-menu .pop-title { white-space: normal; overflow-wrap: anywhere; }
 .scope-menu .pop-hint {
   display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px;
   border: 1px solid var(--border); border-radius: 4px; font-size: var(--fs-kbd); line-height: 16px;

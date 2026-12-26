@@ -6,42 +6,42 @@
 
 import path from 'node:path';
 import type { AgentEvent, RefusedAction } from '../../shared/types';
-import { commandArgv, EDIT_TOOLS, isReadOnlyCommand, splitCommands } from '../permissions';
+import { allSimpleCommands, cdStays, commandArgv, EDIT_TOOLS, namesMore, needsNone, offerOf, offerRule, wholeText } from '../permissions';
 import { tilde } from '../platform';
 import { clip } from '../sessions';
 import { plainReason } from './approval-keys';
 
-/** Programs that run whatever they are given: a rule for the program alone would allow everything, so none is offered */
-const RUNS_ANYTHING = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'python', 'python3', 'node', 'deno', 'bun', 'bunx', 'npx', 'uvx', 'perl', 'ruby', 'php', 'osascript', 'env', 'xargs']);
-/** Second words that only say "run this": the rule names the word after them too (npm run build) */
-const RUN_WORDS = new Set(['run', 'exec', 'x', 'compose', '-m']);
 const MAX_RULE = 80;
 
-/** `git push:*` for `git push origin main`: the program and its words up to the first that is no option */
+/** `touch made:*` for `touch made x`: the program and its words up to the first that is no option */
 function narrow(argv: string[]): string | null {
-  const out = [argv[0]];
-  for (const word of argv.slice(1)) {
-    out.push(word);
-    if (!word.startsWith('-') && !RUN_WORDS.has(word)) break;
-  }
-  const text = out.join(' ');
+  const first = argv.findIndex((w, i) => i > 0 && !w.startsWith('-'));
+  const text = argv.slice(0, first < 0 ? undefined : first + 1).join(' ');
   return /^[\w@%+=:,./ -]+$/.test(text) && text.length <= MAX_RULE ? `Bash(${text}:*)` : null;
 }
 
-function commandRules(command: string): string[][] {
-  const parts = splitCommands(command).filter((c) => !isReadOnlyCommand(c)).map(commandArgv).filter((argv) => argv.length);
-  const close = parts.map(narrow);
-  const whole = parts.map((argv) => (RUNS_ANYTHING.has(path.basename(argv[0])) ? null : `Bash(${path.basename(argv[0])}:*)`));
-  return [close, whole].filter((set): set is string[] => set.length > 0 && set.every(Boolean)).map((set) => [...new Set(set)]);
+/** The narrowest set first: by the words that name what each command does, by those words as a card would save them, and exactly */
+function commandRules(command: string, stays: boolean): string[][] {
+  const parts = allSimpleCommands(command).filter((c) => !needsNone(c, command, stays) && commandArgv(c).length);
+  const offers = parts.map(offerOf);
+  const close = parts.map((c, i) => {
+    const o = offers[i];
+    return o && (o.exact || namesMore(o.text) ? offerRule(o) : narrow(commandArgv(c)));
+  });
+  const exact = parts.map((c, i) => {
+    const text = offers[i] && wholeText(c);
+    return text ? `Bash(${text})` : null;
+  });
+  return [close, offers.map((o) => o && offerRule(o)), exact].filter((set): set is string[] => set.length > 0 && set.every(Boolean)).map((set) => [...new Set(set)]);
 }
 
 /**
  * The allow rules that would have let the action run without asking, or [] when no rule does (sudo, a protected file, a
  * secret: those are always the user's own answer). `works` decides the action again with the rules given.
  */
-export function rulesThatAllow(name: string, detail: string, target: string | undefined, cwd: string, works: (allow: string[]) => boolean): string[] {
+export function rulesThatAllow(name: string, detail: string, target: string | undefined, cwd: string, works: (allow: string[]) => boolean, folders?: readonly string[]): string[] {
   let sets: string[][] = [];
-  if (name === 'bash') sets = commandRules(detail);
+  if (name === 'bash') sets = commandRules(detail, cdStays(detail, cwd, folders));
   else if (EDIT_TOOLS.has(name)) sets = [['Edit'], ...(target ? [[`Edit(/${path.resolve(cwd, target)})`]] : [])];
   else if (name.startsWith('mcp__')) sets = [[name]];
   return sets.find(works) ?? [];

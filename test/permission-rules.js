@@ -71,7 +71,7 @@ const err = (t, list) => parse(t, list).error;
   check('exact: quotes are read as the shell reads them', covers('Bash(git commit -m "fix it")', "git commit -m 'fix it'"));
   check('Bash and Bash(*) cover every command', covers('Bash', 'make all') && covers('Bash(*)', 'make all'));
   check('a whole-program rule covers the program by its name (/usr/bin/git)', covers('Bash(git:*)', '/usr/bin/git status'));
-  check('only a whole-program rule matches past VAR=value', covers('Bash(npm:*)', 'NODE_ENV=test npm test') && !covers('Bash(npm test)', 'NODE_ENV=test npm test') && !covers('Bash(npm run *)', 'X=1 npm run a'));
+  check('a variable that changes nothing is no other command; past any other only a whole-program rule matches', covers('Bash(npm test)', 'NODE_ENV=test npm test') && covers('Bash(npm:*)', 'X=1 npm test') && !covers('Bash(npm test)', 'X=1 npm test') && !covers('Bash(npm run *)', 'CI=1 X=1 npm run a'));
 
   // ---------- 3. Compound commands and substitution ----------
   check('compound: allow needs every part', !covers('Bash(git:*)', 'git status && npm test') && R.bashAllow('git status && npm test', rs(['Bash(git:*)', 'Bash(npm test)']), () => false).covered);

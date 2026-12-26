@@ -7,12 +7,12 @@ import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import type { CallInfo, CallSource, Usage } from '../providers';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, type OneCard, type SandboxPlan } from '../tools';
-import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, leadsOut, probeSandbox, PROTECTED_REASONS, realish, sandboxHostNow, sandboxSettings, SPACE_REASON } from '../permissions';
+import { actionKey, actionLine, BASH_TOOLS, cdStays, EDIT_TOOLS, isReadOnlyCall, judgedCommand, leadsOut, offerKey, offersFor, opaqueCommand, probeSandbox, PROTECTED_REASONS, realish, sandboxHostNow, sandboxSettings, SPACE_REASON } from '../permissions';
 import { repositoryOf } from '../workspace';
 import { policy } from '../config';
 import { claudeToolName } from '../hooks';
 import { insideOnly } from './sandbox-only';
-import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, OUTSIDE_REASON, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
+import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, NAMED_REASONS, OUTSIDE_REASON, UNATTENDED, type ApprovalDecision, type AutoLevel } from './permissions';
 import { type Checker, modelChecker } from './checker';
 import { classifierTarget, type ClassifiedAction } from './classifier';
 import { type DecisionHost, permissionHooks, safetyChecker } from './decision-hooks';
@@ -44,6 +44,8 @@ export interface PendingApproval {
   resolve: (r: ApprovalResult) => void;
   name: string;
   programs: string[];
+  /** A command: what a wider answer allows of it (permissions/rule-offer.ts), none for this time alone */
+  offers?: string[];
   reason: string | null;
   /** A tool's own question (ApproveOptions.custom): no "always" answers, except its own "for this session" one (sessionKey) */
   custom?: boolean;
@@ -173,23 +175,22 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
     }
     return answered(ok && always ? scope : 'once');
   }
-  // (a card that offered no skill has no such answer: this call alone)
-  if (scope === 'skill' && !p.skill) always = false;
+  // (a card that offered no skill, or nothing wider of its command, has no such answer: this call alone)
+  if (scope === 'skill' ? !p.skill : p.offers && !p.offers.length) always = false;
   if (ok && always && scope === 'skill') out.rule = { kind: 'skill', values: p.skill!.tools, skill: p.skill!.key };
   // Its folder joins the session: the "writes outside" question stays for every other folder
   else if (ok && always && p.folder && scope === 'session') out.folder = p.folder;
   else if (ok && always) {
     const isMcp = p.name.startsWith('mcp__') && !!p.programs[0];
-    const isCmd = p.name === 'bash' || p.name === 'terminal_run';
     const isEdit = EDIT_TOOLS.has(p.name);
     // The session sets cover the rest of this run either way; a project rule is persisted by the caller as well.
     if (isMcp) allow(host.mcpAllowed, p.programs[0]);
+    else if (p.offers) for (const offer of p.offers) allow(host.allowedPrograms, offer);
     else if (p.reason) allow(host.allowedReasons, p.reason);
-    else if (isCmd) for (const prog of p.programs) allow(host.allowedPrograms, prog);
     if (scope === 'project') {
       if (isMcp) out.rule = { kind: 'mcp', values: [p.programs[0]] };
+      else if (p.offers) out.rule = { kind: 'program', values: p.offers };
       else if (p.reason) out.rule = { kind: 'reason', values: [p.reason] };
-      else if (isCmd) out.rule = { kind: 'program', values: p.programs };
       else if (isEdit) out.rule = { kind: 'edits', values: [] };
     } else if (isEdit && policy.why('mode', 'acceptEdits')) {
       // (an older window's or phone's answer: the card offered this time alone)
@@ -352,7 +353,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
     if (said) return done('hook', said);
     if (host.opts.unattended && opts.unattendedRuns) return done(allowedPath(), { ok: true }, 'mode');
     if (host.opts.unattended) {
-      const rules = d.custom || opts.browser || theirs ? [] : rulesThatAllow(name, detail, target, cwd, (allow) => decide(level(), false, [...agreed(), ...allow]).kind === 'allow');
+      const rules = d.custom || opts.browser || theirs ? [] : rulesThatAllow(name, detail, target, cwd, (allow) => decide(level(), false, [...agreed(), ...allow]).kind === 'allow', cfg.folders);
       return done('refused', refuseUnattended(host, name, detail, d.reason, call?.id, rules), 'nobody');
     }
     // The card of a call before it in the reply asked for this one too
@@ -465,9 +466,16 @@ export function ask(host: ApprovalsHost, name: string, detail: string, mode: Per
       host.emit({ type: 'approval_request', id, name, detail: together?.detail ?? detail, ...(together ? { list: together.list } : {}), mode, ...(reason ? { reason } : {}), alwaysLabel: (!once && session?.label) || '', projectLabel: '', ...(once && session ? { once } : {}), ...extra, ...owner });
     });
   }
-  const { alwaysLabel, projectLabel } = once ? { alwaysLabel: '', projectLabel: '' } : approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined, folder && shortFolder(folder), host.mcp?.names(name)?.server);
+  // What may be allowed of a command: `npm test`, not all of npm (permissions/rule-offer.ts)
+  const cfg = host.sessionConfig();
+  const cwd = localPart(cfg.workingDirectory);
+  const offers = BASH_TOOLS.has(name) && (!reason || NAMED_REASONS.has(reason)) ? offersFor(detail, cdStays(detail, cwd, cfg.folders)) : undefined;
+  const labels = once ? { alwaysLabel: '', projectLabel: '' } : approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined, folder && shortFolder(folder), host.mcp?.names(name)?.server, offers);
+  const { alwaysLabel } = labels;
+  // (no saved rule covers a line with $(…) or a here-document in it: that answer would not hold)
+  const projectLabel = offers && opaqueCommand(detail) ? '' : labels.projectLabel;
   return new Promise((resolve) => {
-    host.pendingApprovals.set(id, { resolve: answered(resolve), callId, name, programs, reason, browser, learn, ...(skill ? { skill } : {}), ...(folder ? { folder } : {}) });
+    host.pendingApprovals.set(id, { resolve: answered(resolve), callId, name, programs, reason, browser, learn, ...(offers !== undefined ? { offers: offers?.map(offerKey) ?? [] } : {}), ...(skill ? { skill } : {}), ...(folder ? { folder } : {}) });
     host.emit({ type: 'approval_request', id, name, detail, mode, reason: reason ?? undefined, alwaysLabel, projectLabel, ...(once ? { once } : {}), ...extra, ...owner, ...(skill ? { skill: { name: skill.name, tools: skill.tools } } : {}) });
   });
 }

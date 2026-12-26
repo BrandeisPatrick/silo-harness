@@ -109,7 +109,7 @@ export interface ManagedRules {
 export interface StoredRules extends PermissionLists {
   /** Auto-mode guard reasons ("uses sudo") that no longer pause */
   reasons?: string[];
-  /** Before 0.16: programs (git, npm, …) that run without asking; a name the rule grammar cannot hold stays here */
+  /** What cards saved of a program (`npm test`: main permissions/rule-offer.ts). Before 0.16 whole programs (git, npm, …), read as Bash(p:*) */
   programs?: string[];
   /** Before 0.16: writes and edits inside the working directory run without asking */
   edits?: boolean;

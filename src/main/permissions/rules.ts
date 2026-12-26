@@ -16,7 +16,7 @@ import { homes, realPlace, tilde } from '../platform';
 import type { FileRules, StoredRules } from '../../shared/types';
 import { fromClaude } from './claude-rules';
 import { judgedCommand } from './paths';
-import { isReadOnlyCommand, readsUnknown } from './read-only';
+import { cdStays, namesMore, needsNone, offerKey, offerOf, plainVariables, turned, wholeText } from './rule-offer';
 import { allSimpleCommands, lineCommands, readsWhole } from './shell-line';
 import { commandShape, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
@@ -333,7 +333,7 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   const only = global?.managed?.only === true;
   const mine = only ? RULE_LISTS.filter((l) => l !== 'allow') : RULE_LISTS;
   for (const list of mine) add(list, lists[list], 'project');
-  // Old names the grammar cannot hold: a program or server rule as before
+  // What a card saved of a program (`npm test`, rule-offer.ts), and old names the grammar cannot hold
   for (const p of (!only && lists.programs) || []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', matches: () => false, bare: null, strong: false, program: p, firstWild: false } });
   for (const m of (!only && lists.mcp) || []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
   out.reasons = only ? [] : lists.reasons;
@@ -400,6 +400,8 @@ export interface BashAllow {
   covered: boolean;
   /** Every command matched a rule that names more than the program (or an exact command), with no redirection into a file: it also covers the guard's soft reasons */
   strong: boolean;
+  /** …or an answer on a card that did (`kubectl apply`): it covers the reasons that are about the sub-command itself */
+  named: boolean;
   /** …and each by an exact command (what a "reads secrets" command needs) */
   exact: boolean;
   /** A command was covered only by bare Bash or a rule that starts with a wildcard (Auto mode still checks) */
@@ -407,23 +409,36 @@ export interface BashAllow {
 }
 
 /**
- * What the allow rules (and the programs the user allowed for the session) say about a shell command: every command
- * it runs (those inside sh -c, xargs and find -exec included) must be covered, but one that only reads, which runs
- * without asking on its own too when the guard has nothing to say about it. The guard gives one reason for a whole line,
+ * What the allow rules (and what the user allowed for the session: a program, or an offer of rule-offer.ts by its key)
+ * say about a shell command: every command it runs (those inside sh -c, xargs and find -exec included) must be covered,
+ * but one that only reads, which runs without asking on its own too when the guard has nothing to say about it, and a
+ * `cd` within the folders the session works in (`at`). The guard gives one reason for a whole line,
  * so `git push; cat ~/.ssh/id_rsa` reads as a push: `reads` is for judging those parts alone. A command the parser cannot see
  * through is covered by the session's programs alone, as before rules had patterns.
  */
-export function bashAllow(command: string, rules: CompiledRules, sessionProgram: (p: string) => boolean): BashAllow {
-  const none: BashAllow = { covered: false, strong: false, exact: false, broad: false, reads: '' };
+export function bashAllow(command: string, rules: CompiledRules, sessionAllows: (p: string) => boolean, at?: { cwd: string; folders?: readonly string[] }): BashAllow {
+  const none: BashAllow = { covered: false, strong: false, named: false, exact: false, broad: false, reads: '' };
   const raw = command.trim();
   const simples = allSimpleCommands(raw);
   if (!simples.length) return none;
   const allows = rules.allow.filter((r): r is Rule & { kind: 'bash' } => r.kind === 'bash');
+  const stays = !!at && /\bcd\b/.test(raw) && cdStays(raw, at.cwd, at.folders);
+  const other = turned(simples);
+  const offered = (simple: string): string | null => {
+    const o = other ? null : offerOf(simple);
+    return o && offerKey(o);
+  };
+  const bySession = (simple: string, program: string) => {
+    if (sessionAllows(program)) return true;
+    const key = offered(simple);
+    return key !== null && key !== program && sessionAllows(key);
+  };
   if (opaqueCommand(raw)) {
-    const programs = simples.map((s) => path.basename(commandShape(s).argv[0] ?? '')).filter(Boolean);
-    return { ...none, covered: programs.length > 0 && programs.every(sessionProgram) };
+    const parts = simples.map((s) => ({ s, program: path.basename(commandShape(s).argv[0] ?? '') })).filter((x) => x.program && !(stays && x.program === 'cd'));
+    return { ...none, covered: parts.length > 0 && parts.every((x) => bySession(x.s, x.program)) };
   }
   let strong = true;
+  let named = true;
   let exact = true;
   let broad = false;
   let readOnly = 0;
@@ -438,28 +453,38 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
     }
     if (m.program === 'cd') reads.push(simple);
     let best: BashStrength | null = null;
+    // A whole-program rule matches past any leading VAR=value, as it always did; others past those that change nothing
+    // (CI=1 npm test), and an exact one that names the variable itself
+    const plain = !m.assigns || plainVariables(simple);
+    const whole = wholeText(simple);
+    const key = offered(simple);
+    let card = false;
     for (const r of allows) {
-      // Only a whole-program rule (what "Always allow git" saves) matches past a leading VAR=value, as it always did
-      if (m.assigns && !(r.spec.type === 'pattern' && r.spec.program !== null)) continue;
-      if (!bashSpecMatches(r.spec, m.texts, m.program)) continue;
+      if (r.spec.type === 'pattern' && r.spec.program !== null && r.spec.program === key) {
+        card = card || namesMore(key);
+        best ??= 'program';
+      }
+      const past = plain || (r.spec.type === 'pattern' && r.spec.program !== null) || (r.spec.type === 'exact' && r.spec.text === whole);
+      if (!past || !(bashSpecMatches(r.spec, m.texts, m.program) || (r.spec.type === 'exact' && r.spec.text === whole))) continue;
       const s = strengthOf(r);
       if (best === null || RANK[s] > RANK[best]) best = s;
     }
-    const bySession = sessionProgram(m.program);
-    if (best === null && !bySession) {
-      if (!isReadOnlyCommand(simple) || readsUnknown(raw, simple)) return none;
+    const session = bySession(simple, m.program);
+    if (best === null && !session) {
+      if (!needsNone(simple, raw, stays)) return none;
       readOnly++;
-      reads.push(simple);
+      if (m.program !== 'cd') reads.push(simple);
       exact = false;
       continue;
     }
     if (best === null || RANK[best] < RANK.strong || m.writes.length) strong = false;
+    if (m.writes.length || !(card || (best !== null && RANK[best] >= RANK.strong) || (key !== null && namesMore(key) && sessionAllows(key)))) named = false;
     if (best !== 'exact' || m.writes.length) exact = false;
-    if (!bySession && best === 'broad') broad = true;
+    if (!session && best === 'broad') broad = true;
   }
   // (a line that only reads is no rule's: the caller lets it run, or asks what it reads)
   if (readOnly === simples.length) return none;
-  return { covered: true, strong, exact: exact && strong, broad, reads: readOnly ? reads.join(' && ') : '' };
+  return { covered: true, strong, named, exact: exact && strong, broad, reads: readOnly ? reads.join(' && ') : '' };
 }
 
 // ---------- Paths ----------
@@ -702,7 +727,14 @@ export function fileRules(list: 'ask' | 'deny', given: unknown[], parse = parseR
 export function cardRules(kind: 'program' | 'edits' | 'mcp', values: string[]): { allow: string[]; programs: string[]; mcp: string[] } {
   const out = { allow: [] as string[], programs: [] as string[], mcp: [] as string[] };
   if (kind === 'edits') out.allow.push('Edit');
-  else if (kind === 'program') for (const p of values) (PLAIN_PROGRAM.test(p) ? out.allow : out.programs).push(PLAIN_PROGRAM.test(p) ? `Bash(${p}:*)` : p);
-  else for (const s of values) (/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? out.allow : out.mcp).push(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? `mcp__${s}` : s);
+  // (`npm test` stays with the programs: one click opens what the card named and none of the guard's reasons, where a rule
+  // somebody wrote by hand means every word of it. `=make` is that very command)
+  else if (kind === 'program') {
+    for (const p of values) {
+      if (p.startsWith('=')) out.allow.push(`Bash(${p.slice(1)})`);
+      else if (PLAIN_PROGRAM.test(p)) out.allow.push(`Bash(${p}:*)`);
+      else out.programs.push(p);
+    }
+  } else for (const s of values) (/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? out.allow : out.mcp).push(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? `mcp__${s}` : s);
   return out;
 }
