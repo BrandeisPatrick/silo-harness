@@ -61,7 +61,7 @@ import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
 import { createChildCards, createSessionsView } from './sessions/index.js';
-import { createStatusLine } from './bars/index.js';
+import { createSidebarRoom, createStatusLine } from './bars/index.js';
 import { createHeader } from './bars/index.js';
 import { createEffortPill } from './bars/index.js';
 
@@ -1031,7 +1031,7 @@ const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   stop: { can: running, run: () => void oc.abort(currentSessionId()) },
   rewind: { can: hasTurns, run: () => rewindLatest() },
   voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
-  sidebar: { run: toggleSidebar },
+  sidebar: { run: () => sidebarRoom.toggle() },
   browser: { run: () => togglePane('browser') },
   diff: { run: () => togglePane('diff') },
   terminal: { run: () => toggleTerminal() },
@@ -1131,16 +1131,8 @@ const connection = createConnection({
 });
 const { chooseFolder } = connection;
 
-function toggleSidebar(): void {
-  shell.classList.toggle('sidebar-collapsed');
-  try {
-    localStorage.setItem('sidebar', shell.classList.contains('sidebar-collapsed') ? 'collapsed' : 'open');
-  } catch {
-    /* ignore */
-  }
-  trackBounds(260);
-}
-$('sidebar-toggle').onclick = toggleSidebar;
+const sidebarRoom = createSidebarRoom({ shell, hidePane: () => pane.hidePane(), moved: () => trackBounds(260) });
+$('sidebar-toggle').onclick = sidebarRoom.toggle;
 
 
 // ---------- Sessions ----------
@@ -1370,7 +1362,7 @@ const modsHost = createModsHost({
   closePane: (tab) => pane.closeTab(tab),
   paneTabsChanged,
   paneLayoutChanged,
-  hidePane: pane.hidePane,
+  makeRoom: sidebarRoom.makeRoom,
   syncBrowserView,
   browserDebug: pane.browserDebug,
 });
@@ -1546,9 +1538,7 @@ sidebarView = createSidebar({
   cleanError,
   flash: (text) => flashStatus(text),
   focusComposer: () => inputEl.focus(),
-  expand: () => {
-    if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
-  },
+  expand: sidebarRoom.expand,
 });
 Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug, childCards: childCards.debug });
 
@@ -1620,7 +1610,7 @@ void mcpPanel.refresh();
   config = await oc.getConfig();
   applyConfigToUi();
   try {
-    if (localStorage.getItem('sidebar') === 'collapsed') shell.classList.add('sidebar-collapsed');
+    sidebarRoom.restore();
     pane.restore();
   } catch {
     /* ignore */

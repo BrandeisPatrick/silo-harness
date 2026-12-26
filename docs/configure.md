@@ -234,7 +234,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog`, `costCode` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `telemetry`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `telemetry`, `historyTrashDays`, `textSize`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -590,9 +590,11 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 ### The other settings
 
-`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); in your own file `network` (see [The network](#the-network)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `textSize`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); in your own file `network` (see [The network](#the-network)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 What a project's file may set of these: [above](#what-a-projects-file-may-set).
+
+`textSize` (90, 100, 110, 125 or 150, default 100; yours alone): how large the window's text is, in percent. Settings → Appearance → Text size and `⌘+` `⌘−` `⌘0` are the same thing. Set in a settings.json it is locked there, and the keys count until the app is started again. See [Text size](reference.md#text-size).
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 

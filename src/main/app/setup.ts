@@ -10,6 +10,7 @@ import type { AppConfig, ApprovalScope, Bounds, BrowserState, ChangeEntry, Chang
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
 import { mustBeHere, projectFolder } from '../platform';
 import type { AppHost } from './app';
+import { inWindow } from './text-size';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
 import { diffOf, listChanges, putChangeBack, revertChange, undoChangePart } from '../workspace';
@@ -457,7 +458,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.on('terminal:resize', (_e, id: string, cols: number, rows: number) => terminal?.resize(String(id), Number(cols), Number(rows)));
   ipcMain.handle('terminal:close', (_e, id: string) => terminal?.close(String(id)));
 
-  ipcMain.on('browser:bounds', (_e, b: Bounds) => deps.pane()?.setBounds(b));
+  ipcMain.on('browser:bounds', (e, b: Bounds) => deps.pane()?.setBounds(inWindow(b, e.sender.getZoomFactor())));
   ipcMain.on('browser:visible', (_e, v: boolean) => deps.pane()?.setVisible(Boolean(v)));
   ipcMain.handle('browser:state', () => deps.pane()?.state());
   ipcMain.handle('browser:open-external', async (_e, url?: string) => {

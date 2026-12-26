@@ -77,8 +77,8 @@ export interface ModsHostDeps {
   paneTabsChanged(): void;
   /** The rail opened, closed or changed width: keep the side pane and the native browser view where they belong */
   paneLayoutChanged(): void;
-  /** The rail is asked for where it has no room beside the side pane: the pane goes */
-  hidePane(): void;
+  /** The rail is asked for where it has no room: the pane goes, and the sidebar when that is not enough. `false`: it is closed */
+  makeRoom(asked: boolean): void;
   /** Shows or hides the native browser view as the pane and the dialogs say */
   syncBrowserView(): void;
   /** For __oc_debug.mods.browser(): what was last sent to the native browser view */
@@ -989,7 +989,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
   /** Asked for where the pane leaves it no room, it takes the pane's place */
   function toggleRail(open = !(layout.railOpen && railHasRoom)): void {
     if (open !== layout.railOpen) saveLayout({ railOpen: open });
-    if (open && !railHasRoom) deps.hidePane();
+    if (!open || !railHasRoom) deps.makeRoom(open);
     applyRail();
   }
 

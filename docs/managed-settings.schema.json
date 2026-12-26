@@ -62,6 +62,17 @@
       ],
       "description": "The window theme."
     },
+    "textSize": {
+      "type": "integer",
+      "enum": [
+        90,
+        100,
+        110,
+        125,
+        150
+      ],
+      "description": "How large the window's text is, in percent: the zoom of the window, which ⌘+, ⌘− and ⌘0 change too. Default 100. Your own settings.json only."
+    },
     "autoTitles": {
       "type": "boolean",
       "description": "Name a session from its first exchange."

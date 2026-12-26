@@ -455,7 +455,8 @@ kbd {
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
 .side-pane {
   container: side-pane / inline-size;
-  width: var(--browser-w, 48%); min-width: 360px; flex: none; min-height: 0;
+  /* (326px: the chat and the edge between them. Under 686 points the pane gives up some of its own) */
+  width: var(--browser-w, 48%); min-width: min(360px, 100% - 326px); max-width: calc(100% - 326px); flex: none; min-height: 0;
   display: flex; flex-direction: column; background: var(--bg-100);
 }
 .shell.pane-hidden .side-pane, .shell.pane-hidden .pane-resizer,

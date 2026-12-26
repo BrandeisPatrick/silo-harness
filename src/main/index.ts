@@ -17,7 +17,7 @@ import { loadConfig, policy, saveConfig, serverRefused } from './config';
 import { NO_TABS, SessionTabs } from './browser';
 import { BrowserController, browserSession, openChatLink, setupBrowser, zoomMenuItems } from './browser/setup';
 import { cleanSavedOutput, COMMAND_OUTPUT, savedOutputDir, TerminalManager } from './tools';
-import { createApp, createClosing, type AppHost } from './app';
+import { createApp, createClosing, createTextSize, windowButtonsAt, type AppHost } from './app';
 import { pluginServers } from './workspace';
 import { registerCoreIpc } from './app/setup';
 import { setupSettings } from './config/setup';
@@ -52,6 +52,7 @@ import { setupSpaces } from './spaces/setup';
 
 let host: AppHost | null = null;
 let win: BrowserWindow | null = null;
+let textSize: ReturnType<typeof createTextSize> | null = null;
 /** The window's browser tabs, a set per session (session-tabs.ts) */
 let browsers: SessionTabs<BrowserController> | null = null;
 /** The tabs of the session on screen; `create` makes them when it has none */
@@ -105,7 +106,7 @@ function createWindow(): void {
     minHeight: 600,
     title: WINDOW_NAME,
     titleBarStyle: 'hiddenInset',
-    trafficLightPosition: { x: 14, y: 15 },
+    trafficLightPosition: windowButtonsAt(textSize?.now() ?? 100),
     backgroundColor: windowBackground(),
     icon,
     show: !LIVE_TEST,
@@ -116,6 +117,7 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true,
       backgroundThrottling: !LIVE_TEST,
+      zoomFactor: (textSize?.now() ?? 100) / 100,
     },
   });
   // (the page names the session in it; in a space the app's name there has the space's beside it)
@@ -130,6 +132,7 @@ function createWindow(): void {
     if (level === 'error' || level === 'warning' || process.argv.includes('--dev')) console.log(`[renderer:${level}] ${message} (${sourceId}:${lineNumber})`);
   });
   if (process.argv.includes('--dev')) win.webContents.openDevTools({ mode: 'detach' });
+  win.webContents.on('did-navigate', () => textSize?.apply());
   void win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
   const w = win;
@@ -301,8 +304,8 @@ function buildMenu(file: MenuItemConstructorOptions): void {
       file,
       { role: 'editMenu' },
       // The View menu's own items, but zoom of our own: a role zooms whichever page has the focus, the Browser pane's
-      // included, with steps of its own and nothing kept. A page of the browser zooms as ⌘+ in it does (per site);
-      // the app's window zooms as before.
+      // included, with steps of its own and nothing kept. A page of the browser zooms as ⌘+ in it does (per site); in
+      // the app's window they are Settings → Appearance → Text size.
       {
         label: 'View',
         submenu: [
@@ -310,7 +313,7 @@ function buildMenu(file: MenuItemConstructorOptions): void {
           { role: 'forceReload' },
           { role: 'toggleDevTools' },
           { type: 'separator' },
-          ...zoomMenuItems((wc, change) => (browsers?.all() ?? []).some((c) => c.zoomContents(wc, change)), () => webContents.getFocusedWebContents() ?? win?.webContents ?? null),
+          ...zoomMenuItems((wc, change) => (browsers?.all() ?? []).some((c) => c.zoomContents(wc, change)), () => webContents.getFocusedWebContents() ?? win?.webContents ?? null, (change) => textSize?.step(change)),
           { type: 'separator' },
           { role: 'togglefullscreen' },
         ],
@@ -336,6 +339,7 @@ app.whenReady().then(() => {
   const tokens = new FileTokenStore(path.join(app.getPath('userData'), 'mcp-auth.json'));
   host = buildApp(tokens);
   const a = host;
+  textSize = createTextSize(a, () => win);
   powerMonitor.on('resume', () => a.mcp?.woke());
   // Every artifact: response carries the artifact CSP (artifacts.ts): an HTML artifact sends nothing anywhere.
   const serveArtifact = (req: Request): Promise<Response> => serveArtifactRequest(req.url, a.artifacts, (url) => net.fetch(url));

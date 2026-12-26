@@ -9,7 +9,7 @@ import type { AppConfig, FileRules, ManagedRules, ModelPrice } from '../../share
 import type { ProjectChange, SettingOwner, SettingsFileInfo } from '../../shared/settings-info';
 import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
-import { between, bool, describe, headerMap, httpUrl, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
+import { between, bool, describe, headerMap, httpUrl, intBetween, kind, nonNegative, oneOf, oneOfNumbers, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
 import { configDir, onMachine, parseJson, projectConfigDir, projectFolder } from '../platform';
 import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
@@ -56,6 +56,9 @@ const costCode: Check = Object.assign((v: unknown): string | null => {
   return new RegExp(COST_CODE).test(v) ? null : 'expected up to 64 letters, digits, spaces and . _ / : # -, such as "ACME-12"';
 }, { schema: { type: 'string', maxLength: 64, pattern: COST_CODE } });
 
+/** Of AppConfig.textSize, from the smallest */
+export const TEXT_SIZES: NonNullable<AppConfig['textSize']>[] = [90, 100, 110, 125, 150];
+
 /** Scalar AppConfig fields a settings file may set. */
 const SCALARS: Record<string, Check> = {
   provider: providerRef,
@@ -64,6 +67,7 @@ const SCALARS: Record<string, Check> = {
   sendScreenshotsToModel: describe(bool, 'Attach browser screenshots to the conversation as images (needs a vision model).'),
   systemPromptExtra: describe(str, 'Added to every request: house rules, coding style, project context. A project file\'s comes after yours.'),
   theme: describe(oneOf('system', 'light', 'dark'), 'The window theme.'),
+  textSize: describe(oneOfNumbers(...TEXT_SIZES), 'How large the window\'s text is, in percent: the zoom of the window, which ⌘+, ⌘− and ⌘0 change too. Default 100. Your own settings.json only.'),
   autoTitles: describe(bool, 'Name a session from its first exchange.'),
   keychain: describe(bool, 'Keep keys typed in Settings or given to the silo command in the macOS Keychain (default true); false keeps them in the settings files. Not allowed in a project file.'),
   autoCompact: describe(bool, 'Summarise the conversation on its own when it nears the context window.'),

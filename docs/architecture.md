@@ -130,7 +130,7 @@ mods/          the main process's side of mods: discovery, manifests, permission
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
                closing.ts (what closing the window and quitting do: hide on a Mac, ask while sessions work, then end the runs),
-               services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once),
+               services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once), text-size.ts (the zoom of the window),
                worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), policy-check.ts (silo doctor --policy: each lock tried), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, expire.ts (which sessions are old enough to go), report.ts (/report: numbers and fixed words from a session's log);
@@ -659,7 +659,8 @@ bars/             header.ts (the mode and model chips and their menus, applyConf
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
                   (the setup strip and its actions, "Start Ollama", "Get Ollama"), run-error.ts (the buttons and details of the error that ended a run),
                   update-line.ts,
-                  space-mark.ts (the space's name and dot, File → New space…)
+                  space-mark.ts (the space's name and dot, File → New space…), sidebar-room.ts (the sidebar, and when it
+                  steps aside for the side pane or the details)
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
                   their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),

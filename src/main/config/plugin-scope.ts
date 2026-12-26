@@ -35,6 +35,7 @@ const flowLimits = (v: unknown): Record<keyof typeof FLOW_LIMITS, number> => ({ 
 export const PLUGIN_SETS: Record<string, PluginRule> = {
   // ---------- How it looks and works ----------
   theme: 'applies',
+  textSize: { never: 'how large the text is depends on your eyes and your screen' },
   notifications: 'applies',
   keepAwake: 'applies',
   toolActivity: 'applies',

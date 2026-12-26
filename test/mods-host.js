@@ -54,7 +54,7 @@ process.emitWarning = () => {};
 
   // --- layout and sizes ---
   {
-    check('beside an open pane the rail needs 926 points; with the pane closed it always has room', L.railFits(926, true) && !L.railFits(925, true) && L.railFits(500, false));
+    check('beside an open pane the rail needs 926 points, beside the chat alone 560', L.railFits(926, true) && !L.railFits(925, true) && L.railFits(560, false) && !L.railFits(559, false));
     check('rail width clamps to 240..480', L.clampRailWidth(100) === 240 && L.clampRailWidth(999) === 480 && L.clampRailWidth(333.4) === 333 && L.clampRailWidth('x') === 300);
     check('rail frame height: up to maxHeight, default 360', L.frameHeight('rail', 500) === 360 && L.frameHeight('rail', 500, 420) === 420 && L.frameHeight('rail', 120.2, 420) === 121 && L.frameHeight('rail', -5) === 0);
     check('composer frame height: up to 120', L.frameHeight('composer', 300) === 120 && L.frameHeight('composer', 44) === 44);
