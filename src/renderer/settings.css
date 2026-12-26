@@ -79,10 +79,12 @@ dialog.dialog.settings-dialog {
 .sp-row-title { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-100); }
 .sp-row-name { min-width: 0; overflow-wrap: anywhere; }
 .sp-row-desc { font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; max-width: 560px; }
-/* One line: a description never wraps (the whole of a cut one is its tooltip) */
-.sp-card .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+/* What a setting does is there to be read, so it wraps. A line of a list, somebody else's words, stays one line, and so
+   does a path: ui.ts shows the whole of a cut one when it is hovered */
+.sp-card .sp-row:is(.sp-agent, .sp-skill, .sp-mod, .sp-tool) > .sp-row-text > .sp-row-desc,
+.sp-card .sp-row:not(.full) > .sp-row-text > .sp-row-desc.sp-path { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .sp-row-meta { font-family: var(--mono); font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sp-row.bare > .sp-row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sp-desc-rest, .sp-row.bare > .sp-row-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sp-row.bare > .sp-row-control { flex: 1 1 auto; max-width: none; justify-content: flex-start; }
 .sp-row.sp-muted-row .sp-row-name { color: var(--text-200); }
 .sp-row-desc.sp-path, .sp-path { font-family: var(--mono); font-size: var(--fs-code); }
@@ -346,8 +348,6 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 .sp-hook .sp-hook-cmd { font-family: var(--mono); font-size: var(--fs-code); overflow-wrap: anywhere; }
 .sp-hook .sp-row-desc, .sp-hook-run .sp-row-desc { overflow-wrap: anywhere; }
 .sp-hook-run { min-height: 56px; }
-/* A connection's line is what the check found: all of it is to be read */
-.sp-card-group.sp-net .sp-row:not(.full) > .sp-row-text > .sp-row-desc { white-space: normal; overflow-wrap: anywhere; }
 .sp-hook-last { display: flex; align-items: center; gap: 5px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); overflow-wrap: anywhere; }
 .sp-hook-last.bad { color: var(--danger); }
 

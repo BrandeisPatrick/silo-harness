@@ -11,12 +11,11 @@ import { icon } from '../icons.js';
 import { type AgentForm, agentForm, type AgentFormOptions, type AgentTyped, MODE_ORDER } from './agent-form.js';
 import { agentModelLists } from './agent-models.js';
 import type { Ctx, Section } from './ctx.js';
-import { firstSentence } from './feature-sections.js';
 import { kept } from './form.js';
 import { parseInteger, SUB_SESSION_LIMITS } from './model.js';
 import { agentModelChoices, agentModelWords, cutId } from './models-model.js';
 import { picker, type Picker } from './picker.js';
-import { advanced, button, card, iconButton, labelControls, note, redraw, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { advanced, button, card, iconButton, labelControls, listDesc, note, redraw, row, sectionTitle, switchControl, type Row } from './ui.js';
 
 const GROUPS: { source: AgentInfo['source']; title: string }[] = [
   { source: 'project', title: 'This project' },
@@ -266,7 +265,8 @@ export function agentsSection(ctx: Ctx): Section {
 
   function agentRow(a: AgentInfo): AgentRow {
     const id = `agent-${a.source}-${a.name.replace(/[^a-z0-9-]+/gi, '_')}`;
-    const r = row({ id, title: a.name, desc: firstSentence(a.description), keywords: `custom agent subagent model tools edit copy try ${a.description}` });
+    const r = row({ id, title: a.name, keywords: `custom agent subagent model tools edit copy try ${a.description}` });
+    listDesc(r, a.description);
     const model = modelPicker(a, id, () => r);
     model.button.addEventListener('click', () => model.isOpen() && lists.ask());
     const yours = (a.source === 'user' && !a.shared) || a.source === 'project';
@@ -279,7 +279,7 @@ export function agentsSection(ctx: Ctx): Section {
     r.control.append(model.el, open, input);
     labelControls(input, r.titleId, r.descEl.id);
     r.el.classList.add('sp-agent');
-    if (a.path) r.el.title = a.path;
+    if (a.path) r.el.querySelector<HTMLElement>('.sp-row-name')!.title = a.path;
     r.el.querySelector('.sp-row-text')!.addEventListener('click', toggle);
     const gone = h('div', { class: 'sp-agent-missing', hidden: true });
     r.descEl.after(gone);

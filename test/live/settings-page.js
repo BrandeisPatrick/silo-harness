@@ -106,6 +106,29 @@ const SWEEP = process.env.SETTINGS_SWEEP === '1';
         await app.settle();
         const modRights = await app.evaluate(`[...document.querySelectorAll('.sp-section.current .sp-row .sp-row-control')].filter((c) => c.offsetParent).map((c) => Math.round(c.getBoundingClientRect().right))`);
         check(`${size.width}/${theme}: mod switches align with the other controls`, new Set(modRights).size === 1, modRights);
+        // The words of a setting are never cut. A line of a list may be: hovered, it shows the whole text (not a path)
+        if (theme === 'light') {
+          const cut = [];
+          for (const s of SECTIONS) {
+            await app.openSettings(s);
+            await app.settle();
+            cut.push(...(await app.evaluate(`(() => {
+              const sec = document.querySelector('.sp-section.current');
+              const shut = [...sec.querySelectorAll('.sp-disclosure[aria-expanded="false"]')];
+              shut.forEach((b) => b.click());
+              const out = [...sec.querySelectorAll('.sp-row:not(.bare) > .sp-row-text > .sp-row-desc')].filter((d) => d.offsetParent && (d.scrollWidth > d.clientWidth || d.childElementCount)).map((d) => {
+                const r = d.closest('.sp-row');
+                d.dispatchEvent(new PointerEvent('pointerenter'));
+                const over = (d.title || r.title).trim();
+                return { row: r.dataset.row, list: /\\bsp-(agent|skill|mod|plug|tool)\\b/.test(r.className), whole: over.length >= d.textContent.trim().length && !over.startsWith('/') };
+              });
+              shut.reverse().forEach((b) => b.click());
+              return out;
+            })()`)));
+          }
+          check(`${size.width}: no explanation of a setting is cut`, !cut.some((c) => !c.list), cut.filter((c) => !c.list).map((c) => c.row));
+          check(`${size.width}: a line of a list that is cut shows all of it when hovered`, cut.every((c) => c.whole), cut.filter((c) => !c.whole).map((c) => c.row));
+        }
         const errs = app.errors();
         check(`${size.width}/${theme}: no renderer errors`, errs.length === 0, errs.slice(0, 3));
       }

@@ -6,18 +6,14 @@ import type { RemoteStatus } from '../../shared/remote';
 import { copyWithFeedback, dirname, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
-import { button, card, group, iconButton, labelControls, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
+import { button, card, group, iconButton, labelControls, listDesc, note, row, sectionTitle, segmented, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import type { PageTarget } from './model.js';
 
 // ---------- Skills ----------
 
-/** A skill's description up to the end of its first sentence ('' for none). */
-export function firstSentence(text: string): string {
-  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
-  const m = /^(.+?[.!?])(\s|$)/.exec(t);
-  return m ? m[1] : t;
-}
+/** Characters of a description that have room on a skill's line in the narrowest window */
+const LINE = 60;
 
 export function skillsSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('Skills'));
@@ -83,7 +79,8 @@ export function skillsSection(ctx: Ctx): Section {
         const id = `skill-${g.source}-${s.name.replace(/[^a-z0-9-]+/gi, '_')}`;
         const whole = s.description || '';
         // One line: the name and the first sentence of what it does; opening the row shows all of it
-        const r = row({ id, title: s.name, desc: firstSentence(whole), keywords: `skill ${g.title} ${whole}` });
+        const r = row({ id, title: s.name, keywords: `skill ${g.title} ${whole}` });
+        listDesc(r, whole);
         r.el.classList.add('sp-skill');
         r.control.append(
           iconButton('folder', `Reveal ${s.name}`, async () => {
@@ -101,7 +98,7 @@ export function skillsSection(ctx: Ctx): Section {
         r.control.append(input);
         labelControls(input, r.titleId, r.descEl.id);
         switches.push({ name: s.name, input, row: r });
-        r.el.title = s.path;
+        r.el.querySelector<HTMLElement>('.sp-row-name')!.title = s.path;
         const full = h('div', { class: 'sp-skill-full', hidden: !open.has(id) }, h('div', {}, whole), ...facts(s, r));
         r.descEl.after(full);
         const toggle = () => {
@@ -112,8 +109,8 @@ export function skillsSection(ctx: Ctx): Section {
           r.el.classList.toggle('open', now);
         };
         r.el.classList.toggle('open', open.has(id));
-        // A description longer than its first sentence, or the tools and files it names, are more to show
-        if (whole.trim() !== firstSentence(whole) || s.allowedTools?.length || s.paths?.length) {
+        // What does not fit on the line, and the tools and files it names, are more to show
+        if (whole.trim().length > LINE || s.allowedTools?.length || s.paths?.length) {
           r.el.classList.add('sp-expandable');
           r.el.querySelector('.sp-row-text')!.addEventListener('click', toggle);
         }

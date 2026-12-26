@@ -23,7 +23,6 @@ export function networkCard(ctx: Ctx): { card: CardEl; load(): Promise<void> } {
     button('Check', (b) => void run(b), { icon: 'plug' }),
   );
   const c = card('Network', proxy, authorities, client, offline, check);
-  c.classList.add('sp-net');
 
   function show(s: NetworkStatus): void {
     status = s;

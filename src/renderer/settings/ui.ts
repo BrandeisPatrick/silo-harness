@@ -56,6 +56,12 @@ export function row(opts: RowOptions, control?: HTMLElement | null): Row {
   if (control) ctl.append(control);
   el.append(text, ctl);
   if (control) labelControls(control, titleId, descId);
+  // A line that is cut shows all of it when hovered, unless its row has more to say there
+  let whole = '';
+  descEl.addEventListener('pointerenter', () => {
+    if (descEl.title !== whole) return;
+    descEl.title = whole = descEl.scrollWidth > descEl.clientWidth || descEl.childElementCount ? (descEl.textContent ?? '') : '';
+  });
   let savedTimer = 0;
   return {
     el,
@@ -65,6 +71,7 @@ export function row(opts: RowOptions, control?: HTMLElement | null): Row {
     setDesc(t) {
       descEl.textContent = t;
       descEl.hidden = !t;
+      if (descEl.title === whole) descEl.title = whole = '';
       el.dataset.search = [opts.title, t, opts.keywords ?? '', opts.pill ?? ''].join(' ');
     },
     problem(message) {
@@ -232,6 +239,14 @@ export function lockButton(words: string, path: string, onClick: () => void): HT
   const b = h('button', { type: 'button', class: 'sp-lock', title: words, 'aria-label': `${words}${path ? ` (${path})` : ''}`, html: icon('lock', 13) });
   b.addEventListener('click', onClick);
   return b;
+}
+
+/** The description of something in a list: its first sentence shows, and a screen reader and the tooltip have the rest */
+export function listDesc(r: Row, whole: string): void {
+  const text = String(whole ?? '').replace(/\s+/g, ' ').trim();
+  const first = /^.+?[.!?](?=\s|$)/.exec(text)?.[0] ?? text;
+  r.setDesc(first);
+  if (first !== text) r.descEl.append(h('span', { class: 'sp-desc-rest' }, text.slice(first.length)));
 }
 
 /** Characters of a path a row's description shows before it is cut in the middle */
