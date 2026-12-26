@@ -1,7 +1,7 @@
 // The flow files there are for a folder: the project's (.silo-harness/flows, the nearest folder first), the user's
 // (~/.silo-harness/flows) and the plugins' (a plugin before the ones it builds on). The first of a name has it; the others
 // go by whose they are as well ("claims-kit:claim", "yours:claim"). Before all of them come those of a plugin that an
-// organisation requires and allows only as it was signed: a file of the same name does not take a signature out of it.
+// organisation allows only as it was signed: a file of the same name does not take a signature out of it.
 // They are read when they are needed, so an edit counts from the next start on; a run keeps the file as it was.
 //
 // The flow of a project or a plugin names commands and agents that somebody else may have written. Before its first
@@ -146,7 +146,7 @@ function named([first, ...others]: FlowFile[]): FlowFile[] {
   const from = rest.flatMap(({ info }) => info.plugin ?? []);
   const own = rest.filter(({ info }) => info.source !== 'plugin').map(({ info }) => (info.source === 'user' ? 'yours' : "this project's"));
   if (first.info.source !== 'plugin' && from.length) first.info.instead = `${first.info.source === 'user' ? 'yours' : "this project's"}, instead of the one of ${and(from)}`;
-  if (first.info.source === 'plugin' && own.length) first.info.instead = `the one of ${first.info.plugin}, which your organisation requires, instead of ${and(own)}`;
+  if (first.info.source === 'plugin' && own.length) first.info.instead = `the one of ${first.info.plugin}, which your organisation allows only as signed, instead of ${and(own)}`;
   for (const { info } of rest) info.name = `${markOf(info)}:${info.name}`;
   return [first, ...rest];
 }

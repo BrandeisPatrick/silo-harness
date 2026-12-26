@@ -101,7 +101,7 @@ export interface InstalledPlugin {
   refused?: string;
   /** Files of yours over it or in it that do not count, as it is allowed only for who signed it: `root` is then the copy as it came */
   unused?: string[];
-  /** The organisation requires it and allows it only as it was signed: its flows, and the agents they name, go before yours of the same name */
+  /** The organisation allows it only as it was signed: its flows go before yours of the same name, with the agents and skills they came with */
   first?: true;
 }
 
@@ -241,7 +241,6 @@ const packages = new Map<string, { key: string; pkg: PluginPackage }>();
  */
 export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];
-  const asItCame = new Set<string>();
   for (const [name, record] of Object.entries(readRecords(dir)).sort(([a], [b]) => a.localeCompare(b))) {
     const signed = onlySigned(record) ? asSigned(dir, name, record.hash) : null;
     const root = real(signed?.root ?? path.join(dir, name));
@@ -260,16 +259,8 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
     const { options } = known.pkg;
     const secrets = secretsIn(options, record);
     for (const of of [{ options: record.options, secrets }, record.before]) for (const key of of?.secrets ?? []) if (!keychainName(of?.options?.[key])) remember(of?.options?.[key]);
-    if (signed) asItCame.add(name);
-    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg, ...(refused ? { refused } : {}), ...(signed?.unused.length ? { unused: signed.unused } : {}) });
+    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg, ...(refused ? { refused } : {}), ...(signed?.unused.length ? { unused: signed.unused } : {}), ...(signed ? { first: true as const } : {}) });
   }
-  // (with what they need, as the organisation requires those too)
-  const first = (p: InstalledPlugin): void => {
-    if (p.first || !asItCame.has(p.name)) return;
-    p.first = true;
-    for (const n of p.pkg.needs) for (const base of out) if (base.name === n.name) first(base);
-  };
-  for (const p of out) if (requires(p.name, p.record)) first(p);
   return out;
 }
 
@@ -286,10 +277,6 @@ export interface PluginAsked extends Partial<Pick<PluginRecord, 'ref' | 'path' |
 /** Why it may not be used, or null (config/gates.ts says it) */
 let refuses: (what: PluginAsked) => string | null = () => null;
 export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
-
-/** Whether the organisation requires what is installed under this name (plugins/required.ts says it) */
-let requires: (name: string, record: PluginRecord) => boolean = () => false;
-export const gateFirst = (says: typeof requires): void => void (requires = says);
 
 /** Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it was fetched. */
 export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick' | 'hash' | 'signed'>>): string | null {

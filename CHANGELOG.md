@@ -184,6 +184,7 @@
 - **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
 - **The list of your plugins.** When its file cannot be read, it is kept beside the new one and the Plugins page says so; it was replaced by an empty one.
 - **A signed run of a flow does not go because there are fifty newer ones.** `silo run --flow` keeps every run that waits or that somebody signed until the days you set, and the audit log names each run that goes ([details](docs/records.md#how-long-things-are-kept)).
+- **A skill that a plugin's agent names** goes along with it. `skills: letter` in an agent of a plugin was "not available", though `silo plugin check` found it ([details](docs/plugins.md#its-parts-once-installed)).
 
 ### Security
 
@@ -235,6 +236,7 @@
 - **See what a project changes.** Before its settings apply you see each value before and after and every command; a provider's own address needs a tick of its own ([details](docs/configure.md#trusting-a-projects-file)).
 - **A project's hook can no longer allow a tool call.** A repository's hooks may refuse, ask and add, as its permission rules may; only yours, your plugins' and your mods' can say yes. `failClosed: true` on a hook refuses the action when the hook itself breaks. ([details](docs/hooks.md#where-hooks-come-from))
 - **A hook's `allow` no longer covers a protected path.** Writing to `.git`, `.vscode/tasks.json`, `~/.zshrc` and the like asks you, or goes to Auto mode's check, also when a `PreToolUse` hook allows the call. ([details](docs/hooks.md#answering-an-approval-card))
+- **The flow of a signed plugin goes first, required or not.** Where your organisation allows a plugin only for who signed it, its flows run before a file of the same name, with the plugin's own agents and skills. Until now that held only for one it requires ([details](docs/enterprise.md#plugins-we-signed)).
 
 ### Upgrade notes
 

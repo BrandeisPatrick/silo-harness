@@ -173,7 +173,7 @@ export interface PluginInstead {
   name: string;
   file: string;
   whose: 'user' | 'project';
-  /** … but not for this one: your organisation requires the plugin as it was signed, so the plugin's goes first ("yours:claim" is yours) */
+  /** … but not for this one: your organisation allows the plugin only as it was signed, so the plugin's goes first ("yours:claim" is yours) */
   behind?: true;
 }
 

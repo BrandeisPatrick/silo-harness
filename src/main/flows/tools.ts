@@ -53,7 +53,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       }
       const { file, old } = place;
       const first = old?.info.source === 'plugin' && old.of?.first;
-      const takesPlace = first ? `\nThe plugin ${old.info.plugin}, which your organisation requires, has a flow of that name, and that one goes first: this one is started as project:${info.name}.` : old && old.info.source !== 'project' ? `\nIn this project it takes the place of ${old.info.source === 'user' ? 'your own flow' : `the flow of the plugin ${old.info.plugin}`} of that name.` : '';
+      const takesPlace = first ? `\nThe plugin ${old.info.plugin}, which your organisation allows only as signed, has a flow of that name, and that one goes first: this one is started as project:${info.name}.` : old && old.info.source !== 'project' ? `\nIn this project it takes the place of ${old.info.source === 'user' ? 'your own flow' : `the flow of the plugin ${old.info.plugin}`} of that name.` : '';
       const changes = fs.existsSync(file);
       const card = `${changes ? 'Change' : 'Write'} the flow "${info.name}": ${info.description || 'no description'}${takesPlace}\n\n${(await flows.runsOf(cwd, info, undefined, ctx.sessionId)).join('\n')}\n\nThe file: ${path.relative(cwd, file)}. This does not start it.`;
       const ok = await ctx.approve('flow_write', card, undefined, { custom: true });

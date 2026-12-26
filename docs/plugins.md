@@ -87,12 +87,12 @@ Nobody can answer there, so nothing is installed without `--yes`. That says yes 
 | --- | --- | --- |
 | Skill, command | `/fmt:tidy`, or `/tidy` when nothing else has that name | [Skills](skills.md) |
 | Agent | `fmt:checker`, or `checker` | [Agents](agents.md) |
-| Flow | by its name; one of the project or of yours with that name goes first | [Flows](flows.md) |
+| Flow | by its name; one of the project or of yours with that name goes first, unless your organisation allows the plugin [only as it was signed](enterprise.md#plugins-we-signed) | [Flows](flows.md) |
 | Hook | by its command | [Hooks](hooks.md), with a switch of its own |
 | MCP server | `fmt: files`; its tools are `mcp__plugin_fmt_files__…`, for permission rules | [MCP servers](mcp.md), with a switch of its own |
 | Mod | by its name | [Mods](mods.md) |
 
-A skill or an agent of your own, or of the project, always keeps its name. What a plugin's tools do asks for approval like everything else; a skill's `allowed-tools` still wait for you to agree to them.
+A skill or an agent of your own, or of the project, always keeps its name. An agent of a plugin that names a skill (`skills: tidy`) gets yours when you have one of that name, else its plugin's. What a plugin's tools do asks for approval like everything else; a skill's `allowed-tools` still wait for you to agree to them.
 
 ## Updating, turning off, removing
 

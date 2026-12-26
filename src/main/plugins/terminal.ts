@@ -131,7 +131,7 @@ export function insteadText(p: Pick<PluginInfo, 'name' | 'instead'>): string[] {
   const its = mine.find((i) => i.kind !== 'case');
   return [
     ...say(mine, `Yours instead of its own${its ? ` (its own is ${p.name}:${its.name})` : ''}`),
-    ...say(behind, `Its own goes before yours, as your organisation requires it${behind.length ? ` (yours is ${behind[0].whose === 'user' ? 'yours' : 'project'}:${behind[0].name})` : ''}`),
+    ...say(behind, `Its own goes before yours, as your organisation allows the plugin only as signed${behind.length ? ` (yours is ${behind[0].whose === 'user' ? 'yours' : 'project'}:${behind[0].name})` : ''}`),
   ];
 }
 

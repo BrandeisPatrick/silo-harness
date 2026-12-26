@@ -6,7 +6,7 @@ import type { PermissionMode, SessionAgent, SessionModel } from '../../shared/ty
 import { agentPrompt } from '../agent';
 import { type App, makeWorktree } from '../app';
 import { agentModel, modelOf } from '../providers';
-import { type AgentFile, agentsOn, allowsTool, findAgent, loadAgents, loadSkills, skillsOn, skillText, whyNoWorktree } from '../workspace';
+import { type AgentFile, agentsOn, allowsTool, findAgent, loadAgents, loadSkills, skillFor, skillsOn, skillText, whyNoWorktree } from '../workspace';
 import { decideMode, type FileMode, needsWord } from './mode';
 
 /** What a sub-session starts with when it runs as a custom agent */
@@ -71,7 +71,7 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
   const skills = a.skills.length ? skillsOn(loadSkills(cwd, app.appRoot), cfg.skillsOff).filter((s) => s.modelInvocable) : [];
   const texts: string[] = [];
   for (const n of a.skills) {
-    const s = skills.find((x) => x.name.toLowerCase() === n.toLowerCase());
+    const s = skillFor(skills, n, a.name);
     if (s) texts.push(skillText(s));
     else notes.push(`the skill ${n} it names is not available`);
   }
