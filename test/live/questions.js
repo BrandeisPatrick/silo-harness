@@ -250,16 +250,33 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     line = await lastLine();
     check('↓, then A allowed touch for the session: the second touch ran without a card', fs.existsSync(path.join(project, 'c.txt')) && fs.existsSync(path.join(project, 'd.txt')) && line.words === 'Ran 2 commands' && line.decision === 'Allowed touch for this session' && (await app.evaluate(`document.getElementById('input').value`)) === '', line);
 
-    // ---------- 7. Auto mode: why it stopped, as a muted note (sudo asks even in Auto mode) ----------
+    // ---------- 7. Auto mode: why it stopped, the first thing one reads on the card (sudo asks even in Auto mode) ----------
     await setConfig({ permissionMode: 'auto' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'auto'`, 5000, 'auto mode');
     replies.push({ content: '', toolCalls: [{ id: 'b5', name: 'bash', args: { command: 'sudo -n true', description: 'Check for sudo access' } }] });
     replies.push({ content: 'Left it to you.', when: match.afterTool() });
     await app.send('Check sudo.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the paused card');
-    const auto = await app.evaluate(`(() => { const c = document.querySelector('.approval.prompt-card'); return { texts: [...c.querySelectorAll('.prompt-text')].map((e) => e.textContent), color: getComputedStyle(c.querySelector('.prompt-note')).color, muted: (() => { const p = document.createElement('span'); p.style.color = 'var(--text-400)'; document.body.append(p); const v = getComputedStyle(p).color; p.remove(); return v; })(), svg: c.querySelectorAll('.prompt-body svg').length }; })()`);
-    check('Auto mode: the card says why it stopped, muted, with no warning icon', auto.texts.join('|') === 'Check for sudo access|Auto mode stopped to ask: it uses sudo.' && auto.color === auto.muted && auto.svg === 0, auto);
+    const flagged = () => app.evaluate(`(() => {
+      const c = document.querySelector('.approval.prompt-card');
+      const colour = (v) => { const p = document.createElement('span'); p.style.color = 'var(' + v + ')'; document.body.append(p); const got = getComputedStyle(p).color; p.remove(); return got; };
+      const svg = c.querySelector('.prompt-body svg');
+      return { texts: [...c.querySelectorAll('.prompt-text')].map((e) => e.textContent), color: getComputedStyle(c.querySelector('.prompt-note')).color, full: colour('--text-100'), warn: colour('--warn'), border: getComputedStyle(c).borderTopColor, icon: svg && getComputedStyle(svg).color, svg: c.querySelectorAll('.prompt-body svg').length };
+    })()`);
+    const auto = await flagged();
+    check('Auto mode: why it stopped comes first, with the warning icon, in the full text colour', auto.texts.join('|') === 'Auto mode stopped to ask: it uses sudo.|Check for sudo access' && auto.color === auto.full && auto.svg === 1, auto);
+    check('… and the card has the warning colour as its border', auto.border === auto.warn && auto.icon === auto.warn, auto);
     await both('approval-auto-paused', '.approval.prompt-card');
+    await app.approve('deny');
+    await app.waitIdle(30_000);
+    // A reason that asks in every mode, and that no lasting answer covers, looks the same
+    replies.push({ content: '', toolCalls: [{ id: 'b6', name: 'bash', args: { command: 'silo run --resume r1 --approve' } }] });
+    replies.push({ content: 'Yours to sign.', when: match.afterTool() });
+    await app.send('Sign it for me.');
+    await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the card about signing');
+    const sign = await flagged();
+    check('a command that signs for a person: the same warning', /signs for a person/i.test(sign.texts[0]) && sign.color === sign.full && sign.border === sign.warn && sign.svg === 1, sign);
+    await both('approval-sign', '.approval.prompt-card');
     await app.approve('deny');
     await app.waitIdle(30_000);
     await setConfig({ permissionMode: 'ask' });

@@ -152,14 +152,15 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     const body = document.createElement('div');
     body.className = 'approval-body prompt-body';
     body.id = `${uid}-body`;
-    // What the call does in its own words (a command's description), then why it asks when the mode would not have
+    // Why it asks when the mode would not have, the first thing to read; then what the call does in its own words (a
+    // command's description)
     const said = typeof card?.args.description === 'string' ? card.args.description.replace(/\s+/g, ' ').trim() : '';
-    if (said) body.insertAdjacentHTML('beforeend', `<p class="prompt-text">${escapeHtml(said)}</p>`);
     // A purchase or an account card says what it saw as written; a browser_eval's reason reads like a guard's
     const custom = browser ? browser.card === 'purchase' || browser.card === 'account' : !ev.once && typeof ev.alwaysLabel === 'string' && !ev.alwaysLabel.trim() && typeof ev.projectLabel === 'string' && !ev.projectLabel.trim();
     // After a shell sandbox block: Allow and Deny only, but in Auto mode's words, with the line that showed the block
     const sandboxLine = typeof ev.sandboxLine === 'string' ? ev.sandboxLine.trim() : '';
-    if (reason) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note">${escapeHtml(stopNote(ev.mode, reason, custom && !sandboxLine))}</p>`);
+    if (reason) body.insertAdjacentHTML('beforeend', `<p class="prompt-text prompt-note prompt-why">${icon('triangle-alert')}<span>${escapeHtml(stopNote(ev.mode, reason, custom && !sandboxLine))}</span></p>`);
+    if (said) body.insertAdjacentHTML('beforeend', `<p class="prompt-text">${escapeHtml(said)}</p>`);
     if (said || reason || browser) el.setAttribute('aria-describedby', body.id);
     let subject = ev.name;
     /** The decided line (a call without a row) names the action in words rather than a tool name or a path */
