@@ -242,7 +242,8 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
   plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check> ...
 
-  plugin list                                     what is installed: version, commit, and what of yours stands above it
+  plugin list                                     what is installed: version, commit, what of yours stands above it, and
+                                                  what waits for your yes; for a table of many machines, --json
   plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes] [--force]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
   plugin rollback <name>                          the version before the last update again
@@ -1495,7 +1496,7 @@ async function pluginCmd(sub, args, flags) {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
       const plugins = svc.list();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins });
+      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins: JSON_OUT ? await svc.report() : plugins });
     }
     if (sub === 'new') {
       only(1, 'one folder');

@@ -44,7 +44,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 
 | | |
 | --- | --- |
-| `silo plugin list` | what is installed: version, commit, what of yours stands above it, what waits for your yes (`--json` for a script) |
+| `silo plugin list` | what is installed: version, commit, what of yours stands above it, what waits for your yes (`--json` for [a table of many machines](#a-table-of-many-machines)) |
 | `silo plugin update [<name>]` | a newer version, with the text of what changed |
 | `silo plugin rollback <name>` | the version before the last update again |
 | `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
@@ -52,7 +52,29 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `silo plugin enable`, `disable`, `remove <name>` | as in Settings |
 | `silo plugin new <folder>`, `check <folder>` | for [making one](#making-one) |
 
-In a script nobody can answer, so nothing is installed without `--yes`. That says yes to the plugin, not to a setting that needs one of its own: name each of those with `--agree <key>`. In an update your own files stay, unless you give one up with `--take <file>`.
+### A table of many machines
+
+`silo plugin list --json` prints `{"plugins": […]}`, one entry for each, by name. The fields a table is made of:
+
+| Field | |
+| --- | --- |
+| `name`, `title`, `version` | |
+| `source`, `commit` | the repository or folder it was installed from, and the commit (its first seven characters) |
+| `hash` | of all its files as they were installed: the same on two machines when they have the same copy |
+| `changed` | files in its own folder that are not as installed; `null` when that cannot be told |
+| `local` | your own files that are used in place of the plugin's |
+| `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
+| `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine) |
+| `waits` | what has none yet, so it is not used: `key`, `value`, and `asks`, why it needs one |
+| `before` | the older version kept beside it: `version`, `commit`, `hash`, `updatedAt`; absent when there is none |
+| `installedAt`, `updatedAt` | in milliseconds since 1970 |
+| `problems` | what is missing or could not be read, a sentence each |
+
+The rest is what its row in Settings shows: `parts`, `sets`, `settings`, `instructions`. A secret has no value there, only `"set": true`.
+
+### In a script
+
+Nobody can answer there, so nothing is installed without `--yes`. That says yes to the plugin, not to a setting that needs one of its own: name each of those with `--agree <key>`. In an update your own files stay, unless you give one up with `--take <file>`.
 
 ## Its parts, once installed
 

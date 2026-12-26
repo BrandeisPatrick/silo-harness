@@ -153,6 +153,8 @@ export interface PluginFacts {
 
 /** An installed plugin */
 export interface PluginInfo extends PluginFacts {
+  /** Its files' as they were installed: the same on every machine that has the same copy */
+  hash: string;
   enabled: boolean;
   /** Why the organisation does not allow it: nothing of it is used, on or not */
   refused?: string;
@@ -165,7 +167,19 @@ export interface PluginInfo extends PluginFacts {
   /** Your own files over the plugin's, and the folder they are in */
   local?: { dir: string; files: string[] };
   /** The version before, which it can go back to */
-  before?: { version: string; commit: string; updatedAt: number };
+  before?: { version: string; commit: string; hash: string; updatedAt: number };
+}
+
+/** What `silo plugin list --json` says of each: the facts of the app's own list, and what a table of many machines asks */
+export interface PluginReport extends PluginInfo {
+  /** refused: by the organisation (`refused` says why), on or not */
+  state: 'on' | 'off' | 'refused';
+  /** Files that are not as they were installed: changed in its own folder, or taken out of it. null: it cannot be told which (or its folder is a link) */
+  changed: string[] | null;
+  /** What loosens or sends something and has a yes: whose, and to which value */
+  yes: { key: string; value: string; by: 'you' }[];
+  /** … and what has none yet, so it is not used */
+  waits: { key: string; value: string; asks: string }[];
 }
 
 /** A fetched plugin, not installed yet: what the user agrees to. `token` names the very copy that would be installed: another look at the same marketplace gets another. */

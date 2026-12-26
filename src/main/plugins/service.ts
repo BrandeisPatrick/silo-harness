@@ -6,11 +6,11 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
 import { type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
-import { asInstalled, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
+import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn } from './fetch';
 import { alone } from './lock';
 import { type Market, type MarketPlugin, readMarket } from './market';
@@ -92,6 +92,7 @@ export class Plugins {
         ...facts,
         settings: facts.settings.map(left),
         problems: [...facts.problems, ...wants(p)],
+        hash: p.record.hash,
         enabled: p.record.enabled,
         ...(pluginRefused(p.record) ? { refused: pluginRefused(p.record)! } : {}),
         installedAt: p.record.installedAt,
@@ -99,9 +100,26 @@ export class Plugins {
         dir: p.root,
         kept: keptOf(this.dir, p.name),
         ...(files.length ? { local: { dir: localLayer(this.dir, p.name), files: files.map(plain) } } : {}),
-        ...(before && fs.existsSync(versionDir(this.dir, p.name, before.hash)) ? { before: { version: plain(before.version), commit: (before.commit ?? '').slice(0, 7), updatedAt: before.updatedAt } } : {}),
+        ...(before && fs.existsSync(versionDir(this.dir, p.name, before.hash)) ? { before: { version: plain(before.version), commit: (before.commit ?? '').slice(0, 7), hash: before.hash, updatedAt: before.updatedAt } } : {}),
       };
     });
+  }
+
+  /** The list for a script: with what of each is in use, and what was changed in its folder */
+  report(): Promise<PluginReport[]> {
+    return Promise.all(
+      this.list().map(async (p) => {
+        const asks = p.sets.filter((s) => s.asks);
+        return {
+          ...p,
+          state: p.refused ? 'refused' : p.enabled ? 'on' : 'off',
+          changed: await changedIn(this.dir, p.name, p.hash),
+          yes: asks.filter((s) => s.agreed).map((s) => ({ key: s.key, value: s.after, by: 'you' })),
+          // (one for a setting that has no value yet cannot be agreed to: a problem says so)
+          waits: asks.filter((s) => !s.agreed && !s.waits).map((s) => ({ key: s.key, value: s.after, asks: s.asks! })),
+        };
+      }),
+    );
   }
 
   private facts(p: Parameters<typeof pluginFacts>[0], there = installedPlugins(this.dir), now = there): ReturnType<typeof pluginFacts> {

@@ -438,7 +438,7 @@ Panels in the right-hand rail, tabs beside the Browser, a strip above the compos
 
 ## Plugins
 
-A plugin is a Git repository that brings skills, commands, custom agents, flows, hooks, MCP servers and mods in one package, and settings and instructions for [a whole setup](plugins.md#a-whole-setup-in-one-plugin); those made for Claude Code work here. Settings → Plugins, or `silo plugin install owner/repo`: it first shows what is inside, with the exact command of every hook and server, and installs what it showed once you say so. Each plugin has a switch, a look for a newer version (which shows what changed and keeps the files you edited), a way back to the version before, and Remove. How to install, update and make one: [plugins.md](plugins.md).
+A plugin is a Git repository that brings skills, commands, custom agents, flows, hooks, MCP servers and mods in one package, and settings and instructions for [a whole setup](plugins.md#a-whole-setup-in-one-plugin); those made for Claude Code work here. Settings → Plugins, or `silo plugin install owner/repo`: it first shows what is inside, with the exact command of every hook and server, and installs what it showed once you say so. Each plugin has a switch, a look for a newer version (which shows what changed and keeps the files you edited), a way back to the version before, and Remove. `silo plugin list --json` says for a script what a machine has, and whose yes it has ([fields](plugins.md#a-table-of-many-machines)). How to install, update and make one: [plugins.md](plugins.md).
 
 ## History
 
