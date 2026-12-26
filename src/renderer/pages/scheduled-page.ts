@@ -5,13 +5,13 @@
 import type { AppConfig, SessionMeta, SessionStatus } from '../../shared/types';
 import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { h } from '../dom.js';
+import { formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
 import { tilde } from '../home.js';
 import { MODES } from '../bars/index.js';
-import { openMenu } from '../widgets/index.js';
+import { DISCARD, openMenu } from '../widgets/index.js';
 import { formatWhenAt } from '../settings/index.js';
 import { banner, choiceMenu, emptyPage, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
@@ -487,7 +487,14 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     dlg.append(form);
     const title = edit ? `Edit “${edit.name}”` : tpl ? `New task from “${tpl.name}”` : 'New task';
     const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', html: icon('x', 16) });
-    close.addEventListener('click', () => dlg.close());
+    let typed = false;
+    form.addEventListener('input', () => (typed = true));
+    const leave = async (): Promise<void> => {
+      if (!typed || (await d.confirm(DISCARD))) dlg.close();
+    };
+    close.addEventListener('click', () => void leave());
+    formKeys(form, () => form.requestSubmit(), () => void leave());
+    dlg.addEventListener('cancel', (e) => (e.preventDefault(), void leave()));
     form.append(h('header', { class: 'dialog-head' }, h('h2', { id: 'task-dialog-title' }, title), close));
 
     const body = h('div', { class: 'dialog-body task-form' });
@@ -572,7 +579,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       if (m) problem.append(h('span', {}, m));
     };
     const cancel = h('button', { type: 'button', class: 'btn', id: 'task-cancel' }, 'Cancel');
-    cancel.addEventListener('click', () => dlg.close());
+    cancel.addEventListener('click', () => void leave());
     const save = h('button', { type: 'submit', class: 'btn primary', id: 'task-save' }, edit ? 'Save' : 'Create task');
     form.append(h('footer', { class: 'dialog-foot' }, problem, h('span', { class: 'spacer' }), cancel, save));
 

@@ -32,7 +32,7 @@ import { rememberMcpNames } from './mcp/index.js';
 import { createComposerView } from './composer/index.js';
 import { createPanels, mockRulesSource } from './settings/index.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
-import { createSidebar, type SidebarView } from './sessions/index.js';
+import { createSidebar, nextOf, type SidebarView } from './sessions/index.js';
 import type { SetupChecks } from './bars/index.js';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
@@ -61,7 +61,7 @@ import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
 import { createChildCards, createSessionsView } from './sessions/index.js';
-import { createStatusLine } from './bars/index.js';
+import { createSidebarRoom, createStatusLine } from './bars/index.js';
 import { createHeader } from './bars/index.js';
 import { createEffortPill } from './bars/index.js';
 
@@ -1015,6 +1015,7 @@ document.addEventListener('keydown', (e) => {
     terminalPane.clearActive();
   } else {
     const id = actionOfKeys(e);
+    if (id === 'next-waiting' && !dialogOpen() && !nextWaiting()) flashStatus('Nothing else waits for you', 'info');
     if (!id || deeds[id].can?.() === false) return;
     e.preventDefault();
     deeds[id].run();
@@ -1022,11 +1023,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 const onSession = (): boolean => !dialogOpen() && !pageOpen();
+const nextWaiting = () => (dialogOpen() || !sidebarView ? undefined : nextOf(sidebarView.wanting().waiting, pageOpen() ? '' : currentSessionId()));
 const hasTurns = (): boolean => onSession() && !running() && !!messagesEl.querySelector(':scope > .msg.user[data-turn]');
 /** What each action of the window does and when it can (always, unless it says), for its key and for the command palette (widgets/actions.ts has the list) */
 const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   palette: { run: () => palette.toggle() },
   'new-session': { run: () => void newSession() },
+  'next-waiting': { can: () => Boolean(nextWaiting()), run: () => void sidebarView!.openRow(nextWaiting()!.id) },
   compose: { can: () => !dialogOpen(), run: () => (closeMenu(), pagesView?.close(), inputEl.focus()) },
   search: { run: focusSearch },
   rename: { can: () => !pageOpen(), run: () => startTitleEdit() },
@@ -1036,7 +1039,7 @@ const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   background: { can: () => onSession() && !!toolGroups.leaving(), run: () => toolGroups.leaving()?.() },
   rewind: { can: hasTurns, run: () => chooseMessage() },
   voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
-  sidebar: { run: toggleSidebar },
+  sidebar: { run: () => sidebarRoom.toggle() },
   browser: { run: () => togglePane('browser') },
   diff: { run: () => togglePane('diff') },
   terminal: { run: () => toggleTerminal() },
@@ -1136,16 +1139,8 @@ const connection = createConnection({
 });
 const { chooseFolder } = connection;
 
-function toggleSidebar(): void {
-  shell.classList.toggle('sidebar-collapsed');
-  try {
-    localStorage.setItem('sidebar', shell.classList.contains('sidebar-collapsed') ? 'collapsed' : 'open');
-  } catch {
-    /* ignore */
-  }
-  trackBounds(260);
-}
-$('sidebar-toggle').onclick = toggleSidebar;
+const sidebarRoom = createSidebarRoom({ shell, hidePane: () => pane.hidePane(), moved: () => trackBounds(260) });
+$('sidebar-toggle').onclick = sidebarRoom.toggle;
 
 
 // ---------- Sessions ----------
@@ -1263,6 +1258,8 @@ const palette = createPalette({
   sessions: () => sessions(),
   currentId: () => (pageOpen() ? '' : currentSessionId()),
   openSession: (id) => void openFromPage(id),
+  wanting: () => sidebarView?.wanting() ?? { waiting: [], failed: [] },
+  openRow: (id) => void sidebarView?.openRow(id),
   openSettings: (section) => openSettings(section),
   tools: pane.tools,
   openTool: (tab) => showPaneTab(tab as PaneTab),
@@ -1374,7 +1371,7 @@ const modsHost = createModsHost({
   closePane: (tab) => pane.closeTab(tab),
   paneTabsChanged,
   paneLayoutChanged,
-  hidePane: pane.hidePane,
+  makeRoom: sidebarRoom.makeRoom,
   syncBrowserView,
   browserDebug: pane.browserDebug,
 });
@@ -1553,9 +1550,7 @@ sidebarView = createSidebar({
   cleanError,
   flash: (text) => flashStatus(text),
   focusComposer: () => inputEl.focus(),
-  expand: () => {
-    if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
-  },
+  expand: sidebarRoom.expand,
 });
 Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug, childCards: childCards.debug });
 
@@ -1585,8 +1580,9 @@ setupNextStep({
 });
 
 // [feature:updates]
-import { setupSpaceMark, setupUpdateLine } from './bars/index.js';
+import { setupComingFrom, setupSpaceMark, setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
+setupComingFrom($('coming-from'));
 const newSpace = setupSpaceMark({ cleanError, hideBrowser: () => oc.browser.setVisible(false), afterClose: () => syncBrowserView() });
 
 // [feature:history]
@@ -1627,7 +1623,7 @@ void mcpPanel.refresh();
   config = await oc.getConfig();
   applyConfigToUi();
   try {
-    if (localStorage.getItem('sidebar') === 'collapsed') shell.classList.add('sidebar-collapsed');
+    sidebarRoom.restore();
     pane.restore();
   } catch {
     /* ignore */

@@ -112,13 +112,13 @@ A view is one HTML page in one seat.
 
 | Seat | Where | Notes |
 | --- | --- | --- |
-| `rail` | a section in the right-hand rail, between the chat and the side pane | sized to its content up to `maxHeight` (default 360); `order` sorts sections, lower first (bundled ones use 10 to 90); the user can collapse a section, and opens and closes the rail with the top bar's first icon (⌘⇧E) |
+| `rail` | a section in the right-hand rail, between the chat and the side pane | sized to its content up to `maxHeight` (default 360); `order` sorts sections, lower first (bundled ones use 10 to 90); a section with nothing to show can leave the rail until it has something (`harness.ui.setEmpty`); the user can collapse a section, and opens and closes the rail with the top bar's first icon (⌘⇧E) |
 | `tab` | a tab in the side pane's strip, beside the page tabs, Diff and Terminal | fills the pane; it is not sized to its content, so make the page `height: 100%` and scroll inside it (the `--h-inset-*` padding is for rail sections); the tab is in the strip only once opened (from the New tab page, the ⋯ menu, a command or `harness.ui.open`); its × (or Delete) takes it out of the strip and the page keeps running hidden |
 | `composer` | a strip directly above the composer | one row, sized to its content up to 120 px |
 | `worker` | nowhere: a hidden page, loaded whenever the mod is on | for a mod that handles hooks, answers tools or listens to events without a panel; it is never visible, takes no input and does not report a size. *Added in 0.8.0.* |
 | `background` | behind the whole window | takes no clicks, but can follow the pointer (the `pointer` event); a look: one background is in use, chosen in Settings → Appearance → Background (with your own picture and Dim); the app's surfaces turn translucent over it |
 
-View fields: `id` (unique in the mod), `title`, `entry` (a file in the mod), `seat`, and optionally `order`, `maxHeight`, `icon`, and for a background `preview` (a PNG, JPEG, WebP, GIF or SVG in the mod: its card's picture in Settings; without one the card shows the background itself, drawn for a moment and then held still).
+View fields: `id` (unique in the mod), `title`, `entry` (a file in the mod), `seat`, and optionally `order`, `maxHeight`, `startsEmpty` (rail: `true` when it is not to be shown before the view called `harness.ui.setEmpty(false)`), `icon`, and for a background `preview` (a PNG, JPEG, WebP, GIF or SVG in the mod: its card's picture in Settings; without one the card shows the background itself, drawn for a moment and then held still).
 
 Reserved for later protocol versions: `transcript` (cards after a turn), `status` (status-line items), `sidebar`.
 
@@ -307,6 +307,7 @@ Rail and composer views are sized to their content automatically. Use the app's 
 | `harness.ui.theme()` | `{ scheme: 'light' \| 'dark', tokens }`; event `theme.changed` |
 | `harness.ui.resize(height?)` | report the content height (done for you; call it after an animation) |
 | `harness.ui.setTitle(text)`, `harness.ui.setBadge(value \| null)` | the view's header title and its badge |
+| `harness.ui.setEmpty(empty)` | a rail section says that it has nothing to show (`true`) and is not in the rail until it says `false`; the page keeps running. The built-in Tasks, Plan, Outputs and Sub-sessions do this |
 | `harness.ui.toast(text, { kind })` | a short message at the bottom of the window (`info` or `error`) |
 | `harness.ui.open(viewId?)` | bring a view of this mod to the front |
 | `harness.ui.copy(text)` | copy to the clipboard |

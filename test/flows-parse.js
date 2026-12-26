@@ -68,6 +68,28 @@ none('{today} is always there', steps('For {today}.\n\n## Write\nThe news of {to
 none('a step is named without regard to capitals', steps('## Write\nw\n## Check\n- gets: write\n- if not approved: back to WRITE, at most 2 times\nc'));
 check('…and is stored as its heading says', same(steps('## Write\nw\n## Check\n- gets: write\nc').steps[1].gets, ['Write']));
 
+// ---------- A setting without its colon, and the words of a slash command ----------
+const meant = (line, want) => one(`"${line}" is meant as a setting`, steps(`## Write\nw\n## Check\n- ${line}\n- gets: Write\nLook at it.`), 8, new RegExp(`Did you mean "${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"\\?`));
+for (const [line, want] of [
+  ['a person signs', 'person: you'], ['A person must approve it.', 'person: you'], ['signed by the head of sales', 'person: head of sales'], ['person head of sales', 'person: head of sales'], ['person', 'person: you'],
+  // (with the accounts that may, and who may not: a signature nobody is held to is worse than none)
+  ['a person signs (mriedel, jdoe)', 'person: you (mriedel, jdoe)'], ['signed by the finance director of the group in Zurich (mriedel, jdoe)', 'person: finance director of the group in Zurich (mriedel, jdoe)'], ['person head of sales (mriedel)', 'person: head of sales (mriedel)'], ['person (mriedel)', 'person: you (mriedel)'],
+  ['other than Write', 'other than: Write'], ['other than who signed Write', 'other than: Write'], ['not the person who signed write', 'other than: Write'], ['not signed by who signed Write', 'other than: Write'],
+  ['agent reviewer', 'agent: reviewer'], ['the reviewer agent', 'agent: reviewer'],
+  ['gives a list of id, title', 'gives: list of id, title'], ['may change files', 'may: change files'], ['can only look', 'may: look'], ['model qwen3', 'model: qwen3'],
+  ['each ticket in Write', 'each: ticket in Write, at most 30'], ['back to write', 'if not approved: back to Write, at most 3 times'], ['if it is wrong, back to Write, at most 2 times', 'if not approved: back to Write, at most 2 times'], ['if not approved go back', 'if not approved: back to the step that puts it right, at most 3 times'], ['only if Write is refund', 'only if: Write is refund'],
+]) meant(line, want);
+one('gets without a colon', steps('## Write\nw\n## Check\n- gets Write\nc'), 8, /Did you mean "gets: Write"\?/);
+one('a command that is the whole step', steps('## Test\n- run npm test'), 6, /Did you mean "run: npm test"\?/);
+one('it says what is wrong with it', steps('## W\n- agent x\nw'), 6, /^"agent x" looks like a setting and is none: a setting has a colon/);
+check('the settings go on after it', same(steps('## Write\nw\n## Sign\n- a person signs\n- colour: red\n- gets: Write').problems.map((x) => x.line), [8, 9]));
+for (const text of ['- Fix each typo\n- title: short', '- Run the tests and write down what fails', '- run npm test\nWrite down what fails.', '- Agents.md says how\n- person: is no setting here', '- each file in src has a header', '- May the reader find the way', '- Model the data first', '- only if the tests pass, write the notes', '- A person reads this in a hurry, so be short', '- The person who signs reads it', '- Check that it gives a number for each week', '- Go back to the sources', '- Nothing other than the summary', '- other than the tests', '- not the one who signed', '- not Write', 'Do this:\n- a person signs\n- agent reviewer'])
+  none(`${JSON.stringify(text)} is the text of a step`, steps(`## Write\n${text}`));
+one('$ARGUMENTS is asked for', steps('## Write\nWrite about $ARGUMENTS.'), 6, /Nothing fills in \$ARGUMENTS: that is a slash command's\. Ask for it under "asks"/);
+one('… and $1', steps('For issue $1.\n\n## Write\nw'), 5, /Nothing fills in \$1/);
+one('… and in a command, where it would be empty', steps('## T\n- run: ./check.sh $1'), 6, /run: \$1 is empty here/);
+none('… but not where it is money or code', steps("It costs $1 at most, or $1.50, $2 per call.\n\n## Write\nUse `awk '{print $1}'`, and spend under $5.\n```\necho $1 $ARGUMENTS\n```\n## T\n- run: awk '{print $1}' a.txt"));
+
 // ---------- Mistakes in the top part ----------
 one('an unknown setting, with the nearest one', parse('---\nname: a\ndescription: b\nlimit: $4\n---\n## W\nw'), 4, /"limit" is not a setting of a flow\. Did you mean "limits"\?/);
 one('a limit that says nothing', parse('---\nname: a\ndescription: b\nlimits: $4, 5 dollars\n---\n## W\nw'), 4, /limits: "5 dollars" does not do/);

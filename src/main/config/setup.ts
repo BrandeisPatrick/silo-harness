@@ -11,13 +11,15 @@ import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
 import type { App, AuditService } from '../app';
+import { claudeCopies } from './claude-copy';
+import { claudeHome } from './claude-settings';
 import { normalizeConfig } from './config';
 import type { PartNow } from '../../shared/parts';
 import { count, projectSays, whose } from '../parts';
-import { modeWords, storedLists } from '../permissions';
+import { modeWords, normalizeStoredRules, storedLists } from '../permissions';
 import { editUserSettings } from '../providers';
 import type { SettingsFilesService } from '../app';
-import { configDir, editJsonFile, folderNamed, forgetKeychain, isRecord, projectFolder, readJson } from '../platform';
+import { configDir, editJsonFile, folderNamed, forgetKeychain, isRecord, mustBeHere, projectFolder, readJson } from '../platform';
 import { envChanges } from './env-changes';
 import { LOOK_MS, policy } from './policy';
 import { pluginsOn, projectFolders } from '../workspace';
@@ -107,9 +109,9 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   const managed = setInterval(() => policy.refresh(), opts.pollMs ? pollMs * 4 : LOOK_MS);
   managed.unref?.();
 
-  /** Watches exactly the user file, the current folder's project file and those of the plugins that are on (their words for the prompt too). */
+  /** Watches exactly the user file, the current folder's project file, Claude Code's and those of the plugins that are on (their words for the prompt too). */
   const syncWatches = () => {
-    const want = new Set([layer.userFile(), layer.projectFile(), ...pluginsOn().flatMap((p) => [p.pkg.settings ?? [], Object.values(p.pkg.prompts)].flat())].map((f) => path.resolve(f)));
+    const want = new Set([layer.userFile(), layer.projectFile(), ...layer.claudeFiles(), ...pluginsOn().flatMap((p) => [p.pkg.settings ?? [], Object.values(p.pkg.prompts)].flat())].map((f) => path.resolve(f)));
     for (const [file, stop] of watched) {
       if (!want.has(file)) {
         stop();
@@ -134,6 +136,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   /** Logs each problem once, so a broken file is visible in the log without repeating on every poll. */
   const report = (info: SettingsInfo) => {
     const lines = info.files.flatMap((f) => [...(f.error ? [`${f.path} ${f.error}`] : []), ...f.invalid.map((i) => `${f.path}: ${i.key}: ${i.message}`)]);
+    for (const f of info.claude ?? []) lines.push(...(f.error ? [`${f.path} ${f.error}`] : []), ...f.invalid.map((i) => `${f.path}: ${i.key}: ${i.message}`));
     if (info.managed) lines.push(...(info.managed.stop ? [info.managed.stop] : []), ...info.managed.problems.map((i) => `${i.file}: ${i.key}: ${i.message}`));
     for (const line of lines) {
       if (reported.has(line)) continue;
@@ -199,9 +202,29 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   };
   app.provide('settings-files', { edit } satisfies SettingsFilesService);
 
+  const claude = () => claudeCopies(layer, app.config());
+
   const disposers = [
     offConfig,
     app.rpc.handle('settings.info', () => layer.info(app.config())),
+    app.rpc.handle('settings.claudeFound', () => claude().map((c) => c.found)),
+    app.rpc.handle('settings.copyClaude', (page, stamp, folder) => {
+      mustBeHere(folder, app.config().workingDirectory);
+      recompute();
+      const copy = claude().find((c) => c.found.page === page);
+      if (!copy || copy.found.stamp !== stamp) throw new Error('The files changed while you were reading. Look at what is copied again.');
+      if (copy.user.length) edit('user', (data) => copy.user.forEach((change) => change(data)));
+      const applied = !copy.project.length || edit('project', (data) => copy.project.forEach((change) => change(data))).applied;
+      if (copy.rules.length || copy.mode)
+        app.updateConfig((c) => {
+          const at = trustKey(c.workingDirectory);
+          const was = normalizeStoredRules(c.allowRules?.[at]) ?? {};
+          return { ...c, ...(copy.mode ? { permissionMode: copy.mode } : {}), ...(copy.rules.length ? { allowRules: { ...c.allowRules, [at]: { ...was, allow: [...(was.allow ?? []), ...copy.rules] } } } : {}) };
+        });
+      // (an allow rule and the mode are in no file: Settings reads its lists again)
+      app.push('settings:changed', layer.info(app.config()));
+      return { found: claude().map((c) => c.found), applied };
+    }),
     app.rpc.handle('settings.projectChanges', () => layer.projectChanges(app.config())),
     app.rpc.handle('settings.trustProject', (trust, shown) => recompute((cfg) => layer.withTrust(cfg, Boolean(trust), isRecord(shown) ? { hash: String(shown.hash), addresses: Array.isArray(shown.addresses) ? shown.addresses.map(String) : [] } : undefined))),
     app.rpc.handle('settings.projectForm', () => {
@@ -279,8 +302,9 @@ function registerParts(app: App): void {
     const mine = storedLists(cfg.allowRules?.[projectFolder(cwd)]);
     const org = cfg.permissions?.managed;
     const allow = org?.only ? [] : [mine.allow, mine.reasons, mine.programs, mine.mcp, cfg.permissions?.allow];
-    const yours = [...allow, mine.ask, mine.deny, cfg.permissions?.ask, cfg.permissions?.deny].reduce((n, l) => n + (l?.length ?? 0), 0);
-    const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0);
+    const claude = (own: boolean) => (cfg.permissions?.claude ?? []).flatMap((f) => ((f.file === claudeHome()) === own ? [f.ask, f.deny] : []));
+    const yours = [...allow, mine.ask, mine.deny, cfg.permissions?.ask, cfg.permissions?.deny, ...claude(true)].reduce((n, l) => n + (l?.length ?? 0), 0);
+    const file = (cfg.permissions?.project?.ask?.length ?? 0) + (cfg.permissions?.project?.deny?.length ?? 0) + claude(false).flat().length;
     const theirs = (cfg.permissions?.plugins ?? []).reduce((n, p) => n + (org?.only ? 0 : p.allow.length) + p.ask.length + p.deny.length, 0);
     const its = (org?.files ?? []).reduce((n, f) => n + f.allow.length + f.ask.length + f.deny.length, 0);
     const mode = modeWords(cfg.permissionMode);

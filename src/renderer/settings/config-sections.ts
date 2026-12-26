@@ -10,6 +10,7 @@ import { COMPACT_AT, KEEP_AWAKE, MODEL_CALLS, nearestCompactStep, parseDollars, 
 import { advanced, button, card, type Choice, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import { learnedAnswers, recentlyBlocked } from './auto-blocked.js';
+import { claudeFound } from './claude-found.js';
 import { homeDir } from '../home.js';
 
 /** What somebody looks for who means any of the limits */
@@ -229,6 +230,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   // The project's rules: the panel (its list and its add row), and the format as a link
   const rules = row({ id: 'rules', title: 'Rules', desc: 'What runs, asks or is refused in this project.', keywords: 'always allow ask deny rules project commands programs mcp edits bash read write pattern format reference', full: true, bare: true }, rulesEl);
   rulesEl.classList.add('sp-embedded');
+  const found = claudeFound(ctx, 'permissions');
 
   // Advanced: what Auto mode learned (only when it learned something) and what it blocked lately (only when it did)
   const learned = learnedAnswers(ctx, (n) => (learnedCard.hidden = n === 0));
@@ -240,14 +242,14 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const blockedCard = card('Recently blocked', blocked.el);
   blockedCard.hidden = true;
 
-  el.append(card(null, mode, sandbox, loopback, sites, folders), card('Rules for this project', rules), advanced('permissions', card(null, learn), learnedCard, blockedCard));
+  el.append(card(null, mode, sandbox, loopback, sites, folders), card('Rules for this project', rules, found.el), advanced('permissions', card(null, learn), learnedCard, blockedCard));
   return {
     id: 'permissions',
     el,
     sync: showSandbox,
     async load() {
       showSandbox(ctx.config());
-      await Promise.all([blocked.refresh(), learned.refresh()]);
+      await Promise.all([blocked.refresh(), learned.refresh(), found.load()]);
       return 'ok';
     },
   };

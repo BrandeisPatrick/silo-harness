@@ -5,6 +5,7 @@
 import type { FlowAccess, FlowAsk, FlowInfo, FlowLimits, FlowProblem, FlowStep, FlowStepKind } from '../../shared/flows';
 import { ACCOUNT } from '../config';
 import { didYouMean, type FmValue, isRecord, parseFrontmatter } from '../platform';
+import { meantSetting, slashWord } from './meant';
 
 export { didYouMean };
 
@@ -42,6 +43,8 @@ interface Part {
   line: number;
   set: Partial<Record<string, Setting>>;
   body: { text: string; line: number; code: boolean }[];
+  /** Lines among the settings that have no colon and look like one */
+  meant: { text: string; line: number; as: string }[];
   kids: Part[];
 }
 
@@ -87,10 +90,17 @@ function wordsIn(body: Part['body'], plugin: boolean): { word: string; line: num
   return body.filter((l) => !l.code).flatMap((l) => [...(plugin ? l.text.replace(PLUGIN_FOLDER, '') : l.text).matchAll(/\{([\w-]+)\}/g)].map((m) => ({ word: m[1], line: l.line })));
 }
 
+/** $ARGUMENTS and $1 are a slash command's: here they would go to the agent as they stand */
+const slashWords = (body: Part['body']): { word: string; line: number }[] => body.flatMap((l) => (l.code ? [] : slashWord(l.text) ? [{ word: slashWord(l.text), line: l.line }] : []));
+const asksFor = (word: string): string => `Nothing fills in ${word}: that is a slash command's. Ask for it under "asks" at the top, as in "  topic: What is it about?", and write {topic} here.`;
+
+const HEADING = /^(##|###)[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+
 /** Cuts the text after the front matter at its ## and ### headings, each with the settings right under it */
 function cut(lines: string[], from: number, bad: (line: number, text: string) => void): { background: Part['body']; parts: Part[] } {
   const background: Part['body'] = [];
   const parts: Part[] = [];
+  const names = lines.flatMap((l) => HEADING.exec(l)?.[2] ?? []);
   let part: Part | null = null;
   let settings = false;
   let code = false;
@@ -99,9 +109,9 @@ function cut(lines: string[], from: number, bad: (line: number, text: string) =>
     const line = i + 1;
     const fence = /^ {0,3}(```|~~~)/.test(text);
     if (fence) code = !code;
-    const heading = code || fence ? null : /^(##|###)[ \t]+(.+?)[ \t]*#*[ \t]*$/.exec(text);
+    const heading = code || fence ? null : HEADING.exec(text);
     if (heading) {
-      const next: Part = { name: heading[2], line, set: {}, body: [], kids: [] };
+      const next: Part = { name: heading[2], line, set: {}, body: [], meant: [], kids: [] };
       if (heading[1] === '##') parts.push(next);
       else if (parts.length) parts[parts.length - 1].kids.push(next);
       else {
@@ -118,7 +128,11 @@ function cut(lines: string[], from: number, bad: (line: number, text: string) =>
     }
     const set = settings ? /^[-*][ \t]+([A-Za-z][A-Za-z -]*?)[ \t]*:[ \t]*(.*?)[ \t]*$/.exec(text) : null;
     if (!set) {
-      if (text.trim()) settings = false;
+      const dash = settings ? /^[-*][ \t]+([^:]+?)[ \t]*$/.exec(text)?.[1] : undefined;
+      const as = dash && meantSetting(dash, names);
+      // (the settings go on after it; any other line begins the text)
+      if (as) part.meant.push({ text: dash, line, as });
+      else if (text.trim()) settings = false;
       part.body.push({ text, line, code: code || fence });
       continue;
     }
@@ -127,6 +141,11 @@ function cut(lines: string[], from: number, bad: (line: number, text: string) =>
     else if (part.set[key]) bad(line, `"${key}" is there twice.`);
     else if (!set[2]) bad(line, `"${key}" says nothing. Fill it in, or take the line out.`);
     else part.set[key] = { text: set[2], line };
+  }
+  for (const p of parts.flatMap((x) => [x, ...x.kids])) {
+    const words = p.body.filter((l) => l.text.trim()).length;
+    // ("- run npm test" over a text is a part of it)
+    for (const m of p.meant) if (!m.as.startsWith('run:') || words === p.meant.length) bad(m.line, `"${m.text}" looks like a setting and is none: a setting has a colon. Did you mean "${m.as}"? (A list that belongs to the text goes under a first line of text.)`);
   }
   return { background, parts };
 }
@@ -378,9 +397,12 @@ class Steps {
 
   /** Every {word} of a step's text stands for something */
   private words(p: Part, step: FlowStep): void {
+    for (const { line, word } of slashWords(p.body)) this.bad(line, asksFor(word));
     const known = [...this.asks, ...KNOWN_WORDS, ...(step.each ? [step.each.word] : [])];
     for (const { word, line } of wordsIn(p.body, this.plugin)) if (!known.includes(word)) this.bad(line, `Nothing fills in {${word}}.${didYouMean(word, known)} Ask for it under "asks" at the top, or write it without the braces.`);
     // A command runs as it is written: an answer put into it could be a command of its own
+    const slash = step.command && slashWord(step.command, true);
+    if (slash) this.bad(p.set.run!.line, `run: ${slash} is empty here: a flow has no such words. Let an agent run the command, with what it needs under "asks" at the top.`);
     if (step.command) for (const [all, word] of step.command.matchAll(/\{([\w-]+)\}/g)) if (this.asks.includes(word)) this.bad(p.set.run!.line, `run: ${all} is not filled in here, because a command runs as it is written. Let an agent run it: "- may: run commands" and the command in the text.`);
   }
 }
@@ -410,6 +432,7 @@ export function parseFlow(raw: string, from: FlowSource): FlowInfo {
   const { background, parts } = cut(lines, fm.present ? (end < 0 ? 1 : end + 1) : 0, bad);
   const asked = top.asks.map((a) => a.name);
   for (const { word, line } of wordsIn(background, from.source === 'plugin')) if (!asked.includes(word) && !KNOWN_WORDS.includes(word)) bad(line, `Nothing fills in {${word}}.${didYouMean(word, [...asked, ...KNOWN_WORDS])} Ask for it under "asks" at the top, or write it without the braces.`);
+  for (const { word, line } of slashWords(background)) bad(line, asksFor(word));
   const steps = new Steps(parts, asked, bad, from.source === 'plugin').read();
   if (!steps.length) bad(lines.length, 'The flow has no steps. A step is a "## " heading with a text under it that says what to do.');
   if (from.agents) {

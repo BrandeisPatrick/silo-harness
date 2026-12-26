@@ -3,12 +3,12 @@
   "id": "tasks",
   "name": "Tasks",
   "version": "1.0.0",
-  "description": "The agent's task list for this session.",
+  "description": "The agent's task list, once a session has one.",
   "author": "Silo Harness",
   "license": "MIT",
   "icon": "list-checks",
   "permissions": ["session:read"],
   "contributes": {
-    "views": [{ "id": "main", "title": "Tasks", "entry": "panel.html", "seat": "rail", "order": 30 }]
+    "views": [{ "id": "main", "title": "Tasks", "entry": "panel.html", "seat": "rail", "order": 30, "startsEmpty": true, "startsEmpty": true }]
   }
 }

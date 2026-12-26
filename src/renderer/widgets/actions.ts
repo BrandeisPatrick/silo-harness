@@ -5,7 +5,7 @@
 import type { IconName } from '../icons.js';
 
 export type ActionId =
-  | 'palette' | 'new-session' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'background' | 'rewind' | 'voice'
+  | 'palette' | 'new-session' | 'next-waiting' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'background' | 'rewind' | 'voice'
   | 'sidebar' | 'browser' | 'diff' | 'terminal' | 'new-terminal' | 'flow' | 'mods-rail'
   | 'model' | 'mode' | 'folder' | 'settings' | 'customize' | 'cases' | 'scheduled' | 'new-task' | 'dreaming' | 'new-space' | 'shortcuts';
 
@@ -25,6 +25,7 @@ export interface Action {
 export const ACTIONS: Action[] = [
   { id: 'palette', label: 'Command palette', keys: ['⌘', 'K'] },
   { id: 'new-session', label: 'New session', keys: ['⌘', 'N'], icon: 'plus', also: 'chat conversation' },
+  { id: 'next-waiting', label: 'Next session that waits for you', keys: ['⌘', 'J'], icon: 'arrow-right', also: 'waiting approval card jump go' },
   { id: 'compose', label: 'Write a message', keys: ['⌘', 'L'], icon: 'pencil', also: 'chat bar composer focus prompt' },
   { id: 'search', label: 'Search sessions', keys: ['⌘', 'F'], icon: 'search', also: 'find history' },
   { id: 'rename', label: 'Rename session', keys: ['F2'], icon: 'pencil', also: 'title name' },
@@ -41,12 +42,14 @@ export const ACTIONS: Action[] = [
   { id: 'new-terminal', label: 'New terminal tab', keys: ['⌘', 'T'], icon: 'terminal', also: 'shell' },
   { id: 'flow', label: 'Toggle flow', keys: ['⌘', '⇧', 'F'], icon: 'flow', also: 'show hide open flows agents' },
   { id: 'mods-rail', label: 'Toggle mods rail', keys: ['⌘', '⇧', 'E'], icon: 'puzzle', also: 'show hide panels' },
+  { label: 'Larger or smaller text', keys: ['⌘', '+'], alt: ['⌘', '−'] },
+  { label: 'Text at its usual size', keys: ['⌘', '0'] },
   { label: 'New browser tab', keys: ['⌘', '⇧', 'N'] },
   { label: 'Close browser tab', keys: ['⌘', 'W'] },
   { label: 'The address bar, in the browser', keys: ['⌘', 'L'] },
   { label: 'Find in page, in the browser', keys: ['⌘', 'F'] },
-  { label: 'Zoom page in or out', keys: ['⌘', '+'], alt: ['⌘', '−'] },
-  { label: 'Reset page zoom', keys: ['⌘', '0'] },
+  { label: 'Zoom the page in or out, in the browser', keys: ['⌘', '+'], alt: ['⌘', '−'] },
+  { label: 'The page at 100%, in the browser', keys: ['⌘', '0'] },
   { label: 'Page developer tools', keys: ['⌥', '⌘', 'I'] },
   { label: 'Clear the terminal you are in', keys: ['⌘', 'K'] },
   { id: 'model', label: 'Choose a model', icon: 'server', also: 'provider switch' },

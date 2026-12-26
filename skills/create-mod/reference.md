@@ -27,7 +27,7 @@ Views:
 - `id`: lower-case letters, digits, `-`, up to 40, unique in the mod. `title`: required.
 - `entry`: an `.html` or `.htm` file.
 - `seat`: `rail`, `tab`, `composer`, `background` or `worker`. `transcript`, `status`, `sidebar` are reserved and rejected.
-- `order` (rail, lower first, default 100; bundled use 10 to 90). `maxHeight` (rail, px, default 360). Composer views are capped at 120 px.
+- `order` (rail, lower first, default 100; bundled use 10 to 90). `maxHeight` (rail, px, default 360). Composer views are capped at 120 px. `startsEmpty: true` (rail): not shown before the view calls `ui.setEmpty(false)`.
 - `preview` (background): a `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg` for its card in Settings.
 - `worker`: a hidden page loaded while the mod is on, for hooks, tools or events without a panel.
 
@@ -73,7 +73,7 @@ No mod can answer approval cards, change the permission mode, read keys, trust M
 Every call returns a promise; calls wait for `harness.ready` and time out after 30 s (`model.complete` after two minutes). Errors carry `code`: `permission`, `unavailable`, `timeout`, `unknown-method`, `bad-params`, `error`. `harness.on(event, fn)` returns an unsubscribe function. `harness.info` is the hello: `{ protocol, mod, view, app, granted, theme, settings, visible }`. `harness.call(method, params)` sends any bridge method.
 
 Always available:
-- `ui.theme()`, `ui.resize(height?)`, `ui.setTitle(t)`, `ui.setBadge(v | null)`, `ui.toast(text, { kind: 'info' | 'error' })`, `ui.open(viewId?)`, `ui.copy(t)`, `ui.openExternal(url)`, `ui.markdown(text)` → `{ html }`, `ui.openSettings(section?)`, `ui.openPage('scheduled' | 'dreaming', { form: 'new' }?)`.
+- `ui.theme()`, `ui.resize(height?)`, `ui.setTitle(t)`, `ui.setBadge(v | null)`, `ui.setEmpty(true | false)` (a rail section with nothing to show leaves the rail; the page keeps running), `ui.toast(text, { kind: 'info' | 'error' })`, `ui.open(viewId?)`, `ui.copy(t)`, `ui.openExternal(url)`, `ui.markdown(text)` → `{ html }`, `ui.openSettings(section?)`, `ui.openPage('scheduled' | 'dreaming', { form: 'new' }?)`.
 - `storage.get(key, fallback)`, `storage.set(key, value)`, `storage.remove(key)`, `storage.keys()`; `storage.session.*` the same per session. Up to 256 KB a value, 5 MB a mod.
 - `settings.get()`.
 - Events: `theme.changed`, `settings.changed`, `visibility.changed` `{ visible }`, `command` `{ name, args }`, `pointer` `{ x, y }` (background views only, fractions of the window), `session.switched` `{ id }`.

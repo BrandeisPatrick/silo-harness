@@ -20,7 +20,7 @@ import { generateSessionTitle } from './titles';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listChanges, readInstructionsThere } from '../workspace';
+import { listChanges, readInstructionsThere, writtenSince } from '../workspace';
 import type { App } from '../app';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
@@ -65,6 +65,8 @@ export { contextLimit, essentialToolsOnly } from '../providers';
 export const PLAN_APPROVED_TEXT = 'Plan approved. Implement it now, step by step. When done, summarise what changed.';
 
 const CHANGING_TOOLS = new Set([...EDIT_TOOLS, 'bash', 'terminal_run']);
+/** So many files that commands wrote are kept by their names (Session.byCommand), the newest */
+const MAX_BY_COMMAND = 1000;
 
 let versionCache: string | null = null;
 /** The app's version (Electron's, else package.json's), for run.start: digits, letters, dots, + and - only. */
@@ -509,8 +511,16 @@ export class Agent {
   /** Recomputes the changed-file count in the background and tells the renderer. */
   notifyChanges(): void {
     const session = this.session;
+    const since = this.running ? this.runStartedAt : 0;
     listChanges(session, this.cwd())
-      .then((list) => this.emit({ type: 'changes_updated', count: list.length }))
+      .then(async (list) => {
+        const more = since ? (await writtenSince(list, since)).filter((f) => !session.byCommand?.includes(f)) : [];
+        if (more.length) {
+          session.byCommand = [...(session.byCommand ?? []), ...more].slice(-MAX_BY_COMMAND);
+          this.store.save(session, false);
+        }
+        this.emit({ type: 'changes_updated', count: list.length });
+      })
       .catch((err: unknown) => console.warn('[changes] listing failed:', errorMessage(err)));
   }
 

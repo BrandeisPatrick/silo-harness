@@ -15,7 +15,8 @@ export function withRule(c: AppConfig, rule: NonNullable<ApprovalOutcome['rule']
   // "Always allow example.com": saved on this Mac for every project (Settings → Browser lists it), not in allowRules
   if (rule.kind === 'site') return { ...c, browser: { ...c.browser, alwaysAllowed: add(c.browser?.alwaysAllowed, rule.values) } };
   if (rule.kind === 'skill') return { ...c, skillTools: { ...c.skillTools, [rule.skill!]: add(c.skillTools?.[rule.skill!], rule.values) } };
-  // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)
+  // Saved as rule strings: "Always allow mkdir" is Bash(mkdir:*), edits Edit, a server mcp__server; what was offered of a
+  // program (npm test) with the programs (permissions/rules.ts cardRules)
   const r: StoredRules = normalizeStoredRules(c.allowRules?.[project]) ?? {};
   if (rule.kind === 'reason') r.reasons = add(r.reasons, rule.values);
   else {

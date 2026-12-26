@@ -404,6 +404,7 @@
       },
       setTitle: function (title) { return call('ui.setTitle', { title: String(title) }); },
       setBadge: function (badge) { return call('ui.setBadge', { badge: badge === undefined ? null : badge }); },
+      setEmpty: function (empty) { return call('ui.setEmpty', { empty: empty !== false }); },
       toast: function (text, opts) { return call('ui.toast', { text: String(text), kind: opts && opts.kind }); },
       open: function (view) { return call('ui.open', view === undefined ? {} : { view: view }); },
       copy: function (text) { return call('ui.copy', { text: String(text) }); },

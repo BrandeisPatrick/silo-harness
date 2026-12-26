@@ -320,6 +320,8 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 
 /* ---------- The existing panels inside the page ---------- */
 .sp-embedded { display: flex; flex-direction: column; gap: 12px; }
+#rules-claude, #rules-plugins { display: contents; }
+.sp-claude-found.sp-card { margin-top: 12px; }
 .rules-for { margin: 0; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-panel-row { padding-top: 12px; }
 .sp-panel-row > .sp-row-text { display: none; }
@@ -328,6 +330,19 @@ textarea.sp-input { height: auto; min-height: 92px; padding: 8px 10px; line-heig
 
 @media (max-width: 1100px) {
   .sp-content { --sp-end: 32px; padding: 4px 24px var(--sp-end); }
+}
+/* Narrower than the window gets at 100 %: large text (Text size). What is wide goes under its words */
+@media (max-width: 940px) {
+  .sp-row:not(.full):has(> .sp-row-control > :is(.sp-seg, .sp-pair)) { flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; }
+  .sp-row:not(.full) > .sp-row-control:has(> :is(.sp-seg, .sp-pair)) { justify-content: flex-start; max-width: 100%; min-width: 0; }
+  .sp-pair { flex: 0 1 auto; min-width: 0; }
+  .sp-pair > :first-child { flex: 0 1 auto; min-width: 0; }
+  .sp-pair-side { width: auto; }
+}
+@media (max-width: 760px) {
+  .sp-side { width: 158px; }
+  .sp-content { padding: 4px 14px var(--sp-end); }
+  .sp-seg span { padding: 0 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sp-row.flash { animation: none; }

@@ -17,6 +17,9 @@ export interface ConfirmDeps {
   afterClose(): void;
 }
 
+/** Asked before a form closes with something typed in it that is kept nowhere */
+export const DISCARD: ConfirmOptions = { title: 'Discard what you typed?', confirmLabel: 'Discard', danger: true };
+
 export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterClose }: ConfirmDeps): { confirmAction(opts: ConfirmOptions): Promise<boolean> } {
   const box = byId<HTMLInputElement>('confirm-check-input');
 
@@ -103,7 +106,7 @@ export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterC
     hideBrowser();
     confirmDialog.showModal();
     shown = performance.now();
-    (waysEl.querySelector<HTMLElement>('input:checked') ?? (opts.danger ? cancel : ok)).focus();
+    (waysEl.querySelector<HTMLElement>('input:checked') ?? (opts.danger || opts.read ? cancel : ok)).focus();
     // The buttons stay where they are when another way has less to say
     const main = confirmDialog.querySelector<HTMLElement>('.confirm-main')!;
     main.style.minHeight = '';

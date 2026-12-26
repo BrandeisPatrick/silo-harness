@@ -13,7 +13,7 @@ import type { SessionMeta, TranscriptItem } from '../../shared/types';
 import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../app';
 import { kindLabel } from '../outputs';
 import { formatBytes } from '../tools';
-import { gitInfo, listChanges } from '../workspace';
+import { gitInfo, listChanges, writtenBy } from '../workspace';
 import { COMPACT_THRESHOLD, reserveLabel } from '../sessions';
 import { callSource, chargeSession } from '../providers';
 import { loadSkills, skillsOn, toInfo } from '../workspace';
@@ -402,7 +402,11 @@ export class ModBridgeHandler {
     if (s) {
       const cwd = this.meta(fg)?.cwd ?? this.cwd();
       const changes = await listChanges(s, cwd).catch(() => []);
-      for (const c of changes) {
+      // What it wrote itself, or had a sub-session write: not what lay there uncommitted before
+      const all = this.app.store.all();
+      const family = [s];
+      for (const f of family) family.push(...all.filter((o) => o.parentId === f.id && !family.includes(o)));
+      for (const c of writtenBy(changes, family)) {
         let at = 0;
         try {
           at = fs.statSync(c.path).mtimeMs;

@@ -5,7 +5,7 @@ export { allowsTool, readTools } from './agent-tools';
 export { openAgent, readAgentText, saveAgent } from './agent-edit';
 export { agentInfo, agentsOfPlugin, agentsOn, agentsPrompt, type AgentFile, builtinAgents, findAgent, insteadOf, loadAgents } from './agents';
 export { type Picked, pickFile, readPicked } from './bring-in';
-export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange, undoChangePart } from './changes';
+export { diffOf, gitInfo, listChanges, putChangeBack, repositories, revertChange, undoChangePart, writtenBy, writtenSince } from './changes';
 export { commitFiles, commitInfo, diffText, pushBranch, recentSubjects } from './commit';
 export { indexThere, searchFiles } from './files';
 export { repositoryOf, withFolder } from './folders';

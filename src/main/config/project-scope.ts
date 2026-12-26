@@ -50,6 +50,7 @@ const YOURS_ALONE: Record<string, string> = {
   dreaming: "a project's settings.json may not set dreaming; set it on the Dreaming page or in your own settings.json",
   // 0 empties the trash of every project
   historyTrashDays: "a project's settings.json may not set how long your deleted sessions are kept; set it in Settings → History or your own settings.json",
+  textSize: "a project's settings.json may not set how large your text is; set it in Settings → Appearance or your own settings.json",
   checkForUpdates: "a project's settings.json may not set whether the app looks for updates; set it in Settings → General or your own settings.json",
   // The gateway key goes to this address. Model, virtual key, provider slug and config id go where you chose
   'portkey.baseURL': "a project's settings.json may not change where the gateway key is sent; set the gateway's address in your own settings.json",

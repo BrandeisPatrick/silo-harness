@@ -43,6 +43,7 @@ const NAMES: Record<string, string> = {
   'voice.provider': 'Voice input',
   'voice.model': 'Speech model',
   sendScreenshotsToModel: 'Send browser screenshots',
+  textSize: 'Text size',
   checkForUpdates: 'Check for updates',
   'network.proxy': 'Proxy',
   'network.noProxy': 'Reached without the proxy',

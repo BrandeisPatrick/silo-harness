@@ -174,7 +174,7 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     await app.setTheme('light');
     // Its scroller does not scroll sideways, and no hook or run (long paths)
     // spills out of its card. (A card head's icon button reaches 2 px past the section by design, into the padding.)
-    const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-hooks .sp-card')]; return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
+    const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-hooks .sp-card')].filter((c) => c.offsetParent); return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
     check('the Hooks cards do not overflow sideways', overflow.body <= 0 && overflow.cards.length === 2 && overflow.cards.every((n) => n <= 0), overflow);
     // Clear: the trash button in the head of the Recent hook runs card
     await app.evaluate(`document.querySelector('.sp-hook-run').closest('.sp-card-group').querySelector('.sp-card-head button[aria-label="Clear the runs"]').click()`);

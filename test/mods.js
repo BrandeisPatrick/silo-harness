@@ -121,6 +121,7 @@ const resetHome = () => {
       ['entry backslash', (m) => (m.contributes.views[0].entry = 'a\\panel.html'), /^views\[0\].entry: .* uses "\\"/],
       ['entry not html', (m) => (m.contributes.views[0].entry = 'notes.txt'), /^views\[0\].entry: notes.txt must be a .html or .htm file/],
       ['entry symlink out', (m, dir) => (fs.symlinkSync(path.join(outside, 'out.html'), path.join(dir, 'link.html')), (m.contributes.views[0].entry = 'link.html')), /^views\[0\].entry: link.html points outside/],
+      ['startsEmpty', (m) => (m.contributes.views[0].startsEmpty = 'yes'), /^views\[0\].startsEmpty:/],
       ['maxHeight', (m) => (m.contributes.views[0].maxHeight = -1), /^views\[0\].maxHeight:/],
       ['command name', (m) => (m.contributes.commands = [{ name: 'Do It', description: 'x' }]), /^commands\[0\].name:/],
       ['command twice', (m) => (m.contributes.commands = [{ name: 'go', description: 'x' }, { name: 'go', description: 'y' }]), /^commands\[1\].name: "\/go" is defined twice/],

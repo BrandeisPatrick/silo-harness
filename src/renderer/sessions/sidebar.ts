@@ -18,7 +18,7 @@ import type { FoundText } from '../transcript/index.js';
 import { manyOf, runNames } from '../flows/index.js';
 import { runMenu } from './run-menu.js';
 import { isRunRow, sessionOfRun, type SideMeta, withoutSteps, withRuns } from './run-rows.js';
-import { ancestorsOf, groupOf, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Row, type SearchResult } from './sidebar-model.js';
+import { ancestorsOf, groupOf, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Row, type SearchResult, wanting } from './sidebar-model.js';
 import { describeRows, groupEl, highlight, sessionEl } from './sidebar-rows.js';
 import { createRuns } from './sidebar-runs.js';
 import { createWorkLines } from './sidebar-work.js';
@@ -83,6 +83,10 @@ export interface SidebarView {
   openSearch(): void;
   /** Inline rename of a row */
   startRename(id: string): void;
+  /** The sessions and runs that wait for the user, the one on screen too, and those that ended in an error out of sight */
+  wanting(): { waiting: SideMeta[]; failed: SideMeta[] };
+  /** A session, or a run of a flow, as a click on its row does */
+  openRow(id: string): Promise<void>;
   debug: {
     mock(m: SidebarMocks | null): void;
     /** What the list shows: rows in order with their kind, id, depth, indicator, group */
@@ -758,6 +762,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     render,
     openSearch,
     startRename,
+    wanting: () => wanting(tree(), d.currentId(), rowStatus),
+    openRow,
     debug: {
       mock(m: SidebarMocks | null) {
         if (!m) mocks = {};

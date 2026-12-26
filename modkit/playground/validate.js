@@ -107,6 +107,7 @@
         if (v.order !== undefined && (typeof v.order !== 'number' || !isFinite(v.order))) err(at + 'order must be a number');
         if (v.maxHeight !== undefined && (typeof v.maxHeight !== 'number' || !(v.maxHeight > 0))) err(at + 'maxHeight must be a positive number');
         if ((v.order !== undefined || v.maxHeight !== undefined) && v.seat !== 'rail' && SEATS.indexOf(v.seat) >= 0) warn(at + 'order and maxHeight only apply to the rail seat');
+        if (v.startsEmpty !== undefined && typeof v.startsEmpty !== 'boolean') err(at + 'startsEmpty must be true or false');
         checkIcon(v.icon, at);
         checkPreview(v.preview, at);
       });

@@ -110,8 +110,8 @@ export function clampRailWidth(w: unknown): number {
   return Math.round(Math.min(RAIL_MAX, Math.max(RAIL_MIN, n)));
 }
 
-/** Whether the rail has room between the chat and the open side pane in a main column this wide; else it steps aside */
-export const railFits = (main: number, paneOpen: boolean): boolean => !paneOpen || main >= CHAT_MIN + RAIL_MIN + PANE_MIN;
+/** Whether the rail has room beside the chat, and the side pane when it is open, in a main column this wide; else it steps aside */
+export const railFits = (main: number, paneOpen: boolean): boolean => main >= CHAT_MIN + RAIL_MIN + (paneOpen ? PANE_MIN : 0);
 
 /** The height a frame gets for a reported content height: rail views up to maxHeight, composer views up to 120. */
 export function frameHeight(seat: ModSeat, reported: unknown, maxHeight?: number): number {

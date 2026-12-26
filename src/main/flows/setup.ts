@@ -13,7 +13,7 @@ import { pickFile, readPicked } from '../workspace';
 import { decidesIn, onlyWords } from './change';
 import { flowCommand } from './commands';
 import { standingText } from './describe';
-import { flowText, saveFlow } from './edit';
+import { flowText, lookAt, saveFlow } from './edit';
 import { placeFor, stampOfFlows } from './files';
 import { type RecordFormat, writeRecord } from './record-file';
 import type { Runner } from './runner';
@@ -94,6 +94,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   // (a form is for the project it was opened in, whichever is on screen by the time it is saved)
   const folderOf = (folder: unknown): string => folderNamed(folder) ?? app.config().workingDirectory;
   app.rpc.handle('flows.text', (name, folder) => flowText(flows, folderOf(folder), id(name)));
+  app.rpc.handle('flows.look', (raw, folder, file) => lookAt(app, folderOf(folder), id(raw), typeof file === 'string' && file ? file : undefined));
   app.rpc.handle('flows.import', async () => {
     const file = await pickFile(app, 'A flow’s file');
     return file ? readPicked(file) : null;

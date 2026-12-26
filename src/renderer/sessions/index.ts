@@ -4,3 +4,5 @@
 export { createChildCards } from './child-cards.js';
 export { createSessionsView } from './sessions-view.js';
 export { createSidebar, type SidebarView } from './sidebar.js';
+export { nextOf } from './sidebar-model.js';
+export type { SideMeta } from './run-rows.js';

@@ -14,7 +14,7 @@ import { settingsLayer } from './config';
 import { outcomesOf, waitsAt } from './flows';
 import type { HookEngine } from './hooks';
 import { isOfficePath, MAX_OFFICE_BYTES } from './office';
-import { parseRule } from './permissions';
+import { mcpRuleMatches, parseRule } from './permissions';
 import { envOf, hideKnown, projectFolder } from './platform';
 import { callRecord, callSource } from './providers';
 import { UsageCounter, usageDir } from './records';
@@ -108,7 +108,7 @@ function neverThere(app: AppHost, c: CaseInfo, tools: ReadonlySet<string>): void
     const { rule } = parsed;
     const ask = (what: string, how: string) => new SiloRunError(`never: ${text}: ${what}, so the agent could not have used it. ${how}`);
     if (rule.kind === 'mcp') {
-      const there = [...known].some((n) => (rule.tool === null ? n.startsWith(`mcp__${rule.server}__`) : n === `mcp__${rule.server}__${rule.tool}`));
+      const there = [...known].some((n) => mcpRuleMatches(rule, n));
       const server = app.mcp?.list().find((s) => s.name === rule.server);
       if (!there) throw ask(!server ? `there is no MCP server "${rule.server}" here` : server.status === 'connected' ? `the MCP server "${rule.server}" has no such tool` : `the MCP server "${rule.server}" is not connected`, 'Give it a stand-in (standins), or see that the server is there.');
     }

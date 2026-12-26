@@ -19,10 +19,10 @@ const load = (rel) => import(`data:text/javascript,${encodeURIComponent(fs.readF
   const chords = ACTIONS.filter((a) => a.id && a.keys).map((a) => a.keys.join(''));
   check('1: no two of them have the same key', new Set(chords).size === chords.length, chords);
   const press = (key, more = {}) => actionOfKeys({ key, metaKey: true, ctrlKey: false, shiftKey: false, altKey: false, ...more });
-  check('1: ⌘K is the palette, ⌘L the chat bar', press('k') === 'palette' && press('l') === 'compose');
+  check('1: ⌘K is the palette, ⌘L the chat bar', press('k') === 'palette' && press('l') === 'compose' && press('j') === 'next-waiting');
   check('1: a letter with ⇧ is another key', press('f') === 'search' && press('F', { shiftKey: true }) === 'flow' && press('t') === 'new-terminal' && press('T', { shiftKey: true }) === 'terminal' && press('N', { shiftKey: true }) === undefined);
   check('1: a sign is itself with ⇧ or without, as keyboards differ', press('/') === 'shortcuts' && press('?', { shiftKey: true }) === 'shortcuts' && press('/', { shiftKey: true }) === 'shortcuts' && press(',') === 'settings');
-  check('1: Ctrl does for ⌘; a key alone, with ⌥, or one nobody has is none', press('k', { metaKey: false, ctrlKey: true }) === 'palette' && press('k', { metaKey: false }) === undefined && press('k', { altKey: true }) === undefined && press('j') === undefined && press('Enter') === undefined);
+  check('1: Ctrl does for ⌘; a key alone, with ⌥, or one nobody has is none', press('k', { metaKey: false, ctrlKey: true }) === 'palette' && press('k', { metaKey: false }) === undefined && press('k', { altKey: true }) === undefined && press('u') === undefined && press('Enter') === undefined);
   // What the page itself says of keys: the tips of buttons and the rows of the side bar
   const html = fs.readFileSync(path.join(projectDir, 'src/renderer/index.html'), 'utf8');
   const said = [...html.matchAll(/data-tip-kbd="([^"]+)"|class="nav-kbd">([^<]+)</g)].map((m) => (m[1] ?? m[2]).replace(/ /g, ''));

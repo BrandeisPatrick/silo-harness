@@ -151,6 +151,7 @@ const js = (v) => JSON.stringify(v);
     await pick(path.join(away, 'weekly.md'));
     await fromMenu('flows', 'Import');
     await until(`document.activeElement.id === 'flow-form-text'`);
+    check('under a flow stands who does each step', await until(`/^[^:·]+: (agent|a person|a command)/.test(document.querySelector('.sp-file-says')?.textContent ?? '')`));
     await press('Create', '#flow-form');
     check('a flow is imported the same way', (await until(`!!document.querySelector('#sp-row-flow-user-weekly')`)) && fs.existsSync(path.join(mine, 'flows/weekly.md')), await app.text('#flow-form'));
 

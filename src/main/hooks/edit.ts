@@ -5,7 +5,7 @@ import type { HookRef, NewHook } from '../../shared/hooks';
 import { isRecord } from '../platform';
 import { handlerLabel, type HookHandler, hookName, isHookEvent, MATCHER_EVENTS, TOOL_EVENTS, validateHooks } from './config';
 
-type Change = (data: Record<string, unknown>) => void;
+export type Change = (data: Record<string, unknown>) => void;
 type Refuses = (h: HookHandler) => string | null;
 
 /** What the form holds, as the file has it */
@@ -29,7 +29,7 @@ function check(event: string, group: Record<string, unknown>, refuses?: Refuses)
 }
 
 /** The groups of an event, to add to; throws when the file has something else there */
-function groupsOf(data: Record<string, unknown>, event: string, name: string | null): () => unknown[] {
+export function groupsOf(data: Record<string, unknown>, event: string, name: string | null): () => unknown[] {
   if (data.hooks !== undefined && !isRecord(data.hooks)) throw new Error('"hooks" in this settings.json is not an object. Fix it first; nothing was changed.');
   const list = data.hooks?.[event];
   if (list !== undefined && !Array.isArray(list)) throw new Error(`"hooks.${event}" in this settings.json is not a list. Fix it first; nothing was changed.`);
@@ -37,9 +37,9 @@ function groupsOf(data: Record<string, unknown>, event: string, name: string | n
   return () => ((data.hooks ??= {}) as Record<string, unknown[]>)[event] ??= [];
 }
 
-const matcherOf = (event: string, g: Record<string, unknown>): string => (isHookEvent(event) && MATCHER_EVENTS.has(event) && typeof g.matcher === 'string' ? g.matcher.trim() : '');
+export const matcherOf = (event: string, g: Record<string, unknown>): string => (isHookEvent(event) && MATCHER_EVENTS.has(event) && typeof g.matcher === 'string' ? g.matcher.trim() : '');
 
-function addTo(groups: unknown[], event: string, matcher: string, group: { hooks: unknown[] }): void {
+export function addTo(groups: unknown[], event: string, matcher: string, group: { hooks: unknown[] }): void {
   const same = groups.find((g): g is { hooks: unknown[] } => isRecord(g) && Array.isArray(g.hooks) && matcherOf(event, g) === matcher);
   if (same) same.hooks.push(...group.hooks);
   else groups.push(group);
@@ -106,7 +106,7 @@ export function changedHook(was: HookRef, hook: NewHook, refuses?: Refuses): Cha
 export const newName = (hook: NewHook): string => read(hook).name;
 
 /** The names of a group's handlers, '' for one this app does not run */
-function namesIn(event: string, group: unknown): string[] {
+export function namesIn(event: string, group: unknown): string[] {
   if (!isHookEvent(event) || !isRecord(group) || !Array.isArray(group.hooks)) return [];
   return group.hooks.map((h) => {
     const g = validateHooks({ [event]: [{ ...group, hooks: [h] }] }).groups[0];

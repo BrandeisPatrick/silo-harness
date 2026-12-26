@@ -455,7 +455,8 @@ kbd {
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
 .side-pane {
   container: side-pane / inline-size;
-  width: var(--browser-w, 48%); min-width: 360px; flex: none; min-height: 0;
+  /* (326px: the chat and the edge between them. Under 686 points the pane gives up some of its own) */
+  width: var(--browser-w, 48%); min-width: min(360px, 100% - 326px); max-width: calc(100% - 326px); flex: none; min-height: 0;
   display: flex; flex-direction: column; background: var(--bg-100);
 }
 .shell.pane-hidden .side-pane, .shell.pane-hidden .pane-resizer,
@@ -976,6 +977,8 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 }
 .prompt-card .btn:disabled { opacity: 0.4; }
 /* The wider scopes under ⌄, with the keys that pick them */
+/* (what an answer allows is read whole, on two lines where it must) */
+.scope-menu .pop-title { white-space: normal; overflow-wrap: anywhere; }
 .scope-menu .pop-hint {
   display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px;
   border: 1px solid var(--border); border-radius: 4px; font-size: var(--fs-kbd); line-height: 16px;
@@ -1651,7 +1654,9 @@ dialog.dialog.palette-dialog { margin-top: 14vh; max-height: 60vh; }
 .palette-label { padding: 8px 8px 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .palette-row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--r-control); font-size: var(--fs-ui); line-height: var(--lh-ui); color: var(--text-200); cursor: pointer; }
 .palette-row.active { background: var(--bg-300); color: var(--text-100); }
-.palette-icon { display: inline-flex; flex: none; width: 16px; color: var(--text-400); }
+.palette-icon { display: inline-flex; flex: none; justify-content: center; width: 16px; color: var(--text-400); }
+.palette-icon.failed { color: var(--danger); }
+.palette-icon .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--attention); }
 .palette-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-small); color: var(--text-400); }
 .palette-keys { display: inline-flex; gap: 4px; flex: none; margin-left: auto; }
@@ -2325,6 +2330,9 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .folder-row-btn { flex: none; gap: 4px; }
 .folder-row-btn.busy { opacity: 0.6; cursor: progress; }
 .folder-row-chev { display: inline-flex; color: var(--text-400); }
+/* The first start's one line for who knows another agent */
+.coming-from { margin-top: 18px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.coming-from:hover { color: var(--text-100); text-decoration: underline; text-underline-offset: 2px; }
 .folder-row-tree { flex: none; gap: 5px; }
 .folder-row-tree[hidden] { display: none; }
 .folder-row-tree[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text-100); }

@@ -4,6 +4,7 @@
 
 ### New
 
+- **Coming from Claude Code or Codex.** One page says what of your files, rules, commands and keys works here, what does it instead, and what is different on purpose; the first start links to it ([details](docs/coming-from.md)).
 - **The commands you know.** `/clear`, `/model`, `/resume`, `/rewind`, `/diff`, `/plan`, `/commit`, `/init` and the rest do here what they do in Claude Code and Codex; a `/word` nothing knows stays in the chat bar instead of going to the model ([details](docs/coming-from.md)).
 - **A card shows what changes in the file.** A write or an edit is compared with the file on the disk, line by line, and one that replaces a file asks to overwrite it; its row and the turn's list count the same, on the phone too ([details](docs/reference.md#approval-cards)).
 - **See what a command prints while it runs.** Its last five lines stand under its line, more in the opened row; **Run in background** or `⌃B` lets it go on in the Terminal pane while the agent works on, which is told when it ends ([details](docs/reference.md#sessions)).
@@ -11,6 +12,15 @@
 - **A single call says its name.** Its line reads `npm test · exit 1` or "Read src/cart.js", not "Ran a command", and one you stopped says "stopped", in grey, where it had a red mark ([details](docs/reference.md#tools)).
 - **Deny with your words.** With something typed while a card waits, `Esc` denies and sends it, so the agent reads why; before, it stayed in the chat bar. The line over the bar says so, and **Deny** on the card only denies ([details](docs/reference.md#approval-cards)).
 - **Go back to any message by keyboard.** `Esc` `Esc` or `/rewind` lists your messages; the question names the files that go back, and can take back only the conversation or only the files ([details](docs/reference.md#undoing-changes)).
+- **What Claude Code's settings forbid is forbidden here.** The deny and ask rules of `.claude/settings.json`, `settings.local.json` and `~/.claude/settings.json` hold; allow rules, hooks and variables are shown and copied when you say so; `~/.claude/CLAUDE.md` is read ([details](docs/reference.md#claude-codes-files)).
+- **"Always allow npm test", not all of npm.** A card offers what the command does: the sub-command, the script or the package; exactly the command where its words do not say, and nothing wider for `python -c`. What you saved before holds as it did ([details](docs/reference.md#what-a-card-offers)).
+- **A flow step that only looks like a setting is a mistake.** `- a person signs` without its colon is named by its line, with what it was meant as, and so is `$ARGUMENTS`; under a flow's text in Settings a line says who does each step ([details](docs/flows.md#the-file)).
+- **Text size.** Settings → Appearance makes the window's text larger or smaller, `⌘+` `⌘−` `⌘0` are the same thing, and it is kept. The page in the Browser pane stays in its place, which it did not when the window was zoomed ([details](docs/reference.md#text-size)).
+- **The rail shows what has something in it.** Tasks, Plan, Outputs and Sub-sessions come once there is one, and a mod you turn on brings its panel into view; a mod's own panel can do the same with `ui.setEmpty` ([details](docs/mods.md)).
+- **Outputs has what the session wrote.** What was uncommitted in the folder before it is no longer in that list, only in the Diff pane ([details](docs/reference.md#mods)).
+- **The same keys in every form.** `↵` in a one-line field and `⌘↵` anywhere do what the main button does, `Esc` asks before what you typed is gone ([details](docs/reference.md#keyboard)).
+- **`silo .` opens a folder.** In the window that is open, or a new one, and in the space the folder belongs to; a word the command does not know is answered with what to type ([details](docs/configure.md#open-a-folder)).
+- **What waits for you is one key away.** `⌘J` goes to the next session that waits, and `⌘K` lists those first, then those that ended in an error ([details](docs/reference.md#keyboard)).
 - **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
 - **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).
 - **One pattern for what you add.** Agents, skills, flows, mods, servers and plugins are lists of the same kind: by whose they are, a line and a switch each, a click opens the editor, and New has Import and Open folder ([details](docs/customize.md#agents-skills-flows-mods-servers-plugins)).

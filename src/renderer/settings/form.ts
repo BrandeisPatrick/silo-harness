@@ -2,8 +2,9 @@
 // what went wrong under them, then Cancel and Save. Enter in a one-line field saves, ⌘Enter anywhere. What somebody typed
 // is not lost to a key or a click: Escape and Cancel ask first, and a reload or a quit keeps it (kept).
 
-import { cleanError, h } from '../dom.js';
+import { cleanError, formKeys, h } from '../dom.js';
 import { projectName, tilde } from '../home.js';
+import { DISCARD } from '../widgets/index.js';
 import type { Ctx } from './ctx.js';
 import { button, labelControls, nextId, segmented } from './ui.js';
 
@@ -111,7 +112,7 @@ export function formPanel(o: FormOptions, ...fields: (FormField | HTMLElement)[]
   };
   async function leave(): Promise<void> {
     const at = document.activeElement;
-    if (typed && o.save && !(await o.confirm({ title: 'Discard what you typed?', confirmLabel: 'Discard', danger: true }))) {
+    if (typed && o.save && !(await o.confirm(DISCARD))) {
       if (at instanceof HTMLElement) at.focus();
       return;
     }
@@ -143,16 +144,6 @@ export function formPanel(o: FormOptions, ...fields: (FormField | HTMLElement)[]
     timer = window.setTimeout(keep, 300);
     late.add(keep);
   });
-  el.addEventListener('keydown', (e) => {
-    const oneLine = e.target instanceof HTMLInputElement && e.target.type === 'text';
-    if ((e.key === 'Enter' && (e.metaKey || e.ctrlKey || oneLine)) || (e.key === 's' && (e.metaKey || e.ctrlKey))) {
-      e.preventDefault();
-      void store();
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      void leave();
-    }
-  });
+  formKeys(el, () => void store(), () => void leave());
   return el;
 }

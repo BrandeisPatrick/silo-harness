@@ -1,5 +1,5 @@
-// Live check of permission rules in the real window, with the mock model: a card's "Always allow git in this project"
-// saves Bash(git:*), which then lets git run without a card; Settings → Permissions lists the rules, refuses a bad
+// Live check of permission rules in the real window, with the mock model: a card's "Always allow git status in this
+// project" saves Bash(git status:*), which then lets that run without a card, and no other git; Settings → Permissions lists the rules, refuses a bad
 // one as it is typed, adds to Deny and Ask, and removes; a deny rule refuses in Bypass, naming the rule; an ask rule
 // shows a card in Bypass; the rules of your settings.json are listed read-only with the file's name. Light and dark.
 // Run: npm run build && node test/live/permission-rules.js [screenshot-dir]
@@ -32,7 +32,7 @@ const { check, done } = checker();
   try {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
 
-    // ---------- 1. "Always allow git in this project" saves Bash(git:*) ----------
+    // ---------- 1. "Always allow git status in this project" saves Bash(git status:*) ----------
     replies.push({ content: '', toolCalls: [{ id: 'g1', name: 'bash', args: { command: 'git status', description: 'Check the tree' } }], when: match.userSays('[one]') });
     replies.push({ content: 'Done.', when: match.afterTool() });
     await app.send('Check git [one]');
@@ -44,15 +44,15 @@ const { check, done } = checker();
     await app.waitIdle(30_000);
     const focused = () => app.evaluate(`document.activeElement?.id || document.activeElement?.tagName`);
     let r = await rules();
-    check('card: "Always allow git in this project" saves Bash(git:*)', r.allow.some((e) => e.text === 'Bash(git:*)'), { r, cardText });
+    check('card: "Always allow git status in this project" saves Bash(git status:*)', r.allow.some((e) => e.text === 'Bash(git status:*)'), { r, cardText });
     const onDisk = JSON.parse(fs.readFileSync(path.join(app.profile, 'config.json'), 'utf8'));
-    check('… in config.json, as a rule string', (onDisk.allowRules?.[project]?.allow ?? []).includes('Bash(git:*)') && !onDisk.allowRules?.[project]?.programs, onDisk.allowRules);
+    check('… in config.json, with what was offered of programs', onDisk.allowRules?.[project]?.programs?.join() === 'git status', onDisk.allowRules);
 
-    replies.push({ content: '', toolCalls: [{ id: 'g2', name: 'bash', args: { command: 'git log -1' } }], when: match.userSays('[two]') });
+    replies.push({ content: '', toolCalls: [{ id: 'g2', name: 'bash', args: { command: 'git status --short' } }], when: match.userSays('[two]') });
     replies.push({ content: 'Done.', when: match.afterTool() });
     await app.send('Log [two]');
     await app.waitIdle(30_000);
-    check('… and the rule then applies: git runs without a card', (await cards()) === 0 && app.toolResult('g2') !== undefined && !/Not permitted/.test(app.toolResult('g2') ?? ''), app.toolResult('g2'));
+    check('… and the rule then applies: it runs without a card', (await cards()) === 0 && app.toolResult('g2') !== undefined && !/Not permitted/.test(app.toolResult('g2') ?? ''), app.toolResult('g2'));
 
     // "Always allow…" from the ⌄ menu, and Undo in the line about the rule: the button used is gone, so the chat bar has the focus
     replies.push({ content: '', toolCalls: [{ id: 'u1', name: 'bash', args: { command: 'uname -s && hostname' } }], when: match.userSays('[menu]') });
@@ -77,7 +77,7 @@ const { check, done } = checker();
 
     // ---------- 2. Settings → Permissions: list, validate, add, remove ----------
     await openPermissions();
-    check('Settings lists the project\'s allow rule', (await chipsOf('#rules-allow')).some((c) => c.text === 'Bash(git:*)' && c.remove));
+    check('Settings lists the project\'s allow rule', (await chipsOf('#rules-allow')).some((c) => c.text === 'Bash(git status:*)' && c.remove));
     await app.fill('#rules-add-input', 'Bash(');
     await app.waitFor(`!document.querySelector('#rules-add-error').hidden`, 5000, 'the typed error').catch(() => false);
     check('a bad rule is refused as it is typed', !(await app.evaluate(`document.querySelector('#rules-add-error').hidden`)) && (await app.evaluate(`document.querySelector('#rules-add-btn').disabled`)));
@@ -101,7 +101,7 @@ const { check, done } = checker();
     await app.evaluate(`[...document.querySelectorAll('#rules-allow .rule-chip')].find((c) => c.dataset.value === 'Bash(npm test)').querySelector('.rule-remove').click()`);
     await app.waitFor(`document.querySelectorAll('#rules-allow .rule-chip').length === 1`, 5000, 'the chip to go');
     r = await rules();
-    check('Settings removes a rule', !r.allow.some((e) => e.text === 'Bash(npm test)') && r.allow.some((e) => e.text === 'Bash(git:*)'), r);
+    check('Settings removes a rule', !r.allow.some((e) => e.text === 'Bash(npm test)') && r.allow.some((e) => e.text === 'Bash(git status:*)'), r);
 
     // The global rules of settings.json: read-only, with the file's name
     const userSettings = path.join(app.profile, 'home-config', 'settings.json');

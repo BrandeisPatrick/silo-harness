@@ -10,8 +10,8 @@ names the rest of the app imports from it; its `setup.ts`, where it has one, is 
 setup files import (`setupX(app)`).
 
 ```
-index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/space-at-launch.ts, config/carry-over.ts and
-               config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
+index.ts       the entry: setAppDataDir (permissions), then the launch-order imports config/space-at-launch.ts, config/carry-over.ts,
+               config/one-window.ts and config/reset-at-launch.ts, then buildApp() → registerCoreIpc(app) → setupSettings … setupDreaming → createWindow()
 run.ts         one run without the window (`silo run`): the App without Electron, one message, what came of it
 acp.ts         an editor's panel (`silo acp`): an App without Electron for each of its threads
 run-each.ts    runs of a flow, one for each file or line of a list (`silo run --flow --each`): run.ts for each
@@ -43,7 +43,7 @@ machines/      other machines over SSH, for a session whose folder is on one (pl
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
                git here and there (git.ts), and the programs a repository's config can name: the keys, which command starts each, what keeps it from starting (git-programs.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-quotes.ts (the one place that knows where a quote, a $(…) or a ${…} ends in zsh and in bash), shell-commands.ts (a text as commands and here-documents), shell-words.ts (the words of a command), shell-line.ts (a whole line with what runs inside it, read once, or why it must not run), doc-use.ts (what becomes of here-documents), shell-functions.ts (what a function of the line does with its words), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts, outward-places.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
+               (command-guard.ts over shell-quotes.ts (the one place that knows where a quote, a $(…) or a ${…} ends in zsh and in bash), shell-commands.ts (a text as commands and here-documents), shell-words.ts (the words of a command), shell-line.ts (a whole line with what runs inside it, read once, or why it must not run), doc-use.ts (what becomes of here-documents), shell-functions.ts (what a function of the line does with its words), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts, outward-places.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules) and rule-offer.ts (what a card offers to allow of a command),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; file-change.ts, what a write or an edit changes, for its card and its row; reads.ts, which files a session was given and as what, for the record of a flow; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), a command while it runs and once it goes on alone (running.ts), long output saved to a file (saved-output.ts),
@@ -67,7 +67,7 @@ browser/       the Browser pane's main-process side and the browser_* tools (bel
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
                set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), what a model costs (prices.ts), the files' hooks (hooks-source.ts), an organisation's
                file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), which accounts may sign as what (signers.ts), migrate.ts, Full
-               reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
+               reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts, one-window.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
                alias), writers.ts (which files the sessions of another process wrote), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
@@ -131,7 +131,7 @@ mods/          the main process's side of mods: discovery, manifests, permission
                the files beside it), tools.ts (the tools mods give the agent, which McpManager.setMods puts among a folder's servers); setup.ts: setupMods and the mod:// scheme
 app/           app.ts (AppHost implements App: config, store, runtime, event bus, RPC registry, registries, services, quit),
                closing.ts (what closing the window and quitting do: hide on a Mac, ask while sessions work, then end the runs),
-               services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once),
+               services.ts (the service interfaces), updates.ts (the update check and setupUpdates), network.ts (setupNetwork: the window's proxy and the RPCs of its card), reach.ts (every connection in use, called once), text-size.ts (the zoom of the window),
                worktrees.ts (setupWorktrees: sessions in git worktrees, /worktree), commit.ts (setupCommit: commits and pull requests from the Diff pane), folders.ts (setupFolders: a session's other folders, /add-dir), machines.ts (setupMachines: a folder on another machine, /ssh), policy-check.ts (silo doctor --policy: each lock tried), voice.ts (setupVoice: voice input, and who in the window may have the microphone); setup.ts: registerCoreIpc
                (the existing typed channels (window.oc.*) + the generic 'rpc' channel)
 history/       the history log, search, the trash, export, expire.ts (which sessions are old enough to go), report.ts (/report: numbers and fixed words from a session's log);
@@ -140,7 +140,7 @@ subagents/     sub-sessions (service.ts: starting, limits, merge), who the sessi
                sessions and reports (messages.ts, below), started as a custom agent (agents.ts; agent-files.ts is Settings → Agents: saving and trying one), the permission mode one
                works in and who may loosen it (mode.ts); setup.ts: setupSubagents
 dreaming/      dreams (below); setup.ts: setupDreaming
-flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
+flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure; meant.ts, what a line without its colon was meant as), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
                over with (finish.ts), signatures (signature.ts), who may give one and how a run is shown to them (signers.ts) and what others changed meanwhile (meanwhile.ts; elsewhere.ts: the runs and sessions of other processes),
@@ -196,6 +196,10 @@ children get too, and Git's name and address; the app calls it in config/space-a
 to it), `defaultWorkDir()`, `tempDir()` and the Keychain's service name answer for that space, so no feature filters by
 customer: the folders are apart. `outerConfigDir()` and `outerDataDir()` are the ones outside every space, for the few that
 need them (`useMine`, the guard, the list of spaces). A space that is not there is an error, never your own folders.
+
+There is one window to a data folder: config/one-window.ts ends a second start, which hands its folder to the first
+(`silo <folder>`: bin/silo-open.js → spaces/open.ts → `--folder=<path>` → app/open-folder.ts). It stands after
+carry-over.ts, because the lock is a file in the data folder, and an older version's is moved only to where none is.
 
 A window of a space is another process of the app (spaces/open.ts), with a single-instance lock on its data folder; without
 any space there is no lock, as before. Each process leaves a note in `<space>/running/`, so that a space in use is not
@@ -664,8 +668,9 @@ bars/             header.ts (the mode and model chips and their menus, applyConf
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
                   (the setup strip and its actions, "Start Ollama", "Get Ollama"), run-error.ts (the buttons and details of the error that ended a run),
-                  update-line.ts,
-                  space-mark.ts (the space's name and dot, File → New space…)
+                  update-line.ts, coming-from.ts (the first start's line for who knows another agent),
+                  space-mark.ts (the space's name and dot, File → New space…), sidebar-room.ts (the sidebar, and when it
+                  steps aside for the side pane or the details)
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the
                   sub-sessions), flow-model.ts (pure, test/flow-panel.js: a FlowRun and a width become cards, boxes, lines and
                   their texts), flow-graph.ts (draws them; every card keeps its element, only what changed is written),

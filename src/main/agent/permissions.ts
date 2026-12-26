@@ -9,7 +9,7 @@ import { bashAllow, BASH_TOOLS, compileRules, EDIT_TOOLS, mcpRuleMatches, NOT_RE
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
 import { alwaysAskReason, protectedWrite, PROTECTED_REASONS } from '../permissions';
-import { skipsSandbox } from '../permissions';
+import { type Offer, offerWords, skipsSandbox } from '../permissions';
 import type { FlowAccess } from '../../shared/flows';
 import { EDITS_HERE, flowRefuses } from './flow-wall';
 
@@ -27,6 +27,8 @@ const INTERPRETERS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'pytho
 const READ_TOOLS = new Set(['read_file', 'grep', 'glob', 'list_directory']);
 const SECRET_REASON = 'reads secrets';
 export const OUTSIDE_REASON = 'writes outside the working directory';
+/** Reasons that take in very different commands: a card offers the sub-command (terraform plan) and not "this kind", and such an answer covers them */
+export const NAMED_REASONS: ReadonlySet<string> = new Set(['cloud or infrastructure change', 'publishes or merges on GitHub']);
 /** The guard's reasons a rule that names the command (Bash(gcloud compute instances list:*)) never covers */
 const NEVER_BY_PATTERN: ReadonlySet<string> = new Set([SCAN_REASON]);
 const PLAN_RULES_BLOCKED = 'Not permitted in plan mode: this changes the permission settings. Describe this step in your plan instead.';
@@ -87,6 +89,7 @@ export interface ApprovalContext {
   allowed: {
     mcp(server: string): boolean;
     reason(reason: string): boolean;
+    /** A program (`touch`), or what a card offered of one (`npm test`; permissions/rule-offer.ts) */
     program(program: string): boolean;
     /** A custom action's key (ApproveOptions.sessionKey) the user allowed for this session */
     custom?(key: string): boolean;
@@ -138,7 +141,7 @@ function withPrograms(d: ApprovalDecision, starts: RepoProgram[], name: string, 
   const rules = compileRules(ctx.rules, ctx.global);
   const allowed = (reason: string) => ctx.allowed.reason(reason) || rules.reasons.includes(reason);
   const covered = (s: RepoProgram) => {
-    const by = bashAllow(s.command, rules, (p) => s.by !== 'git' && ctx.allowed.program(p));
+    const by = bashAllow(s.command, rules, (p) => s.by !== 'git' && ctx.allowed.program(p), ctx);
     return s.usual && by.covered && (by.strong || s.by !== 'git');
   };
   const left = starts.filter((s) => !allowed(s.text) && !covered(s));
@@ -241,7 +244,7 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
       const inside = r ? null : sandbox(true);
       if (inside) return inside;
       // A read of a file nobody can tell is asked about as any command is, unless its program is allowed
-      return readsUnknown(detail) && !bashAllow(detail, rules, (p) => ctx.allowed.program(p)).covered ? ask(null, programsOf(detail)) : allow;
+      return readsUnknown(detail) && !bashAllow(detail, rules, (p) => ctx.allowed.program(p), ctx).covered ? ask(null, programsOf(detail)) : allow;
     }
     return allow;
   }
@@ -250,14 +253,14 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
   const programs = isCmd ? programsOf(detail) : [];
   // Commands: every command the line runs is covered by an allow rule or a program allowed for this session
   // (a part no rule covers only reads, `npm test | tail`: the guard must have nothing to say about those parts alone)
-  const found = isCmd ? bashAllow(detail, rules, (p) => ctx.allowed.program(p)) : null;
+  const found = isCmd ? bashAllow(detail, rules, (p) => ctx.allowed.program(p), ctx) : null;
   const readsWhy = found?.reads ? guardCommand(found.reads, cwd, folders) : null;
   const cmd = readsWhy && !reasonAllowed(readsWhy) ? null : found;
   const always = isCmd ? alwaysAskReason(detail, cwd, folders) : null;
   // A rule that names the command (two or more words, or the exact command) also covers the guard's soft reasons for
   // it, never sudo or deleting a critical folder, a protected path, a home-folder scan, and "reads secrets" only by an
-  // exact command
-  const cmdCovers = (r: string): boolean => !!cmd?.strong && !always && !PROTECTED_REASONS.has(r) && !NEVER_BY_PATTERN.has(r) && (r !== SECRET_REASON || cmd.exact);
+  // exact command. One a card saved covers the reasons it was asked about by its sub-command
+  const cmdCovers = (r: string): boolean => !!cmd && (cmd.strong || (cmd.named && NAMED_REASONS.has(r))) && !always && !PROTECTED_REASONS.has(r) && !NEVER_BY_PATTERN.has(r) && (r !== SECRET_REASON || cmd.exact);
   // Auto mode: rules that cover the command, but never an interpreter, which runs anything, nor bare Bash or a rule that starts with a wildcard
   const autoOk = !!cmd?.covered && !cmd.broad && !programs.some((p) => INTERPRETERS.has(p));
   // Edits: bare Edit or Write, or a path rule, covers edits the guard has nothing to say about; one anchored at //, ~/
@@ -314,16 +317,17 @@ function byTheRules(name: string, detail: string, target: string | undefined, op
 /**
  * The card's wider answers: "Allow git, npm for this session", "Always allow this server in this project"; for a
  * browser site card "Allow example.com for this session" and "Always allow example.com" (saved on this Mac, not per project).
- * `server`: what the window calls the call's server.
+ * `server`: what the window calls the call's server. `offers`: what may be allowed of a command; null: it has no wider answer.
  */
-export function approvalLabels(name: string, reason: string | null, programs: string[], site?: Site, folder?: string, server?: string): { alwaysLabel: string; projectLabel: string } {
+export function approvalLabels(name: string, reason: string | null, programs: string[], site?: Site, folder?: string, server?: string, offers?: Offer[] | null): { alwaysLabel: string; projectLabel: string } {
   if (site) return siteCardLabels(site);
+  if (offers === null) return { alwaysLabel: '', projectLabel: '' };
   const what = name.startsWith('mcp__')
     ? server ?? programs[0] ?? 'this server'
+    : offers
+    ? offerWords(offers)
     : reason
     ? 'this kind of action'
-    : name === 'bash' || name === 'terminal_run'
-      ? programs.join(', ') || 'this command'
-      : 'edits';
+    : 'edits';
   return { alwaysLabel: folder ? `Add ${folder} to this session` : `Allow ${what} for this session`, projectLabel: `Always allow ${what} in this project` };
 }

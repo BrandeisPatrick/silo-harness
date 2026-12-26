@@ -77,7 +77,7 @@ A `##` heading is a step. Under it come its settings, a `- key: value` line each
 | `agent: number-reader` | one of your [custom agents](agents.md) |
 | `model: ollama:qwen3` | another model for this step |
 
-Every mistake is named by its line, with the nearest name when one is misspelled. A flow with mistakes does not start.
+Every mistake is named by its line, with the nearest name when one is misspelled. A flow with mistakes does not start. A setting has a colon: `- a person signs` or `- agent reviewer` right under a heading would be a text for an agent, so it is a mistake that names the setting it was meant as (`person: you`, `agent: reviewer`). A list that belongs to the text goes under a first line of text. `$ARGUMENTS` and `$1` are a [slash command's](skills.md): a flow asks for what it needs under `asks`.
 
 ## How it runs
 
@@ -138,7 +138,7 @@ The agent can do the same when you tell it what to change: it writes the flow an
 
 ## In Settings
 
-Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text. A mistake in it stands on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar. What you typed is [kept](customize.md) until you save or cancel.
+Settings → Flows lists the flows of the project on screen, yours and your plugins'. A click on one opens its text, and a line under it says who does each step while you write: "Fix: agent · Review: reviewer · Sign: a person". A mistake in it stands there and on its row with its line, and the flow does not start until that is put right. **New flow…** starts from a short flow that works, for you or for this project, **Import…** reads a file into the same editor, and **Copy** makes one of your own from any of them. **Try it** puts `/flow name` in the chat bar. What you typed is [kept](customize.md) until you save or cancel.
 
 A flow that is turned off is not in the `/` menu, and neither you, the agent nor `silo run --flow` can start it. It is off by its name, whoever's it is: `claim` is `claims-kit:claim` too. A run that goes on is not stopped. The names are saved as `flowsOff`, which a `settings.json` can also set.
 

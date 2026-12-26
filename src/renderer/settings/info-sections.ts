@@ -188,7 +188,16 @@ export function appearanceSection(ctx: Ctx, looks: LooksPart): Section {
     label.querySelector('input')!.after(h('span', { class: 'sp-scheme-frame', html: schemePicture(v) }));
   }
   theme.el.classList.add('sp-theme-row');
-  el.append(card(null, theme), looks.el);
+  const text = ctx.segField<number>({
+    id: 'textSize',
+    title: 'Text size',
+    desc: 'The whole window, as ⌘+ and ⌘− change it. Pages in the browser keep their own zoom.',
+    keywords: 'font larger smaller bigger zoom scale percent accessibility',
+    field: 'textSize',
+    choices: [90, 100, 110, 125, 150].map((n) => ({ value: n, label: `${n}%` })),
+    read: (v) => (typeof v === 'number' ? v : 100),
+  });
+  el.append(card(null, theme, text), looks.el);
 
   // The live previews of the look tabs run only while this page is on screen
   new MutationObserver(() => looks.visible(el.classList.contains('current'))).observe(el, { attributes: true, attributeFilter: ['class'] });

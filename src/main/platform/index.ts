@@ -1,6 +1,6 @@
 // Where the app's data lives, environment overrides, JSON files, a file's bytes as text and back, the login shell's PATH, secret masking and scrubbing, a sign-in's way back from
 // the browser, the way to the network (network.ts, with its certificates, words and fetch beside it), git for what a link points at, and the field checks settings are validated with. A leaf: it imports nothing else in src/main, and loads electron only when trashItem runs.
-export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
+export { between, bool, type Check, describe, envName, headerMap, httpUrl, intBetween, type JsonSchema, kind, nonEmpty, nonNegative, oneOf, oneOfNumbers, positive, positiveInt, str, stringList, stringMap, timeOfDay } from './checks';
 export { AGENT_SESSION, agentEnv, agentSession, ENV_NAME, envOf, expandEnvRefs, SECRET_ENV_NAME, withEnv, withEnvKept } from './env';
 export { editFrontmatter, type FmValue, parseFrontmatter, yamlText } from './frontmatter';
 export { isRecord, num, parseArgs } from './json';
@@ -27,7 +27,7 @@ export { realPlace } from './real-place';
 export { asRefusal, refusalIn } from './refusal';
 export { hideKnown, remember, scrub, secretIn } from './secrets';
 export { shellWord, siloCommand } from './silo-command';
-export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, noteSettingsEnv, otherSpaceFolders, otherSpaces, otherSpaceTest, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, settingsEnv, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
+export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSpace, folderAsked, forASecond, inOtherSpace, listSpaces, noteSettingsEnv, otherSpaceFolders, otherSpaces, otherSpaceTest, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, settingsEnv, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';
 export { closedFolders, noteWorkedIn, othersFolders, spacesOf, workedIn, worksHere } from './space-folders';
 export { noteRunning, runningIn } from './space-running';
 export { type AllowedSite, isThisMac, parseSite, siteFor, sitesOf } from './sites';

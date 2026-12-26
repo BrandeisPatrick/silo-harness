@@ -5,11 +5,12 @@ import type { SessionMeta } from '../../shared/types';
 import { basename, byId } from '../dom.js';
 import { rpc } from '../rpc.js';
 import type { SlashMenu } from '../composer/index.js';
+import type { SideMeta, SidebarView } from '../sessions/index.js';
 import type { NewTabTool } from '../side-pane/index.js';
 import { SECTIONS } from '../settings/index.js';
 import { type ActionId, ACTIONS } from '../widgets/index.js';
 import { createDialog, type PaletteDeps } from './dialog.js';
-import type { PaletteGroup } from './model.js';
+import type { PaletteEntry, PaletteGroup } from './model.js';
 
 export interface WindowPaletteDeps extends Pick<PaletteDeps, 'dialogOpen' | 'hideBrowser' | 'afterClose'> {
   /** What each action does, and whether it can now (always, unless it says) */
@@ -18,6 +19,10 @@ export interface WindowPaletteDeps extends Pick<PaletteDeps, 'dialogOpen' | 'hid
   /** The session on screen; '' while a page is */
   currentId(): string;
   openSession(id: string): void;
+  /** What waits for the user, and what ended in an error out of sight (the sidebar's) */
+  wanting: SidebarView['wanting'];
+  /** One of those: a session, or a run of a flow */
+  openRow(id: string): void;
   openSettings(section?: string): void;
   /** The tools of the side pane, those of mods among them */
   tools(): NewTabTool[];
@@ -33,12 +38,20 @@ export function createPalette(d: WindowPaletteDeps): { toggle(): void } {
     entries: ACTIONS.flatMap(({ id, label, keys, icon, also }) => (id && id !== 'palette' && d.deeds[id].can?.() !== false ? [{ label, keys, icon, also, run: d.deeds[id].run }] : [])),
   });
 
-  /** Last used first; those another session started come after all others */
+  /** Those that wait for the user first, then those that ended in an error, as the sidebar has them; the rest last used first, those another session started after all others */
   function sessions(): PaletteGroup {
+    const { waiting, failed } = d.wanting();
+    const marked = (m: SideMeta, mark: 'waiting' | 'failed'): PaletteEntry => {
+      const where = (m.cwd && basename(m.cwd)) || '';
+      const [says, also] = mark === 'waiting' ? ['Waits for you', 'waiting approval question'] : ['Failed', 'error stopped'];
+      return { label: m.title, note: [says, where].filter(Boolean).join(' · '), also, mark, run: () => d.openRow(m.id) };
+    };
+    const first = [...waiting.filter((m) => m.id !== d.currentId()).map((m) => marked(m, 'waiting')), ...failed.map((m) => marked(m, 'failed'))];
+    const shown = new Set([...waiting, ...failed].map((m) => m.id));
     const own = (s: SessionMeta): number => Number(!s.parentId && !s.dream && !s.flow);
-    const others = d.sessions().filter((s) => s.id !== d.currentId());
+    const others = d.sessions().filter((s) => s.id !== d.currentId() && !shown.has(s.id));
     others.sort((a, b) => own(b) - own(a) || b.updatedAt - a.updatedAt);
-    return { label: 'Sessions', atFirst: 5, entries: others.map((s) => ({ label: s.title, note: s.cwd && basename(s.cwd), icon: 'message', run: () => d.openSession(s.id) })) };
+    return { label: 'Sessions', atFirst: Math.max(5, first.length), entries: [...first, ...others.map((s): PaletteEntry => ({ label: s.title, note: s.cwd && basename(s.cwd), icon: 'message', run: () => d.openSession(s.id) }))] };
   }
 
   const settings = (): PaletteGroup => ({

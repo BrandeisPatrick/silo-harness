@@ -3,7 +3,7 @@
 
 import type { CommitFile, CommitInfo, CommitRequest, CommitResult, PullRequestResult } from '../../shared/commit';
 import { bus } from '../bus.js';
-import { basename, dirname, escapeHtml } from '../dom.js';
+import { basename, dirname, escapeHtml, formKeys } from '../dom.js';
 import { icon } from '../icons.js';
 import { statHtml } from '../widgets/index.js';
 
@@ -379,17 +379,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     info = next;
     begin();
   });
-  el.addEventListener('keydown', (e) => {
-    if (e.isComposing) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!busy) close('back');
-    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      e.preventDefault();
-      void commit(false);
-    }
-  });
+  formKeys(el, () => void commit(false), () => !busy && close('back'));
 
   return {
     button,

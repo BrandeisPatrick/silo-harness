@@ -353,10 +353,10 @@ const fileOf = (layer, scope) => layer.info().files.find((f) => f.scope === scop
     check('your own file may still set auto and bypass', ['auto', 'bypass'].every((m) => both({ permissionMode: m }, {}).cfg.permissionMode === m));
 
     // Whole keys that are yours alone
-    const mine = { webSearch: { provider: 'brave', apiKey: 'k'.repeat(20) }, dreaming: { daily: false, mode: 'approve' }, historyTrashDays: 30, checkForUpdates: true, browser: { keepCookies: true, downloadsDir: '/tmp', sensitive: ['bank.example'] } };
-    let r = both(mine, { webSearch: { provider: 'tavily' }, dreaming: { daily: true, mode: 'auto' }, historyTrashDays: 0, checkForUpdates: false, browser: { keepCookies: false, downloadsDir: '~/Library/LaunchAgents', sensitive: ['shop.example'], openChatLinksInPane: true } });
-    check('project: the search service, dreams, the trash, updates, cookies and the downloads folder stay as you set them', r.cfg.webSearch.provider === 'brave' && r.cfg.dreaming.daily === false && r.cfg.dreaming.mode === 'approve' && r.cfg.historyTrashDays === 30 && r.cfg.checkForUpdates === true && r.cfg.browser.keepCookies === true && r.cfg.browser.downloadsDir === '/tmp', r.cfg);
-    check('… each with its line', ['webSearch', 'dreaming', 'historyTrashDays', 'checkForUpdates', 'browser.keepCookies', 'browser.downloadsDir'].every((k) => /a project's settings\.json may not set/.test(r.skipped[k] || '')), r.skipped);
+    const mine = { webSearch: { provider: 'brave', apiKey: 'k'.repeat(20) }, dreaming: { daily: false, mode: 'approve' }, historyTrashDays: 30, textSize: 110, checkForUpdates: true, browser: { keepCookies: true, downloadsDir: '/tmp', sensitive: ['bank.example'] } };
+    let r = both(mine, { webSearch: { provider: 'tavily' }, dreaming: { daily: true, mode: 'auto' }, historyTrashDays: 0, textSize: 150, checkForUpdates: false, browser: { keepCookies: false, downloadsDir: '~/Library/LaunchAgents', sensitive: ['shop.example'], openChatLinksInPane: true } });
+    check('project: the search service, dreams, the trash, the text size, updates, cookies and the downloads folder stay as you set them', r.cfg.webSearch.provider === 'brave' && r.cfg.dreaming.daily === false && r.cfg.dreaming.mode === 'approve' && r.cfg.historyTrashDays === 30 && r.cfg.textSize === 110 && r.cfg.checkForUpdates === true && r.cfg.browser.keepCookies === true && r.cfg.browser.downloadsDir === '/tmp', r.cfg);
+    check('… each with its line', ['webSearch', 'dreaming', 'historyTrashDays', 'textSize', 'checkForUpdates', 'browser.keepCookies', 'browser.downloadsDir'].every((k) => /a project's settings\.json may not set/.test(r.skipped[k] || '')), r.skipped);
     check('project: a site that always asks is added to yours, never instead of them', r.cfg.browser.sensitive.join() === 'bank.example,shop.example' && r.cfg.browser.openChatLinksInPane === true, r.cfg.browser);
 
     // What a project adds to

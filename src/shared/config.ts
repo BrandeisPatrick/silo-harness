@@ -73,6 +73,8 @@ export interface AppConfig {
   sendScreenshotsToModel: boolean;
   systemPromptExtra: string;
   theme: 'system' | 'light' | 'dark';
+  /** The zoom of the app's window, in percent (absent: 100) */
+  textSize?: 90 | 100 | 110 | 125 | 150;
   /** After a session's first completed run, ask the model for a short title (like Claude Code's generated titles) */
   autoTitles: boolean;
   /** Keys typed in Settings or given to the silo command go to the macOS Keychain (platform/keychain.ts). Default true */

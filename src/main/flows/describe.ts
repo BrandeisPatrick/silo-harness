@@ -12,14 +12,16 @@ import { laterText } from './patience';
 
 const MAY: Record<FlowStep['may'], string> = { look: '', commands: 'runs commands', files: 'changes files', outside: 'acts outside' };
 
+/** Who may sign a step, and who not */
+const onlyWho = (s: FlowStep): string[] => [...(s.signers ? [`only ${s.signers.join(' or ')}`] : []), ...(s.otherThan ? [`not who signed ${s.otherThan.join(' or ')}`] : [])];
+
 /** "Write: an agent, changes files; back to Draft, at most 3 times" */
 export function stepLine(s: FlowStep, flow: FlowInfo): string {
   const who = s.kind === 'person' ? `${s.person || 'you'} sign${s.person && s.person !== 'you' ? 's' : ''}` : s.kind === 'command' ? `runs \`${s.command}\`` : s.kind === 'group' ? 'side by side' : s.agent ? `agent ${s.agent}` : 'an agent';
   const model = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
   const parts = [
     who,
-    ...(s.signers ? [`only ${s.signers.join(' or ')}`] : []),
-    ...(s.otherThan ? [`not who signed ${s.otherThan.join(' or ')}`] : []),
+    ...onlyWho(s),
     ...((s.kind === 'agent' || s.may === 'outside') && MAY[s.may] ? [MAY[s.may]] : []),
     ...(model ? [`on ${model}`] : []),
     ...(s.each ? [`one for each ${s.each.word} in ${s.each.in}, at most ${s.each.max}`] : []),
@@ -27,6 +29,14 @@ export function stepLine(s: FlowStep, flow: FlowInfo): string {
     ...(s.back ? [`if not approved back to ${s.back.to}${s.back.max ? `, at most ${s.back.max} ${s.back.max === 1 ? 'time' : 'times'}` : ''}`] : []),
   ];
   return `${s.name}: ${parts.join('; ')}`;
+}
+
+/** "Fix: agent · Review: reviewer · Sign: a person", for under the text while it is written: a setting that is not read shows there */
+export function whoLine(flow: FlowInfo): string {
+  // (which accounts may sign, and which not: brackets that are none do not show)
+  const held = (s: FlowStep): string => [...(s.person && !/^(you|me)$/i.test(s.person) ? [s.person] : []), ...onlyWho(s)].join(', ');
+  const who = (s: FlowStep): string => (s.kind === 'person' ? `a person${held(s) && ` (${held(s)})`}` : s.kind === 'command' ? 'a command' : (s.agent ?? 'agent'));
+  return flow.steps.map((s) => (s.steps ? `${s.name}: ${s.steps.map((k) => `${k.name}: ${who(k)}`).join(', ')}` : `${s.name}: ${who(s)}`)).join(' · ');
 }
 
 export function stepLines(flow: FlowInfo): string[] {

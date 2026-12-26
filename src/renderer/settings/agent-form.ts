@@ -60,7 +60,7 @@ export function agentForm(o: AgentFormOptions): AgentForm {
   const from = agent?.source === 'plugin' ? `the plugin ${agent.name.split(':')[0]}` : 'the app';
   let scope: 'user' | 'project' = how === 'edit' ? (agent!.source as 'user' | 'project') : (o.typed?.scope ?? ctx.scope());
 
-  const name = textControl({ value: v.name, placeholder: 'code-reviewer', mono: true, id: 'agent-form-name', width: 260, onCommit: () => undefined });
+  const name = textControl({ value: v.name, placeholder: 'code-reviewer', mono: true, id: 'agent-form-name', width: 260 });
   // As high as its text, within bounds: a long one scrolls
   const area = (id: string, value: string, least: number, most: number, placeholder: string) => {
     const lines = value.split('\n').reduce((n, l) => n + 1 + Math.floor(l.length / 75), 0);
@@ -75,7 +75,7 @@ export function agentForm(o: AgentFormOptions): AgentForm {
   // ---------- Tools ----------
   type Which = 'all' | 'read' | 'some';
   let which: Which = !v.tools ? 'all' : names(v.tools) === names(READING) ? 'read' : 'some';
-  const some = textControl({ value: which === 'some' ? v.tools : '', placeholder: 'Read, Edit, Bash', mono: true, id: 'agent-form-tools', width: 360, onCommit: () => undefined });
+  const some = textControl({ value: which === 'some' ? v.tools : '', placeholder: 'Read, Edit, Bash', mono: true, id: 'agent-form-tools', width: 360 });
   const kinds = selectControl<Which>([{ value: 'all', label: 'All of them' }, { value: 'read', label: 'Only to read' }, { value: 'some', label: 'Only these' }], which, (v) => {
     which = v;
     follow();

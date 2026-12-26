@@ -41,6 +41,7 @@ export function cleanRules(r: unknown, cwd = ''): ProjectRules {
     deny: entries(o.deny),
     reasons: uniqueStrings(o.reasons),
     ...(f ? { file: { file: typeof f.file === 'string' ? f.file : '', ask: entries(f.ask), deny: entries(f.deny) } } : {}),
+    ...(Array.isArray(o.claude) && o.claude.length ? { claude: o.claude.map((c) => ({ file: String(c?.file ?? ''), yours: Boolean(c?.yours), ask: entries(c?.ask), deny: entries(c?.deny) })) } : {}),
     ...(m ? { managed: { files: m.files.map((x) => ({ file: String(x.file ?? ''), allow: entries(x.allow), ask: entries(x.ask), deny: entries(x.deny) })), ...(typeof m.only === 'string' && m.only ? { only: m.only } : {}) } } : {}),
     ...(Array.isArray(o.plugins) && o.plugins.length ? { plugins: o.plugins.map((p) => ({ name: String(p?.name ?? ''), allow: entries(p?.allow), ask: entries(p?.ask), deny: entries(p?.deny) })) } : {}),
     global: { file: typeof g.file === 'string' ? g.file : '', allow: entries(g.allow), ask: entries(g.ask), deny: entries(g.deny) },
@@ -79,6 +80,8 @@ export interface RulesPanelElements {
   globalFor: HTMLElement;
   globalFile: HTMLElement;
   global: HTMLElement;
+  /** #rules-claude: a list like the global one for each of Claude Code's settings files that asks or denies */
+  claude: HTMLElement;
   /** #rules-plugins: a list like the global one for each plugin that brings rules */
   plugins: HTMLElement;
   /** #rules-ignored: the rules that do not parse, one line each */
@@ -277,17 +280,29 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
       els.managedOnly.textContent = org?.only ?? '';
       fromFile(current.file ?? { file: '' }, els.file, els.fileFor, els.fileName);
       fromFile(g, els.global, els.globalFor, els.globalFile);
+      /** One more list like that one, under a title of its own */
+      const another = (from: Partial<Record<RuleList, RuleEntry[]>> & { file: string }, name: string): [HTMLElement, HTMLElement] => {
+        const [box, title] = [els.global.cloneNode(true) as HTMLElement, els.globalFor.cloneNode(true) as HTMLElement];
+        for (const x of [box, title, ...title.querySelectorAll('[id]')]) x.removeAttribute('id');
+        for (const x of box.querySelectorAll('[aria-label]')) x.setAttribute('aria-label', x.getAttribute('aria-label')!.replace('settings.json', name));
+        fromFile(from, box, title, title.querySelector('.rules-cwd')!);
+        return [title, box];
+      };
+      els.claude.replaceChildren(
+        ...(current.claude ?? []).flatMap((c) => {
+          const [title, box] = another(c, shortDir(c.file));
+          title.firstChild!.textContent = c.yours ? 'Every project, from ' : 'This project, from ';
+          return [title, box];
+        }),
+      );
       els.plugins.replaceChildren(
         ...(current.plugins ?? []).flatMap((p) => {
-          const [box, title] = [els.global.cloneNode(true) as HTMLElement, els.globalFor.cloneNode(true) as HTMLElement];
-          for (const x of [box, title, ...title.querySelectorAll('[id]')]) x.removeAttribute('id');
-          for (const x of box.querySelectorAll('[aria-label]')) x.setAttribute('aria-label', x.getAttribute('aria-label')!.replace('settings.json', `the plugin ${p.name}`));
-          fromFile({ file: '', ...p }, box, title, title.querySelector('.rules-cwd')!);
+          const [title, box] = another({ file: '', ...p }, `the plugin ${p.name}`);
           title.textContent = `Every project, from the plugin ${p.name}`;
           return [title, box];
         }),
       );
-      const bad = [...LISTS.flatMap((l) => current![l]), ...LISTS.flatMap((l) => g[l])].filter((e) => e.error);
+      const bad = [...LISTS.flatMap((l) => current![l]), ...LISTS.flatMap((l) => g[l]), ...(current.claude ?? []).flatMap((c) => [...c.ask, ...c.deny])].filter((e) => e.error);
       els.ignored.hidden = bad.length === 0;
       els.ignored.innerHTML = bad.map((e) => `<span>Ignored <code>${escapeHtml(e.text)}</code>: ${escapeHtml(e.error!)}</span>`).join('<br>');
     },

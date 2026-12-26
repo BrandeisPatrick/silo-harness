@@ -36,10 +36,10 @@ const MOST = 200;
 /** A rule as a line of the log has it: one that a plugin brought with the plugin's name (`file`: "the plugin claims-kit", permissions/rules.ts) */
 export const ruleNamed = (rule: string, file = ''): string => (file.startsWith('the plugin ') ? `${rule} of ${file}` : rule);
 
-/** An allow rule, and whose list it is in: an organisation's, the project's, its reasons, the user's file's, or a plugin's by its name */
+/** An allow rule, and whose list it is in: an organisation's, the project's, its programs from before there were rules, its reasons, the user's file's, or a plugin's by its name */
 interface AllowRule {
   text: string;
-  in: 'managed' | 'allow' | 'reasons' | 'global' | { plugin: string };
+  in: 'managed' | 'allow' | 'programs' | 'reasons' | 'global' | { plugin: string };
 }
 
 /**
@@ -52,6 +52,7 @@ export function rulesBehind(saved: StoredRules | undefined, files: FileRules | u
   const all: AllowRule[] = [
     ...(theirs?.files ?? []).flatMap((f) => f.allow).map((text) => ({ text, in: 'managed' as const })),
     ...own.allow.map((text) => ({ text, in: 'allow' as const })),
+    ...(own.programs ?? []).map((text) => ({ text, in: 'programs' as const })),
     ...own.reasons.map((text) => ({ text, in: 'reasons' as const })),
     ...(files?.allow ?? []).map((text) => ({ text, in: 'global' as const })),
     ...(files?.plugins ?? []).flatMap((p) => p.allow.map((text) => ({ text, in: { plugin: p.name } }))),
@@ -59,7 +60,7 @@ export function rulesBehind(saved: StoredRules | undefined, files: FileRules | u
   const pluginOf = (i: AllowRule): string | undefined => (typeof i.in === 'object' ? i.in.plugin : undefined);
   const of = (items: AllowRule[], where: AllowRule['in']) => items.filter((i) => i.in === where).map((i) => i.text);
   const enough = (items: AllowRule[]) => runs(
-    { allow: of(items, 'allow'), reasons: of(items, 'reasons') },
+    { allow: of(items, 'allow'), programs: of(items, 'programs'), reasons: of(items, 'reasons') },
     {
       ...files,
       allow: of(items, 'global'),
@@ -69,7 +70,7 @@ export function rulesBehind(saved: StoredRules | undefined, files: FileRules | u
   );
   const say = (items: AllowRule[]) => ({
     by: items.every((i) => i.in === 'managed') ? ('organisation' as const) : ('rule' as const),
-    rule: items.map((i) => (i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : ruleNamed(i.text, pluginOf(i) && `the plugin ${pluginOf(i)}`))).join(', '),
+    rule: items.map((i) => (i.in === 'programs' ? `Bash(${i.text}:*)` : i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : ruleNamed(i.text, pluginOf(i) && `the plugin ${pluginOf(i)}`))).join(', '),
   });
   const many = { by: 'rule', rule: 'saved rules' } as const;
   if (enough([])) return null;

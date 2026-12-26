@@ -28,6 +28,8 @@ async function inTheApp() {
   const { judgedCommand, isReadOnlyCommand, isReadOnlyCall, unreadReason, NOT_READ, actsOutward } = a.dist('permissions/index.js');
   const { bashRuleMatches } = a.dist('hooks/match.js');
   const { shareable } = a.dist('agent/tool-run.js');
+  const { cdStays, offersFor } = a.dist('permissions/index.js');
+  const { rulesThatAllow } = a.dist('agent/unattended.js');
   // The user says yes to every card there is
   a.app.events.on((id, ev) => ev.type === 'approval_request' && setTimeout(() => rt.respondApproval(ev.id, true), 5));
   fs.writeFileSync(path.join(a.cwd, 'fine.txt'), 'fine\n');
@@ -81,7 +83,7 @@ async function inTheApp() {
     const r = await turn('touch BREAK-hook');
     a.hooks({});
     check("a hook's yes counts for nothing on it, and one for some commands is asked about it", SAYS.test(r.results[0]) && !fs.existsSync(path.join(a.cwd, 'BREAK-hook')) && fs.existsSync(path.join(a.tmp, 'hook.log')), r);
-    check('each question has its careful answer', unreadReason('ls BREAK') === NOT_READ && unreadReason('ls BREAK', true) === NOT_READ && !isReadOnlyCommand('ls BREAK') && !isReadOnlyCall('bash', 'ls BREAK') && !isReadOnlyCall('terminal_run', 'ls BREAK') && bashRuleMatches('git *', 'ls BREAK') && actsOutward('ls BREAK', a.cwd) !== null && judgedCommand('bash', { command: 'ls BREAK' }, a.cwd) === 'ls BREAK' && typeof shareable === 'function');
+    check('each question has its careful answer', unreadReason('ls BREAK') === NOT_READ && offersFor('npm test BREAK', false) === null && unreadReason('ls BREAK', true) === NOT_READ && !isReadOnlyCommand('ls BREAK') && !isReadOnlyCall('bash', 'ls BREAK') && !isReadOnlyCall('terminal_run', 'ls BREAK') && bashRuleMatches('git *', 'ls BREAK') && actsOutward('ls BREAK', a.cwd) !== null && judgedCommand('bash', { command: 'ls BREAK' }, a.cwd) === 'ls BREAK' && typeof shareable === 'function');
     mend();
   }
   {
@@ -100,6 +102,8 @@ async function inTheApp() {
   {
     const { mend } = breaks('shell-values.js:spelledLine', projectDir);
     check('… wherever it breaks', actsOutward('ls BREAK', a.cwd) !== null && actsOutward('ls', a.cwd) === null, actsOutward('ls BREAK', a.cwd));
+    // (a card is made where nothing else catches it)
+    check('… and a card for one could offer nothing, nor silo run name a rule for it', offersFor('npm test $BREAK', true) === null && !cdStays('cd x && ls BREAK', a.cwd) && rulesThatAllow('bash', 'npm test $BREAK', undefined, a.cwd, () => true).length === 0 && offersFor('npm test', true).length === 1);
     mend();
     check('and afterwards such a line is one like any other', unreadReason('ls BREAK again') === null);
   }

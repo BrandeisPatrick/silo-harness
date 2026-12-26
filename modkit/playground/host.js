@@ -11,7 +11,7 @@
   var METHOD_PERMS = {
     hello: null, 'events.subscribe': null, 'events.unsubscribe': null, 'log.error': null,
     'hooks.subscribe': 'hooks', 'hooks.unsubscribe': 'hooks', 'tools.subscribe': 'tools', 'tools.unsubscribe': 'tools',
-    'ui.theme': null, 'ui.resize': null, 'ui.setTitle': null, 'ui.setBadge': null, 'ui.toast': null, 'ui.open': null,
+    'ui.theme': null, 'ui.resize': null, 'ui.setTitle': null, 'ui.setBadge': null, 'ui.setEmpty': null, 'ui.toast': null, 'ui.open': null,
     'ui.copy': null, 'ui.openExternal': null, 'ui.markdown': null, 'ui.openSettings': null,
     'storage.get': null, 'storage.set': null, 'storage.remove': null, 'storage.keys': null, 'settings.get': null,
     'session.get': 'session:read', 'session.transcript': 'session:read', 'session.tasks': 'session:read', 'session.plan': 'session:read',
@@ -450,6 +450,11 @@
         var b = p.badge;
         if (b !== null && typeof b !== 'string' && typeof b !== 'number') fail(ERR.PARAMS, '"badge" must be a string, a number or null');
         if (ui.setBadge) ui.setBadge(view, b);
+        return null;
+      }
+      case 'ui.setEmpty': {
+        if (typeof p.empty !== 'boolean') fail(ERR.PARAMS, '"empty" must be true or false');
+        if (ui.setEmpty) ui.setEmpty(view, p.empty);
         return null;
       }
       case 'ui.toast': {

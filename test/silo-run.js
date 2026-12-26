@@ -414,7 +414,7 @@ const json = (r) => {
     ['git push origin main', ['Bash(git push:*)']],
     ['rm -rf build', ['Bash(rm -rf build:*)']],
     ['python3 tools/gen.py --all', ['Bash(python3 tools/gen.py:*)']],
-    ['CI=1 npm test', ['Bash(npm:*)']],
+    ['CI=1 npm test', ['Bash(npm test:*)']],
     ['python3 -c "import os; os.remove(\'x\')"', []],
     ['sudo npm test', []],
     ['echo $(npm test)', []],

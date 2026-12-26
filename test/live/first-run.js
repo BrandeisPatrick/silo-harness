@@ -78,6 +78,10 @@ const js = (v) => JSON.stringify(v);
     await app.settle();
     check('2: "Get Ollama" opens its page in the user’s browser, and no terminal', (await main('global.__opened.join()')) === 'https://ollama.com/download' && !(await ev(`Boolean(document.querySelector('.xterm'))`)), await main('global.__opened.join()'));
 
+    check('2: a line for who knows another agent, under the folder', await ev(`(() => { const [l, f] = ['coming-from', 'folder-row'].map((id) => document.getElementById(id).getBoundingClientRect()); return l.height > 0 && l.top >= f.bottom; })()`));
+    await app.click('#coming-from');
+    check('2: … opens the page about it', (await main('global.__opened.pop()')).endsWith('/docs/coming-from.md') && fs.existsSync(path.join(__dirname, '../../docs/coming-from.md')));
+
     // ---------- 3. Add a key ----------
     await press('key');
     check('3: "Add a key" opens the form in Settings → Models with the focus in it', await formHasFocus('the form'), await focused());
@@ -140,6 +144,7 @@ const js = (v) => JSON.stringify(v);
     await app.click('#new-session-btn');
     await app.waitFor(`/Start Ollama/.test(document.querySelector('#setup-strip').innerText)`, 15_000, 'the strip');
     check('6: with Ollama installed it comes first, and can be started', (await strip()).join(' | ') === "ollama: Ollama isn't running: Start Ollama | chatgpt: ChatGPT plan: Sign in | key: Use an API key: Add a key", await strip());
+    check('6: with a conversation in the list, the line for newcomers is gone', await ev(`document.querySelector('#coming-from').hidden && !document.querySelector('#empty-state').hidden`));
     await app.screenshot(path.join(shots, '6-installed.png'));
     check('no page errors', app.errors().length === 0, app.errors());
   } catch (err) {

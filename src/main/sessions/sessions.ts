@@ -94,6 +94,8 @@ export interface Session {
   images?: Record<string, ImageInfo>;
   /** Files the agent changed: content before the first change (see changes.ts) */
   changes?: Record<string, Snapshot>;
+  /** Files that something else than its file tools wrote while it worked: its commands, mostly. For the list of its outputs */
+  byCommand?: string[];
   /** Compactions in order; each keeps the messages it folded so the transcript can still show them */
   compactions?: StoredCompaction[];
   /** Size of the last request the model saw (prompt + reply), and the message index it covered; drives the context meter */
@@ -670,6 +672,7 @@ export class SessionStore {
       messages: structuredClone(src.messages),
       plans: src.plans ? structuredClone(src.plans) : undefined,
       changes: src.changes ? forked(src.changes) : undefined,
+      byCommand: src.byCommand && [...src.byCommand],
       fileChanges: src.fileChanges ? { ...src.fileChanges } : undefined,
       compactions: src.compactions?.map((c) => ({ ...structuredClone(c), seeded: c.folded.length })),
       lastPrompt: src.lastPrompt ? { ...src.lastPrompt } : undefined,

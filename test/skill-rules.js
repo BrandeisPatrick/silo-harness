@@ -100,7 +100,7 @@ const read = (fm, dir = '/p/.claude/skills/notes') => S.parseSkill(`---\nname: n
   const lastTool = () => session().messages.filter((m) => m.role === 'tool').at(-1).content;
 
   let c = await run('make them', make());
-  check('without the skill: an ordinary card, no word of it', c.length === 1 && !c[0].skill && c[0].alwaysLabel === 'Allow make for this session', c[0]);
+  check('without the skill: an ordinary card, no word of it', c.length === 1 && !c[0].skill && c[0].alwaysLabel === 'Allow make notes v2 for this session', c[0]);
   c = await run('/release v2', make());
   check('a skill in use whose list covers the call: still a card, which names the whole list', c.length === 1 && c[0].skill?.name === 'release' && same(c[0].skill.tools, ['Bash(make notes *)', 'Edit(CHANGELOG.md)', 'Bash(sudo *)', 'Edit(.git/**)']), c[0]);
   check('… Deny refuses it, nothing is saved', /denied/.test(lastTool()) && config.skillTools === undefined);

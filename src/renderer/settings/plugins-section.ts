@@ -173,7 +173,7 @@ export function pluginsSection(ctx: Ctx): Section {
   // ---------- The link ----------
 
   function linkForm(): PartForm {
-    const input = textControl({ value: '', placeholder: 'https://github.com/owner/repo', width: 420, mono: true, id: 'plugin-link', onCommit: () => {} });
+    const input = textControl({ value: '', placeholder: 'https://github.com/owner/repo', width: 420, mono: true, id: 'plugin-link' });
     const box = formPanel(
       {
         label: 'Add a plugin',

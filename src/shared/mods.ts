@@ -68,6 +68,8 @@ export interface ModViewManifest {
   order?: number;
   /** rail: the tallest the section grows before it scrolls (default 360) */
   maxHeight?: number;
+  /** rail: not shown before the view says that it has something (ui.setEmpty) */
+  startsEmpty?: boolean;
   /** A built-in icon name or an SVG file in the mod (default: the mod's icon) */
   icon?: string;
   /** background: a picture of it (PNG, JPEG, WebP, GIF or SVG in the mod) for its card in Settings → Mods → Background */
@@ -354,6 +356,8 @@ export interface ModBridge {
   'ui.resize': (p: { height: number }) => void;
   'ui.setTitle': (p: { title: string }) => void;
   'ui.setBadge': (p: { badge: string | number | null }) => void;
+  /** rail: a section with nothing in it is not shown until it has something */
+  'ui.setEmpty': (p: { empty: boolean }) => void;
   'ui.toast': (p: { text: string; kind?: 'info' | 'error' }) => void;
   'ui.open': (p: { view?: string }) => void;
   'ui.copy': (p: { text: string }) => boolean;

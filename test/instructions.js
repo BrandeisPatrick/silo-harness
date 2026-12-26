@@ -77,6 +77,33 @@ const cwd4 = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr4-'));
 check('loadInstructions reads the user file from the config folder', loadInstructions(cwd4).some((f) => f.text === 'new user file'));
 fs.rmSync(path.join(conf, 'SILOHARNESS.md'));
 check('…and OPENHARNESS.md there when it is the only one', loadInstructions(cwd4).some((f) => f.text === 'old user file' && /OPENHARNESS\.md$/.test(f.label)));
+// Claude Code's file for every project of yours: read where ~/.claude/skills are, before your own (which has the last word)
+{
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-instr-home-'));
+  fs.mkdirSync(path.join(home, '.claude'));
+  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'Short answers. @more.md');
+  fs.writeFileSync(path.join(home, '.claude', 'more.md'), 'And no jokes.');
+  const labels = (o) => loadInstructions(cwd4, o).filter((f) => f.label.startsWith('~/')).map((f) => f.label).join();
+  check('~/.claude/CLAUDE.md is read, with what it imports', labels({ home }) === '~/.claude/CLAUDE.md' && /And no jokes/.test(loadInstructions(cwd4, { home }).find((f) => f.label === '~/.claude/CLAUDE.md').text), loadInstructions(cwd4, { home }));
+  fs.mkdirSync(path.join(home, '.silo-harness'));
+  fs.writeFileSync(path.join(home, '.silo-harness', 'SILOHARNESS.md'), 'Long answers.');
+  const was = process.env.HOME;
+  process.env.HOME = home;
+  check('… and not where a config folder set by hand stands in for all of yours', labels() === '', labels());
+  delete process.env.SILO_HARNESS_CONFIG_DIR;
+  check('… which it is without one, before your own, which has the last word', labels() === '~/.claude/CLAUDE.md,~/.silo-harness/SILOHARNESS.md', labels());
+  // A space: only when it says it uses your instructions
+  const { spacesDir } = require(path.join(projectDir, 'dist/main/platform/paths.js'));
+  const space = (useMine) => (fs.mkdirSync(path.join(spacesDir(), 'acme'), { recursive: true }), fs.writeFileSync(path.join(spacesDir(), 'acme', 'space.json'), JSON.stringify({ name: 'acme', useMine })), (process.env.SILO_SPACE = 'acme'));
+  space([]);
+  check('… nor in a space', !loadInstructions(cwd4).some((f) => f.label === '~/.claude/CLAUDE.md'), loadInstructions(cwd4).map((f) => f.label));
+  space(['instructions']);
+  check('… unless it uses your instructions', loadInstructions(cwd4).some((f) => f.label === '~/.claude/CLAUDE.md'), loadInstructions(cwd4).map((f) => f.label));
+  delete process.env.SILO_SPACE;
+  process.env.HOME = was;
+  process.env.SILO_HARNESS_CONFIG_DIR = conf;
+  fs.rmSync(home, { recursive: true, force: true });
+}
 // What a form or "#" writes back is written as the file is: its encoding, its mark, each line's own line end
 const { textLike, textOf } = require(path.join(projectDir, 'dist/main/platform/text-file.js'));
 const like = (was, next) => textLike(Buffer.from(was), next, 'x.md').toString();

@@ -13,7 +13,7 @@ import { type CopyOf, inCopy, LOOK_MS, policy, serverRefused, type SettingsLayer
 import { setupHooks } from './hooks/setup';
 import { FileTokenStore, McpManager, myServers, type TokenStore } from './mcp';
 import { setAppDataDir } from './permissions';
-import { envOf, projectFolder } from './platform';
+import { envOf, projectFolder, tilde } from './platform';
 import './plugins'; // says which of those an organisation requires are there: without them a run may not start (policy.why)
 import { type AuditOptions, setupRecords } from './records/setup';
 import { setupSubagents } from './subagents/setup';
@@ -103,4 +103,13 @@ export function serverNotices(app: AppHost): string[] {
   return (app.mcp?.list() ?? [])
     .filter((s) => s.status !== 'connected' && s.status !== 'disabled')
     .map((s) => `MCP server ${s.name} is not available: ${s.status === 'blocked' ? 'this project adds it and you have not trusted it yet (Settings → MCP servers in the app)' : s.error || s.status}`);
+}
+
+/** What the settings files here forbid and Silo could not read: it does not hold, and nobody would know */
+export function ruleNotices(layer: SettingsLayer): string[] {
+  const { files, claude = [] } = layer.info();
+  return [
+    ...claude.filter((f) => f.error).map((f) => `${tilde(f.path)} ${f.error}. Its rules do not hold in this run.`),
+    ...[...files, ...claude].flatMap((f) => f.invalid.filter((i) => /^permissions(\.(ask|deny)|$)/.test(i.key)).map((i) => `${tilde(f.path)}: ${i.key} does not hold in this run: ${i.message}`)),
+  ];
 }

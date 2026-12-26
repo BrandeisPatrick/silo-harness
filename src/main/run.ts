@@ -14,7 +14,7 @@ import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
 import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, pluginOf, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, removePast, runsIn, signedText, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
-import { headlessApp, serverNotices } from './headless';
+import { headlessApp, ruleNotices, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
 import { agentSession, hideKnown, scrub, shellWord, siloCommand, tilde } from './platform';
 import { mostRuns, sayGone } from './records';
@@ -438,6 +438,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     const instead = file && insteadOf(loadAgents(cwd), file);
     onEvent({ type: 'start', ...info, ...(instead ? { instead } : {}) });
     for (const text of notes) onEvent({ type: 'notice', text });
+    for (const text of ruleNotices(settingsLayer)) onEvent({ type: 'notice', text, warn: true });
     if (o.mcp !== false) {
       await Promise.race([app.mcp?.reload().catch((err: unknown) => onEvent({ type: 'notice', text: `MCP servers: ${errorMessage(err)}` })), halt]);
       for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });
@@ -637,6 +638,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     onStop = () => stop('stopped');
     signal?.addEventListener('abort', onStop, { once: true });
     if (o.timeoutMs) timer = setTimeout(() => stop('timeout'), o.timeoutMs);
+    for (const text of ruleNotices(settingsLayer)) onEvent({ type: 'notice', text, warn: true });
     if (o.mcp !== false) {
       await Promise.race([app.mcp?.reload().catch((err: unknown) => onEvent({ type: 'notice', text: `MCP servers: ${errorMessage(err)}` })), halt]);
       for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });

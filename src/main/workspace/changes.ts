@@ -15,6 +15,8 @@ import { asLeft, isKept, markOf, MAX_SNAPSHOT, originalMark, originalOf, readNow
 export interface TrackedSession {
   id: string;
   changes?: Record<string, Snapshot>;
+  /** Files its commands wrote (Session.byCommand) */
+  byCommand?: string[];
   /** Other folders it works in (Session.folders) */
   folders?: string[];
   /** Its checkpoints: which files something else changed after them (sessions/checkpoints.ts) */
@@ -306,6 +308,28 @@ export async function listChanges(session: TrackedSession, rawCwd: string): Prom
   const away = (e: ChangeEntry) => Number(e.relPath.startsWith('..') || path.isAbsolute(e.relPath));
   return entries.sort((a, b) => away(a) - away(b) || a.relPath.localeCompare(b.relPath));
 }
+
+/** Another machine's clock may be a little behind this one's */
+const CLOCKS_MS = 60_000;
+
+/**
+ * Those only git tells of that were written since: what a command of a run made, not what lay there uncommitted before
+ * it. By when the file itself was changed, as a copy can bring an older date along. One that is gone was not written.
+ */
+export async function writtenSince(list: ChangeEntry[], since: number): Promise<string[]> {
+  const later = async ({ path: file }: ChangeEntry): Promise<boolean> => {
+    if (!onMachine(file)) return (await fs.promises.stat(file)).ctimeMs >= since;
+    const { disk, at } = diskOf(file);
+    return ((await disk.stat(at))?.mtimeMs ?? 0) >= since - CLOCKS_MS;
+  };
+  const open = list.filter((e) => e.source === 'git' && e.status !== 'deleted');
+  const were = await Promise.all(open.map((e) => later(e).catch(() => false)));
+  return open.filter((_, i) => were[i]).map((e) => e.path);
+}
+
+/** Of what changed, what these sessions wrote, with their file tools or a command: the first is the one `list` is of */
+export const writtenBy = (list: ChangeEntry[], sessions: TrackedSession[]): ChangeEntry[] =>
+  list.filter((e) => e.source === 'session' || sessions.some((s) => s.byCommand?.includes(e.path) || snapshotOf(s, e.path)));
 
 /** Number of snapshot-tracked files that currently differ from their original (cheap enough for metadata). */
 export function changedFileCount(session: TrackedSession, rawCwd: string): number {

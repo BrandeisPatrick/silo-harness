@@ -7,6 +7,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { projectName, tilde } from '../home.js';
 import { onPush } from '../rpc.js';
+import { claudeFound } from './claude-found.js';
 import type { Ctx, Section } from './ctx.js';
 import { formField, type FormPanel, formPanel, kept, whoseField } from './form.js';
 import { HOOK_EVENTS, hookEntryLine, hookKeeps, hookResult, hookRunLine, hookWhen } from './model.js';
@@ -24,7 +25,9 @@ export function hooksSection(ctx: Ctx): Section {
   const formEl = h('div', {});
   const listEl = h('div', {});
   const runsCard = card('Recent hook runs');
-  el.append(tools.el, formEl, listEl, runsCard);
+  const found = claudeFound(ctx, 'hooks');
+  found.el.classList.add('sp-card');
+  el.append(tools.el, formEl, listEl, found.el, runsCard);
 
   let rows: { entry: HookEntryInfo; input: HTMLInputElement; row: Row; open?: HTMLElement }[] = [];
   const off = (): string[] => ctx.config().hooksOff ?? [];
@@ -88,8 +91,8 @@ export function hooksSection(ctx: Ctx): Section {
     const folder = left?.folder ?? here();
     const start = left ?? { event: was?.event ?? ('PreToolUse' as const), matcher: was?.matcher ?? '', run: was?.command ?? '', scope: was ? (was.source === 'project' ? ('project' as const) : ('user' as const)) : ctx.scope() };
     let { event, scope } = start;
-    const which = textControl({ value: start.matcher, placeholder: 'All', mono: true, id: 'hook-matcher', width: 260, onCommit: () => undefined });
-    const run = textControl({ value: start.run, placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460, onCommit: () => undefined });
+    const which = textControl({ value: start.matcher, placeholder: 'All', mono: true, id: 'hook-matcher', width: 260 });
+    const run = textControl({ value: start.run, placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460 });
     const when = selectControl(HOOK_EVENTS.map((e) => ({ value: e.event, label: `${e.when} (${e.event})` })), event, (v) => {
       event = v;
       follow();
@@ -241,6 +244,7 @@ export function hooksSection(ctx: Ctx): Section {
   async function load(): Promise<'ok' | 'absent'> {
     try {
       render(await ctx.call('hooks.info'));
+      void found.load();
       if (form && form.folder !== here() && !form.el.typed()) closeForm();
       const left = form ? null : unsaved.get();
       if (left && (left.hook.scope === 'user' || left.hook.folder === here())) showForm(left.was, left.hook);

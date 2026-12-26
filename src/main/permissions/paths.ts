@@ -599,13 +599,13 @@ export function setAppDataDir(dir: string | null): void {
 export const realish = (p: string): string => lookedUp('real', p, () => (oneMore() ? realPlace(p) : p));
 
 /**
- * The files that hold permission rules: the user's settings.json (under every name the config folder has had) and
- * the app's config.json (each project's saved rules). The agent must never write them itself, nor a project's own
- * settings.json (writesRuleFile): its ask and deny rules hold.
+ * The files that hold permission rules: the user's settings.json (under every name the config folder has had), Claude
+ * Code's (config/claude-settings.ts) and the app's config.json (each project's saved rules). The agent must never write
+ * them itself, nor a project's own (writesRuleFile): their ask and deny rules hold.
  */
 export function ruleFiles(): string[] {
   const out = configDirs().map((d) => path.join(d, 'settings.json'));
-  for (const h of homes()) for (const d of APP_DATA) out.push(path.join(h, d, 'config.json'));
+  for (const h of homes()) out.push(path.join(h, '.claude', 'settings.json'), ...APP_DATA.map((d) => path.join(h, d, 'config.json')));
   if (appDataDir) out.push(path.join(appDataDir, 'config.json'));
   return [...new Set(out.map((f) => path.resolve(f)))];
 }
@@ -618,7 +618,8 @@ export function writesRuleFile(p: string, cwd: string): boolean {
   // The file itself, or the folder that holds it (moved or removed): not every folder above it, whose removal the
   // guard's own reasons (a critical folder, a broad path) already ask about
   const files = lookedUp('rule files', cwd, () => {
-    const all = [...ruleFiles(), ...[PROJECT_DIR_NAME, OLD_PROJECT_DIR_NAME].map((d) => path.join(projectFolder(cwd), d, 'settings.json'))];
+    const its = [`${PROJECT_DIR_NAME}/settings.json`, `${OLD_PROJECT_DIR_NAME}/settings.json`, '.claude/settings.json', '.claude/settings.local.json'];
+    const all = [...ruleFiles(), ...its.map((f) => path.join(projectFolder(cwd), f))];
     return new Set(all.flatMap((f) => [f, realish(f)]).flatMap((f) => [f, path.dirname(f)]));
   });
   return files.has(abs) || files.has(real);

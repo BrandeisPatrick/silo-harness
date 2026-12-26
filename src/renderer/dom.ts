@@ -171,6 +171,30 @@ export function isTextField(el: Element | null): boolean {
   return (el as HTMLElement).isContentEditable === true;
 }
 
+/** Fields of one line, where Enter has nothing else to do */
+const ONE_LINE = /^(?:text|password|number|search|url|email|tel|date|time)$/;
+
+/**
+ * The keys of every form: Enter in a one-line field does what its main button does, ⌘Enter does it from anywhere in it
+ * (and ⌘S, for who writes a file). Escape goes back, and never further than the form.
+ */
+export function formKeys(form: HTMLElement, go: () => void, leave?: () => void): void {
+  form.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.defaultPrevented || e.altKey) return;
+    const cmd = e.metaKey || e.ctrlKey;
+    const oneLine = e.target instanceof HTMLInputElement && ONE_LINE.test(e.target.type);
+    if (e.key === 'Enter' ? cmd || (oneLine && !e.shiftKey) : e.key === 's' && cmd) {
+      e.preventDefault();
+      e.stopPropagation();
+      go();
+    } else if (e.key === 'Escape' && leave) {
+      e.preventDefault();
+      e.stopPropagation();
+      leave();
+    }
+  });
+}
+
 /** A press beside the dialog closes it: one that begins there, not the end of a selection that was dragged past its edge */
 export function closeOutside(dialog: HTMLDialogElement): void {
   let outside = false;

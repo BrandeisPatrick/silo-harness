@@ -29,6 +29,7 @@ import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, noteSettingsEnv, parseJson, secretValue, settingsEnv, useNetwork, withEnv } from '../platform';
 import { type CopyOf, rulesAsIn } from './as-in';
+import { claudePaths, claudeRules, type ClaudeFile, claudeStamp, readClaude } from './claude-settings';
 import { letShorter, type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
 import { policy } from './policy';
 import { changedAny, isYours, type Placed, placePlugins, pluginLayer, takeOut } from './plugin-settings';
@@ -49,8 +50,8 @@ export interface LayerOptions {
 /** Which file set a variable; 'keychain': yours, with the value kept in the macOS Keychain */
 export type EnvOwner = Scope | 'keychain';
 
-/** `cfg` with the rules of someone else's files, the project's own or the plugins' (none: without any it had) */
-function withRulesOf<K extends 'project' | 'plugins'>(from: K, cfg: AppConfig, rules?: FileRules[K]): AppConfig {
+/** `cfg` with the rules of someone else's files, the project's own, Claude Code's or the plugins' (none: without any it had) */
+function withRulesOf<K extends 'project' | 'claude' | 'plugins'>(from: K, cfg: AppConfig, rules?: FileRules[K]): AppConfig {
   if (!rules && !cfg.permissions?.[from]) return cfg;
   const { [from]: _was, ...lists } = cfg.permissions ?? {};
   return { ...cfg, permissions: rules ? { ...lists, [from]: rules } : Object.keys(lists).length ? lists : undefined };
@@ -77,6 +78,7 @@ export class SettingsLayer {
   private baseline: AppConfig | null = null;
   private ownedBy: Record<string, Scope> = {};
   private fileInfo: SettingsFileInfo[] = [];
+  private claude: ClaudeFile[] = [];
   /** Variables a file set, with the value each had before any file touched it (undefined: it did not exist) */
   private envSaved = new Map<string, string | undefined>();
   /** Which file set each variable (names only): a key from a variable no file set comes from the shell */
@@ -129,6 +131,16 @@ export class SettingsLayer {
     return projectSettingsPath(cwd);
   }
 
+  /** The files whose rules hold in the folder of the last recompute beside settings.json: Claude Code's */
+  claudeFiles(): string[] {
+    return claudePaths(this.cwd).map((f) => f.path);
+  }
+
+  /** What they said then */
+  claudeFound(): readonly ClaudeFile[] {
+    return this.claude;
+  }
+
   /** What your own file sets at a path, whatever a project's or a plugin's comes to beside it. */
   yours(p: string): unknown {
     return this.userValues.get(p);
@@ -164,7 +176,7 @@ export class SettingsLayer {
     const key = trustKey(cwd);
     if (!this.baseline || key === this.cwd) return current;
     const file = this.projectFile(key);
-    const stamp = stampOf(file);
+    const stamp = `${stampOf(file)}|${claudeStamp(key)}`;
     const known = this.others.get(key);
     if (known && known.from === current && known.stamp === stamp) return known.cfg;
 
@@ -193,7 +205,7 @@ export class SettingsLayer {
     const left = this.left.get(key);
     if (left?.hash === (project?.info.applied ? trustedHash : '')) for (const [p, value] of left.values) if (values.has(p)) values.set(p, value);
 
-    let cfg = withRulesOf('project', current, project?.rules);
+    let cfg = withRulesOf('claude', withRulesOf('project', current, project?.rules), claudeRules(readClaude(key)));
     for (const [p, value] of values) cfg = setPath(cfg, p, value);
     if (ownEnv) for (const [name] of this.managed?.env ?? []) env[name] = process.env[name];
     cfg = this.hold(cfg);
@@ -339,6 +351,8 @@ export class SettingsLayer {
       cfg = withRulesOf('project', cfg, project.rules);
       files.push(project.info);
     }
+    this.claude = readClaude(this.cwd);
+    cfg = withRulesOf('claude', cfg, claudeRules(this.claude));
     // Last, so that nothing said before it counts
     const managed = (this.managed = letShorter(this.theirs(applyEnvOf('managed')), this.userValues));
     if (policy.why('mode', cfg.permissionMode)) this.dropped = cfg.permissionMode;
@@ -385,7 +399,7 @@ export class SettingsLayer {
     const baseline = this.baseline;
     const paths = Object.keys(this.ownedBy);
     // (backwards: an organisation's, the project's, then the plugins')
-    let out = withPromptOf(withRulesOf('plugins', withRulesOf('project', this.beforeManaged(current))));
+    let out = withPromptOf(withRulesOf('plugins', withRulesOf('claude', withRulesOf('project', this.beforeManaged(current)))));
     if (!baseline) return out;
     if (this.placed.size) out = takeOut(out, this.placed, baseline, this.isOwned);
     for (const p of paths) out = setPath(out, p, getPath(baseline, p));
@@ -463,7 +477,7 @@ export class SettingsLayer {
     const of = (owner: Scope) => found.filter((f) => f.of === owner).map((f) => f.line);
     const more = of('user');
     const plugins = [...this.placed].filter(([, at]) => !at.hidden).map(([p, at]) => [p, { name: at.plugin, title: at.title ?? at.plugin, ...(at.yours ? { yours: true } : {}) }] as const);
-    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), owned: { ...this.ownedBy }, ...(plugins.length ? { plugins: Object.fromEntries(plugins) } : {}), ...this.managedInfo(of('managed')) };
+    return { files: this.fileInfo.map((f) => ({ ...f, ...(f.addresses ? { addresses: f.addresses.map((a) => ({ ...a })) } : {}), keys: [...f.keys], invalid: [...f.invalid, ...(f.scope === 'user' ? more : [])].map((i) => ({ ...i })) })), ...(this.claude.length ? { claude: this.claude.map(({ info }) => ({ ...info, invalid: info.invalid.map((i) => ({ ...i })) })) } : {}), owned: { ...this.ownedBy }, ...(plugins.length ? { plugins: Object.fromEntries(plugins) } : {}), ...this.managedInfo(of('managed')) };
   }
 
   private managedInfo(more: { key: string; message: string }[]): Pick<SettingsInfo, 'managed'> {

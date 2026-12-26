@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
-const { listChanges, changedFileCount, diffOf, revertChange, undoChangePart, putChangeBack } = require(path.join(projectDir, 'dist/main/workspace/changes.js'));
+const { listChanges, changedFileCount, diffOf, revertChange, undoChangePart, putChangeBack, writtenBy, writtenSince } = require(path.join(projectDir, 'dist/main/workspace/changes.js'));
 const { noteChange } = require(path.join(projectDir, 'dist/main/sessions'));
 const { undoPart } = require(path.join(projectDir, 'dist/main/workspace/change-parts.js'));
 const { execFileSync } = require('node:child_process');
@@ -243,6 +243,35 @@ const { check, done } = require('./support/check.js');
   fs.writeFileSync(at('loose.txt'), 'loose\n');
   await revertChange(s7, repo, at('loose.txt'));
   check('git: a file it does not know goes to the Trash', !fs.existsSync(at('loose.txt')) && String(inTrash()['loose.txt']) === 'loose\n');
+
+
+  // What the session wrote, and what lay there uncommitted before it
+  {
+    const old = new Date('2020-01-01');
+    fs.writeFileSync(at('before.txt'), 'mine\n');
+    fs.writeFileSync(at('src.txt'), 'mine\n');
+    fs.writeFileSync(at('gone.txt'), 'x\n');
+    git('add', 'gone.txt');
+    git('commit', '-qm', 'gone');
+    await new Promise((r) => setTimeout(r, 30));
+    const since = Date.now();
+    await new Promise((r) => setTimeout(r, 30));
+    const s = { id: 's' };
+    await agentWrites(s, at('own.txt'), 'by its tools\n');
+    fs.writeFileSync(at('made.txt'), 'by a command\n');
+    fs.copyFileSync(at('src.txt'), at('copy.txt'));
+    fs.utimesSync(at('copy.txt'), old, old);
+    fs.rmSync(at('gone.txt'));
+    list = await listChanges(s, repo);
+    check('git tells of all of them', list.map((e) => e.relPath).join() === 'before.txt,copy.txt,gone.txt,made.txt,own.txt,src.txt', list.map((e) => e.relPath));
+    s.byCommand = await writtenSince(list, since);
+    check('… a command wrote those that changed since, a copy with an old date too; one that is gone is none', s.byCommand.map((f) => path.basename(f)).join() === 'copy.txt,made.txt', s.byCommand);
+    const names = (...sessions) => writtenBy(list, sessions).map((e) => e.relPath).join();
+    check('the session wrote what its tools and commands did, not what lay there before', names(s) === 'copy.txt,made.txt,own.txt', names(s));
+    const child = { id: 'c' };
+    await agentWrites(child, at('src.txt'), 'by a sub-session\n');
+    check('… and what a sub-session of it wrote', names(s, child) === 'copy.txt,made.txt,own.txt,src.txt', names(s, child));
+  }
 
   fs.rmSync(tmp, { recursive: true, force: true });
   done();

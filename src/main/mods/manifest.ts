@@ -171,6 +171,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
         }
         if (v.order !== undefined && (typeof v.order !== 'number' || !Number.isFinite(v.order))) no(`${at}.order: must be a number`);
         if (v.maxHeight !== undefined && (typeof v.maxHeight !== 'number' || !(v.maxHeight > 0))) no(`${at}.maxHeight: must be a positive number of pixels`);
+        if (v.startsEmpty !== undefined && typeof v.startsEmpty !== 'boolean') no(`${at}.startsEmpty: must be true or false`);
         if (v.icon !== undefined && (typeof v.icon !== 'string' || !v.icon.trim())) no(`${at}.icon: must be a built-in icon name or an SVG file in the mod`);
         else if (typeof v.icon === 'string' && v.icon.toLowerCase().endsWith('.svg')) {
           const p = modFileProblem(dir, v.icon);
@@ -184,6 +185,7 @@ export function validateManifest(raw: unknown, dir: string, folderName = path.ba
         const view: ModViewManifest = { id: v.id as string, title: (v.title as string).trim(), entry: v.entry as string, seat: v.seat as ModSeat };
         if (v.order !== undefined) view.order = v.order as number;
         if (v.maxHeight !== undefined) view.maxHeight = v.maxHeight as number;
+        if (v.startsEmpty === true) view.startsEmpty = true;
         if (v.icon !== undefined) view.icon = v.icon as string;
         if (v.preview !== undefined) view.preview = v.preview as string;
         views.push(view);

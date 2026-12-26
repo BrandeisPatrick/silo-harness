@@ -46,7 +46,10 @@ const err = (t, list) => parse(t, list).error;
     check(`grammar: ${t} parses as ask and deny`, ok(t, 'ask') && ok(t, 'deny'), err(t, 'deny'));
   for (const t of ['WebFetch(domain:example.com)', 'WebSearch', 'session_spawn'])
     check(`grammar: ${t} is refused as an allow rule, with the reason`, !ok(t, 'allow') && /ask|deny/.test(err(t, 'allow')), err(t, 'allow'));
-  const bad = ['', '   ', 'bash(ls)', 'Bash()', 'Bash(:*)', 'Bash(ls', 'Foo(bar)', 'Read(!secret)', 'Read(../x)', 'Edit(~bob/x)', 'Edit(src/[ab)', 'WebFetch(example.com)', 'WebSearch(x)', 'mcp__s(x)', 'mcp__*', 'mcp__s__get_*', 'session_spawn(x)', 42];
+  // (what only tightens may take more: a server or a tool by a pattern, an agent or a skill by name)
+  for (const t of ['mcp__*', 'mcp__s__get_*', 'session_spawn(reviewer)', 'skill(deploy)', 'skill(deploy *)'])
+    check(`grammar: ${t} parses as ask and deny, and never as an allow rule`, ok(t, 'ask') && ok(t, 'deny') && !ok(t, 'allow'), [err(t, 'deny'), err(t, 'allow')]);
+  const bad = ['', '   ', 'bash(ls)', 'Bash()', 'Bash(:*)', 'Bash(ls', 'Foo(bar)', 'Read(!secret)', 'Read(../x)', 'Edit(~bob/x)', 'Edit(src/[ab)', 'WebFetch(example.com)', 'WebSearch(x)', 'mcp__s(x)', 'browser_navigate(x)', 42];
   for (const t of bad) check(`grammar: ${JSON.stringify(t)} is refused with a reason`, typeof err(t, 'deny') === 'string' && err(t, 'deny').length > 0, parse(t, 'deny'));
   // A bad rule never becomes a broader rule: in a set, it is ignored and listed
   const withBad = R.compileRules({ allow: ['Bash(ls', 'Bash(git:*)'], deny: ['Bash()'] });
@@ -68,7 +71,7 @@ const err = (t, list) => parse(t, list).error;
   check('exact: quotes are read as the shell reads them', covers('Bash(git commit -m "fix it")', "git commit -m 'fix it'"));
   check('Bash and Bash(*) cover every command', covers('Bash', 'make all') && covers('Bash(*)', 'make all'));
   check('a whole-program rule covers the program by its name (/usr/bin/git)', covers('Bash(git:*)', '/usr/bin/git status'));
-  check('only a whole-program rule matches past VAR=value', covers('Bash(npm:*)', 'NODE_ENV=test npm test') && !covers('Bash(npm test)', 'NODE_ENV=test npm test') && !covers('Bash(npm run *)', 'X=1 npm run a'));
+  check('a variable that changes nothing is no other command; past any other only a whole-program rule matches', covers('Bash(npm test)', 'NODE_ENV=test npm test') && covers('Bash(npm:*)', 'X=1 npm test') && !covers('Bash(npm test)', 'X=1 npm test') && !covers('Bash(npm run *)', 'CI=1 X=1 npm run a'));
 
   // ---------- 3. Compound commands and substitution ----------
   check('compound: allow needs every part', !covers('Bash(git:*)', 'git status && npm test') && R.bashAllow('git status && npm test', rs(['Bash(git:*)', 'Bash(npm test)']), () => false).covered);

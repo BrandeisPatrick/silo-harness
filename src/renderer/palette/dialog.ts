@@ -56,7 +56,7 @@ export function createDialog(d: PaletteDeps): { toggle(): void } {
           const row = h(
             'div',
             { class: 'palette-row', role: 'option', id: `palette-${at}` },
-            h('span', { class: 'palette-icon', html: entry.icon ? icon(entry.icon, 16) : '' }),
+            h('span', { class: `palette-icon ${entry.mark ?? ''}`, html: entry.mark === 'waiting' ? '<span class="status-dot attention"></span>' : entry.mark ? icon('circle-alert', 16) : entry.icon ? icon(entry.icon, 16) : '' }),
             h('span', { class: 'palette-name' }, entry.label),
             entry.note ? h('span', { class: 'palette-note' }, entry.note) : null,
             entry.keys ? h('span', { class: 'palette-keys' }, ...entry.keys.map((k) => h('kbd', {}, k))) : null,

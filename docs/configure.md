@@ -137,6 +137,7 @@ silo provider test
 
 | Command | What it does |
 | --- | --- |
+| `silo .`, `silo <folder>` | Opens the window with that folder; when it is open already, that window works there ([below](#open-a-folder)). |
 | `provider list` | Every provider; `*` marks the one in use. |
 | `provider add <name> --type <type> [--base-url URL] [--key-env VAR \| --key-stdin \| --key-command CMD] [--model ID] [--models a,b] [--header K=V]… [--label TEXT] [--context-window N] [--max-output N] [--virtual-key VK] [--portkey-config ID] [--portkey-provider SLUG] [--num-ctx N] [--think auto\|on\|off] [--use] [--replace]` | Adds a named provider to your settings.json. `--use` also selects it. |
 | `provider remove <name>` | Removes it (and the choice of it, if it was the one in use). |
@@ -156,6 +157,8 @@ silo provider test
 | `usage [--since 30d] [--by project,model,day,purpose] [--csv]` | What the model calls of all sessions came to ([usage](records.md#usage)). |
 | `doctor [--reach]` | What the app would use right now (files, provider, base URL, model, proxy, whether the key is set, what your organisation locked) and what is wrong. It calls nobody; `--reach` [tries every connection](#check-the-connections). |
 | `doctor --policy` | What your [organisation's settings](enterprise.md) hold here, with each lock tried. Exit code 0 when all of them hold. |
+
+<a id="open-a-folder"></a>**Open a folder.** `silo .` starts the app with the folder you are in. While its window is open, that window comes to the front: a session with nothing in it yet moves to the folder, one with a conversation stays as it is and a new one works there, and one that works there already is left alone. A folder that one of your [spaces](spaces.md) has worked in opens in that space's window, and with more than one the command asks for `--space <name>`. There is one window to a data folder, so starting the app a second time brings the first one forward too. A word that is neither a folder nor a command is answered with what to type instead, and a sentence with `silo run`.
 
 Every command but `run`, `cases` and `acp`, which have their own output, takes `--json` (`{"ok": true, …}` or `{"ok": false, "error": "…"}`) and `--help`. The exit code is 0 on success, 1 when something is wrong, 2 for a mistake in the command itself, 5 for what your organisation does not allow, with a one-line reason.
 
@@ -199,6 +202,7 @@ git diff origin/main | silo run --no-secrets --timeout 10m --max-turns 40 --json
 | --- | --- |
 | `~/.silo-harness/settings.json` | Yours. Always applied. The command line writes here, and so does Settings → Models → Add provider. |
 | `<project>/.silo-harness/settings.json` | A project's. Applied only once you [trust it](#trusting-a-projects-file); an edit withdraws the approval. Wins over yours. |
+| `.claude/settings.json`, `.claude/settings.local.json` of a project, `~/.claude/settings.json` | Claude Code's. Their ask and deny rules hold; [nothing else of them does](reference.md#claude-codes-files) until you copy it. |
 | a plugin's `settings.json` | [A whole setup](plugins.md#a-whole-setup-in-one-plugin) brings settings under yours. What loosens something or sends your work somewhere waits for your yes to that value. |
 | `/Library/Application Support/Silo Harness/managed-settings.json` | Your organisation's, if there is one (`/etc/silo-harness/` on Linux). Over all the others, and nobody but an administrator can change it. See [For an organisation](enterprise.md). |
 | `~/Library/Application Support/Silo Harness/config.json` | What the window's Settings write. It also keeps the MCP servers' trust (`mcpTrusted`, `mcpTrustedEntries`) and the values typed for a project's servers (`mcpProjectValues`), which only Settings → MCP servers changes. |
@@ -233,7 +237,7 @@ The file comes with the repository, so it is someone else's text: it may tighten
 | `browser` | `sensitive` and `openChatLinksInPane` |
 | `permissions` | `ask` and `deny`, added to yours at once, trusted or not ([rules](#permission-rules)). Never `allow` |
 | `ollama`, `theme`, `sendScreenshotsToModel`, `autoTitles`, `autoCompact`, `compactThreshold`, `pruneToolResults`, `toolSet`, `toolActivity`, `toolConcurrency`, `thinking`, `notifications`, `keepAwake`, `timingLog`, `costCode` | as in yours |
-| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `telemetry`, `historyTrashDays`, `checkForUpdates` |
+| Yours alone | `workingDirectory`, `keychain`, `autoMode`, `sandbox`, `webSearch`, `voice`, `dreaming`, `agentModels`, `models`, `prompt.replace`, `prompt.off`, `hooksOff`, `prices`, `audit`, `retention`, `telemetry`, `historyTrashDays`, `textSize`, `checkForUpdates` |
 
 A `${VAR}` in its strings may not name a key (`…KEY`, `…TOKEN`, `…SECRET`, `…PASSWORD`), and a provider entry may not have one at all.
 
@@ -502,7 +506,7 @@ The `permissions` block of your own settings.json holds rules for every project,
 }
 ```
 
-**A project's file may ask and deny, never allow.** `permissions.ask` and `permissions.deny` in `<project>/.silo-harness/settings.json` are added to yours. They only tighten, so they hold at once, before you trust the file; Settings → Permissions lists them under the project, read-only, and a refusal or a card names the file. `allow` is ignored there with a problem line: a repository must not grant itself permissions. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
+**A project's file may ask and deny, never allow.** `permissions.ask` and `permissions.deny` in `<project>/.silo-harness/settings.json` are added to yours. They only tighten, so they hold at once, before you trust the file; Settings → Permissions lists them under the project, read-only, and a refusal or a card names the file. The same two lists in [Claude Code's files](reference.md#claude-codes-files) count as well. `allow` is ignored there with a problem line: a repository must not grant itself permissions. A list holds up to 500 rules of up to 300 characters, a path up to four wildcards.
 
 A rule that does not parse is ignored and listed with the reason.
 
@@ -589,9 +593,11 @@ Precedence: defaults < bundled defaults < config.json < your settings.json < the
 
 ### The other settings
 
-`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); in your own file `network` (see [The network](#the-network)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
+`permissionMode`, `maxTurns`, `sendScreenshotsToModel`, `systemPromptExtra`, `theme`, `textSize`, `autoTitles`, `keychain` (see [Keys in the Keychain](#keys-in-the-keychain)), `autoCompact`, `compactThreshold`, `compactBeforePriceStep`, `pruneToolResults`, `toolSet`, `toolActivity`, `thinking` (see [Thinking](#thinking)), `notifications`, `keepAwake`, `historyTrashDays`; the `ollama` block (`baseURL`, `model`, `numCtx`, `think`), the `portkey` block (`baseURL`, `apiKey`, `model`, `virtualKey`, `provider`, `providerApiKey`, `configId`, `contextWindow`), `dreaming` (`daily`, `time`, `mode`, `skills`, `mods`, `memory`); `browser` (see [The browser](#the-browser)); in your own file `network` (see [The network](#the-network)); `env`; `hooks`, commands run before and after the agent acts, in Claude Code's format (a project's run only once you trust its file; see [hooks.md](hooks.md)), and `disableAllHooks`; and in your own file `workingDirectory`, the folder the app opens in. The schema has the allowed values of each.
 
 What a project's file may set of these: [above](#what-a-projects-file-may-set).
+
+`textSize` (90, 100, 110, 125 or 150, default 100; yours alone): how large the window's text is, in percent. Settings → Appearance → Text size and `⌘+` `⌘−` `⌘0` are the same thing. Set in a settings.json it is locked there, and the keys count until the app is started again. See [Text size](reference.md#text-size).
 
 `toolConcurrency` (1 to 10, default 4): how many read-only tool calls of one reply run at the same time; `1` runs every call one after another. See [latency.md](latency.md).
 

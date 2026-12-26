@@ -10,6 +10,7 @@ import type { AppConfig, ApprovalScope, Bounds, BrowserState, ChangeEntry, Chang
 import { normalizeStoredRules, parseRule, storedLists } from '../permissions';
 import { mustBeHere, projectFolder } from '../platform';
 import type { AppHost } from './app';
+import { inWindow } from './text-size';
 import { ARTIFACT_SCHEME } from '../outputs';
 import type { BrowserController } from '../browser';
 import { diffOf, listChanges, putChangeBack, revertChange, undoChangePart } from '../workspace';
@@ -17,7 +18,7 @@ import { indexThere, searchFiles } from '../workspace';
 import { fileToOpen } from '../machines';
 import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
-import { policy, settingsLayer } from '../config';
+import { claudeRows, policy, settingsLayer } from '../config';
 import { contextLimit } from '../providers';
 import { filesBack, keptNote, rewindSession, rewindTalk, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
@@ -344,6 +345,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
       deny: entries('deny', l.deny),
       reasons: l.reasons,
       ...(own ? { file: { file: own.file, ask: entries('ask', own.ask), deny: entries('deny', own.deny) } } : {}),
+      ...(settingsLayer.claudeFound().length ? { claude: claudeRows(settingsLayer.claudeFound()) } : {}),
       ...(global.managed ? { managed: { files: global.managed.files.map((m) => ({ file: m.file, allow: entries('allow', m.allow), ask: entries('ask', m.ask), deny: entries('deny', m.deny) })), ...(global.managed.only ? { only: "Only your organisation's allow rules count here." } : {}) } } : {}),
       ...(global.plugins?.length ? { plugins: global.plugins.map((p) => ({ name: p.name, allow: entries('allow', p.allow), ask: entries('ask', p.ask), deny: entries('deny', p.deny) })) } : {}),
       global: { file: settingsLayer.userFile(), allow: entries('allow', global.allow ?? []), ask: entries('ask', global.ask ?? []), deny: entries('deny', global.deny ?? []) },
@@ -463,7 +465,7 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
   ipcMain.on('terminal:resize', (_e, id: string, cols: number, rows: number) => terminal?.resize(String(id), Number(cols), Number(rows)));
   ipcMain.handle('terminal:close', (_e, id: string) => terminal?.close(String(id)));
 
-  ipcMain.on('browser:bounds', (_e, b: Bounds) => deps.pane()?.setBounds(b));
+  ipcMain.on('browser:bounds', (e, b: Bounds) => deps.pane()?.setBounds(inWindow(b, e.sender.getZoomFactor())));
   ipcMain.on('browser:visible', (_e, v: boolean) => deps.pane()?.setVisible(Boolean(v)));
   ipcMain.handle('browser:state', () => deps.pane()?.state());
   ipcMain.handle('browser:open-external', async (_e, url?: string) => {

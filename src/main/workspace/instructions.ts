@@ -1,5 +1,5 @@
 // Project instructions: the Markdown files the system prompt includes on every run. The INSTRUCTIONS.md of each plugin
-// that is on (docs/plugins.md), a user-level file in ~/.silo-harness, then the project's files from the git root down to
+// that is on (docs/plugins.md), the user-level files (Claude Code's, then one's own in ~/.silo-harness), then the project's files from the git root down to
 // the session folder: AGENTS.md (the cross-tool name), CLAUDE.md, .claude/CLAUDE.md, CLAUDE.local.md (Claude Code's
 // names) and SILOHARNESS.md, with `@path` imports.
 
@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { leadsToSecret, type ReadRules } from '../permissions';
 import { diskOf, MachineError } from '../machines';
-import { configDir, currentSpace, decodeText, onMachine, outerConfigDir, spaceFolder, textLike, textOf, tilde } from '../platform';
+import { configDir, configDirOverride, currentSpace, decodeText, onMachine, outerConfigDir, spaceFolder, textLike, textOf, tilde } from '../platform';
 import { byNeeds, fillPluginText, type PluginParts, pluginsDir, pluginsOn, pluginText } from './plugins';
 
 /**
@@ -22,6 +22,9 @@ const OWN_NAMES = ['SILOHARNESS.md', 'OPENHARNESS.md', 'OPENAGENT.md', 'OPENCODE
 const SHARED_NAMES = ['AGENTS.md', 'CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'CLAUDE.local.md'];
 /** The user-level file's names in the config folder, new first (OPENHARNESS.md is its name from before the rename) */
 export const USER_INSTRUCTION_NAMES = ['SILOHARNESS.md', 'OPENHARNESS.md'];
+
+/** What Claude Code reads for every project of yours */
+export const claudeInstructionsFile = (home: string = os.homedir()): { path: string; label: string } => ({ path: path.join(home, '.claude', 'CLAUDE.md'), label: '~/.claude/CLAUDE.md' });
 
 /** All instruction text together stays under this many characters; the outermost files are cut first. */
 export const INSTRUCTIONS_BUDGET = 32 * 1024;
@@ -194,9 +197,13 @@ function userPlaces(opts: InstructionOptions, home: string): { roots: string[]; 
   const space = opts.home !== undefined || opts.configDir !== undefined ? null : currentSpace();
   const conf = opts.configDir ?? outerConfigDir(home);
   const mine = !space || space.useMine.includes('instructions');
+  // (read where ~/.claude/skills are: a config folder set by hand stands in for all of yours)
+  const claude = mine && opts.configDir === undefined && (opts.home !== undefined || !configDirOverride());
   return {
     roots: [...(mine ? [conf, ...['.silo-harness', '.open-harness', '.claude', '.agents'].map((d) => path.join(home, d))] : []), ...(space ? [spaceFolder(space.name)] : [])],
     files: [
+      // (first, so that what you wrote for this app has the last word)
+      ...(claude ? [[claudeInstructionsFile(home)]] : []),
       // One's own file, or the one from before the renames
       ...(mine ? [[userInstructionsFile(conf), { path: path.join(home, '.openagent', 'OPENAGENT.md'), label: '~/.openagent/OPENAGENT.md' }, { path: path.join(home, '.opencoder', 'OPENCODER.md'), label: '~/.opencoder/OPENCODER.md' }]] : []),
       ...(space ? [[userInstructionsFile(spaceFolder(space.name))]] : []),
@@ -216,7 +223,7 @@ export function pluginInstructions(p: PluginParts, seen = new Set<string>()): st
 
 /**
  * The instruction files for a session in `cwd`: those of the plugins first (a base before what builds on it), then the
- * user-level file, then the project's from the outermost folder to the session folder (the nearest has the last word),
+ * user-level files, then the project's from the outermost folder to the session folder (the nearest has the last word),
  * with those of the session's other folders before them. Duplicates (a symlink, a copy, a file already imported) are
  * read once. Everything shares one budget; when it is over, the plugins' are cut first, then the outermost files.
  */

@@ -106,12 +106,15 @@ const HELLO = (v) => modPage(`<div class="h-row"><span class="h-label">Hello</sp
   try {
     // ---------- The bundled mods in the rail ----------
     const BUNDLED = ['environment', 'context', 'tasks', 'plan', 'outputs', 'sub-sessions', 'skills'];
+    const EMPTY = ['tasks', 'plan', 'outputs', 'sub-sessions'];
     await app.waitFor(`window.__oc_debug.mods.views().filter((v) => v.hello).length >= 7`, 15_000, 'seven rail views to say hello');
     if (want('bundled')) {
       const vs = await views(app);
       for (const id of BUNDLED) {
         const v = vs.find((x) => x.key === `${id}/main`);
-        check(`${id}: in the rail, said hello, has content`, v && v.seat === 'rail' && v.hello && !v.failed && v.height > 20, v && { hello: v.hello, height: v.height });
+        const shown = await app.evaluate(`Boolean(document.querySelector('.rail-section[data-view="${id}/main"]')?.offsetParent)`);
+        // (one with nothing in it is not shown: test/live/panels.js)
+        check(`${id}: in the rail, said hello, has content`, v && v.seat === 'rail' && v.hello && !v.failed && (EMPTY.includes(id) ? !shown : shown && v.height > 20), v && { hello: v.hello, height: v.height, shown });
       }
       const order = vs.filter((v) => v.seat === 'rail').map((v) => v.key);
       const shown = await app.evaluate(`[...document.querySelectorAll('#mod-rail-sections .rail-section')].sort((a, b) => a.style.order - b.style.order).map((s) => s.dataset.view)`);
@@ -195,7 +198,7 @@ const HELLO = (v) => modPage(`<div class="h-row"><span class="h-label">Hello</sp
 
     // ---------- Narrow: every bundled rail mod at the rail's narrowest; the pane's tab strip at its narrowest ----------
     if (want('narrow')) {
-      const RAIL = ['environment', 'context', 'tasks', 'plan', 'outputs', 'sub-sessions', 'skills'];
+      const RAIL = ['environment', 'context', 'skills'];
       for (const w of [240, 270]) {
         await dbg(app, `setRailWidth(${w})`);
         await paint(app);
