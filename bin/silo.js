@@ -254,13 +254,15 @@ The names "ollama" and "portkey" belong to the built-in providers.`,
   config unset <key>
 
 Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provider".`,
-  plugin: `Usage: silo plugin <list|install|update|rollback|agree|set|enable|disable|remove|new|check|sign> ...
+  plugin: `Usage: silo plugin <list|install|update|diff|rollback|agree|set|enable|disable|remove|new|check|sign> ...
 
   plugin list                                     what is installed: version, commit, what of yours stands above it, and
                                                   what waits for your yes; for a table of many machines, --json
   plugin install <link> [--pick <name>] [--set <key>=<value>] [--agree <key>] [--yes] [--force]
   plugin update [<name>] [--agree <key>] [--take <file>] [--yes]
                                                   without a name also gets those your organisation requires
+  plugin diff <name> [<file> ...] [--take <file>] files of yours whose own one an update changed too, with both changes;
+                                                  --take puts the plugin's in the place of yours
   plugin rollback <name>                          the version before the last update again
   plugin agree <name> [<key> ...] [--undo]        what it would change of your settings, and your yes to it
   plugin set <name> [<key>=<value> ...] [--set-env <key>=<VAR>]
@@ -1569,8 +1571,8 @@ function openPlugins() {
 }
 
 async function pluginCmd(sub, args, flags) {
-  if (!sub) fail('plugin needs a command: list, install, update, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
+  if (!sub) fail('plugin needs a command: list, install, update, diff, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
+  const { checkPlugin, checkText, differenceText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
   const { svc, aside } = openPlugins();
   const [name, extra] = args;
   const only = (n, what) => {
@@ -1666,6 +1668,19 @@ async function pluginCmd(sub, args, flags) {
         }
       }
       return emit('', { updated: [...got.filter(newer).map((p) => ({ name: p.name, state: 'updated', version: p.version, commit: p.commit })), ...results], ...(got.some((p) => !newer(p)) ? { installed: got.filter((p) => !newer(p)).map((p) => p.name) } : {}), ...(notes.length ? { notes } : {}), ...(lacked.length ? { lacks: lacked } : {}) });
+    }
+    if (sub === 'diff') {
+      if (!name) fail('plugin diff takes a name, then the files you want to see (see: silo plugin --help)', 2);
+      const find = () => svc.list().find((p) => p.name === name);
+      if (!find()) fail(`there is no plugin "${name}"`, 1);
+      for (const file of flags.take) await svc.useOwn(name, file);
+      const moved = find().local?.moved ?? [];
+      const files = [];
+      // (with files named, those; else all of them, looked at before or not)
+      for (const file of args.slice(1).length ? args.slice(1) : flags.take.length ? [] : moved.map((m) => m.file)) files.push(await svc.difference(name, file));
+      const taken = flags.take.map((file) => `${file} is the plugin's own again. Yours is in ${find().kept}.`);
+      const texts = files.map((f) => differenceText(f, moved.find((m) => m.file === f.file)?.version ?? ''));
+      return emit([...taken, ...texts].join('\n\n') || `No update changed a file of ${name} that you changed too.`, { name, files, ...(taken.length ? { taken: flags.take, kept: find().kept } : {}) });
     }
     if (sub === 'rollback') {
       only(1, 'one name');
@@ -1842,7 +1857,7 @@ function openSpaceWindow() {
 const SHARED = { load, fail, emit, json: () => JSON_OUT, askYesNo, appVersion, configJsonFile, effective, table, count, SUMS, tellUnread, onlyFlags };
 
 /** Subcommands of provider, config and plugin that change something */
-const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agree', 'rollback', 'update', 'enable', 'disable']);
+const CHANGES = new Set(['add', 'remove', 'use', 'set', 'unset', 'install', 'agree', 'diff', 'rollback', 'update', 'enable', 'disable']);
 
 async function main(argv) {
   // (before they are parsed: what is wrong with them is said in the same way)

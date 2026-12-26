@@ -545,6 +545,7 @@ textarea.sp-input.sp-file-text { width: 100%; min-height: 280px; font-family: va
 .sp-plug-told:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
 .sp-plug-file .diff-head { display: none; }
 .sp-plug-file .diff-stat { margin-left: 4px; }
+.sp-plug-difflabel { margin: 6px 0 4px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
 .sp-plug-file > .sp-disclosure-row, .sp-part-detail .sp-inner-fold > .sp-disclosure-row { padding: 0; border: none; }
 .sp-plug-file .sp-disclosure { height: auto; min-height: 24px; text-align: left; overflow-wrap: anywhere; }
 .sp-plug-plainfile { padding: 2px 2px 2px 22px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); overflow-wrap: anywhere; }

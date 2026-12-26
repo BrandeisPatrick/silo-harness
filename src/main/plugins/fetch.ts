@@ -132,3 +132,9 @@ export async function copyPlugin(from: string, to: string, home: string): Promis
   await walk(from, '', 0);
   return { hash: hash.digest('hex'), signable: signable.digest('hex'), left };
 }
+
+/** Why a folder is no plugin, and what it is instead when that is plain */
+export function notOne(root: string, where: string): string {
+  if (fs.existsSync(path.join(root, 'mod.json'))) return `${where} is a mod: add it in Settings → Mods.`;
+  return `There is no plugin at ${where}: no plugin.json, no marketplace.json, and no skills, commands, agents, hooks or MCP servers in the usual places.`;
+}

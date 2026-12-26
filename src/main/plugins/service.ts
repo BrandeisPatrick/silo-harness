@@ -6,20 +6,21 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import type { PluginAnswers, PluginCatalog, PluginEdit, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, limitsOf, setBy, type SettingsLayer } from '../config';
 import { keepSecret, keptFor, type KeptOptions, keychainName, type OptionValues, tilde, unsetOptions } from '../platform';
 import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, versionsDir, writeInstalledFiles, writeRecords } from '../workspace';
-import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read, renameFiles } from './edits';
-import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
+import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, inTheWay, keptOf, placeFor, read, renameFiles } from './edits';
+import { copyPlugin, type Fetched, fetchSource, folderIn, notOne, SIGNATURE } from './fetch';
 import { alone } from './lock';
 import { type Market, type MarketPlugin, readMarket } from './market';
+import { giveWay, lookAt, marksAfter, movedIn, writeMarks } from './moved';
 import { fits, needText, unmet } from './needs';
 import { plain } from './plain';
 import { against, pluginFacts, unsetText } from './review';
 import { newlySent, sentKey } from './sent';
 import { markWithdrawn, otherKey, signerOf, withdrawnText, withdrawnWhy } from './signature';
-import { parseSource, type PluginSource, showSource, sourceName } from './source';
+import { mustAllow, parseSource, type PluginSource, sameOrigin, showSource, sourceName } from './source';
 import { dropUnused, secretName, withValues } from './values';
 
 /** One is installed whose name differs in capitals alone: on a Mac both would have the same folder */
@@ -108,6 +109,7 @@ export class Plugins {
     return there.map((p): PluginInfo => {
       const facts = this.facts(p, there);
       const files = localFiles(this.dir, p.name).map((f) => f.file);
+      const moved = p.unused ? [] : movedIn(this.dir, p.name, p.record.hash);
       const before = p.record.before;
       // One that an update did not hand on: it is still there for the version before
       const left = (s: PluginSetting) => (s.value === undefined && !s.set && before?.options?.[s.key] !== undefined ? { ...s, says: 'What you had typed stayed with the version before. Type it again for this one.' } : s);
@@ -124,7 +126,7 @@ export class Plugins {
         dir: p.unused ? path.join(this.dir, p.name) : p.root,
         ...(p.unused ? { unused: p.unused.map(plain) } : {}),
         kept: keptOf(this.dir, p.name),
-        ...(files.length ? { local: { dir: localLayer(this.dir, p.name), files: files.map(plain) } } : {}),
+        ...(files.length ? { local: { dir: localLayer(this.dir, p.name), files: files.map(plain), ...(moved.length ? { moved } : {}) } } : {}),
         ...(before && fs.existsSync(versionDir(this.dir, p.name, before.hash)) ? { before: { version: plain(before.version), commit: (before.commit ?? '').slice(0, 7), hash: before.hash, updatedAt: before.updatedAt } } : {}),
       };
     });
@@ -226,6 +228,8 @@ export class Plugins {
     const edits = old && (await editsOf(this.dir, s.name, old.hash, s.copy));
     const away = placeFor(this.dir, s.name, now);
     if (!old && fs.existsSync(root) && !answers.over?.includes(s.name)) throw new PluginError(inTheWay(root));
+    // (a version that is put back is the one you had yours over)
+    const marks = !same ? {} : marksAfter(this.dir, s.name, old.hash, then ? null : edits, answers.take?.[s.name] ?? [], s.pkg.version);
     let record: PluginRecord;
     // (read before it is in place: from then on the user's files may be laid over it at any moment)
     const { files } = await read(s.copy);
@@ -264,6 +268,7 @@ export class Plugins {
     dropUnused(old, record);
     try {
       writeInstalledFiles(this.dir, s.name, { hash: s.record.hash, files });
+      writeMarks(this.dir, s.name, marks);
     } catch (err) {
       // The next update still sees that something was changed, by the hash
       console.warn('[plugins] its files were not written down:', err);
@@ -439,6 +444,20 @@ export class Plugins {
       // (a yes that is taken back is not there again after a rollback)
       const { [key]: _no, ...others } = record.before?.agreed ?? {};
       this.put(name, { ...record, agreed: Object.keys(agreed).length ? agreed : undefined, ...(record.before && !yes ? { before: { ...record.before, agreed: others } } : {}) });
+    });
+  }
+
+  /** Both changes to a file of the user's whose own one an update changed too: they have seen it then */
+  difference(name: string, file: string): Promise<PluginEdit> {
+    return this.write(async () => lookAt(this.dir, name, this.mustRecord(name).hash, file));
+  }
+
+  /** The plugin's own file is used again: the user's goes beside the plugin, as one that an update replaced */
+  useOwn(name: string, file: string): Promise<void> {
+    return this.write(async () => {
+      const r = this.mustRecord(name);
+      await giveWay(this.dir, name, r.hash, file, placeFor(this.dir, name, (this.o.now ?? Date.now)()));
+      layLocal(this.dir, name, `${r.hash}:${r.updatedAt}`);
     });
   }
 
@@ -770,31 +789,9 @@ export class Plugins {
 /** What the organisation is asked about a plugin of the marketplace that was fetched (pluginRefused) */
 const asked = ({ got: { src } }: Fetching, p: MarketPlugin) => ({ source: src.url, ref: src.ref, path: src.path, pick: p.name, entry: p.entry });
 
-/** Throws why the organisation does not allow a plugin from there (pluginRefused) */
-function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {
-  const no = pluginRefused(r);
-  if (no) throw new PluginError(no);
-}
-
 /** A review's token: that of what was fetched, and the id of the copy it shows */
 const fetchOf = (token: string): string => token.split('.')[0];
 const tokenOf = (token: string, s: Staged): string => `${fetchOf(token)}.${s.id}`;
 
-/** The same plugin, whichever version: from the same place under the same name there */
-const sameOrigin = (a: Staged['record'], b: Staged['record']): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;
-
 /** An error that may quote what was fetched, fit to show */
 const said = (err: unknown): PluginError => (err instanceof NameTaken ? err : new PluginError(plain(err instanceof Error ? err.message : String(err))));
-
-/** What a folder with a plugin's name is that there is no record of */
-function inTheWay(root: string): string {
-  const count = fs.readdirSync(root, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).length;
-  const pkg = looksLikePlugin(root) ? readPackage(root, { fallback: path.basename(root) }) : null;
-  return `${tilde(root)} is in the way. Silo has no record of that folder: ${[pkg && plain([pkg.name, pkg.version].filter(Boolean).join(' ')), `${count} file${count === 1 ? '' : 's'}`].filter(Boolean).join(', ')}.`;
-}
-
-/** Why a folder is no plugin, and what it is instead when that is plain */
-function notOne(root: string, where: string): string {
-  if (fs.existsSync(path.join(root, 'mod.json'))) return `${where} is a mod: add it in Settings → Mods.`;
-  return `There is no plugin at ${where}: no plugin.json, no marketplace.json, and no skills, commands, agents, hooks or MCP servers in the usual places.`;
-}

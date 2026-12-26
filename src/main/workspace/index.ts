@@ -15,7 +15,7 @@ export { expandMentions, FILE_BLOCK_RE, mentionedPaths } from './mentions';
 export { saveOwn } from './own-file';
 export { filesNamed, type MarkedPlugin, marksOf, marksOfWords } from './plugin-marks';
 export { publicKey, signedBy, type Signers } from './plugin-keys';
-export { digestOf, type InstalledFiles, installedFilesPath, isMade, layLocal, LOCAL, localFiles, localLayer, madeAnew, type PluginFiles, readInstalledFiles, versionDir, versionsDir, writeInstalledFiles } from './plugin-local';
+export { digestOf, type InstalledFiles, installedFilesPath, isMade, layLocal, LOCAL, localFiles, localLayer, madeAnew, movedPath, type PluginFiles, readInstalledFiles, versionDir, versionsDir, writeInstalledFiles } from './plugin-local';
 export { byNeeds, dayOf, entryBrings, fillPluginText, freeName, gateFirst, gatePlugins, type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, onlySigned, type PackageOptions, pathInside, type PluginAsked, pluginData, PluginError, pluginRefused, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, type PluginText, pluginValues, type PluginVersion, pluginServers, pluginsOn, pluginText, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, writeRecords } from './plugins';
 export { officeText } from './office-text';
 export { MAX_PART, namesFile, partProblem, PROMPT_PARTS } from './prompt-names';

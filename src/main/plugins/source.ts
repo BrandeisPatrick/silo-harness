@@ -4,7 +4,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PluginError } from '../workspace';
+import { PluginError, type PluginRecord, pluginRefused } from '../workspace';
 
 export interface PluginSource {
   kind: 'git' | 'folder';
@@ -106,4 +106,14 @@ export function showSource(s: Pick<PluginSource, 'url' | 'ref' | 'path'>): strin
 export function sourceName(s: PluginSource): string {
   const last = (s.path || s.url).replace(/\.git$/, '').split(/[/:]/).filter(Boolean).pop() ?? '';
   return last.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '').slice(0, 64);
+}
+
+/** The same plugin, whichever version: from the same place under the same name there */
+export const sameOrigin = (a: Origin, b: Origin): boolean => a.source === b.source && a.pick === b.pick && a.path === b.path;
+type Origin = Pick<PluginRecord, 'source' | 'pick' | 'path'>;
+
+/** Throws why the organisation does not allow a plugin from there */
+export function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {
+  const no = pluginRefused(r);
+  if (no) throw new PluginError(no);
 }

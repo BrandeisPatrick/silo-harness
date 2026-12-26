@@ -2,7 +2,7 @@
 // what a check found (bin/silo.js asks the questions). First what runs, in full, then what needs a yes, then the rest.
 
 import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginInstead, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
-import { tilde } from '../platform';
+import { siloCommand, tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
 
 const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], case: ['case', 'cases'], mod: ['mod', 'mods'] };
@@ -52,6 +52,13 @@ const THEIRS: Record<PluginEdit['theirs'], string> = { same: 'the new version le
 /** A file of yours that an update meets, with both changes to it */
 export function editText(m: PluginEdit): string {
   return [`  ${m.file}  ${m.kept ? 'yours stands over the plugin\'s; ' : ''}${THEIRS[m.theirs]}`, ...(m.yours ? ['your change:', ...m.yours.split('\n')] : []), ...(m.diff ? ['the new version\'s:', ...m.diff.split('\n')] : [])].join('\n      ');
+}
+
+/** … and one of an update that is done (PluginMoved) */
+export function differenceText(m: PluginEdit, version: string): string {
+  const its = m.theirs === 'gone' ? `${version || 'the new version'} no longer has it` : `${version || 'the new version'} changed it too`;
+  const none = m.yours || m.diff ? [] : ['Not text, or too long to show.'];
+  return [`${m.file}  yours stands over the plugin's; ${its}`, ...(m.yours ? ['your change:', ...m.yours.split('\n')] : []), ...(m.diff ? [`${version || 'the new version'}'s:`, ...m.diff.split('\n')] : []), ...none].join('\n    ');
 }
 
 const CHANGE = { changed: 'changed', new: 'new', gone: 'gone' };
@@ -117,8 +124,15 @@ function yoursText(p: PluginReport): string[] {
   return [
     ...insteadText(p),
     ...(p.local ? [`Yours over its files: ${p.local.files.join(', ')} (${tilde(p.local.dir)})`] : []),
+    ...movedText(p),
     ...(p.changed?.length ? [`Changed in its own folder${p.signed ? ', so no longer as it was signed' : ''}: ${p.changed.join(', ')}`] : []),
   ];
+}
+/** "1.1.0 changed these too: flows/claim.md", until the user has looked */
+function movedText(p: PluginReport): string[] {
+  const moved = (p.local?.moved ?? []).filter((m) => !m.seen);
+  const versions = [...new Set(moved.map((m) => m.version))];
+  return versions.map((v) => `${v || 'An update'} changed ${moved.length === 1 ? 'this one' : 'these'} too: ${moved.filter((m) => m.version === v).map((m) => m.file).join(', ')} (${siloCommand(`plugin diff ${p.name}`)})`);
 }
 const AS_SIGNED = 'Your organisation allows it only as it was signed, so what you changed in it is not used';
 
@@ -135,8 +149,8 @@ export function listText(plugins: PluginReport[]): string {
         ...(p.refused ? [`Off: ${p.refused}`] : []),
         ...yoursText(p),
         ...(mine.length ? [`Yours over its settings: ${mine.join(', ')}`] : []),
-        ...(waits.length ? [`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${p.name})`] : []),
-        ...(p.before ? [`Kept beside it: ${[p.before.version, p.before.commit].filter(Boolean).join(' · ') || 'another version'} (silo plugin rollback ${p.name})`] : []),
+        ...(waits.length ? [`Not used until you say yes: ${waits.join(', ')} (${siloCommand(`plugin agree ${p.name}`)})`] : []),
+        ...(p.before ? [`Kept beside it: ${[p.before.version, p.before.commit].filter(Boolean).join(' · ') || 'another version'} (${siloCommand(`plugin rollback ${p.name}`)})`] : []),
         ...p.problems.map((x) => `Problem: ${x}`),
       ].join('\n  ');
     })

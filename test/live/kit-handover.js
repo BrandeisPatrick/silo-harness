@@ -1,0 +1,91 @@
+// Live check of handing a kit over and keeping it in step, in the real app: a file of yours that an update changed too is
+// marked until you look at both changes or take the plugin's; the review of an update says what holds until you agree; and
+// the page of cases says what a try did not reach.
+// Run: npm run build && node test/live/kit-handover.js [screenshot-dir]      (as root on Linux: SILO_LIVE_ARGS=--no-sandbox)
+const { spawnSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { launch, checker } = require('./rig.js');
+
+const js = (v) => JSON.stringify(v);
+const root = path.resolve(__dirname, '..', '..');
+
+(async () => {
+  const { check, done } = checker();
+  const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-handover-'));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-handover-work-')));
+  const project = path.join(tmp, 'claims');
+  const kit = path.join(tmp, 'claims-kit');
+  const config = path.join(tmp, 'config');
+  const write = (file, text) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, typeof text === 'string' ? text : JSON.stringify(text, null, 2)));
+  const env = { SILO_HARNESS_CONFIG_DIR: config };
+  const silo = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(root, 'bin/silo.js'), ...args], { cwd: project, env: { ...process.env, ...env, HOME: tmp, SILO_HARNESS_USER_DATA: path.join(tmp, 'data') }, encoding: 'utf8' });
+    if (r.status) throw new Error(`silo ${args.join(' ')}: ${r.stderr}`);
+    return r.stdout;
+  };
+  const manifest = (version) => ({ name: 'claims-kit', displayName: 'Claims kit', version, description: 'Checks a claim against the policy, and has it signed.', author: { name: 'Fjord Insurance' } });
+  const claim = (extra = '') => `---\nname: claim\ndescription: Checks one claim and has it signed\nasks:\n  claim: Which claim?\n---\n## Read\nRead claim {claim} and the policy it is under.\n${extra}\n## Sign\n- person: the adjuster\n- gets: Read\nIs this right?\n`;
+  write(path.join(project, 'README.md'), 'Claims.\n');
+  write(path.join(kit, '.claude-plugin/plugin.json'), manifest('1.0.0'));
+  write(path.join(kit, 'flows/claim.md'), claim());
+  write(path.join(kit, 'INSTRUCTIONS.md'), '- Amounts are in euros.\n- Never write to the policy folder.\n');
+  write(path.join(kit, 'settings.json'), { permissionMode: 'acceptEdits' });
+  write(path.join(kit, 'skills/policy/SKILL.md'), '---\nname: policy\ndescription: Finds the clause of a policy.\n---\n\nFind it.\n');
+  silo('plugin', 'install', kit, '--yes', '--agree', 'permissionMode');
+  write(path.join(config, 'plugins/claims-kit/flows/claim.md'), claim().replace('- person: the adjuster', '- person: Ingrid'));
+  write(path.join(config, 'plugins/claims-kit/INSTRUCTIONS.md'), '- Amounts are in kroner.\n- Never write to the policy folder.\n');
+  write(path.join(kit, '.claude-plugin/plugin.json'), manifest('1.1.0'));
+  write(path.join(kit, 'flows/claim.md'), claim('\n## Double-check\nLook for a clause that says the opposite.\n'));
+  write(path.join(kit, 'INSTRUCTIONS.md'), '- Amounts are in euros.\n- Never write to the policy folder.\n- Name the clause you go by.\n');
+  silo('plugin', 'update', 'claims-kit', '--yes');
+
+  const app = await launch({ project, mock: true, scale: 1, size: { width: 1280, height: 900 }, env, args: (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean) });
+  const ev = (x) => app.evaluate(x);
+  const text = (sel) => ev(`document.querySelector(${js(sel)})?.innerText ?? ''`);
+  const size = (width, height) => app.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }).then(() => app.settle());
+  const press = (label, inside, n = 0) => ev(`(() => { const b = [...document.querySelectorAll('button')].filter((b) => b.offsetParent && b.closest(${js(inside)}) && b.textContent.trim() === ${js(label)})[${n}]; b?.focus(); b?.click(); return !!b; })()`);
+  /** The page at both widths, light and dark; nothing in it may stick out to the side */
+  const shot = async (name, sel, block = 'start') => {
+    for (const [width, height] of [[1280, 900], [960, 760]]) {
+      await size(width, height);
+      await ev(`document.querySelector(${js(sel)}).scrollIntoView({ block: ${js(block)} })`);
+      await app.settle();
+      check(`${name} at ${width}: nothing sticks out`, await ev(`(() => { const c = document.querySelector('.sp-content'); return c.scrollWidth <= c.clientWidth; })()`));
+      await app.screenshotThemes(path.join(shots, `${name}-${width}`));
+    }
+    await size(1280, 900);
+  };
+  const rowEl = '#sp-row-plugin-claims-kit';
+  try {
+    // ---------- A file of yours that the update changed too ----------
+    await app.openSettings('plugins');
+    await app.waitFor(`document.querySelector('${rowEl}')`, 15_000, 'the row');
+    check('the row says that an update changed files you changed too', /1\.1\.0 changed 2 files you changed too/.test(await text(rowEl)) && (await app.exists(`${rowEl} .status-dot.attention`)), await text(rowEl));
+    await shot('moved-row', rowEl, 'center');
+    await ev(`document.querySelector('${rowEl} .sp-row-text').click()`);
+    check('… and its page which, with both changes one click away', /An update changed files you changed too[\s\S]*flows\/claim\.md[\s\S]*1\.1\.0 changed it too\. Yours is used\./.test(await text(rowEl)), await text(rowEl));
+    const block = `${rowEl} .sp-plug-both`;
+    await ev(`document.querySelectorAll('${block} .sp-disclosure')[1].click()`);
+    await app.waitFor(`/The change in 1\\.1\\.0/.test(document.querySelector('${rowEl}').innerText)`, 5000, 'both changes');
+    check('both are shown: yours, and the one of the new version', /Your change[\s\S]*Ingrid[\s\S]*The change in 1\.1\.0[\s\S]*Double-check/.test(await text(rowEl)), await text(rowEl));
+    await app.waitFor(`/1\\.1\\.0 changed a file you changed too/.test(document.querySelector('${rowEl}').innerText)`, 5000, 'one looked at');
+    check('one you looked at is counted no longer, and stays open', /Double-check/.test(await text(rowEl)));
+    await shot('moved-open', `${rowEl} .sp-plug-both.open`, 'center');
+    await press('Use the plugin’s', rowEl);
+    await app.waitFor(`!/INSTRUCTIONS\\.md/.test(document.querySelector('${rowEl} .trust-changes').innerText)`, 5000, 'theirs in place');
+    check('theirs taken: it is in place, yours is beside the plugin, and nothing waits any more', /Name the clause/.test(fs.readFileSync(path.join(config, 'plugins/claims-kit/INSTRUCTIONS.md'), 'utf8')) && /Files of yours an update replaced/.test(await text(rowEl)) && !(await app.exists(`${rowEl} .status-dot.attention`)), await text(rowEl));
+    await shot('moved-taken', rowEl);
+  } catch (err) {
+    check('the run went through', false, err instanceof Error ? err.message : String(err));
+    await app.screenshot(path.join(shots, 'failed.png')).catch(() => undefined);
+  }
+  check('no errors in the page', !app.errors().length, app.errors());
+  await app.close();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  process.exit(done() ? 1 : 0);
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

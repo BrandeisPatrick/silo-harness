@@ -32,6 +32,8 @@ export const localLayer = (dir: string, name: string): string => path.join(dir, 
 export const versionsDir = (dir: string, name: string): string => path.join(dir, '.versions', name);
 export const versionDir = (dir: string, name: string, hash: string): string => path.join(versionsDir(dir, name), hash.slice(0, 16));
 export const installedFilesPath = (dir: string, name: string): string => path.join(dir, '.files', `${name}.json`);
+/** What is kept of your files whose own one an update changed too (plugins/moved.ts) */
+export const movedPath = (dir: string, name: string): string => path.join(dir, '.moved', `${name}.json`);
 
 /** What was installed, file by file; undefined when that was not written down (an older install) */
 export function readInstalledFiles(dir: string, name: string): InstalledFiles | undefined {

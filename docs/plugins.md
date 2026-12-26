@@ -48,6 +48,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | --- | --- |
 | `silo plugin list` | what is installed: version, commit, what of yours stands above it, what waits for your yes (`--json` for [a table of many machines](#a-table-of-many-machines)) |
 | `silo plugin update [<name>]` | a newer version, with the text of what changed |
+| `silo plugin diff <name>` | the files of yours whose own one an update changed too, with both changes; `--take <file>` puts the plugin's in the place of yours |
 | `silo plugin rollback <name>` | the version before the last update again |
 | `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
 | `silo plugin set <name> key=value` | a setting it asks for; a secret only from an environment variable, `--set-env token=MY_TOKEN` |
@@ -65,7 +66,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `hash` | of all its files as they were installed: the same on two machines when they have the same copy |
 | `signed` | the public `key` its files are [signed](#signing-one) with, and `by`, what its marketplace calls that key; absent when nobody signed them |
 | `changed` | files in its own folder that are not as installed; `null` when that cannot be told |
-| `local` | your own files that are used in place of the plugin's |
+| `local` | your own files that are used in place of the plugin's; `moved` in it has those whose own one an update changed too: `file`, `version`, `theirs` (`changed` or `gone`), and `seen` once somebody looked |
 | `unused` | your own files, over it or in its folder, that are not used, as your organisation allows it only [as it was signed](enterprise.md#plugins-we-signed) |
 | `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
 | `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine; `organisation`: [who requires the plugin](enterprise.md#plugins-everybody-has)) |
@@ -98,7 +99,7 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 - **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **A file of yours with the name of a part of it,** such as a copy of its flow you made to change it, is used instead, and stays as it is when the plugin moves on. Its row names each one, `silo plugin list` too, and a run says it first. The plugin's own is there as `plugin:name`: `/flow claims-kit:claim`, `silo run --flow claims-kit:claim`, `agent: claims-kit:reader`.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
-  - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
+  - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference; after it the plugin's row and `silo plugin list` say which files an update changed too, until you look at both changes (**Both changes** on its page, `silo plugin diff <name>`) or take the plugin's (**Use the plugin's**, `--take <file>`).
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.
 - **Back to the version before:** the button on its row right after an update, and later in its details, or `silo plugin rollback <name>`. The settings you had agreed to then hold again, but for a yes you took back since, and your own files stay. It has the values and secrets it had, with what you typed or cleared since; a secret typed for a new address does not go to the old one. One version is kept, so a second click goes forward again.
 - **Off:** its switch. Nothing of it is used, and nothing is lost: your settings are as they were without it.
@@ -110,7 +111,7 @@ One that [your organisation requires](enterprise.md#plugins-everybody-has) has a
 
 ## Where it is kept
 
-`~/.silo-harness/plugins/`: a folder for each plugin, `local/<plugin>` (your files over its own), `.installed.json` (where each came from, at which commit, on or off, what you agreed to), `.files/` (what each file was as installed), `.versions/` (each plugin as it came, and the version before) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
+`~/.silo-harness/plugins/`: a folder for each plugin, `local/<plugin>` (your files over its own), `.installed.json` (where each came from, at which commit, on or off, what you agreed to), `.files/` (what each file was as installed), `.moved/` (which of your files an update changed too), `.versions/` (each plugin as it came, and the version before) and `.data/<plugin>` (what a plugin keeps for itself; an update leaves it). It is a [protected path](reference.md#protected-paths): the agent asks before it writes there.
 
 When `.installed.json` cannot be read, after an edit by hand for example, no plugin in it is used, and the page, `silo plugin list` and `silo run` say why. Put it right, and all is as it was. The next plugin you install or change begins a new one, and the old one is kept beside it as `.installed.json.broken-<date>`.
 

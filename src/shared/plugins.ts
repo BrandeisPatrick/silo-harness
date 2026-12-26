@@ -101,6 +101,16 @@ export interface PluginEdit {
   diff?: string;
 }
 
+/** A file of yours over the plugin's whose own one an update changed too */
+export interface PluginMoved {
+  file: string;
+  theirs: 'changed' | 'gone';
+  /** The version that did ('' when it has none) */
+  version: string;
+  /** You looked at both changes since: it is marked no longer */
+  seen?: true;
+}
+
 /** A file that is not the same in an update */
 export interface PluginFileChange {
   file: string;
@@ -182,8 +192,8 @@ export interface PluginInfo extends PluginFacts {
   dir: string;
   /** Where the last update that replaced files you had changed put yours */
   kept?: string;
-  /** Your own files over the plugin's, and the folder they are in */
-  local?: { dir: string; files: string[] };
+  /** Your own files over the plugin's, and the folder they are in. `moved`: those whose own one an update changed too */
+  local?: { dir: string; files: string[]; moved?: PluginMoved[] };
   /** The files of yours over it or in it that are not used: the organisation allows it only as it was signed */
   unused?: string[];
   /** Yours with the name of something in it */
@@ -247,6 +257,10 @@ export interface PluginsRpc {
   'plugins.agree': (name: string, key: string, yes: boolean, shown?: string) => PluginInfo[];
   /** Puts the version before back */
   'plugins.rollback': (name: string) => PluginInfo[];
+  /** Both changes to a file of yours whose own one an update changed too (PluginInfo.local.moved); it is marked no longer */
+  'plugins.difference': (name: string, file: string) => PluginEdit;
+  /** The plugin's own is used in its place: yours goes beside the plugin (PluginInfo.kept) */
+  'plugins.useOwn': (name: string, file: string) => PluginInfo[];
   /** Drops what was fetched */
   'plugins.cancel': (token: string) => void;
   /** Fetches an installed plugin again from where it came: its review, `same` when nothing changed */
