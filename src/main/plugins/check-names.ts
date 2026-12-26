@@ -12,9 +12,8 @@ import { hooksOfPlugin, settingsLayer } from '../config';
 import { allSteps, didYouMean, parseFlow } from '../flows';
 import { matcherMatches, TOOL_EVENTS, toolMatchNames } from '../hooks';
 import { pluginServerConfig } from '../mcp';
-import { isRecord, OPTION_REF, optionVar, parseFrontmatter } from '../platform';
+import { isRecord, OPTION_REF, optionVar, parseFrontmatter, plain } from '../platform';
 import { agentsOfPlugin, allowsTool, builtinAgents, filesNamed, type InstalledPlugin, type PluginPackage, readTools, skillsOfPlugin } from '../workspace';
-import { plain } from './plain';
 
 /** The tools other parts of the app bring (app.tools.register) beside those of agent/tool-set.ts. test/plugin-make.js holds the two against the source. */
 export const BROUGHT_TOOLS = ['session_spawn', 'session_send', 'session_list', 'session_read', 'session_merge', 'session_rename', 'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete', 'flow_write', 'flow_start', 'history_search', 'history_read', 'propose_memory', 'propose_skill', 'propose_mod', 'withdraw_proposal', 'show_image', 'mod_check'];

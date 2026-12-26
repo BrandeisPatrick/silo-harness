@@ -7,10 +7,10 @@
 
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
 import { lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
-import { basename, cardPlace, composerListOpen, escapeHtml, isTextField } from '../dom.js';
+import { basename, cardPlace, composerListOpen, escapeHtml, h, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
-import { cardShown, closeMenu, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
+import { cardShown, closeMenu, flowChange, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
 import { createQuestionCard, unfinishedAnswers } from './questions.js';
 import { savedRule } from './saved-rule.js';
 import { approvalList } from './approval-list.js';
@@ -195,6 +195,7 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       subject = agent.subject;
       prose = true;
       if (Array.isArray(ev.list) && ev.list.length) body.append(...approvalList(ev.list));
+      else if (ev.flow) body.append(...ev.flow.about.map((t) => h('p', { class: 'prompt-text' }, t)), ...flowChange(ev.flow, ev.flow.runs, ev.flow.open), h('p', { class: 'prompt-text' }, ev.flow.after));
       else {
         const pre = document.createElement('pre');
         pre.className = 'args prose';

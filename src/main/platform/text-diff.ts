@@ -1,12 +1,13 @@
-// The difference of two texts, line by line, as `diff -u` writes it: what a review of an update shows. Small on purpose:
-// a plugin's files are a few hundred lines, and one that is much bigger is cut, with a line that says how much.
+// The difference of two texts, line by line, as `diff -u` writes it: what a review of a plugin's update shows, and the
+// card of a changed flow. Small on purpose: these files are a few hundred lines, and one that is much bigger is cut, with a
+// line that says how much.
 
 const CONTEXT = 3;
 /** Edits it looks for; two texts that differ more are shown as one text going and the other coming */
 const MAX_EDITS = 1500;
 /** Letters of one line: a program written on a single line would fill the review */
 const MAX_LINE = 1000;
-const cut = (line: string): string => (line.length > MAX_LINE ? `${line.slice(0, MAX_LINE)}… (${line.length - MAX_LINE} more letters)` : line);
+const cut = (line: string, most: number): string => (line.length > most ? `${line.slice(0, most)}… (${line.length - most} more letters)` : line);
 
 type Op = { sign: ' ' | '-' | '+'; text: string };
 
@@ -47,8 +48,11 @@ function back(a: string[], b: string[], rows: Map<number, number>[], edits: numb
   return out.reverse();
 }
 
-/** `a` and `b` as lines that go, come and stay, with "@@ line n @@" before each part and `max` lines at most; '' when they are the same */
-export function textDiff(a: string, b: string, max = 400): string {
+/**
+ * `a` and `b` as lines that go, come and stay, with "@@ line n @@" before each part, `max` lines at most and `wide` letters
+ * of each; '' when they are the same
+ */
+export function textDiff(a: string, b: string, max = 400, wide = MAX_LINE): string {
   if (a === b) return '';
   const lines = (s: string) => (s ? s.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n') : []);
   const ops = walk(lines(a), lines(b));
@@ -60,7 +64,7 @@ export function textDiff(a: string, b: string, max = 400): string {
     const shown = near(i);
     if (shown && !open) out.push(`@@ line ${at} @@`);
     open = shown;
-    if (shown) out.push(o.sign + cut(o.text));
+    if (shown) out.push(o.sign + cut(o.text, wide));
     if (o.sign !== '-') at++;
   }
   if (!out.length) return 'Only its line ends changed.';

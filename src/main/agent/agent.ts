@@ -52,6 +52,7 @@ import { openRequest, overLimit, raiseIt, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import type { AutoBlock } from '../../shared/auto-mode';
+import type { FlowChangeCard } from '../../shared/flows';
 import { concurrencyLimit, runSchedule } from './schedule';
 import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
 
@@ -488,8 +489,8 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard, flow?: FlowChangeCard): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together, flow);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {

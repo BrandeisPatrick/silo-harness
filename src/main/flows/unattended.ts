@@ -8,8 +8,10 @@ import type { FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { agentSession, isOurs, shellWord, siloCommand } from '../platform';
+import { changeLines } from './change';
+import { agreed, cameWith, changedSince } from './consent';
 import { problemLines, standingText } from './describe';
-import { agreed, cameWith, type FlowFile, flowAt } from './files';
+import { type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { limitsTyped } from './limits';
 import { clip, lastResult } from './material';
@@ -120,7 +122,9 @@ export function commandUser(): string {
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
 export async function toAgree(app: App, flows: Flows, cwd: string, f: FlowFile, mode: PermissionMode): Promise<string> {
   if (!mayStart(f.info) || agreed(app, cwd, f)) return '';
-  return `"${f.info.name}" ${cameWith(f)}. This is what it runs:\n${(await flows.runsOf(cwd, f.info, mode)).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
+  const { changed, unknown } = changedSince(app, cwd, f);
+  const since = changed ? `, and it changed since you agreed to it.\n${changeLines(changed).map((l) => (l ? `  ${l}` : '')).join('\n')}\n\n` : unknown ? '. It changed since you agreed to it, and what it was then is not there any more. ' : '. ';
+  return `"${f.info.name}" ${cameWith(f)}${since}This is what it runs${changed ? ' now' : ''}:\n${(await flows.runsOf(cwd, f.info, mode)).map((l) => `  ${l}`).join('\n')}\nThe file: ${f.info.file}\nAdd --yes to agree and start it.`;
 }
 
 export interface Drive {

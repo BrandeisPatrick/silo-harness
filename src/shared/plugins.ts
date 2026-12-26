@@ -120,6 +120,8 @@ export interface PluginFileChange {
   /** Its text, line by line ("-", "+"); absent for one that goes, and for what is not shown (`note`) */
   diff?: string;
   note?: string;
+  /** Of a flow: what decides and is different, a line each (FlowChange.decides) */
+  decides?: string[];
 }
 
 /** What you answer to a review, by the plugin's name (one that comes with it has its own) */

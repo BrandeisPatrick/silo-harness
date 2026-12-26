@@ -150,6 +150,12 @@ You decide in the same way when a check still says no after its last round, or w
 
 A flow names commands and agents, and in a project or a [plugin](plugins.md) somebody else may have written it. Before its first start, and again after each change of the file or of an agent it names, Silo shows what it runs and asks. It does so in Bypass too. Your own flows, in `~/.silo-harness/flows/`, start without that question.
 
+Of a flow that **changed** you see first what is different: a signature that is gone, new or somebody else's, a step that may act outside with nobody signing before it, what a step may do, a command, a limit, a line each. Then come the lines of the file that changed, those of an agent of the project's or the plugin's too, and behind **All that it runs** the steps. Where only words changed, the card says so and in which step: a rule in a brief decides as much as a signature. Your yes is a yes to that. It is the same on the card when the agent changes a flow, in the Flow tab, under `/flow`, for `silo run --flow` and in the review of a [plugin's update](plugins.md#updating-turning-off-removing).
+
+- What is different is held against the text you agreed to last, which Silo keeps in `flows-agreed/` in its [data folder](reference.md#configuration). When a file changed behind your back and the agent then changes one word of it, the card shows both.
+- A flow you never agreed to is shown whole, however small the agent's change of it is. So is one you agreed to before Silo kept the text.
+- An edit in Settings is your own and asks nothing. After it is saved the page says what decides otherwise now.
+
 ## On a schedule
 
 A [scheduled task](reference.md#scheduled-tasks) can start a flow instead of sending a prompt: choose "Starts a flow" in the New task form and answer its questions, or ask the agent. It says how the run stands, days later too. A run that waits for a signature does not hold up next week's.

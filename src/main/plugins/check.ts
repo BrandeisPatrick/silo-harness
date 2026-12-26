@@ -8,14 +8,13 @@ import type { PluginFacts } from '../../shared/plugins';
 import { settableFields } from '../config';
 import { didYouMean, parseFlow } from '../flows';
 import { compileRules, ruleVerdict } from '../permissions';
-import { isRecord } from '../platform';
+import { isRecord, plain } from '../platform';
 import { INSTRUCTIONS_BUDGET, installedPlugins, type InstalledPlugin, PluginError, PROMPT_PARTS, readPackage } from '../workspace';
 import { checkModels } from './check-models';
 import { checkNames } from './check-names';
 import { SIGNATURE } from './fetch';
 import { type JsonLines, jsonLines } from './json-lines';
 import { needText } from './needs';
-import { plain } from './plain';
 import type { Plugins } from './service';
 
 export interface Finding {

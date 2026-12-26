@@ -8,11 +8,10 @@ import type { PluginFacts, PluginPart, PluginReview, PluginSetting } from '../..
 import { parseCase } from '../cases';
 import { type SettingsLayer, settingsLayer } from '../config';
 import { parseFlow } from '../flows';
-import { optionValue, unsetOptions } from '../platform';
+import { optionValue, plain, unsetOptions } from '../platform';
 import { readManifest } from '../mods';
 import { clip } from '../sessions';
 import { type AgentFile, agentsOfPlugin, type InstalledPlugin, INSTRUCTIONS_BUDGET, pluginInstructions, skillsOfPlugin } from '../workspace';
-import { plain } from './plain';
 import { runsOf } from './runs';
 import { setsOf } from './sets';
 import { showSource } from './source';

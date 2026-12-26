@@ -4,8 +4,9 @@ import type { FlowAsk } from '../../shared/flows';
 import type { CommandResult } from '../../shared/types';
 import type { Command } from '../app';
 import { titleOf } from './about';
+import { cameWith } from './consent';
 import { problemLines, runLine } from './describe';
-import { bareName, cameWith, type FlowFile } from './files';
+import { bareName, type FlowFile } from './files';
 import { mayStart } from './parse';
 import type { Flows } from './service';
 
@@ -20,6 +21,12 @@ export function splitAnswers(text: string, asks: readonly FlowAsk[]): { answers:
     return before;
   });
   return { answers, rest: rest.replace(/\s+/g, ' ').trim() };
+}
+
+/** A difference as a block of code that no line of it ends */
+function fenced(diff: string): string[] {
+  const marks = '`'.repeat(Math.max(3, ...[...diff.matchAll(/`+/g)].map((m) => m[0].length + 1)));
+  return [`${marks}diff`, diff, marks];
 }
 
 /** The answers as they would be typed */
@@ -53,9 +60,15 @@ export function flowCommand(flows: Flows): Command {
     if (r.ok) return { notice: `Started the flow "${f.info.name}"${f.info.instead ? ` (${f.info.instead})` : ''}. ${r.notes.length ? `${r.notes.join('. ')}. ` : ''}${r.unheld ? `${r.unheld} ` : ''}It goes on by itself, and asks when it needs you.` };
     if (r.asks) return { notice: r.asks.map((a) => `${a.question}${a.example ? ` (${a.example})` : ''}`).join('\n'), insert: `/flow ${f.info.name}${typed(answers)} ${r.asks[0].name}=` };
     if (!r.consent) return { error: r.error };
-    // The user reads what it runs, and agrees by sending the line that is put into the composer
+    // The user reads what it runs, or what is different since they last did, and agrees by sending the line that is put into the composer
+    const { changed, unknown } = r.consent;
+    const runs = r.consent.runs.map((l) => `- ${l.trim().replace(/^- /, '')}`);
+    const shown = changed
+      ? [`**"${f.info.name}" ${cameWith(f)}, and it changed since you agreed to it. What is different:**`, '', ...changed.decides.map((l) => `- ${l}`), ...changed.lines.flatMap((l) => ['', `${l.file}:`, '', ...fenced(l.diff)])]
+      : [`**"${f.info.name}" ${cameWith(f)}.${unknown ? ' It changed since you agreed to it, and what it was then is not there any more.' : ''} This is what it runs:**`, '', ...runs];
     return {
-      card: [`**"${f.info.name}" ${cameWith(f)}. This is what it runs:**`, '', ...r.consent.runs.map((l) => `- ${l.trim().replace(/^- /, '')}`), '', `The file: \`${f.info.file}\`. To agree, send the line that is in the message box now. You are asked again when the file changes.`].join('\n'),
+      card: [...shown, '', `The file: \`${f.info.file}\`. To agree, send the line that is in the message box now. You are asked again when the file changes.`].join('\n'),
+      ...(changed ? { fold: { label: 'All that it runs', card: runs.join('\n') } } : {}),
       insert: `/flow ${f.info.name}${typed(answers)} agreed:${r.consent.hash.slice(0, 16)}`,
     };
   }

@@ -73,7 +73,7 @@ export function differenceText(m: PluginEdit, version: string): string {
 }
 
 const CHANGE = { changed: 'changed', new: 'new', gone: 'gone' };
-const changeText = (c: PluginFileChange): string => [`  ${c.file}  ${CHANGE[c.kind]}${c.note ? ` (${c.note})` : ''}`, ...(c.diff ? c.diff.split('\n') : [])].join('\n      ');
+const changeText = (c: PluginFileChange): string => [`  ${c.file}  ${CHANGE[c.kind]}${c.note ? ` (${c.note})` : ''}`, ...(c.decides ?? []).map((l) => `- ${l}`), ...(c.diff ? c.diff.split('\n') : [])].join('\n      ');
 
 /** Whose key signed it, by the name its marketplace gives that key */
 const signedText = ({ signed: s }: Pick<PluginFacts, 'signed'>): string => (!s ? 'not signed' : s.by ? `signed by ${s.by}` : `signed, with a key that nobody here names (${s.key.slice(-12)})`);

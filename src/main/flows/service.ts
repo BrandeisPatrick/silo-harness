@@ -5,8 +5,9 @@ import type { FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } fr
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService, GoneRun } from '../app';
 import { isSkillOff } from '../workspace';
+import { agree, agreed, cameWith, changedSince, toAgreeTo } from './consent';
 import { whatItRuns } from './describe';
-import { agree, agreed, bareName, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo } from './files';
+import { bareName, type FlowFile, findFlow, loadFlows } from './files';
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { askModels, type Held, heldLimits } from './models';
@@ -117,7 +118,7 @@ export class Flows implements FlowsService {
     const mode = input.mode ?? this.runs.modeFor(input.sessionId, cwd);
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
       if (!input.agreed || input.agreed.length < ENOUGH || !f.hash.startsWith(input.agreed)) {
-        return { ok: false, error: `"${f.info.name}" ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: await this.runsOf(cwd, f.info, mode, input.sessionId) } };
+        return { ok: false, error: `"${f.info.name}" ${cameWith(f)}${input.agreed ? ' and changed since you were shown what it runs' : ''}. See what it runs and agree before it starts: /flow ${f.info.name}`, consent: { hash: f.hash, runs: await this.runsOf(cwd, f.info, mode, input.sessionId), ...changedSince(this.app, cwd, f) } };
       }
       agree(this.app, cwd, f);
     }

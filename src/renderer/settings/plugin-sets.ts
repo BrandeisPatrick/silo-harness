@@ -6,7 +6,7 @@
 import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginMoved, PluginSet } from '../../shared/plugins';
 import type { SettingsInfo } from '../../shared/settings-info';
 import { h } from '../dom.js';
-import { type DiffRow, diffStats, renderDiff, statHtml } from '../widgets/index.js';
+import { diffRows, diffStats, renderDiff, statHtml } from '../widgets/index.js';
 import { settingName } from './setting-names.js';
 import { changeRow, valueWords } from './trust-dialog.js';
 import { button, disclosure, newChip, segmented, type Row } from './ui.js';
@@ -68,22 +68,6 @@ export function toldBlock(p: PluginFacts): HTMLElement[] {
   return p.instructions ? [block('Tells every session', h('div', { class: 'sp-plug-told', tabindex: '0', role: 'region', 'aria-label': `What ${p.title} tells every session` }, p.instructions))] : [];
 }
 
-/** The rows of a difference as the main process writes it: "@@ line 4 @@", then lines that start with " ", "-" or "+" */
-export function diffRows(text: string): DiffRow[] {
-  const out: DiffRow[] = [];
-  let no = 1;
-  for (const line of text.split('\n')) {
-    const at = /^@@ line (\d+) @@$/.exec(line);
-    if (at) {
-      no = Number(at[1]);
-      if (out.length) out.push({ kind: 'ctx', text: '⋯' });
-    } else if (line.startsWith('-')) out.push({ kind: 'del', text: line.slice(1) });
-    else if (line.startsWith('+')) out.push({ kind: 'add', text: line.slice(1), no: no++ });
-    else out.push(line.startsWith(' ') ? { kind: 'ctx', text: line.slice(1), no: no++ } : { kind: 'ctx', text: line });
-  }
-  return out;
-}
-
 /** A difference behind its name and how much it is */
 function diffFold(label: string, file: string, text: string, open: boolean): HTMLElement {
   const rows = diffRows(text);
@@ -110,6 +94,8 @@ export function changesBlock(changes: PluginFileChange[]): HTMLElement[] {
   if (!changes.length) return [];
   const line = (c: PluginFileChange) => {
     const note = [KIND[c.kind], c.note ?? ''].filter(Boolean).join(', ');
+    // (of a flow what decides stands there, whether its lines are open or not)
+    if (c.diff && c.decides) return h('div', { class: 'sp-plug-flow' }, h('div', { class: 'sp-plug-name' }, c.file), h('ul', { class: 'flow-change-decides' }, ...c.decides.map((l) => h('li', {}, l))), diffFold('Its lines', c.file, c.diff, changes.length <= OPEN));
     return c.diff ? diffFold([c.file, note].filter(Boolean).join(' · '), c.file, c.diff, changes.length <= OPEN) : h('div', { class: 'sp-plug-plainfile' }, c.file, h('span', {}, note));
   };
   return [block(changes.length === 1 ? 'The file that changed' : `The ${changes.length} files that changed`, ...changes.map(line))];

@@ -115,6 +115,7 @@
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
 - **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
 - **Undo for large files.** A changed file of up to 50 MB can be brought back, before it was 2 MB. One that is larger goes to the Trash first, and the card says so ([details](docs/reference.md#undoing-changes)).
+- **A change of a flow says what is different.** The card begins with it: a signature taken out, another signer, a command, a limit, then the changed lines, with the steps folded. So do the Flow tab, `/flow`, `silo run --flow` and the review of a plugin’s update ([details](docs/flows.md#flows-that-came-with-a-project)).
 
 ### Fixed
 

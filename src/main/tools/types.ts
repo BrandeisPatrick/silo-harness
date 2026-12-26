@@ -1,4 +1,5 @@
 import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { FlowChangeCard } from '../../shared/flows';
 import type { ArtifactInput } from '../outputs';
 import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
@@ -45,6 +46,10 @@ export interface ApproveOptions {
    * person's answer on it holds for each of them that then asks with exactly the detail given here.
    */
   together?: OneCard;
+  /**
+   * With custom: a flow that changed. The window draws it with what is different first; the detail says the same as text.
+   */
+  flow?: FlowChangeCard;
   /**
    * With custom: what the card's "for this session" answer allows (e.g. `session_send:<target id>`). The card then
    * offers `sessionLabel` next to Allow once, and a later call with the same key runs without asking for the rest of

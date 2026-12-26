@@ -265,12 +265,36 @@ export interface FlowRunSummary {
   at?: string;
 }
 
+/** What is different in a flow from the one they agreed to last, or from the file a change is written over */
+export interface FlowChange {
+  /** What decides, a line each: signatures first, then what a step may do, commands, limits; last, where words changed */
+  decides: string[];
+  /** The changed lines, the flow's file first and then the agents it names: "@@ line 4 @@", and lines with " ", "-" or "+" before them */
+  lines: { file: string; diff: string }[];
+}
+
+/** A card about a flow that changed: what is different first, then all it runs, behind a click */
+export interface FlowChangeCard extends FlowChange {
+  /** Above it: what the flow is for, and what holds for this change */
+  about: string[];
+  /** Every step, limit and command, as a new flow's card has them */
+  runs: string[];
+  /** Under it: which file */
+  after: string;
+  /** They never agreed to the flow it was: `runs` stands open */
+  open?: true;
+}
+
 /** What the flow file of a project or a plugin runs, for the user to agree to: before its first start, and after each change of it */
 export interface FlowConsent {
   /** Sent back with the start when they agree; it stands for exactly what `runs` shows */
   hash: string;
   /** Steps, commands, agents, models, limits and what acts outside: a line each */
   runs: string[];
+  /** They agreed to it as it was before: what is different since */
+  changed?: FlowChange;
+  /** They agreed to it as it was before, and that text is not there any more: all of it is to be read */
+  unknown?: true;
 }
 
 export interface FlowsRpc {
