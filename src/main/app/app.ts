@@ -559,10 +559,14 @@ export class AppHost implements App {
   async runQuit(perHandlerMs = 3000): Promise<void> {
     const fns = this.quitFns.splice(0).reverse();
     for (const fn of fns) {
+      let timer: NodeJS.Timeout | undefined;
       try {
-        await Promise.race([Promise.resolve().then(fn), new Promise((r) => setTimeout(r, perHandlerMs))]);
+        await Promise.race([Promise.resolve().then(fn), new Promise((r) => (timer = setTimeout(r, perHandlerMs)))]);
       } catch (err) {
         console.warn('[app] a quit handler failed:', err);
+      } finally {
+        // (left standing it held a silo command that had nothing more to say open for as long)
+        clearTimeout(timer);
       }
     }
   }
