@@ -69,7 +69,7 @@ config/        config.json and the settings files: the stored config and its nor
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
-               alias), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
+               alias), writers.ts (which files the sessions of another process wrote), checkpoints.ts (what files held before a run changed them, noted beside the session's file until it
                is saved, and rewindSession), copies.ts (which copies of large files no session needs any more), unsaved.ts (sessions whose file could not be written: told once, written again
                later; a save never throws), compact.ts (compaction's text and token estimates), model-view.ts (what the model is sent of the session),
                skill-text.ts (loaded skills: whole through pruning, carried over a compaction)
@@ -142,7 +142,7 @@ dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
-               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts),
+               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts; elsewhere.ts: the runs and sessions of other processes), limits.ts and clock.ts, how long it waits for a provider (patience.ts), the models looked at before the start (models.ts), the files and consent to them (files.ts),
                the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
                message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), what is kept of one
                (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.

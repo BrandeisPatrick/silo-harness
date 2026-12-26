@@ -1,31 +1,40 @@
 // Whose a file is that changed while a run was at work. A signature is for what the run changed, so what another run or
 // another session wrote stands apart, by name. That has to be proved, from the log each session has of the writes of its
 // own file tools (workspace/snapshots.ts): from what the file held when the run began to what it holds now, every write
-// must be one of another session's, each on top of the one before. What a program wrote is in no log, so it breaks the
+// must be one of another session's, of the app or of a command (elsewhere.ts), each on top of the one before. What a program wrote is in no log, so it breaks the
 // chain, and the file is signed for. So is every file for which any of this cannot be said. (A step has no tool that
 // reaches another session or starts one that outlives it, agent/flow-wall.ts: none writes there in its name.)
 
-import type { Session } from '../sessions';
+import type { Writer } from '../sessions';
 import { type Changed, GONE, type Held, heldAt, type Listing, type Mark, type ProjectMark, realFile } from '../workspace';
 import type { RunState } from './state';
 
-/** The sessions of the app, and what a run of a flow is called */
+/** The sessions of the app and of commands, and what a run of a flow is called */
 export interface Others {
-  get(id: string): Session | undefined;
-  all(): Session[];
+  get(id: string): Writer | undefined;
+  all(): Writer[];
   titleOf(run: string): string;
+  /** The session of an agent whose command started this run (elsewhere.ts); `known`: there is such a session */
+  startedIn(run: string): { session: string; known: boolean } | undefined;
 }
 
-/** The sessions that are this run's: its steps, what they started, and forks of them. null: one is gone, and what it wrote with it */
-function family(state: RunState, { get, all }: Others): Set<string> | null {
+/**
+ * The sessions that are this run's: its steps, what they started, and forks of them. What a step's command started, a run
+ * of `silo run`, is this run's work as well, and so is one of an agent nobody knows. null: one is gone, and what it wrote with it
+ */
+function family(state: RunState, { get, all, startedIn }: Others): Set<string> | null {
   const steps = [...state.steps.values()].flatMap((s) => s.sessions.map((x) => x.id));
   if (steps.some((id) => !get(id))) return null;
   const out = new Set(steps);
+  const ours = (run: string | undefined): boolean => {
+    const from = run === undefined || run === state.id ? undefined : startedIn(run);
+    return run === state.id || (!!from && (out.has(from.session) || !from.known));
+  };
   const rest = new Set(all().filter((s) => !out.has(s.id)));
   for (let n = -1; n !== out.size; ) {
     n = out.size;
     for (const s of rest) {
-      if (s.flow?.run !== state.id && !(s.parentId && out.has(s.parentId)) && !(s.forkedFrom && out.has(s.forkedFrom))) continue;
+      if (!ours(s.flow?.run) && !(s.parentId && out.has(s.parentId)) && !(s.forkedFrom && out.has(s.forkedFrom))) continue;
       out.add(s.id);
       rest.delete(s);
     }
@@ -72,9 +81,11 @@ function nameOf(id: string, o: Others): string {
 const and = (names: string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 
 /** The changed files that are another's, by their path, and whose: "claim · 1042", "Tidy up and claim · 1043" */
-export async function othersOf(state: RunState, files: Changed[], base: ProjectMark, listing: Listing | undefined, o: Others): Promise<Map<string, string>> {
+export async function othersOf(state: RunState, files: Changed[], base: ProjectMark, listing: Listing | undefined, others: () => Promise<Others>): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const mine = files.length ? family(state, o) : null;
+  if (!files.length) return out;
+  const o = await others();
+  const mine = family(state, o);
   if (!mine) return out;
   const own = new Set<string>();
   const writes = new Map<string, Write[]>();

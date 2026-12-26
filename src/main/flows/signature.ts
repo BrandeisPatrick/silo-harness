@@ -146,7 +146,7 @@ function byOthers(files: Listed[]): FlowOthers[] {
  * folders; `out`: files a person left out, which counts only for those git ignores now; `others`: who else may have
  * changed one. `all`: the whole list
  */
-export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: Others }): Promise<{ shown: Shown; all: Listed[] }> {
+export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[]; others: () => Promise<Others> }): Promise<{ shown: Shown; all: Listed[] }> {
   const base = state.base ?? { dirty: {} };
   const listing = listingFor(o.dir, base);
   const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listing, o.edited, o.skip);

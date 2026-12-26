@@ -11,6 +11,7 @@ import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
 import { beganAt, titleIn, titleOf } from './about';
 import { WorkClock } from './clock';
+import { elsewhere } from './elsewhere';
 import { type AskWhy, type Fact, Journal, readJournal, type UnitId } from './journal';
 import { badLimits, limitReached } from './limits';
 import type { Others } from './meanwhile';
@@ -375,19 +376,31 @@ export class Runner {
   }
 
   private shown(step: string, why: AskWhy, out = this.state.steps.get(step)?.leftOut): Promise<{ shown: Shown; all: Listed[] }> {
-    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: this.others });
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: () => this.others() });
   }
 
   /** Who else works in the project */
-  private get others(): Others {
-    const { store } = this.host.app;
+  private async others(): Promise<Others> {
+    const { store, userData } = this.host.app;
+    const beside = await elsewhere(userData, this.host.root, this.id, this.state.baseAt);
     const mine = titleIn(this.state);
     const titled = (run: string): string => {
-      const r = this.host.named(run);
+      const r = this.host.named(run) ?? beside.run(run);
       const title = r ? titleOf(r) : '';
       return r && (!r.about || title === mine) ? `${title} · ${beganAt(r.startedAt)}` : title;
     };
-    return { get: (id) => store.get(id), all: () => store.all(), titleOf: titled };
+    const theirs = new Map(beside.writers.filter((w) => !store.get(w.id)).map((w) => [w.id, w]));
+    return {
+      get: (id) => store.get(id) ?? theirs.get(id),
+      all: () => [...store.all(), ...theirs.values()],
+      titleOf: titled,
+      startedIn: (run) => {
+        const r = beside.run(run);
+        // (a run of another process whose journal cannot be read: who started it is not known)
+        const session = r ? r.agent : [...theirs.values()].some((w) => w.flow?.run === run) ? '' : undefined;
+        return session === undefined ? undefined : { session, known: !!store.get(session) || beside.has(session) };
+      },
+    };
   }
 
   private ask(step: string, why: AskWhy, { shown, all }: { shown: Shown; all: Listed[] }, since?: string): void {

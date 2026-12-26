@@ -14,6 +14,7 @@ import { newRunId, readJournal, runIds } from './journal';
 import { limitsTyped } from './limits';
 import { lastResult } from './material';
 import { heldLimits } from './models';
+import { startedBy } from './elsewhere';
 import { mayStart, readLimits } from './parse';
 import { laterText } from './patience';
 import type { Flows } from './service';
@@ -116,8 +117,7 @@ export function flowNamed(app: App, flows: Flows, cwd: string, name: string): Fl
 
 /** Who runs this command, for the run's record: a command an agent typed says so */
 export function commandUser(): string {
-  const session = agentSession();
-  return `${localUser()}${session ? ` (a command of an agent, ${session.startsWith('mcp:') ? '' : 'session '}${session})` : ''}`;
+  return startedBy(localUser(), agentSession());
 }
 
 /** What somebody has to agree to who names a project's flow on the command line, or '' */
