@@ -115,6 +115,19 @@ const { setupRemote } = dist('remote/setup.js');
   free();
   t.script.One = gives('1');
 
+  // ---------- The limit for one request ----------
+  org.write({ limits: { tokens: 1000 } });
+  forgetPolicy();
+  t.app.updateConfig({ limits: { tokens: 1000 } });
+  t.script.One = () => ({ content: '', toolCalls: [{ id: 'c1', name: 'list_directory', args: { path: '.' } }], usage: { prompt_tokens: 60_000, completion_tokens: 0 } });
+  const dear = await t.start('dear', '## One\nDo it.\n');
+  const spent = await t.until(dear, 'paused', 'stuck', 'failed', 'done');
+  check('at the organisation’s spending limit: whose it is and whom to ask', spent.state === 'paused' && /^"One" stopped at your organisation's spending limit: .* if that is too little, ask whoever looks after this (Mac|computer) to raise it; or stop the run\.$/.test(spent.reason) && !/settings\.json/.test(spent.reason), [spent.state, spent.reason]);
+  t.runs.stop(dear);
+  t.app.updateConfig({ limits: undefined });
+  free();
+  t.script.One = gives('1');
+
   // ---------- A schedule ----------
   const clock = { t: Date.now() };
   let tick = () => {};

@@ -279,6 +279,23 @@ const failed = async (fn) => {
     check('… and a ChatGPT plan, whose calls have no price', !providers.resolveProvider({ ...c3, providers: { plan: { type: 'chatgpt', model: 'gpt-6-sol' } } }, 'plan').refused);
     const mend = await failed(() => completeOnce(providers.withModel(c3, 'good', 'other'), [{ role: 'user', content: 'x' }], 10, new AbortController().signal, () => {}));
     check('a mod’s call neither, nor anything else that asks a model', /the price of other is not known/.test(mend), mend);
+    // At a limit: who set it says who can raise it
+    const ls = (n) => ({ content: '', toolCalls: [{ id: `l${n}`, name: 'list_directory', args: { path: '.' } }], usage: { prompt_tokens: 5000, completion_tokens: 0 } });
+    const ends = async (file, own) => {
+      good.state.replies.push(ls(1));
+      await asks(on('fine', own), file);
+      good.state.replies.length = 0;
+      return [...errors(), ...events.filter((e) => e.type === 'run_end').map((e) => e.message)].filter(Boolean).join(' ');
+    };
+    const ASK = /sk whoever looks after this (Mac|computer) to raise it: your organisation sets it\.$/;
+    let text = await ends({}, { limits: { tokens: 1000 } });
+    check('your own spending limit: where to raise it', /Write again to go on, or raise "limits" in settings\.json\.$/.test(text), text);
+    text = await ends({ limits: { tokens: 1000 } });
+    check('theirs: whom to ask', /Write again to go on, or a/.test(text) && ASK.test(text) && !/settings\.json/.test(text), text);
+    text = await ends({}, { maxTurns: 1 });
+    check('your own turn limit', text === 'Stopped at the tool turn limit. Raise it in Settings.', text);
+    text = await ends({ maxTurns: 1 });
+    check('theirs', /^Stopped at the tool turn limit\. A/.test(text) && ASK.test(text), text);
   }
 
   // ---------- A provider of theirs ----------

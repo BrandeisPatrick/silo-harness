@@ -47,7 +47,7 @@ import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNot
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
 import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
 import { SkillUse, type SkillOffer } from './skill-use';
-import { openRequest, overLimit, unpricedNote } from './spending';
+import { openRequest, overLimit, raiseIt, unpricedNote } from './spending';
 import { tidyCall } from './tool-args';
 import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
 import type { AutoBlock } from '../../shared/auto-mode';
@@ -730,7 +730,7 @@ export class Agent {
           // A message of the user's that waits is a request of its own; any other is there for the next one
           if ((await this.deliver(signal, skills)) !== 'request') {
             reason = signal.aborted ? 'aborted' : 'max_spend';
-            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over : `${over} Write again to go on, or raise "limits" in settings.json.` });
+            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over.text : `${over.text} Write again to go on, or ${raiseIt(over.key, over.of, 'raise "limits" in settings.json')}.` });
             break;
           }
           guards.newMessage();

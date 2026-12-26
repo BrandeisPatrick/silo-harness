@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
+import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, unpricedNote } from './agent';
 import type { SubagentsService } from './app';
 import { normalizeConfig, policy, readStoredConfig, settingsLayer } from './config';
 import { commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
@@ -199,9 +199,13 @@ function agentGiven(cwd: string, cfg: AppConfig, name: string): AgentFile {
 /** The mode of a run as the agent of `file`, which may ask for a tighter one and never for a looser; one that is allowed */
 const modeAs = (asks: Array<{ mode?: PermissionMode } | undefined>, mode: PermissionMode): PermissionMode => policy.mode(asks.reduce((m, a) => (a?.mode ? narrower(m, a.mode) : m), mode));
 
-const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions) => string>> = {
-  max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); raise it with --max-turns.`,
-  max_spend: (cfg) => `Stopped at the spending limit (${limitText(cfg.limits)}); raise it with --max-usd or --max-tokens.`,
+const ENDED: Partial<Record<SiloRunResult['reason'], (cfg: AppConfig, o: SiloRunOptions, session: Session) => string>> = {
+  max_turns: (cfg) => `Stopped at the turn limit (${cfg.maxTurns}); ${raiseIt('maxTurns', cfg.maxTurns, 'raise it with --max-turns')}.`,
+  max_spend: (cfg, _o, session) => {
+    const over = overLimit(session, cfg);
+    const how = 'raise it with --max-usd or --max-tokens';
+    return `Stopped at the spending limit (${limitText(cfg.limits)}); ${over ? raiseIt(over.key, over.of, how) : how}.`;
+  },
   loop: () => 'Stopped: the model made the same call again and again with the same result.',
   timeout: (_cfg, o) => `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).`,
   stopped: () => 'Stopped before it was done.',
@@ -447,7 +451,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const reason = reached !== 'done' ? reached : goal && goal.state !== 'met' ? 'goal' : answer && !given ? 'no_answer' : reached;
   const ok = reason === 'done' || reason === 'plan';
   const text = (reason === 'plan' ? plan : answer ? given && JSON.stringify(given.value, null, 2) : end?.text) ?? '';
-  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(app.configFor(id), o) || lastError || 'The run failed.';
+  const error = ok ? '' : reason === 'hook' ? end?.hook || lastError || 'A hook stopped the run.' : reason === 'goal' ? `The goal was not met. ${goalNews(goal!)}` : ENDED[reason]?.(app.configFor(id), o, app.store.get(id)!) || lastError || 'The run failed.';
   const parts = [...ends, ...theirs].map((e) => e.result);
   // (one that ended before it asked a model, at a limit, has no price and cost nothing)
   const priced = (p: RunEnd['result']): boolean => p !== undefined && (p.usd !== undefined || (!p.modelCalls && !Object.keys(p.byModel).length));
