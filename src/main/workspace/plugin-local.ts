@@ -94,7 +94,7 @@ interface Signed {
   unused: string[];
 }
 
-/** How long a look at a folder holds: it is asked for several times in each step of a run */
+/** How long a look at a folder holds: it is asked for several times in each step of a run. (Not by the day's clock, which may be set back.) */
 const LOOK_MS = 1000;
 type Digests = Map<string, { stamp: string; digest: string }>;
 const looks = new Map<string, { hash: string; at: number; digests: Digests; found: Signed }>();
@@ -129,7 +129,7 @@ function otherFiles(root: string, was: PluginFiles, digests: Digests): string[] 
 export function asSigned(dir: string, name: string, hash: string): Signed {
   const folder = path.join(dir, name);
   const known = looks.get(folder);
-  if (known?.hash === hash && Date.now() - known.at < LOOK_MS) return known.found;
+  if (known?.hash === hash && performance.now() - known.at < LOOK_MS) return known.found;
   const digests: Digests = known?.hash === hash ? known.digests : new Map();
   const was = readInstalledFiles(dir, name);
   const copy = versionDir(dir, name, hash);
@@ -142,7 +142,7 @@ export function asSigned(dir: string, name: string, hash: string): Signed {
   }
   const unused = [...new Set([...localFiles(dir, name).map((f) => f.file), ...(other ?? [])])].sort();
   const found = { root: other?.length === 0 ? folder : fs.existsSync(copy) ? copy : null, unused };
-  looks.set(folder, { hash, at: Date.now(), digests, found });
+  looks.set(folder, { hash, at: performance.now(), digests, found });
   return found;
 }
 

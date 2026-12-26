@@ -223,6 +223,16 @@ const no = (work) => work.then(() => '', (err) => err.message);
   await later();
   signed({ allow: [{ signedBy: 'Acme' }] });
   check('6: with nothing of yours in it, it runs where it is', pluginsOn()[0].root === file('tools') && !one('tools').unused, [pluginsOn()[0].root, one('tools').unused]);
+  // (the clock of a machine is put right now and then)
+  const clock = Date.now;
+  Date.now = () => clock() - 3_600_000;
+  write(file('tools'), { 'setup.sh': 'echo mine\n' });
+  await later();
+  check('6: a clock that is set back does not keep a change from being seen', same(one('tools').unused, ['setup.sh']) && pluginsOn()[0].root !== file('tools'), one('tools').unused);
+  write(file('tools'), { 'setup.sh': 'echo theirs\n' });
+  await later();
+  pluginsOn();
+  Date.now = clock;
   write(file('tools/node_modules/x'), { 'index.js': 'x' });
   await later();
   check('6: … and what a run puts there is not taken for yours', pluginsOn()[0].root === file('tools') && !one('tools').unused, one('tools').unused);
