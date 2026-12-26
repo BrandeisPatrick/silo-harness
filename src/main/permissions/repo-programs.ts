@@ -9,7 +9,8 @@ import path from 'node:path';
 import { configEnv, type Disk, diskOf, type Look, lookAt, quieted, type Setting, startedBy } from '../machines';
 import { expandHome, gitWords, leadingCd, lineFolders } from './paths';
 import { isReadOnlyCommand } from './read-only';
-import { argvOf, lineCommands } from './shell-words';
+import { lineCommands } from './shell-line';
+import { argvOf } from './shell-words';
 
 export interface RepoProgram {
   /** The program that starts it (git, yarn …), and its part of the line */

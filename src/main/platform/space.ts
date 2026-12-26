@@ -7,6 +7,7 @@
 //
 // Without a space nothing here changes where anything is.
 
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,26 +128,37 @@ const gitVars = (git: SpaceGit | undefined): Record<string, string> => ({
 /** Whose name a commit carries in this process's space, as git reads it from its environment: before any config, and in none */
 export const spaceGitEnv = (): Record<string, string> => gitVars(currentSpace()?.git);
 
-/** The variables a settings file set in this process, by name: every program it starts gets this one too */
+/** The variables a settings file set in this process, each as name:hash of its value: every program it starts gets this one too */
 const SETTINGS_ENV = 'SILO_SETTINGS_ENV';
 /** What no program does without stays, whoever set it: none of them is a key */
 const EVERY_PROGRAM = new Set(['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TERM', 'LANG']);
 
-/** Writes into `env` which of its variables come from a settings file (its `env` and `network` blocks) */
+/** Tells whether a variable still has the value the settings gave it, without saying the value */
+const valueHash = (name: string, value: string): string => createHash('sha256').update(`${name}=${value}`).digest('hex').slice(0, 16);
+
+/** Writes into `env` which of its variables come from a settings file (its `env` and `network` blocks), as they are now */
 export function noteSettingsEnv(names: Iterable<string>, env: NodeJS.ProcessEnv = process.env): void {
   const set = [...new Set(names)].filter((n) => n !== SETTINGS_ENV && env[n] !== undefined);
-  if (set.length) env[SETTINGS_ENV] = set.sort().join(',');
+  if (set.length) env[SETTINGS_ENV] = set.sort().map((n) => `${n}:${valueHash(n, env[n]!)}`).join(',');
   else delete env[SETTINGS_ENV];
 }
 
-export const settingsEnv = (env: NodeJS.ProcessEnv = process.env): string[] => (env[SETTINGS_ENV] ?? '').split(',').filter(Boolean);
+/** (an older Silo wrote names alone) */
+const noted = (env: NodeJS.ProcessEnv): { name: string; hash?: string }[] =>
+  (env[SETTINGS_ENV] ?? '').split(',').filter(Boolean).map((one) => {
+    const [, name, hash] = /^(.*):([0-9a-f]{16})$/.exec(one) ?? [];
+    return hash ? { name, hash } : { name: one };
+  });
+
+export const settingsEnv = (env: NodeJS.ProcessEnv = process.env): string[] => noted(env).map((n) => n.name);
 
 /**
  * Takes the variables out of `env` that the settings of the Silo this process was started from set there: they may be
  * another space's, and what is this one's own its own settings set again. Each start of Silo does so before it reads any.
+ * One that has another value by now was set by the person since, in a script or a shell's profile, and stays.
  */
 export function dropSettingsEnv(env: NodeJS.ProcessEnv = process.env): void {
-  for (const name of settingsEnv(env)) if (!EVERY_PROGRAM.has(name)) delete env[name];
+  for (const { name, hash } of noted(env)) if (!EVERY_PROGRAM.has(name) && (!hash || hash === valueHash(name, env[name] ?? ''))) delete env[name];
   delete env[SETTINGS_ENV];
 }
 
@@ -227,7 +239,7 @@ export function readOnlyHere(file: string): boolean {
 export function forASecond(fn: () => string[]): () => string[] {
   let was = { key: '', at: 0, list: [] as string[] };
   return () => {
-    const key = [process.env.HOME, process.env.SILO_SPACE, envVar('CONFIG_DIR'), envVar('USER_DATA'), homes().length].join('\n');
+    const key = [process.env.HOME, process.env.SILO_SPACE, envVar('CONFIG_DIR'), envVar('USER_DATA'), process.env.XDG_DATA_HOME, homes().length].join('\n');
     if (key !== was.key || Date.now() - was.at > 1000) was = { key, at: Date.now(), list: fn() };
     return was.list;
   };
@@ -242,20 +254,29 @@ function both(p: string): string[] {
   }
 }
 
-/** The folders that hold spaces: here, and in the home folders of the machines connected to */
-const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...homes().flatMap((h) => [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => path.join(h, d, SPACES_DIR_NAME)))].flatMap(both))]);
+/** Where the audit logs of removed spaces are, when an organisation keeps them (records/kept-logs.ts): what is in them is that customer's */
+const keptLogsDir = (): string => path.join(outerDataDir(), 'audit', SPACES_DIR_NAME);
+
+/** The folders that hold spaces: here, and in the home folders of the machines connected to; and what is kept of removed ones */
+const spaceRoots = forASecond(() => [...new Set([spacesDir(), ...both(keptLogsDir()), ...homes().flatMap((h) => [CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME].map((d) => path.join(h, d, SPACES_DIR_NAME)))].flatMap(both))]);
 
 /**
  * True for a path (absolute) in a space that is not this process's own, for the folder that holds them all, and for the one
  * above it, whose reading takes them along. In any case, since a Mac's disk takes SPACES/ACME for spaces/acme.
  */
-export function inOtherSpace(p: string): boolean {
+export const inOtherSpace = (p: string): boolean => otherSpaceTest()(p);
+
+/** inOtherSpace for many paths at once: the folders of spaces are looked for a single time */
+export function otherSpaceTest(): (p: string) => boolean {
   const own = spaceName()?.toLowerCase();
-  const at = p.toLowerCase();
-  return spaceRoots().map((r) => r.toLowerCase()).some((root) => {
-    if (at.startsWith(root + path.sep)) return at.slice(root.length + 1).split(path.sep)[0] !== own;
-    return at === root || (at === path.dirname(root) && fs.existsSync(path.join(p, SPACES_DIR_NAME)));
-  });
+  const roots = spaceRoots().map((r) => r.toLowerCase());
+  return (p) => {
+    const at = p.toLowerCase();
+    return roots.some((root) => {
+      if (at.startsWith(root + path.sep)) return at.slice(root.length + 1).split(path.sep)[0] !== own;
+      return at === root || (at === path.dirname(root) && fs.existsSync(path.join(p, SPACES_DIR_NAME)));
+    });
+  };
 }
 
 /** Where removed spaces wait for the app to send them to the Trash */
@@ -282,9 +303,10 @@ export function otherSpaces(): { root: string; names: string[] }[] {
 /** The folders of the other spaces that are there now, for the shell sandbox, whose profile names each */
 export function otherSpaceFolders(): string[] {
   const own = spaceName();
+  const kept = fs.existsSync(keptLogsDir()) ? [keptLogsDir()] : [];
   try {
-    return fs.readdirSync(spacesDir()).filter((n) => n !== own).map(spaceFolder);
+    return [...fs.readdirSync(spacesDir()).filter((n) => n !== own).map(spaceFolder), ...kept];
   } catch {
-    return [];
+    return kept;
   }
 }

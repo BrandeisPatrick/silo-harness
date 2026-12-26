@@ -35,6 +35,7 @@ const MOVES = 'the space\'s own';
 /** file: what it asks for, and what a space does with it */
 const PLACES = {
   'bin/silo.js': ['config data home', 'settings.json and config.json are the space\'s, after --space or SILO_SPACE; the rest is a ~'],
+  'bin/silo-space.js': ['outer', 'the log of a space that is removed goes beside yours, where an organisation keeps it'],
   'agent/agent.ts': ['temp', 'long output and copies: in <space>/tmp'],
   'agent/check-test.ts': ['silo tmp', GONE],
   'agent/prompt-changes.ts': ['config home', 'the space\'s own prompts/; yours are never read in it. The rest is a ~'],
@@ -129,7 +130,7 @@ const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) =
 const code = (file) => fs.readFileSync(file, 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '').replace(/^import .*$/gm, '');
 const main = path.join(projectDir, 'src', 'main');
 const found = new Map();
-for (const f of [path.join(projectDir, 'bin', 'silo.js'), ...walk(main).filter((n) => n.endsWith('.ts') && !n.endsWith(`${path.sep}index.ts`)), path.join(main, 'index.ts')]) {
+for (const f of [...walk(path.join(projectDir, 'bin')).filter((n) => n.endsWith('.js')), ...walk(main).filter((n) => n.endsWith('.ts') && !n.endsWith(`${path.sep}index.ts`)), path.join(main, 'index.ts')]) {
   const text = code(f);
   const asks = Object.entries(ASKS).filter(([, re]) => text.match(re)).map(([n]) => n).sort().join(' ');
   if (asks) found.set(f.startsWith(main) ? path.relative(main, f) : path.relative(projectDir, f), asks);

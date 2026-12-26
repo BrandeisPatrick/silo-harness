@@ -31,18 +31,18 @@ silo audit --from 7d
 | Remote control | A new link, and each address that connected with it. |
 | A flow's signature | The step, approved or sent back, and where: in the window, on the phone or on the command line. |
 | A session deleted, restored, or removed for good | Its id. |
-| A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. |
+| A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. Where your organisation keeps the log on, also where the space's own log went and the hash of its last line. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
 
 Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo cases`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 
 **What is not in it:** prompts, answers, file contents, search words, session names. Keys and tokens in a command are hidden where Silo recognises them, so do not write a password into a command.
 
-**Of a command** the line has what ran, also a script on the lines after it (`bash <<EOF`, `python3 - <<EOF`). What it writes into a file, a commit or a message is left out, and of more than 600 characters so is the middle. Then the line ends with `[1290 of 1502 characters left out, SHA-256 of the whole 3fa8…]`: with the command from the conversation you can check that it is the same one (`printf %s '…' | shasum -a 256`). The hash is of the text with its secrets hidden as in the line, so nobody can try passwords on it.
+**Of a command** the line has what ran, also a script on the lines after it (`bash <<EOF`, `crontab - <<EOF`, `kubectl apply -f - <<EOF`). The text of a here-document is left out only where the command shows that it is stored, in a file, a commit or a message, and nothing later in the command starts it or a program that reads such files: `cat > notes.md <<EOF` alone, but not with `make` after a `Makefile`, and not where the file's name is in a variable. Everything else is told. Of more than 600 characters the middle is left out. Then the line ends with `[1290 of 1502 characters left out, SHA-256 of the whole 3fa8…]`: with the command from the conversation you can check that it is the same one (`printf %s '…' | shasum -a 256`). The hash is of the text with its secrets hidden as in the line, so nobody can try passwords on it.
 
 **Where:** `audit/` in the [data folder](reference.md#configuration), a file for each day (in UTC) with a JSON object per line, readable by you only. Files are kept, or go after as many days as you [set](#how-long-things-are-kept); a full reset moves them to the Trash with everything else.
 
-**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. So are lines missing at the beginning: when `auditDays` removes old days, a line says where it cut the log (`cut`, the hash of the last line that went), and nothing else explains a beginning that is gone. Files you delete by hand show as missing too. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
+**Each line carries the hash of the line before it.** `silo audit` checks them all: a line that was changed, removed or put in between is said on standard error, and the exit code is 1. So are lines missing at the beginning: when `auditDays` removes old days, a line says where it cut the log (`cut`, the hash of the last line that went), and nothing else explains a beginning that is gone. Lines that were changed or missing among those old days are counted in that line, so the check goes on saying so. Files you delete by hand show as missing too. This shows tampering; it does not prevent it. Whoever can write to your files, a command the agent runs among them, can also work out new hashes, and lines cut off the end leave no trace. Where that matters, copy the files somewhere else as they are written.
 
 **What it cannot see:** a change made to a settings file while neither the app nor the `silo` command runs, and what a program started by a command does on its own.
 
@@ -54,6 +54,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 | --- | --- |
 | `silo audit --from 2026-12-01 --to 2026-12-07` | Some days. A time (`2026-12-01T09:00`) or how long ago (`7d`, `12h`) works too. |
 | `silo audit --session 6ee70714` | One session and all it started, and what those started. |
+| `silo audit --removed acme` | The log of a [removed space](spaces.md#removing-one), where your organisation keeps the log on. The logs kept so are in `audit/spaces/`; `silo audit` names them and checks them too, their end as well. |
 | `silo audit --csv > audit.csv` | For a spreadsheet. |
 | `silo audit --json` | For a program. |
 
@@ -74,7 +75,7 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 | `sessionsDays` | Sessions nothing was written in, with their sub-sessions, to the trash. They come back from Settings → History | Kept |
 | `trashDays` | What is in the trash, for good; `0` deletes at once. The same setting as `historyTrashDays`, over which it goes | 30 days |
 | `runsDays` | Runs of `silo run`, conversations of `silo acp`, results of [`silo cases`](cases.md#what-is-kept), and runs of flows that are over, for good. With it the days decide, not the number | The newest 50, 200 and 300, and all of the app's flows |
-| `auditDays` | Days of the audit log | Kept |
+| `auditDays` | Days of the audit log, and the kept log of a removed space once its last day is that old | Kept |
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 

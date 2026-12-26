@@ -6,8 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { lineFolders } from './paths';
 import { EDIT_TOOLS } from './rules';
-import { spelledCommands } from './shell-values';
-import { commandArgv } from './shell-words';
+import { isLoose, spelledLine } from './shell-values';
 import { homes, tilde } from '../platform';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
@@ -81,15 +80,14 @@ export function criticalTarget(target: string, cwd: string, base = cwd, more: re
 export function alwaysAskReason(command: string, cwd: string, more: readonly string[] = []): string | null {
   const folders = lineFolders(command, cwd);
   let sudo = false;
-  for (const simple of spelledCommands(command)) {
-    const argv = commandArgv(simple);
-    const prog = path.basename(argv[0] ?? '');
+  const { distinct, loose } = spelledLine(command);
+  for (const { argv, prog } of distinct) {
     if (prog === 'sudo' || prog === 'doas') sudo = true;
     if (prog === 'rm' || prog === 'rmdir') {
       const args = argv.slice(1);
       const dash = args.indexOf('--');
       const targets = dash >= 0 ? [...args.slice(0, dash).filter((a) => !a.startsWith('-')), ...args.slice(dash + 1)] : args.filter((a) => !a.startsWith('-'));
-      if (targets.some((t) => folders.dirs.some((d) => criticalTarget(t, cwd, d, more)))) return 'deletes a critical folder';
+      if (targets.flatMap((t) => (isLoose(t) ? [t, ...loose] : [t])).some((t) => folders.dirs.some((d) => criticalTarget(t, cwd, d, more)))) return 'deletes a critical folder';
     }
   }
   return sudo ? 'uses sudo' : null;

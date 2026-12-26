@@ -39,7 +39,7 @@ machines/      other machines over SSH, for a session whose folder is on one (pl
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
                git here and there (git.ts), and the programs a repository's config can name: the keys, which command starts each, what keeps it from starting (git-programs.ts)
 permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, the words of a block), with the shell guard
-               (command-guard.ts over shell-words.ts, shell-values.ts (the line's own variables), paths.ts, links.ts, read-only.ts and aws.ts; space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
+               (command-guard.ts over shell-words.ts (the words of a command), shell-line.ts (a whole line, read once), here-docs.ts and doc-use.ts (here-documents and what becomes of them), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
                agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), long output saved to a file (saved-output.ts),
@@ -162,9 +162,11 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                events and changes there are; a feature with more to say notes it through the 'audit' service), a changed setting
                as lines (audit-changes.ts), what a call was about without its contents (audit-line.ts), the files and their hash
                chain (audit-file.ts), one process's writing (audit-log.ts), whether it is on (audit-on.ts), and `silo audit`
-               (audit-print.ts) and what the other silo commands change (command.ts); setup.ts: setupRecords.
+               (audit-print.ts) and what the other silo commands change (command.ts); the logs of removed spaces that an
+               organisation keeps (kept-logs.ts, which `silo space remove` calls through spaces/remove.ts); setup.ts: setupRecords.
                What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
-               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts).
+               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts), and what
+               each space came to in a month (space-cost.ts).
                lock.ts: one writer at a time, since the app and a script's run write to the same files. How long things are kept
                (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts).
                What a telemetry server of the user's is told of the same events (telemetry.ts)
@@ -188,8 +190,9 @@ need them (`useMine`, the guard, the list of spaces). A space that is not there 
 
 A window of a space is another process of the app (spaces/open.ts), with a single-instance lock on its data folder; without
 any space there is no lock, as before. Each process leaves a note in `<space>/running/`, so that a space in use is not
-removed. What a settings file puts into the environment is named in `SILO_SETTINGS_ENV` (`noteSettingsEnv`), and each start of Silo
-drops those before it reads a setting (`dropSettingsEnv`), so none goes along into another space.
+removed. What a settings file puts into the environment is named in `SILO_SETTINGS_ENV` with a hash of each value
+(`noteSettingsEnv`), and each start of Silo drops those that still have it before it reads a setting (`dropSettingsEnv`), so
+none goes along into another space.
 
 What reaches into another space asks (`SPACE_REASON`: `reachesSpace` in permissions/paths.ts for a file tool,
 permissions/space-guard.ts for a command, silo-guard.ts for the `silo` command itself), and the shell sandbox closes it.
@@ -342,7 +345,9 @@ none is at work and every report is taken in, `workerMode` gives them no looser 
 starting one is left out (`ApproveOptions.unattendedRuns`), and theirs are refusals like the run's. The tool of `--schema`
 is handed to the run's own session alone (`runtime.handTool`). A stop is `runtime.shutDown`: a stopped sub-session's report
 starts no run, and is held for `--resume`. test/silo-agents.js holds all of it.
-bin/silo.js reads the flags and the piped input and prints. Nothing it reaches may load Electron (test/modules.js).
+bin/silo.js reads the flags and the piped input and prints. `silo space` and `silo audit` are in files beside it
+(silo-space.js, silo-audit.js), loaded when they are asked for and handed what the commands share (`SHARED`). Nothing any of
+them reaches may load Electron (test/modules.js).
 
 `silo cases` loads dist/main/cases-run.js, whose app only looks (are the case's flow, agent and answers right?). Then
 `runCases` (cases/runner.ts, also what the window's `cases.run` starts) makes one copy of the project (workspace/copy.ts:

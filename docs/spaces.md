@@ -47,13 +47,15 @@ Its keys are in the Keychain under its own name, "Silo Harness (acme)". A key, a
 
 The agent does not reach from one space into another. What would do so asks you each time, in every mode but Bypass, with Allow and Deny only: no rule, hook or earlier answer opens it. `silo run` refuses it. That is:
 
-- a file tool or a command that names another space's folder, also through a variable the command sets, or one nobody can tell below `~/.silo-harness`;
-- a command that takes a folder above them whole: `tar`, `cp -r`, `grep -r` or `find` on `~/.silo-harness` or your home folder. `ls ~/.silo-harness` does not ask;
-- the `silo` command told to work in another space, or in none from inside one: `--space`, `SILO_SPACE`, `silo space show`, `open` and `remove`.
+- a file tool or a command that names another space's folder, also through a variable the command sets, a pattern (`[[:alpha:]]paces`), the folder it is told to work in (`env -C`, `git -C`, `GIT_WORK_TREE`), what the line gives it to read (`xargs cat <<< …`), or one nobody can tell below `~/.silo-harness`. A list in a file (`xargs cat < list`) is only seen when it runs: such a command asks as any other does, and goes to Auto mode's check;
+- a command that takes a folder above them whole: `tar`, `cp -r`, `grep -r`, `find`, `git add -A` or `git grep --no-index` on `~/.silo-harness` or your home folder. `ls ~/.silo-harness` does not ask;
+- the `silo` command told to work in another space, or in none from inside one: `--space`, `SILO_SPACE`, `silo space show`, `open` and `remove`. `silo space list` does not ask.
+
+Words alone do not count: a commit message, what `grep` looks for, or an `echo` whose text is only shown or kept.
 
 What runs outside every space is held the same way from all of them.
 
-A variable that the `env` or `network` block of a space's `settings.json` sets, such as a key, is there for every program started in the space. `silo` takes them out again when it is started from there for another space, for none, or to open another window; `SILO_SETTINGS_ENV` holds their names. Only what no program runs without stays, such as `PATH`.
+A variable that the `env` or `network` block of a space's `settings.json` sets, such as a key, is there for every program started in the space. `silo` takes them out again when it is started from there for another space, for none, or to open another window; `SILO_SETTINGS_ENV` holds their names, each with a hash of its value. One that a script or your shell's profile has set to something else since is yours, and stays. Only what no program runs without stays, such as `PATH`.
 
 ## What is not apart
 
@@ -65,6 +67,15 @@ Also shared, because they are the Mac's: your shell's start-up files and what th
 
 What you send to a model goes to the provider the space uses. Give each space its own key, and the provider's bill is apart too.
 
+## What a customer cost
+
+```sh
+silo space cost --month 2026-11
+silo space cost acme --json
+```
+
+A line for each space, for the month you bill; without `--month` it is this one, and `--json` is for a program. The dollars and tokens are those of the space's [usage totals](records.md#usage), an estimate from the prices known when each call was made; calls without a price are named. The runs are those in its [audit log](records.md#the-audit-log), without sub-sessions; `–` when there is no log of that month. A space that was removed is not in it: print it before.
+
 ## Removing one
 
 ```sh
@@ -73,14 +84,14 @@ silo space remove acme --receipt acme-removed.json
 
 It lists what the space holds (sessions, keys and sign-ins by name, settings, size, days of its records) and asks. Then its keys and sign-ins are deleted, those of its Browser pane too, and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
 
-**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. To keep them, write them out first:
+**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. Where [your organisation](enterprise.md) keeps the audit log on, the log stays: before anything is deleted it is moved to `audit/spaces/acme-2026-12-26/` in the [data folder](reference.md#configuration) outside every space, by the space's name and the day. The list and the receipt say so, `silo audit --removed acme` prints it, and `silo audit` checks it with your own. If it cannot be moved, nothing is removed. Else, to keep them, write them out first:
 
 ```sh
 silo --space acme audit --json > acme-audit.json
 silo --space acme usage --since 3650d --csv > acme-usage.csv
 ```
 
-**When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off.
+**When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off. What the first try had deleted is kept in a list until then, so the receipt of the second has all of it, and says which of it went when.
 
 The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep. Your own audit log, the one outside every space, gets a line with your user name, the time and the receipt's SHA-256: `shasum -a 256 acme-removed.json` shows whether a receipt is the one that was written.
 
@@ -88,5 +99,6 @@ The receipt says what was removed and when, as JSON a person can read. It also s
 | --- | --- |
 | `silo space list` | Every space; `*` marks the one you are in |
 | `silo space show [<name>]` | What one holds |
+| `silo space cost [<name>] [--month 2026-12]` | What each came to in a month (this one without `--month`): runs, model calls, tokens and dollars, to bill by |
 | `silo space new <name> [--colour C] [--git "Name <address>"] [--mine skills,agents,instructions,mcp]` | Makes one |
 | `silo space remove <name> [--receipt <file>] [--yes]` | Removes one; `--yes` without asking |

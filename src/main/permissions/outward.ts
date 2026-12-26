@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { isLoopback } from '../platform';
 import { guardCommand } from './command-guard';
-import { allSimpleCommands, argvOf } from './shell-words';
+import type { Simple } from './shell-line';
+import { spelledLine } from './shell-values';
 
 /** What the guard says of a command that acts elsewhere. The rest of its reasons are about reading, or about the folder itself */
 const ELSEWHERE = new Set([
@@ -32,6 +33,8 @@ const ELSEWHERE = new Set([
 /** These are about the folder as often as not: where they write decides */
 const WHEREVER = new Set(['writes outside the working directory', 'writes a protected file']);
 const TEMP = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders', '/private/var/folders', '/dev/null'];
+/** … and where it is by these names: T=$(mktemp); … > $T (a value with a space in it is also read as two words) */
+const TEMP_NAMED = /^(\$\(mktemp(?:$|( -d)?\))|\$TMPDIR|\$\{TMPDIR(:-\/tmp)?\})(\/|$)/;
 
 /** Programs that are there to reach somebody or something else */
 const SENDS: Record<string, string> = {
@@ -83,8 +86,7 @@ function sends(prog: string, args: string[]): boolean {
   });
 }
 
-function why(simple: string): string | null {
-  const { argv } = argvOf(simple);
+function why({ argv }: Simple): string | null {
   const prog = path.basename(argv[0] ?? '');
   const args = argv.slice(1);
   const words = args.filter((a) => !a.startsWith('-'));
@@ -109,8 +111,9 @@ function why(simple: string): string | null {
 
 /** Why this command would act outside its folder, in the guard's words, or null */
 export function actsOutward(command: string, cwd: string): string | null {
-  const parts = allSimpleCommands(command);
-  for (const text of [command, ...parts]) {
+  // (with the line's own variables put in: x=mail; $x …)
+  const parts = [...spelledLine(command).distinct];
+  for (const text of [command, ...parts.map((c) => c.text)]) {
     const said = guardCommand(text, cwd);
     if (said && (ELSEWHERE.has(said) || (WHEREVER.has(said) && writesFar(text, cwd)))) return said === 'writes a protected file' ? 'changes this computer' : said;
   }
@@ -123,9 +126,6 @@ export function actsOutward(command: string, cwd: string): string | null {
 
 /** A path of the command is neither in the folder nor in the temp folder, which is nobody's */
 function writesFar(command: string, cwd: string): boolean {
-  const paths = allSimpleCommands(command).flatMap((s) => {
-    const { argv, lexed } = argvOf(s);
-    return [...argv.slice(1), ...lexed.writes].filter((w) => /^(\/|~|\.\.)/.test(w) || w.includes('$'));
-  });
-  return paths.some((p) => p.includes('..') || ![cwd, ...TEMP].some((t) => p === t || p.startsWith(`${t}/`)));
+  const paths = spelledLine(command).commands.flatMap(({ argv, lexed }) => [...argv.slice(1), ...lexed.writes].filter((w) => /^(\/|~|\.\.)/.test(w) || w.includes('$')));
+  return paths.some((p) => p.includes('..') || (!TEMP_NAMED.test(p) && ![cwd, ...TEMP].some((t) => p === t || p.startsWith(`${t}/`))));
 }

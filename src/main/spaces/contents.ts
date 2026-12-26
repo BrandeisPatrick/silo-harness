@@ -26,6 +26,8 @@ export interface SpaceContents {
   settings: string[];
   /** Files in its own working folder (<space>/Silo) */
   files: number;
+  /** What a removal that was not finished had deleted (remove.ts) */
+  gone?: { at: string; keys: string[]; signIns: string[] };
 }
 
 const list = (dir: string): fs.Dirent[] => {
@@ -98,6 +100,29 @@ function signInsOf(name: string): string[] {
   return [...new Set(out)];
 }
 
+/** What a removal writes down before it deletes anything, until the space is gone */
+export interface Removing {
+  at: string;
+  keys: string[];
+  signIns: string[];
+  /** Where its audit log was put (records/kept-logs.ts) */
+  log?: string;
+}
+export const removingFile = (name: string): string => path.join(spaceDataDir(name), 'removing.json');
+export function readRemoving(name: string): Removing | null {
+  const r = json(removingFile(name));
+  const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  return isRecord(r) && typeof r.at === 'string' ? { at: r.at, keys: names(r.keys), signIns: names(r.signIns), ...(typeof r.log === 'string' ? { log: r.log } : {}) } : null;
+}
+
+/** Those of a removal that was cut off that are there no more */
+function goneOf(name: string, keys: ReadonlySet<string>, signIns: readonly string[]): Pick<SpaceContents, 'gone'> {
+  const was = readRemoving(name);
+  if (!was) return {};
+  const gone = { at: was.at, keys: was.keys.filter((k) => !keys.has(k)), signIns: was.signIns.filter((s) => !signIns.includes(s)) };
+  return gone.keys.length || gone.signIns.length ? { gone } : {};
+}
+
 const counted = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 
 export function spaceContents(name: string): SpaceContents {
@@ -108,6 +133,7 @@ export function spaceContents(name: string): SpaceContents {
   const sessionsIn = (dir: string) => list(dir).filter((e) => e.isFile() && e.name.endsWith('.json')).length;
   const days = (what: string, name: RegExp) => list(path.join(data, what)).filter((e) => name.test(e.name)).length;
   const folders = (what: string) => list(path.join(folder, what)).filter((e) => e.isDirectory() && !e.name.startsWith('.')).length;
+  const signIns = signInsOf(name);
   return {
     space: readSpace(name),
     folder,
@@ -118,7 +144,7 @@ export function spaceContents(name: string): SpaceContents {
     usageDays: days('usage', /^\d{4}-\d{2}-\d{2}\.json$/),
     keys: [...keys].sort(),
     keysInFiles,
-    signIns: signInsOf(name),
+    signIns,
     settings: [
       ...(fs.existsSync(path.join(folder, 'settings.json')) ? ['settings.json'] : []),
       ...counted(folders('skills'), 'skill'),
@@ -130,5 +156,6 @@ export function spaceContents(name: string): SpaceContents {
       ...(fs.existsSync(path.join(folder, 'SILOHARNESS.md')) ? ['SILOHARNESS.md'] : []),
     ],
     files: measure(path.join(folder, 'Silo')).files,
+    ...goneOf(name, keys, signIns),
   };
 }

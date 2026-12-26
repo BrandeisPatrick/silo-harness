@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 /** A simple command and the operator before it ('' for the first; ';', '\n', '&&', '||', '|', '&'). */
 interface Part {
   cmd: string;
@@ -9,9 +7,9 @@ interface Part {
 }
 
 /**
- * Split a command line into simple commands on newlines, ;, &, &&, |, || (quote-aware, no heredoc parsing). The text
- * of $(…), <(…), >(…) and backticks stays inside its simple command; & and | that belong to a redirection (2>&1, &>f,
- * >|f) do not split.
+ * Split a command line into simple commands on newlines, ;, &, &&, |, || (quote-aware). It knows nothing of comments and
+ * here-documents: here-docs.ts takes those out before. The text of $(…), <(…), >(…) and backticks stays inside its simple
+ * command; & and | that belong to a redirection (2>&1, &>f, >|f) do not split.
  */
 export function splitParts(command: string): Part[] {
   const parts: Part[] = [];
@@ -101,11 +99,6 @@ export function splitParts(command: string): Part[] {
   return parts.map((p) => ({ cmd: p.cmd.trim(), op: p.op, at: p.at })).filter((p) => p.cmd);
 }
 
-/** Split a command line into simple commands on newlines, ;, &, &&, |, || (quote-aware, no heredoc parsing). */
-export function splitCommands(command: string): string[] {
-  return splitParts(command).map((p) => p.cmd);
-}
-
 /** Words of a simple command with quotes removed (rough: no variable expansion). */
 export function words(cmd: string): string[] {
   const out: string[] = [];
@@ -142,7 +135,7 @@ export function words(cmd: string): string[] {
 }
 
 /** Index of the ) that closes the ( at `open`, quote-aware; the end of the text when there is none. */
-function closingParen(s: string, open: number): number {
+export function closingParen(s: string, open: number): number {
   let depth = 0;
   let quote: string | null = null;
   for (let i = open; i < s.length; i++) {
@@ -234,12 +227,22 @@ export interface Lexed {
   writes: string[];
   /** Files read by < and <> */
   reads: string[];
+  /** What it is given to read as text: <<< "x" */
+  strings: string[];
+  /** The here-documents it opens, by the number here-docs.ts gave them */
+  docs: number[];
 }
+
+/** Stands after << for a here-document that was taken out of the line: its number, between two characters no command has */
+export const docMark = (n: number): string => `\ue000${n}\ue001`;
+const DOC_MARK = /\ue000(\d+)\ue001/g;
+/** A command as it is written, without such marks */
+export const unmarked = (text: string): string => text.replace(DOC_MARK, '');
 
 const BREAKS = new Set([' ', '\t', '\n', '<', '>', '|', ';', '&']);
 
 export function lex(cmd: string): Lexed {
-  const out: Lexed = { words: [], raw: [], writes: [], reads: [] };
+  const out: Lexed = { words: [], raw: [], writes: [], reads: [], strings: [], docs: [] };
   let i = 0;
   const n = cmd.length;
   // One shell word from i: quotes removed, $(…) <(…) >(…) kept whole.
@@ -290,7 +293,9 @@ export function lex(cmd: string): Lexed {
       i += m[0].length;
       skipSpace();
       const target = word();
-      if (op === '<<' || op === '<<-' || op === '<<<' || op === '<&') continue;
+      if (op === '<<<') out.strings.push(target);
+      if (op === '<<' || op === '<<-') for (const [, number] of target.matchAll(DOC_MARK)) out.docs.push(Number(number));
+      if (op.startsWith('<<') || op === '<&') continue;
       if (op === '>&') {
         if (!/^(\d+-?|-)$/.test(target)) out.writes.push(target);
         continue;
@@ -316,18 +321,25 @@ export function lex(cmd: string): Lexed {
 
 export const WRAPPERS = new Set(['env', 'nohup', 'time', 'nice', 'exec', 'command', 'builtin', 'caffeinate']);
 /** A wrapper's options that take a value */
-const WRAPPER_VALUE_FLAGS: Record<string, string[]> = { env: ['-u', '-C', '-S', '-P'], nice: ['-n'], caffeinate: ['-t', '-w'], time: ['-o', '-f'] };
+const WRAPPER_VALUE_FLAGS: Record<string, string[]> = { env: ['-u', '-P', '-a', '--unset', '--argv0'], nice: ['-n', '--adjustment'], caffeinate: ['-t', '-w'], time: ['-o', '-f'] };
 /** Words that start a command without being its program */
 export const LEADERS = new Set(['!', '{', '(', 'do', 'then', 'else', 'elif', 'if', 'while', 'until']);
 export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
 
-/** A simple command's program and arguments: leading keywords, env assignments and wrappers (env, nohup, time …) skipped. */
-export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexed: Lexed } {
+/** env's options that say where its program runs (-C dir) and that hold its words in one (-S "cat a.txt"): the option and its value, in one word or two */
+const ENV_OPTION = /^(?:-[iv0]*([CS])|--(chdir|split-string)(?==|$))=?([\s\S]*)$/;
+
+/**
+ * A simple command's program and arguments: leading keywords, env assignments and wrappers (env, nohup, time …) skipped.
+ * `into`: the folders env moves to first, one after another.
+ */
+export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexed: Lexed; into: string[] } {
   const lexed = lex(simple);
   const w = lexed.words.slice();
   if (w[0] && /^[({]./.test(w[0])) w[0] = w[0].replace(/^[({]+/, '');
   let i = 0;
   let assigns = false;
+  const into: string[] = [];
   while (i < w.length) {
     if (LEADERS.has(w[i])) {
       i++;
@@ -343,6 +355,13 @@ export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexe
       const valued = WRAPPER_VALUE_FLAGS[w[i]] ?? [];
       while (j < w.length && (w[j].startsWith('-') || (w[i] === 'env' && ASSIGNMENT.test(w[j])))) {
         if (ASSIGNMENT.test(w[j])) assigns = true;
+        const given = w[i] === 'env' ? ENV_OPTION.exec(w[j]) : null;
+        if (given) {
+          const value = given[3] || (w[j + 1] ?? '');
+          w.splice(j, given[3] ? 1 : 2, ...(given[1] === 'S' || given[2] === 'split-string' ? words(value) : []));
+          if (given[1] === 'C' || given[2] === 'chdir') into.push(value);
+          continue;
+        }
         j += valued.includes(w[j]) ? 2 : 1;
       }
       if (j >= w.length) break; // `env` or `time` alone is the program
@@ -360,7 +379,7 @@ export function argvOf(simple: string): { argv: string[]; assigns: boolean; lexe
     argv[last] = argv[last].replace(/\)+$/, '');
     if (!argv[last]) argv.pop();
   }
-  return { argv, assigns, lexed };
+  return { argv, assigns, lexed, into };
 }
 
 /** The program and arguments of a simple command (see argvOf), quotes removed and redirections left out. */
@@ -376,179 +395,6 @@ export function commandShape(simple: string): { argv: string[]; assigns: boolean
   const { argv, assigns, lexed } = argvOf(simple);
   return { argv, assigns, writes: lexed.writes.filter((t) => !NULL_DEVICES.has(t)) };
 }
-
-/** The program a simple command runs: env assignments and wrappers like env/nohup/time are skipped; sudo counts as the program. */
-export function programOf(simple: string): string {
-  return path.basename(argvOf(simple).argv[0] ?? '');
-}
-
-/** Programs of every simple command in a command line, those inside substitutions and sh -c strings included, deduplicated, in order. */
-export function programsOf(command: string): string[] {
-  const seen: string[] = [];
-  for (const simple of allSimpleCommands(command)) {
-    const p = programOf(simple);
-    if (p && !seen.includes(p)) seen.push(p);
-  }
-  return seen;
-}
-
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
-/** xargs options that take a value as the next word */
-const XARGS_VALUE_FLAGS = new Set(['-I', '-J', '-L', '-n', '-P', '-s', '-E', '-d', '-a', '-R', '-S', '--max-args', '--max-procs', '--delimiter', '--arg-file', '--max-lines', '--replace']);
-
-/** A word list back into a command line */
-function joinWords(w: string[]): string {
-  return w.map((x) => (/^[\w@%+=:,./~-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`)).join(' ');
-}
-
-/** The commands a simple command runs from its arguments: sh -c and eval strings, xargs and find -exec programs, timeout's command. */
-function nestedCommands(argv: string[], piped: string | null): string[] {
-  const prog = path.basename(argv[0] ?? '');
-  const args = argv.slice(1);
-  if (SHELLS.has(prog)) {
-    const c = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
-    if (c >= 0) {
-      const script = args.slice(c + 1).find((a) => !a.startsWith('-'));
-      return script !== undefined ? [script] : [];
-    }
-    return [];
-  }
-  if (prog === 'eval') return [args.join(' ')];
-  if (prog === 'timeout' || prog === 'gtimeout') {
-    let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += args[i] === '-s' || args[i] === '-k' || args[i] === '--signal' || args[i] === '--kill-after' ? 2 : 1;
-    return args.length > i + 1 ? [joinWords(args.slice(i + 1))] : [];
-  }
-  if (prog === 'xargs') {
-    let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += XARGS_VALUE_FLAGS.has(args[i]) ? 2 : 1;
-    const run = args.slice(i);
-    if (!run.length) run.push('echo');
-    // `echo ~ | xargs rm -rf`: the words echo or printf feeds it are its arguments
-    if (piped) {
-      const p = argvOf(piped).argv;
-      if (p[0] === 'echo' || p[0] === 'printf') run.push(...p.slice(1).filter((a) => !a.startsWith('-')));
-    }
-    return [joinWords(run)];
-  }
-  if (prog === 'find') {
-    const out: string[] = [];
-    for (let i = 0; i < args.length; i++) {
-      if (!['-exec', '-execdir', '-ok', '-okdir'].includes(args[i])) continue;
-      const run: string[] = [];
-      let j = i + 1;
-      while (j < args.length && args[j] !== ';' && args[j] !== '+') run.push(args[j++]);
-      if (run.length) out.push(joinWords(run));
-      i = j;
-    }
-    return out;
-  }
-  return [];
-}
-
-export const MAX_DEPTH = 4;
-/** The most commands read in one line; what has more is not run at all (readsWhole) */
-const MAX_COMMANDS = 5000;
-
-/** The commands of a line, and whether that is all of them */
-interface Commands {
-  all: string[];
-  whole: boolean;
-}
-
-function simpleCommands(command: string): Commands {
-  const out: Commands = { all: [], whole: true };
-  const walk = (text: string, depth: number) => {
-    const parts = splitParts(text);
-    for (const [k, p] of parts.entries()) {
-      if (out.all.length >= MAX_COMMANDS) return void (out.whole = false);
-      out.all.push(p.cmd);
-      const nested = [...substitutions(p.cmd).inner, ...nestedCommands(argvOf(p.cmd).argv, k > 0 && p.op === '|' ? parts[k - 1].cmd : null)];
-      if (nested.length && depth >= MAX_DEPTH) out.whole = false;
-      else for (const n of nested) walk(n, depth + 1);
-    }
-  };
-  walk(command.trim(), 0);
-  return out;
-}
-
-/**
- * Every simple command a command line runs as far as its text shows: the top-level ones, then (to a bounded depth)
- * those inside substitutions, sh/bash/zsh -c and eval strings, and the program xargs or find -exec runs.
- */
-export const allSimpleCommands = (command: string): string[] => simpleCommands(command).all;
-
-/** sudo's options that take a value (the rest of the cluster or the next word); doas has -u and -C */
-const SUDO_VALUE_SHORT = 'ugpCDrtTUhR';
-const SUDO_VALUE_LONG = new Set(['--user', '--group', '--prompt', '--close-from', '--chdir', '--role', '--type', '--command-timeout', '--other-user', '--host', '--chroot']);
-
-/** The command sudo or doas runs, its options and VAR=value words skipped; null when it is not one or runs none (sudo -s, sudo -e). */
-export function sudoInner(argv: string[]): string | null {
-  const prog = path.basename(argv[0] ?? '');
-  if (prog !== 'sudo' && prog !== 'doas') return null;
-  const valued = prog === 'sudo' ? SUDO_VALUE_SHORT : 'uC';
-  let i = 1;
-  while (i < argv.length) {
-    const a = argv[i];
-    if (a === '--') {
-      i++;
-      break;
-    }
-    if (a.startsWith('--')) {
-      if (a === '--edit') return null;
-      i += SUDO_VALUE_LONG.has(a) ? 2 : 1;
-      continue;
-    }
-    if (a.startsWith('-') && a.length > 1) {
-      let next = i + 1;
-      for (let j = 1; j < a.length; j++) {
-        if (prog === 'sudo' && a[j] === 'e') return null; // sudoedit: edits a file, runs no command
-        if (valued.includes(a[j])) {
-          if (j + 1 === a.length) next = i + 2;
-          break;
-        }
-      }
-      i = next;
-      continue;
-    }
-    if (ASSIGNMENT.test(a)) {
-      i++;
-      continue;
-    }
-    break;
-  }
-  const rest = argv.slice(i);
-  return rest.length ? joinWords(rest) : null;
-}
-
-function withSudo(command: string): Commands {
-  const out: Commands = { all: [], whole: true };
-  const walk = (text: string, depth: number) => {
-    const read = simpleCommands(text);
-    if (!read.whole) out.whole = false;
-    for (const s of read.all) {
-      if (out.all.length >= MAX_COMMANDS) return void (out.whole = false);
-      out.all.push(s);
-      const inner = sudoInner(argvOf(s).argv);
-      if (inner && depth >= MAX_DEPTH) out.whole = false;
-      else if (inner) walk(inner, depth + 1);
-    }
-  };
-  walk(command.trim(), 0);
-  return out;
-}
-
-/** allSimpleCommands, and after each sudo or doas command the commands it runs (what deny rules and the guard look through). */
-export const lineCommands = (command: string): string[] => withSudo(command).all;
-
-/**
- * Whether every command of a line was read: not when there are too many of them, or some too deep inside others. The
- * rules and the guard see only what was read, so such a line is not run in any mode (agent/tool-run.ts).
- */
-export const readsWhole = (command: string): boolean => withSudo(command).whole;
-
-/** What the model reads instead */
-export const NOT_READ_WHOLE = `Not run: this holds more commands than Silo can check in one call (${MAX_COMMANDS}, or ${MAX_DEPTH} inside each other), so the user's permission rules could not be held to it. Split it into several calls.`;
 
 /** Redirection targets that write nothing */
 export const NULL_DEVICES = new Set(['/dev/null', '/dev/stdout', '/dev/stderr']);

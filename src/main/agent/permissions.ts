@@ -4,7 +4,7 @@
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import type { AllowedSite } from '../platform';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
+import { commandWritesRuleFile, guardCommand, guardWrite, holdsSpaces, isHomeScanRoot, isReadOnlyCall, oneLook, programsOf, reachesSpace, readsUnknown, SCAN_REASON, SIGN_REASON, signsForPerson, SPACE_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, EDIT_TOOLS, mcpRuleMatches, pathAllow, type RepoProgram } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
@@ -113,6 +113,10 @@ export interface ApprovalContext {
  * Programs the repository names (opts.starts) come on top: see withPrograms.
  */
 export function decideApproval(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
+  return oneLook(() => decide(name, detail, target, opts, ctx));
+}
+
+function decide(name: string, detail: string, target: string | undefined, opts: ApproveOptions, ctx: ApprovalContext): ApprovalDecision {
   const decision = byTheRules(name, detail, target, opts, ctx);
   return opts.starts?.length && ctx.mode !== 'bypass' ? withPrograms(decision, opts.starts, name, detail, target, opts, ctx) : decision;
 }
