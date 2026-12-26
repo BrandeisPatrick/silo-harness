@@ -32,7 +32,7 @@ import { letShorter, type Managed, readManagedSettings, withManaged, withoutMana
 import { policy } from './policy';
 import { changedAny, isYours, type Placed, placePlugins, pluginLayer, takeOut } from './plugin-settings';
 import { projectChanges } from './project-changes';
-import { analyse, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
+import { analyse, type Analysis, contentHash, getPath, projectSettingsPath, type Scope, setPath, stampOf, trustKey, userSettingsPath } from './settings-file';
 
 export { checkSetting, contentHash, projectSettingsPath, SECRET_FIELDS, settableFields, settingsSchema, trustKey, userSettingsPath, validatePrices } from './settings-file';
 
@@ -221,9 +221,12 @@ export class SettingsLayer {
     return values;
   }
 
-  /** What the settings.json of the project on screen would change as it is on disk now; null when there is none to apply. */
-  projectChanges(current: AppConfig): ProjectChanges | null {
-    const file = this.projectFile();
+  /**
+   * A project's settings.json as it is on disk now (or as `text`), checked beside `own`, what holds without it. Nothing
+   * is applied. null: this folder has none of its own.
+   */
+  projectRead(current: AppConfig, cwd = this.cwd): { own: AppConfig; env: NodeJS.ProcessEnv; read(text?: string): Analysis } | null {
+    const file = this.projectFile(cwd);
     if (!this.baseline || path.resolve(file) === path.resolve(this.userFile())) return null;
     let own = current;
     for (const [p, value] of this.ownValues()) own = setPath(own, p, value);
@@ -232,14 +235,21 @@ export class SettingsLayer {
       if (was === undefined) delete env[name];
       else env[name] = was;
     }
-    /** (nothing is applied: only what the file would come to) */
     const read = (text?: string) => {
       const theirs = { ...env };
       const applyEnv = (entries: [string, string][]) => entries.forEach(([name, v]) => (theirs[name] = expandEnvRefs(v, theirs)));
-      return analyse(file, { own, addresses: addressesFor(current, this.cwd), preview: { text }, env: theirs, applyEnv, willApply: () => false });
+      return analyse(file, { own, trustedHash: current.settingsTrusted?.[trustKey(cwd)], addresses: addressesFor(current, trustKey(cwd)), preview: { text }, env: theirs, applyEnv, willApply: () => false });
     };
-    const next = read();
-    if (!next.info.exists || next.info.error) return null;
+    return { own, env, read };
+  }
+
+  /** What the settings.json of the project on screen would change as it is on disk now; null when there is none to apply. */
+  projectChanges(current: AppConfig): ProjectChanges | null {
+    const theirs = this.projectRead(current);
+    const next = theirs?.read();
+    if (!theirs || !next?.info.exists || next.info.error) return null;
+    const { own, env, read } = theirs;
+    const file = this.projectFile();
     const text = current.settingsApproved?.[this.cwd]?.text;
     return projectChanges({ file, own, next, prior: text === undefined ? null : read(text), hasEnv: (name) => env[name] !== undefined });
   }

@@ -8,8 +8,11 @@ export type PartSource = 'builtin' | 'user' | 'project' | 'plugin' | 'managed';
 /** The headings of the page, in this order (parts/registry.ts) */
 export type PartGroup = 'The agent' | 'What you can add' | 'The app';
 
-/** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, or a file */
-export type PartOpens = { settings: string } | { page: 'scheduled' | 'dreaming' } | { tab: 'flow' } | { file: string };
+/** The parts whose place in a project is its settings.json: the page has a form for each (renderer/pages/project-form.ts) */
+export type ProjectFormId = 'model' | 'tools' | 'permissions' | 'limits' | 'window';
+
+/** What a click opens: a section of Settings or a row of it, a page of the window, a tab beside the chat, a file, or a form under the row */
+export type PartOpens = { form: ProjectFormId } | { settings: string } | { page: 'scheduled' | 'dreaming' } | { tab: 'flow' } | { file: string };
 
 /** What holds now */
 export interface PartNow {

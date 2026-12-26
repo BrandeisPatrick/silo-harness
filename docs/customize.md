@@ -10,7 +10,7 @@ where you change it.
 | Instructions | The files every session is told first, and an extra prompt ([below](#instructions)) |
 | Tools | Which tools the agent has ([below](#tools)) |
 | Permissions | What runs by itself, what asks you first, what is refused ([reference.md](reference.md#permission-rules)) |
-| Limits | When a request stops and asks you to go on ([reference.md](reference.md#a-spending-limit)) |
+| Limits | How many model calls, dollars and tokens a request may take before it asks you ([reference.md](reference.md#a-spending-limit)) |
 | Agents | Workers with instructions and tools of their own ([agents.md](agents.md)) |
 | Flows | Several agents, one after another, from a file ([flows.md](flows.md)) |
 | Skills and commands | Know-how for certain tasks, and your `/commands` ([skills.md](skills.md)) |
@@ -27,8 +27,15 @@ your [organisation](enterprise.md) turned off says "Off", and one it narrows has
 
 Switch to **This project** to see what the files of the project on screen say. They count for everyone who works in it.
 Only the parts a project may set are listed: a repository is someone else's text, so it can make your rules stricter and
-never looser. A setting opens at the project's `settings.json`, which does nothing before you approve it
-([reference.md](reference.md#settingsjson)); something new you make from here is made in the project.
+never looser.
+
+**Model**, **Tools**, **Permissions**, **Limits** and **Window** open a form under the row, with what a project may set and
+a word on what is yours alone. Save writes the project's `settings.json` and changes only those lines; an empty field takes
+its line out. A file you start here counts at once. One that came with the repository, or that a pull changed, does
+nothing before you approve it, and the row and the form say so ([configure.md](configure.md#trusting-a-projects-file)).
+Only its rules that ask or refuse hold from the start.
+
+The other rows open their page in Settings, where something new you make from here is made in the project.
 
 ## Instructions
 

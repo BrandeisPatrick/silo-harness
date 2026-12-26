@@ -101,11 +101,48 @@ const write = (file, text) => {
   check('4: a part it says nothing of says so', row('model').now === 'Nothing set' && row('permissions').now === 'Nothing set');
   check('4: the focus stays on the switch', await ev(`document.activeElement.dataset.tab === 'project'`));
   await shoot('4-project');
+  const formText = () => ev(`document.querySelector('#project-form')?.innerText ?? ''`);
+  const its = path.join(project, '.silo-harness/settings.json');
+  const theirs = () => JSON.parse(fs.readFileSync(its, 'utf8'));
+  const formBtn = (t) => ev(`[...document.querySelectorAll('#project-form button')].find((b) => b.innerText.trim() === ${js(t)}).click()`);
+  for (const [id, words] of Object.entries({ model: /Service[^]*Same as yours \(.+\)[^]*Keys and addresses/, tools: /Turned off/, permissions: /Always ask[^]*Never/, limits: /Model calls a request[^]*Yours alone, since you pay/, window: /Colour scheme[^]*Tool activity/ })) {
+    await app.click(`[data-part=${id}]`);
+    await until(`document.querySelector('[data-part=${id}] + #project-form')`, id);
+    check(`4: ${id} opens a form under its row, for this project`, words.test(await formText()) && (await formText()).includes('checkout, for everyone') && (await ev(`document.activeElement.closest('#project-form') !== null && document.querySelector('[data-part=${id}]').getAttribute('aria-expanded') === 'true'`)), await formText());
+    await app.settle();
+    await shoot(`4-form-${id}`);
+  }
   await app.click('[data-part=permissions]');
-  await until(`document.querySelector('#settings').open`, 'Settings');
-  await sleep(200);
-  check('4: a setting opens at the project\'s file', (await settings()).section === 'developer', await settings());
+  await until(`document.querySelector('#project-form-deny')`, 'the rules');
+  await app.fill('#project-form-deny', 'Bash(git push:*)\nRead(./secrets/**)');
+  await ev(`(() => { const s = document.querySelector('#project-form-mode'); s.value = 'plan'; s.dispatchEvent(new Event('change', { bubbles: true })); s.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await app.click('[data-part=limits]');
+  check('4: another row does not throw away what was typed', /Save this one or cancel it first/.test(await formText()) && (await ev(`!!document.querySelector('#project-form-deny')`)));
+  await formBtn('Save');
+  await until(`!document.querySelector('#project-form')`, 'the save');
+  check('4: saved into the project\'s settings.json, and the row says so', js(theirs()) === js({ permissionMode: 'plan', permissions: { deny: ['Bash(git push:*)', 'Read(./secrets/**)'] } }) && (await until(`/Sets the mode, 2 stricter rules/.test(document.querySelector('[data-part=permissions] .part-value').textContent)`, 'the row').then(() => true, () => false)), theirs());
+  check('4: the focus is back on the row', await ev(`document.activeElement.dataset.part === 'permissions'`));
+  await app.click('[data-part=limits]');
+  await until(`document.querySelector('#project-form-maxTurns')`, 'the limits');
+  await app.fill('#project-form-maxTurns', '400');
+  await formBtn('Save');
+  await until(`/raise it above yours/.test(document.querySelector('#project-form').innerText)`, 'the reason');
+  check('4: what a project may not set stays in the form, with the reason', theirs().maxTurns === undefined);
+  await shoot('4-form-refused');
+  await app.fill('#project-form-maxTurns', '9');
+  await press('Enter');
+  await until(`!document.querySelector('#project-form')`, 'the save by keyboard');
+  check('4: … and Enter saves', theirs().maxTurns === 9);
+  // The file comes with a pull: it waits for your yes, and the form says so
+  fs.writeFileSync(its, '{ "maxTurns": 8, "theme": "dark" }\n');
+  await until(`/once you approve the file/.test(document.querySelector('[data-part=limits] .part-value').textContent)`, 'the row to say it');
+  await app.click('[data-part=limits]');
+  await until(`/You have not approved this file/.test(document.querySelector('#project-form')?.innerText)`, 'the form to say it');
+  await shoot('4-form-waits');
   await press('Escape');
+  await until(`!document.querySelector('#project-form')`, 'the form to close');
+  fs.rmSync(its);
+  await until(`document.querySelector('[data-part=limits] .part-value').textContent === 'Nothing set'`, 'the row without the file');
 
   // ---------- 5. Search in Settings finds the page ----------
   await ev(`window.__oc_debug.settings.open('general')`);

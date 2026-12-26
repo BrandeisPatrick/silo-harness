@@ -1384,6 +1384,9 @@ const dreamingPage = createDreamingPage({
 });
 const customizePage = createCustomizePage({
   cwd: () => config?.workingDirectory ?? '',
+  config: () => config,
+  confirm: confirmAction,
+  settings: (target) => openSettings(target),
   open(part, opens, scope) {
     if ('settings' in opens) return openSettings(opens.settings, { scope });
     if ('page' in opens) return openPage({ page: opens.page });

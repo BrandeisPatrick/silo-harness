@@ -1,23 +1,25 @@
 // The Customize page: every part of the harness that can be changed, one row each, drawn from the list the modules of
 // the main process register their parts in (parts.list), so a new kind of part appears here by itself. A row says what
 // the part is, what holds now and where that comes from; a click opens where it is changed. "This project" shows what
-// the project's own files say instead, and only the parts they may set.
+// the project's own files say instead, and only the parts they may set; what is in its settings.json has a form under
+// its row (project-form.ts).
 
-import type { PartInfo, PartOpens } from '../../shared/parts';
+import type { PartInfo, PartOpens, ProjectFormId } from '../../shared/parts';
 import { escapeHtml, h } from '../dom.js';
 import { shortDir } from '../home.js';
 import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
-import { PART_SOURCES } from '../settings/index.js';
+import { type FormPanel, PART_SOURCES } from '../settings/index.js';
 import { keepFocus, pageHead, pageTabs, type PageHandle, type PageRoute } from './pages.js';
+import { openProjectForm, type ProjectFormDeps } from './project-form.js';
 
 export type PartScope = 'user' | 'project';
 
-export interface CustomizePageDeps {
+export interface CustomizePageDeps extends ProjectFormDeps {
   /** The folder on screen */
   cwd(): string;
   /** Opens where a part is changed. `scope`: whom something new there is for */
-  open(part: PartInfo, opens: PartOpens, scope: PartScope): void;
+  open(part: PartInfo, opens: Exclude<PartOpens, { form: ProjectFormId }>, scope: PartScope): void;
 }
 
 export interface CustomizePage {
@@ -29,6 +31,9 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
   let parts: PartInfo[] = [];
   let scope: PartScope = 'user';
   let draw: (() => void) | null = null;
+  /** The form that is open, under the row of its part, and what became of the last one */
+  let form: { part: string; el: FormPanel } | null = null;
+  let said: { part: string; text: string } | null = null;
 
   async function load(): Promise<void> {
     parts = await rpc('parts.list');
@@ -41,6 +46,32 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
 
   /** The rows on screen: every part, or those a project's files may set */
   const shown = () => (scope === 'user' ? parts : parts.filter((p) => p.project));
+
+  async function toggle(part: string, id: ProjectFormId): Promise<void> {
+    if (form) {
+      // (one that was typed in stays until it is saved or cancelled)
+      if (form.part !== part && form.el.typed()) {
+        form.el.problem('Save this one or cancel it first.');
+        form.el.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      const was = form.part;
+      if (form.el.typed()) return;
+      form = null;
+      if (was === part) return draw?.();
+    }
+    said = null;
+    const el = await openProjectForm(id, d, (text) => {
+      form = null;
+      said = text ? { part, text } : null;
+      draw?.();
+      document.querySelector<HTMLElement>(`[data-part="${part}"]`)?.focus();
+    });
+    if (!el) said = { part, text: 'This folder is where your own settings are: change them under You.' };
+    else form = { part, el };
+    draw?.();
+    el?.querySelector<HTMLElement>('select, input, textarea')?.focus();
+  }
 
   function rowOf(p: PartInfo): HTMLElement {
     const mine = scope === 'user';
@@ -60,8 +91,15 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
         held ? h('span', { class: 'pg-row-meta part-held', title: held, html: `${icon('lock', 11)}<span>${escapeHtml(held)}</span>` }) : '',
       ),
     );
-    b.addEventListener('click', () => d.open(p, mine ? p.opens : p.project!.opens, scope));
-    return h('li', {}, b);
+    const opens = mine ? p.opens : p.project!.opens;
+    if (!('form' in opens)) {
+      b.addEventListener('click', () => d.open(p, opens, scope));
+      return h('li', {}, b);
+    }
+    const open = form?.part === p.id;
+    b.setAttribute('aria-expanded', String(open));
+    b.addEventListener('click', () => void toggle(p.id, opens.form));
+    return h('li', { class: open ? 'part-open' : '' }, b, open ? form!.el : null, said?.part === p.id ? h('p', { class: 'part-said', role: 'status' }, said.text) : null);
   }
 
   function body(root: HTMLElement): void {
@@ -82,6 +120,7 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
       keepFocus(col, () => {
         const tabs = pageTabs<PartScope>('Whose settings', [{ value: 'user', label: 'You' }, { value: 'project', label: 'This project' }], scope, (v) => {
           scope = v;
+          said = null;
           draw?.();
           col.querySelector<HTMLElement>('.pg-tab[aria-selected="true"]')?.focus();
         });
@@ -98,7 +137,7 @@ export function createCustomizePage(d: CustomizePageDeps): CustomizePage {
       });
     draw();
     void load().catch(() => col.append(h('p', { class: 'pg-none' }, 'The list could not be read. Quit and open Silo again.')));
-    return { route: () => ({ page: 'customize', ...(scope === 'project' ? { scope } : {}) }), dispose: () => (draw = null) };
+    return { route: () => ({ page: 'customize', ...(scope === 'project' ? { scope } : {}) }), dispose: () => (draw = form = said = null) };
   }
 
   return {

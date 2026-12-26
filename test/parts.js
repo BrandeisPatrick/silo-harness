@@ -107,7 +107,7 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   check('3: its mode and its rule', same(now(here, 'permissions'), ['Plan: only looks, then proposes a plan. 1 rule', 'project']), now(here, 'permissions'));
   check('3: what the project says, part by part', of(here, 'permissions').project.text === 'Sets the mode, 1 stricter rule', of(here, 'permissions').project);
   check('3: a tool it turns off', /, 1 off$/.test(of(here, 'tools').now) && of(here, 'tools').from.includes('project') && of(here, 'tools').project.text === 'Turns off 1 tool', of(here, 'tools'));
-  check('3: a click on the project side opens its file\'s row or the part', same(of(here, 'permissions').project.opens, { settings: 'file-project' }) && same(of(here, 'agents').project.opens, { settings: 'agents' }));
+  check('3: a click on the project side opens a form for its file, or the part', same(['model', 'tools', 'permissions', 'limits'].map((id) => of(here, id).project.opens.form), ['model', 'tools', 'permissions', 'limits']) && same(of(here, 'agents').project.opens, { settings: 'agents' }));
 
   // ---------- 4. No secret, and the window is told ----------
   check('4: no key in any line', !JSON.stringify([here, other]).includes(KEY));
@@ -202,6 +202,37 @@ const folder = (name) => (fs.mkdirSync(path.join(tmp, name, '.git'), { recursive
   app.updateConfig((c) => ({ ...c, hooksOff: ['PreToolUse(Bash) ./check.sh'] }));
   check('6: one turned off counts no more', (await rpc('hooks.info')).hooks.find((h) => h.command === './check.sh').off && now(await partsOf(), 'hooks')[0] === '1 hook', now(await partsOf(), 'hooks'));
   check('6: taken out of your file', !(await rpc('hooks.remove', 'user', 'PreToolUse(Bash) ./check.sh')).hooks.some((h) => h.command === './check.sh') && file().hooks.PreToolUse === undefined && file().hooks.Stop.length === 1);
+
+  // ---------- 6b. The form for a project's settings.json ----------
+  const third = folder('customer-c');
+  const its = path.join(third, '.silo-harness/settings.json');
+  app.updateConfig({ workingDirectory: third, maxTurns: 40 });
+  await sleep(50);
+  const formOf = () => rpc('settings.projectForm');
+  const store = (values, at = third) => rpc('settings.saveProject', values, at).catch((e) => e.message);
+  let form = await formOf();
+  check('6b: no file yet: nothing said, and what holds without one', form.folder === third && form.file === its && form.state === 'none' && same(form.says, {}) && form.yours.maxTurns === 40 && form.yours.permissionMode === app.config().permissionMode, form);
+  check('6b: saved into a new file, which is yours and counts at once', (await store({ maxTurns: 12, 'tools.off': ['WebSearch'], permissionMode: 'plan', 'permissions.deny': ['Bash(rm -rf *)'], theme: 'dark' })).applied && same(JSON.parse(fs.readFileSync(its, 'utf8')), { maxTurns: 12, tools: { off: ['WebSearch'] }, permissionMode: 'plan', permissions: { deny: ['Bash(rm -rf *)'] }, theme: 'dark' }) && app.config().maxTurns === 12 && app.config().permissionMode === 'plan', fs.readFileSync(its, 'utf8'));
+  form = await formOf();
+  check('6b: … and read back, with yours beside it', form.state === 'applied' && form.says.maxTurns === 12 && same(form.says['tools.off'], ['WebSearch']) && form.yours.maxTurns === 40, form);
+  const rowsNow = await partsOf();
+  check('6b: … and on the rows', of(rowsNow, 'limits').project.text === 'Lowers yours' && of(rowsNow, 'permissions').project.text === 'Sets the mode, 1 stricter rule', rowsNow.map((p) => p.project));
+  const kept = fs.readFileSync(its, 'utf8');
+  check('6b: what a project may not have is refused in words, and nothing is written', /^A project's settings\.json may lower maxTurns, not raise it above yours \(40\)/.test(await store({ maxTurns: 90 })) && /may not set auto, only ask, acceptEdits or plan/.test(await store({ permissionMode: 'auto' })) && /^permissions\.ask\[0\]: /.test(await store({ 'permissions.ask': ['Bash('] })) && /no field in this form/.test(await store({ limits: { usd: 100 } })) && fs.readFileSync(its, 'utf8') === kept, [await store({ 'permissions.ask': ['Bash('] }), await store({ maxTurns: 90 })]);
+  await store({ 'tools.off': [], theme: null });
+  check('6b: a field left empty goes out of the file, with the block it was alone in', same(JSON.parse(fs.readFileSync(its, 'utf8')), { maxTurns: 12, permissionMode: 'plan', permissions: { deny: ['Bash(rm -rf *)'] } }), fs.readFileSync(its, 'utf8'));
+  write(its, '{\n  "maxTurns": 12,\n  "notifications": false\n}\n');
+  await rpc('settings.reload');
+  form = await formOf();
+  check('6b: a file you have not approved: it says so, on the row too', form.state === 'waits' && of(await partsOf(), 'limits').project.text === 'Lowers yours, once you approve the file', form);
+  check('6b: … and saving does not approve it', !(await store({ maxTurns: 9 })).applied && fs.readFileSync(its, 'utf8') === '{\n  "maxTurns": 9,\n  "notifications": false\n}\n' && app.config().maxTurns === 40, fs.readFileSync(its, 'utf8'));
+  app.updateConfig({ workingDirectory: project });
+  await sleep(50);
+  const ownThen = fs.readFileSync(own, 'utf8');
+  await store({ maxTurns: 7 });
+  check('6b: saved in the project it was opened in, not in the one on screen', /"maxTurns": 7/.test(fs.readFileSync(its, 'utf8')) && fs.readFileSync(own, 'utf8') === ownThen);
+  check('6b: a name no tool goes by', same(await rpc('tools.unknown', ['WebSearch', 'browser_*', 'Teleport', 'mcp__gone__x', 'bash']), ['Teleport']));
+  app.updateConfig({ maxTurns: 25 });
 
   // ---------- 7. What an organisation set ----------
   const org = require('./support/managed.js').place(projectDir);

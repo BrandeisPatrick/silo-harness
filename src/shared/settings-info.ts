@@ -145,6 +145,22 @@ export interface AppInfo {
   configDir: string;
 }
 
+/** What a project's settings.json says of the settings Customize → This project has a field for (config/project-form.ts) */
+export interface ProjectForm {
+  /** The project it is of, also when another one is on screen by the time it is saved */
+  folder: string;
+  file: string;
+  /** waits: it is there and you have not approved it as it is, so what it says does not count yet; broken: `error` says why */
+  state: 'none' | 'applied' | 'waits' | 'broken';
+  error?: string;
+  /** By field path ("maxTurns", "tools.off"): what the file says */
+  says: Record<string, unknown>;
+  /** The same fields as they hold without the file */
+  yours: Record<string, unknown>;
+  /** The names of the services it brings */
+  services: string[];
+}
+
 export interface SettingsRpc {
   'settings.info': () => SettingsInfo;
   /** What the project's settings.json would change as it is right now; null when there is none to apply */
@@ -154,6 +170,10 @@ export interface SettingsRpc {
    * is another by now) and which of its addresses you said yes to; those you said yes to before stay.
    */
   'settings.trustProject': (trust: boolean, shown?: { hash: string; addresses: string[] }) => SettingsInfo;
+  /** The form of Customize → This project, of the project on screen; null where a folder has no file of its own */
+  'settings.projectForm': () => ProjectForm | null;
+  /** Writes those fields into the project's settings.json (null takes one out). `applied`: they count now, since the file is yours or approved. */
+  'settings.saveProject': (values: Record<string, unknown>, folder: string) => { applied: boolean };
   /** Uses a plugin's value again for a setting you had changed (SettingsInfo.plugins) */
   'settings.usePlugin': (path: string) => SettingsInfo;
   /** Reads the files again */
