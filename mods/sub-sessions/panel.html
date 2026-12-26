@@ -109,6 +109,7 @@
     if (parent) root.appendChild(group('Parent', [parent], 'parent'));
     if (children.length) root.appendChild(group('Sub-sessions', children, 'child'));
     if (forks.length) root.appendChild(group('Forks', forks, 'fork'));
+    harness.ui.setEmpty(!any);
     harness.ui.setBadge(children.length + forks.length || null);
   }
 

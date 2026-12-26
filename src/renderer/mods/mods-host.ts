@@ -148,6 +148,8 @@ interface Slot {
   next: Frame | null;
   title: string;
   badge: string | null;
+  /** rail: the view has nothing to show now, so its section is not there (ui.setEmpty) */
+  empty?: boolean;
   height: number;
   failedEl: HTMLElement | null;
   /** Events waiting for the view to subscribe (a command that opened it) */
@@ -589,6 +591,12 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         renderSlotHead(f.slot);
         return null;
       }
+      case 'ui.setEmpty': {
+        if (typeof p.empty !== 'boolean') throw bad('empty: must be true or false');
+        f.slot.empty = p.empty;
+        applyEmpty(f.slot);
+        return null;
+      }
       case 'ui.toast': {
         const kind = p.kind === undefined ? 'info' : p.kind;
         if (kind !== 'info' && kind !== 'error') throw bad('kind: must be "info" or "error"');
@@ -731,6 +739,9 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     s.height = hgt;
     f.iframe.style.height = `${hgt}px`;
     if (s.seat === 'composer') syncStrip();
+    if (hgt && arriving === s.ref.key) settled ||= Date.now() + 1000;
+    if (!settled || Date.now() < settled) slots.get(arriving)?.el.scrollIntoView({ block: 'nearest' });
+    else arriving = '';
   }
 
   function flushQueued(f: Frame): void {
@@ -818,7 +829,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     if (!failed) {
       if (s.failedEl) s.failedEl.hidden = true;
       s.el.classList.remove('mod-failed-view');
-      return;
+      return applyEmpty(s);
     }
     if (!s.failedEl) {
       const el = document.createElement('div');
@@ -830,6 +841,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     }
     s.failedEl.hidden = false;
     s.el.classList.add('mod-failed-view');
+    applyEmpty(s);
   }
 
   // ---------- Visibility ----------
@@ -839,7 +851,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
   let railHasRoom = true;
 
   function railShown(): boolean {
-    return layout.railOpen && railHasRoom && viewsFor(mods, 'rail').length > 0;
+    return layout.railOpen && railHasRoom && [...slots.values()].some((s) => s.seat === 'rail' && !s.el.hidden);
   }
 
   /** In a narrow window the rail steps aside while the pane is open, and is back with the room. Whether that changed. */
@@ -853,7 +865,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     if (s.preview) return s.previewVisible !== false;
     switch (s.seat) {
       case 'rail':
-        return railShown() && !layout.collapsed.includes(s.ref.key);
+        return railShown() && !s.el.hidden && !layout.collapsed.includes(s.ref.key);
       case 'tab':
         return paneVisible && paneActive === s.ref.key;
       case 'worker':
@@ -901,6 +913,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       next: null,
       title: ref.view.title,
       badge: null,
+      empty: ref.view.startsEmpty,
       height: 0,
       failedEl: null,
       queued: [],
@@ -915,7 +928,16 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       syncVisibility();
     });
     renderSlotHead(s);
+    el.hidden = Boolean(s.empty);
     return s;
+  }
+
+  /** A section with nothing in it takes no place, unless its page did not start: that is said */
+  function applyEmpty(s: Slot): void {
+    const hidden = Boolean(s.empty) && !s.el.classList.contains('mod-failed-view');
+    if (s.seat !== 'rail' || s.el.hidden === hidden) return;
+    s.el.hidden = hidden;
+    applyRail();
   }
 
   function applyCollapsed(s: Slot): void {
@@ -1292,6 +1314,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     if (tabsChanged) deps.paneTabsChanged();
     void syncLooks();
     syncOffers();
+    bringIn();
   }
 
   /** Brings a view to the front: the rail opens and the section expands, a tab comes forward. */
@@ -1308,6 +1331,20 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       s.el.scrollIntoView({ block: 'nearest' });
     } else if (s.seat === 'tab') deps.showPane(`mod:${key}`);
   }
+
+  /** The mod the user just turned on, until its panel is there; then that panel, until it and those above it have their height */
+  let arriving = '';
+  let settled = 0;
+  function bringIn(): void {
+    const view = viewsFor(mods, 'rail').find((r) => r.mod.key === arriving);
+    if (!view) return;
+    settled = 0;
+    openView((arriving = view.key));
+  }
+  bus.on('mod-turned-on', (key) => {
+    arriving = key;
+    bringIn();
+  });
 
   // ---------- The "⋯" menu: mod tabs and Manage mods ----------
 
@@ -1562,6 +1599,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         const list = await rpc('mods.setEnabled', info.key, true);
         decide(info.key, 'on');
         applyMods(list);
+        bus.emit('mod-turned-on', info.key);
       } catch (err) {
         failed('turn it on', err);
       } finally {

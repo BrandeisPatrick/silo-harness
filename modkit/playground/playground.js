@@ -98,6 +98,8 @@
       },
       setTitle: function (view, t) { var f = state.frames[view.key]; if (f && f.title) f.title.textContent = t; if (f && f.tab) f.tab.textContent = t; },
       setBadge: function (view, b) { var f = state.frames[view.key]; if (f && f.badge) f.badge.textContent = b === null || b === '' ? '' : String(b); },
+      // Still here, but faint: a mod is tried here, and one that hides itself could not be
+      setEmpty: function (view, empty) { var f = state.frames[view.key]; if (f && f.section) f.section.style.opacity = empty ? '0.5' : ''; },
       toast: toast,
       openView: function (view, vid) {
         var f = state.frames[view.modId + '/' + vid];

@@ -4,6 +4,7 @@
 //   'session-shown' (sessionId)                after a switch, new session or fork has rendered
 //   'config'        (config)                   whenever the window's config copy changes
 //   'sessions'      (metas)                    whenever the session list was refreshed
+//   'mod-turned-on' (key)                      the user turned a mod on: its panel comes into view
 //   'notice'        (sessionId, text, kind)    a line for that session's transcript: now, or once it is on screen
 
 import type { AgentEvent, AppConfig, SessionMeta } from '../shared/types';
@@ -16,6 +17,7 @@ export interface BusEvents {
   'session-shown': [sessionId: string];
   config: [config: AppConfig];
   sessions: [metas: SessionMeta[]];
+  'mod-turned-on': [key: string];
   notice: [sessionId: string, text: string, kind: NoticeKind];
 }
 

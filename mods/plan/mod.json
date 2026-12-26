@@ -3,12 +3,12 @@
   "id": "plan",
   "name": "Plan",
   "version": "1.0.0",
-  "description": "The plan from Plan mode and whether it was approved.",
+  "description": "The plan from Plan mode, once there is one, and whether it was approved.",
   "author": "Silo Harness",
   "license": "MIT",
   "icon": "clipboard",
   "permissions": ["session:read"],
   "contributes": {
-    "views": [{ "id": "main", "title": "Plan", "entry": "panel.html", "seat": "rail", "order": 35, "maxHeight": 480 }]
+    "views": [{ "id": "main", "title": "Plan", "entry": "panel.html", "seat": "rail", "order": 35, "startsEmpty": true, "maxHeight": 480 }]
   }
 }

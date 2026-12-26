@@ -39,6 +39,7 @@ export const MOD_METHOD_PERMISSIONS: Record<ModMethod, ModPermission | null> = {
   'ui.resize': null,
   'ui.setTitle': null,
   'ui.setBadge': null,
+  'ui.setEmpty': null,
   'ui.toast': null,
   'ui.open': null,
   'ui.copy': null,

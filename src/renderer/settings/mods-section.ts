@@ -6,6 +6,7 @@
 // every tab's rows are searched. Follows mods:changed live. Deleting every mod of yours is Settings → Developer → Reset.
 
 import type { LookKind, ModInfo, ModLookTarget, ModPermission, ModSettingField } from '../../shared/mods';
+import { bus } from '../bus.js';
 import { escapeHtml, formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
@@ -558,6 +559,7 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     }
     try {
       mods = await ctx.call('mods.setEnabled', m.key, on);
+      if (on) bus.emit('mod-turned-on', m.key);
       r.problem(null);
       renderAll();
     } catch (err) {
