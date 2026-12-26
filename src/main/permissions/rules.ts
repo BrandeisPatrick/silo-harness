@@ -304,6 +304,9 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
   };
+  const theirs = global?.managed?.files ?? [];
+  // (first: where a rule of yours says the same, theirs is the one that is named)
+  for (const m of theirs) for (const list of ['deny', 'ask'] as const) add(list, m[list], 'managed', { file: m.file });
   const only = global?.managed?.only === true;
   const mine = only ? RULE_LISTS.filter((l) => l !== 'allow') : RULE_LISTS;
   for (const list of mine) add(list, lists[list], 'project');
@@ -315,7 +318,7 @@ export function compileRules(stored: StoredRules | undefined, global?: FileRules
   const own = global?.project;
   if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', { file: own.file });
   for (const p of global?.plugins ?? []) for (const list of mine) add(list, p[list], 'global', { file: `the plugin ${p.name}`, plugin: p.name });
-  for (const m of global?.managed?.files ?? []) for (const list of RULE_LISTS) add(list, m[list], 'managed', { file: m.file });
+  for (const m of theirs) add('allow', m.allow, 'managed', { file: m.file });
   let inner = cache.get(a);
   if (!inner) cache.set(a, (inner = new WeakMap()));
   inner.set(b, out);

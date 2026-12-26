@@ -74,7 +74,9 @@ export function readRules(cfg: Pick<AppConfig, 'allowRules' | 'permissions'>, fo
   const matches = (r: PathRule, file: string): boolean => find(placesOf([r], cwd), new Map(), file) !== null;
   const ask = asks.filter((r) => !root.some((p) => matches(r, p)));
   if (!deny.length && !ask.length) return null;
-  const lists = [deny, ask].map((rules) => ({ places: placesOf(rules, cwd), folders: new Map<string, PathRule | null>() }));
+  // (an organisation's before yours: compileRules)
+  const theirs = (r: PathRule): boolean => cfg.permissions?.managed?.files.some((f) => f.file === r.file) === true;
+  const lists = [deny.filter(theirs), deny.filter((r) => !theirs(r)), ask].filter((l) => l.length).map((rules) => ({ places: placesOf(rules, cwd), folders: new Map<string, PathRule | null>() }));
   return {
     of(file, real = file) {
       for (const { places, folders } of lists) {
