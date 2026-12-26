@@ -11,7 +11,7 @@ export { FEATURES, gateRequired, type HookWhat, LOOK_MS, type McpWhat, type Poli
 export { managedValue, mostDays, readManagedSettings, toolsTaken, withManaged } from './managed';
 export { listPriced, longPrice, ownPrice, priced, type Rates, ratesFor, tableEntry } from './prices';
 export { managedText } from './managed-file';
-export { covers, mcpText, sampleOf, UNLISTED } from './policy-lists';
+export { covers, mcpText, sampleOf, UNLISTED, type UseThing } from './policy-lists';
 export { agreeTo, belowPlugin, hasSettings, pluginLayer, type PluginValue, readPluginSettings, textOf } from './plugin-settings';
 export { namedModel, PRESETS, PROVIDER_TYPES, providerNameProblem, providerNames, validateProviderEntry } from './provider-presets';
 export { envChanges } from './env-changes';

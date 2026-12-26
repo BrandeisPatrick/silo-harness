@@ -207,6 +207,8 @@ export interface PluginCatalog {
   name: string;
   description: string;
   source: string;
+  /** What cannot be said of its plugins before one is fetched */
+  note?: string;
   plugins: { name: string; description: string; version: string; installed: boolean; problem?: string }[];
 }
 

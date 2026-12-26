@@ -126,7 +126,7 @@ const silo = (...args) => {
   gatePlugins(() => null);
   c = await checkPolicy(cfg);
   check('a lock the app does not keep is told', !c.ok && c.locks[0].holds === false && c.locks[0].tries.some((t) => t.should === 'refused' && t.is === 'allowed'), c.locks);
-  gatePlugins((s) => policy.why('plugin', s));
+  gatePlugins((what) => policy.why('plugin', what));
 
   // ---------- What a command would write ----------
   org.write({ provider: 'acme', maxTurns: 40, env: { ACME_TOKEN: 'x' }, policy: { allowedModes: ['ask'], features: { keyCommand: false }, use: { provider: { allow: ['api.acme.com'] }, model: { deny: ['bad*'] } } } });

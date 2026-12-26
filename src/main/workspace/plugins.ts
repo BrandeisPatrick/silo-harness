@@ -217,23 +217,24 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   return out;
 }
 
-/** Why a plugin from this link or folder may not be used, or null (config/gates.ts says it) */
-let refuses: (source: string, got?: Pick<PluginRecord, 'signed'>) => string | null = () => null;
-export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
-
-/** Which of these keys, each under a name, a plugin was signed with; null for none of them, or when nobody signed it */
-export function signedBy(r: Pick<PluginRecord, 'signed'>, keys: Readonly<Record<string, string>>): string | null {
-  return Object.entries(keys).find(([, key]) => r.signed !== undefined && key === r.signed.key)?.[0] ?? null;
+/** What an organisation is asked about a plugin */
+export interface PluginAsked extends Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick'>> {
+  /** The link or the folder it is from */
+  source: string;
+  /** Once it was fetched: who signed it. Until then only where it is from can be judged */
+  got?: Pick<PluginRecord, 'signed'>;
 }
 
-/**
- * Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it
- * was fetched, so who signed it is known; until then only where it is from can be judged.
- */
-export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'hash' | 'signed'>>): string | null {
+/** Why it may not be used, or null (config/gates.ts says it) */
+let refuses: (what: PluginAsked) => string | null = () => null;
+export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate);
+
+/** Why the organisation does not allow it: its marketplace and the repository that one points to both count. `hash`: it was fetched. */
+export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick' | 'hash' | 'signed'>>): string | null {
+  const got = r.hash === undefined ? {} : { got: { signed: r.signed } };
   const at = isRecord(r.entry?.source) ? [r.entry.source.repo, r.entry.source.url] : [];
-  for (const from of [r.source, ...at]) {
-    const no = typeof from === 'string' && from ? refuses(from, r.hash === undefined ? undefined : { signed: r.signed }) : null;
+  for (const what of [{ source: r.source, ref: r.ref, path: r.path, pick: r.pick }, ...at.map((source) => ({ source }))]) {
+    const no = typeof what.source === 'string' && what.source ? refuses({ ...what, source: what.source, ...got }) : null;
     if (no) return no;
   }
   return null;

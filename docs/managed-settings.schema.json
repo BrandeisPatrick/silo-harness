@@ -1410,7 +1410,7 @@
     "plugins": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The plugins everybody has.",
+      "description": "The plugins everybody has, and the keys plugins are known by.",
       "properties": {
         "required": {
           "type": "array",
@@ -1437,6 +1437,11 @@
                 "minLength": 1,
                 "description": "Which plugin, when the repository holds several (a marketplace)."
               },
+              "signedBy": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Who must have signed it. A name under plugins.keys of these files, not what a marketplace calls its own."
+              },
               "agreed": {
                 "type": "array",
                 "items": {
@@ -1447,6 +1452,27 @@
                 "description": "What it changes of a person's settings that would otherwise wait for their yes, also after an update. Anything else asks them as usual."
               }
             }
+          }
+        },
+        "keys": {
+          "type": "object",
+          "description": "Whose key is whose: under a name of yours the public key that silo plugin sign prints, or a list while a new one takes the place of an old one. The names are what signedBy takes.",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "description": "A public key."
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "A public key."
+                }
+              }
+            ]
           }
         },
         "failClosed": {
@@ -1616,23 +1642,61 @@
             "plugin": {
               "type": "object",
               "additionalProperties": false,
-              "description": "Plugins, by repository.",
+              "description": "Plugins, by repository or by who signed them.",
               "properties": {
                 "allow": {
                   "type": "array",
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)."
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)."
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "signedBy"
+                        ],
+                        "properties": {
+                          "signedBy": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "A name under plugins.keys of these files, not what a marketplace calls its own."
+                          }
+                        },
+                        "description": "A plugin signed with one of the keys of that name, wherever it is from. It is looked at once the plugin is fetched."
+                      }
+                    ]
                   },
                   "description": "Only these."
                 },
                 "deny": {
                   "type": "array",
                   "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)."
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)."
+                      },
+                      {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "signedBy"
+                        ],
+                        "properties": {
+                          "signedBy": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "A name under plugins.keys of these files, not what a marketplace calls its own."
+                          }
+                        },
+                        "description": "A plugin signed with one of the keys of that name, wherever it is from. It is looked at once the plugin is fetched."
+                      }
+                    ]
                   },
                   "description": "Never these."
                 }

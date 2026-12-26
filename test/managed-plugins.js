@@ -146,7 +146,7 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   const problem = (plugins) => (org.write({ plugins }), policy.info().problems.map((p) => `${p.key}: ${p.message}`).join('\n'));
   for (const [what, plugins, says] of [
     ['a list in its place', [], /^plugins: expected an object/],
-    ['a key', { require: [] }, /^plugins\.require: expected "required" or "failClosed"/],
+    ['a key', { require: [] }, /^plugins\.require: expected "required", "failClosed" or "keys"/],
     ['no list', { required: 'acme/tools' }, /^plugins\.required: expected a list/],
     ['a text in the list', { required: ['acme/tools'] }, /^plugins\.required\[0\]: expected an object/],
     ['no link', { required: [{ source: 'tools' }] }, /^plugins\.required\[0\]\.source: expected a repository/],

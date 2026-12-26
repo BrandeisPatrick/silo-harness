@@ -1608,7 +1608,7 @@ async function pluginCmd(sub, args, flags) {
         if (!flags.pick) {
           svc.cancel(catalog.token);
           const wide = Math.min(32, Math.max(...catalog.plugins.map((p) => p.name.length)));
-          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
+          return emit(`${catalog.name || catalog.source} holds ${catalog.plugins.length} plugins. Install one with --pick <name>:\n${catalog.note ? `${catalog.note}\n` : ''}${catalog.plugins.map((p) => `  ${p.name.padEnd(wide)}  ${(p.problem ?? p.description).slice(0, 100)}`).join('\n')}`, { installed: false, catalog });
         }
         review = await svc.pick(catalog.token, flags.pick);
       } else if (flags.pick && flags.pick !== review.name) fail(`there is one plugin there, ${review.name}, and not "${flags.pick}"`, 2);

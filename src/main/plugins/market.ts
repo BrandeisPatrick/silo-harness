@@ -4,8 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isRecord, readJson } from '../platform';
-import { isPluginName, PluginError } from '../workspace';
-import { publicKey } from './signature';
+import { isPluginName, PluginError, publicKey } from '../workspace';
 import { gitSource, goodPath, type PluginSource } from './source';
 
 export interface MarketPlugin {

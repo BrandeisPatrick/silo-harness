@@ -47,6 +47,7 @@
 - **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
 - **Settings for an organisation.** One file an administrator puts on the Mac sets what nobody else can change: models, modes, rules, servers, plugins, websites; `silo doctor --policy` tries each lock ([details](docs/enterprise.md)).
 - **Plugins everybody in an organisation has.** Its file names them; they are installed at the next start, and stay on ([details](docs/enterprise.md#plugins-everybody-has)).
+- **Only plugins your organisation signed.** Its file names its own keys, and `{ "signedBy": "Acme" }` in the list of plugins, or on one it requires, lets in what they signed and nothing else ([details](docs/enterprise.md#plugins-we-signed)).
 - **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
 - **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
 - **A goal a command checks.** `/goal --check "npm test" the tests pass` goes by the command's exit code instead of a model's reading, and so does `silo run --check` ([details](docs/reference.md#goals)).

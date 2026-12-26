@@ -1,30 +1,19 @@
 // Who made a plugin (docs/plugins.md#signing-one). `silo plugin sign` writes a file beside its others: a public key and
 // an Ed25519 signature over the hash of the rest, names and all. That says that one who has the key made these files,
-// not who that is: a marketplace names its keys, and an organisation those it takes (signedBy, workspace/plugins.ts).
+// not who that is: a marketplace names its keys, and an organisation those it takes (workspace/plugin-keys.ts).
 
 import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, sign, verify } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isRecord, readJson, safeGit, tilde } from '../platform';
-import { PluginError } from '../workspace';
+import { PluginError, publicKey } from '../workspace';
 import { copyPlugin, SIGNATURE } from './fetch';
 
 /** What is signed. The first line keeps a signature that the key gave to anything else from counting here */
 const statement = (hash: string): Buffer => Buffer.from(`silo plugin 1\n${hash}\n`);
 
 const textOf = (key: KeyObject): string => key.export({ type: 'spki', format: 'der' }).toString('base64');
-
-/** A public key as it is written in a file, or null for what is none */
-export function publicKey(text: unknown): string | null {
-  if (typeof text !== 'string' || text.length > 200) return null;
-  try {
-    const key = createPublicKey({ key: Buffer.from(text, 'base64'), type: 'spki', format: 'der' });
-    return key.asymmetricKeyType === 'ed25519' ? textOf(key) : null;
-  } catch {
-    return null;
-  }
-}
 
 /** The key that signed the files of `root`, whose hash is `hash`; what is wrong when it did not; {} for one that is not signed */
 export function signerOf(root: string, hash: string): { key?: string; problem?: string } {

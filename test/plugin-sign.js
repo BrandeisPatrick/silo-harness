@@ -109,9 +109,9 @@ const hook = (text) => ({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 
 
   // ---------- 4. For an organisation's rule ----------
   const recordOf = () => JSON.parse(fs.readFileSync(path.join(tmp, 'config/plugins/.installed.json'), 'utf8')).plugins.tools;
-  check('4: whose of some keys signed it (signedBy)', signedBy(recordOf(), { Acme: pub }) === 'Acme' && signedBy(recordOf(), { Else: JSON.parse(JSON.stringify(pub)).replace(/.=$/, 'A=') }) === null && signedBy({}, { Acme: pub }) === null && signedBy(recordOf(), {}) === null);
+  check('4: whose of some keys signed it (signedBy)', signedBy(recordOf(), { Acme: ['x', pub] }) === 'Acme' && signedBy(recordOf(), { Else: [JSON.parse(JSON.stringify(pub)).replace(/.=$/, 'A=')] }) === null && signedBy({}, { Acme: [pub] }) === null && signedBy(recordOf(), {}) === null);
   const seen = [];
-  gatePlugins((source, r) => (seen.push(r && 'signed' in r), r && !signedBy(r, { Acme: pub }) ? 'Your organisation allows only plugins signed by Acme.' : null));
+  gatePlugins(({ got }) => (seen.push(got && 'signed' in got), got && !signedBy(got, { Acme: [pub] }) ? 'Your organisation allows only plugins signed by Acme.' : null));
   r = await look('https://github.com/acme/market');
   check('4: the gate is asked again once it is known who signed it, and lets this one in', r.signed?.key === pub && !svc.list()[0].refused, svc.list()[0].refused);
   svc.cancel(r.token);

@@ -7,9 +7,9 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
-import { agreeTo, belowPlugin, type SettingsLayer } from '../config';
+import { agreeTo, belowPlugin, policy, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
-import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, signedBy, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
@@ -366,6 +366,7 @@ export class Plugins {
       const from = r.before && versionDir(this.dir, name, r.before.hash);
       if (!r.before || !from || !fs.existsSync(from)) throw new PluginError(`There is no version of ${name} from before to go back to.`);
       const { version: _v, updatedAt: _u, agreed, options, secrets, ...record } = r.before;
+      mustAllow(record);
       const dir = path.join(this.dir, `${FETCH_PREFIX}${randomBytes(8).toString('hex')}`);
       try {
         const copy = path.join(dir, 'copy');
@@ -570,12 +571,18 @@ export class Plugins {
       if (!r) return false;
       return r.pick ? r.pick === p.name && r.source === f.got.src.url : !!p.at && 'git' in p.at && r.source === p.at.git.url;
     };
+    const from = (p: MarketPlugin) => ({ source: f.got.src.url, entry: p.entry });
+    const why = (p: MarketPlugin) => p.problem ?? pluginRefused(from(p));
+    // What of it goes by who signed it is not known yet
+    const signed = [...new Set(plugins.flatMap((p) => (why(p) ? [] : (pluginRefused({ ...from(p), hash: '' }) ?? []))))];
+    const note = signed.length > 1 ? 'Your organisation allows these only signed with a key it knows.' : signed[0];
     return {
       token,
       name: plain(name),
       description: plain(description),
       source: showSource(f.got.src),
-      plugins: plugins.map((p) => ({ name: p.name, description: plain(p.description), version: plain(p.version), installed: here(p), ...problemOf(p.problem ?? pluginRefused({ source: f.got.src.url, entry: p.entry })) })),
+      ...(note ? { note: `${plain(note)} Whether one is, is seen once it is fetched.` } : {}),
+      plugins: plugins.map((p) => ({ name: p.name, description: plain(p.description), version: plain(p.version), installed: here(p), ...(why(p) ? { problem: plain(why(p)!) } : {}) })),
     };
   }
 
@@ -687,9 +694,9 @@ export class Plugins {
   }
 }
 
-/** Why a copy does not take the place of the signed one that is there: whoever can write to its repository is not who has the key */
+/** Why a copy does not take the place of the signed one that is there: whoever can write to its repository is not who has the key. An organisation's word that a key is one of its own is enough. */
 function otherKey(old: PluginRecord | null, s: Staged): string {
-  if (!old?.signed || !sameOrigin(old, s.record) || old.signed.key === s.record.signed?.key) return '';
+  if (!old?.signed || !sameOrigin(old, s.record) || old.signed.key === s.record.signed?.key || signedBy(s.record, policy.current()?.signers ?? {})) return '';
   return `${[s.name, plain(s.pkg.version)].filter(Boolean).join(' ')} is not signed with the key of the version you have${old.signed.by ? ` (${plain(old.signed.by)})` : ''}, so it does not take its place. If its makers say that they have another key now, remove it and install it again.`;
 }
 
@@ -699,7 +706,6 @@ function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {
   if (no) throw new PluginError(no);
 }
 
-const problemOf = (problem: string | null) => (problem ? { problem: plain(problem) } : {});
 
 /** A review's token: that of what was fetched, and the id of the copy it shows */
 const fetchOf = (token: string): string => token.split('.')[0];

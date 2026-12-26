@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { PluginAnswers, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
 import { gateRequired, policy, type RequiredPlugin } from '../config';
 import { isOffline, offlineWhy } from '../platform';
-import { PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords } from '../workspace';
+import { PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
 import { Plugins as AnyPlugins } from './service';
 import { parseSource, type PluginSource, showSource } from './source';
 
@@ -29,6 +29,9 @@ function isIt(r: RequiredPlugin, name: string, record: Pick<PluginRecord, 'sourc
 
 /** … and at the branch or tag the organisation names */
 const atRef = (r: RequiredPlugin, record: Pick<PluginRecord, 'ref'>): boolean => !!sourceOf(r).tree || sourceOf(r).ref === record.ref;
+
+/** … and signed as it is to be */
+const isSigned = (r: RequiredPlugin, record: Pick<PluginRecord, 'signed'>): boolean => !r.signed || signedBy(record, { [r.signed.signedBy]: r.signed.keys }) !== null;
 
 /** Why the last try to get one failed, by what is required */
 const failed = new Map<string, string>();
@@ -161,7 +164,7 @@ export class Plugins extends AnyPlugins {
     const src = sourceOf(r);
     const there = () => Object.entries(readRecords(this.dir)).find(([n, rec]) => isIt(r, n, rec));
     const [name, record] = there() ?? [];
-    if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(this.dir, name))) {
+    if (!name || !record || !atRef(r, record) || !isSigned(r, record) || !fs.existsSync(path.join(this.dir, name))) {
       if (src.kind === 'git' && isOffline() && !asked) throw new PluginError(`${offlineWhy()}. "silo plugin update" fetches it`);
       const review = await (waitMs ? this.within(waitMs, this.fetched(r)) : this.fetched(r));
       await super.install(review.token, {}, { agree: { [review.name]: r.agreed } });

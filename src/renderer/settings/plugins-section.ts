@@ -280,6 +280,7 @@ export function pluginsSection(ctx: Ctx): Section {
       'div',
       { class: 'sp-form', role: 'group', 'aria-label': c.name || 'Marketplace' },
       h('div', { class: 'sp-plug-head' }, h('div', { class: 'sp-form-title' }, `${c.plugins.length} plugins in ${c.name || c.source}`), h('div', { class: 'sp-plug-origin' }, c.source)),
+      c.note ? note(c.note) : null,
       c.plugins.length >= SEARCH_FROM ? h('div', { class: 'sp-form-line' }, search) : null,
       list,
       foot,

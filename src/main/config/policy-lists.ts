@@ -1,11 +1,24 @@
 // What an entry of an organisation's lists covers (policy.use, docs/enterprise.md): a host, a model, an MCP server or a hook
-// by its address or command, a plugin by its repository. Plain functions of text. Each kind has a test of an entry (the reason
-// it is none, or null) and a match of a thing with one. A thing goes by what it is, never by the name a user gave it.
+// by its address or command, a plugin by its repository or by who signed it. Plain functions of text. Each kind has a test
+// of an entry (the reason it is none, or null) and a match of a thing with one. A thing goes by what it is, never by the
+// name a user gave it.
 
 import path from 'node:path';
-import { isThisMac } from '../platform';
+import { isRecord, isThisMac } from '../platform';
+import { type PluginAsked, signedBy, type Signers } from '../workspace';
 
 export type UseKind = 'provider' | 'model' | 'mcp' | 'plugin' | 'hook' | 'web';
+
+/** A plugin by who signed it: the name of keys that the managed files have, never what a marketplace calls its own. `from`: only from there (one that is required) */
+export interface SignedEntry {
+  signedBy: string;
+  keys: readonly string[];
+  from?: string;
+}
+export type UseEntry = string | SignedEntry;
+
+/** An entry as it is shown */
+export const entryText = (e: UseEntry): string => (typeof e === 'string' ? e : `${e.from ? `${e.from} ` : ''}signed by ${e.signedBy}`);
 
 /** An MCP server as it would be started or called, its variables filled in */
 export interface McpWhat {
@@ -23,6 +36,9 @@ export interface HookWhat extends McpWhat {
   /** `command` is a line for the shell, not a program */
   line?: true;
 }
+
+/** What a list is asked about: a text by itself is a host, a model, or a plugin's place */
+export type UseThing = string | HookWhat | PluginAsked;
 
 /** `*` stands for anything; the rest is what it is, in any case of letters */
 const glob = (pattern: string, text: string): boolean =>
@@ -216,7 +232,12 @@ function repositoryEntry(entry: string): { host: HostEntry; path: string } | nul
   return host ? { host, path: rest.join('/') || '*' } : null;
 }
 
-function pluginFits(entry: string, source: string, deny: boolean): boolean {
+/** Until it is fetched nobody knows who signed it: what may be used takes it in, and what may not does not */
+const signedFits = (e: SignedEntry, what: PluginAsked, deny: boolean): boolean => (!e.from || pluginFits(e.from, what, deny)) && (what.got ? signedBy(what.got, { [e.signedBy]: e.keys }) !== null : !deny);
+
+function pluginFits(entry: UseEntry, what: PluginAsked, deny: boolean): boolean {
+  if (typeof entry !== 'string') return signedFits(entry, what, deny);
+  const { source } = what;
   if (entry.trim() === '*') return true;
   if (isFolder(source)) return isFolder(entry) && pathGlob(entry.trim(), source, deny);
   if (isFolder(entry)) return false;
@@ -224,7 +245,15 @@ function pluginFits(entry: string, source: string, deny: boolean): boolean {
   return !!e && !!r && hostFits(e.host, { name: r.host, port: '' }) && pathGlob(e.path, r.path, deny);
 }
 
-const PLUGIN = 'expected a repository (github.com/acme/tools, github.com/acme/*) or a folder (/opt/plugins/*)';
+const PLUGIN = 'expected a repository (github.com/acme/tools, github.com/acme/*), a folder (/opt/plugins/*) or { "signedBy": "Acme" }';
+
+/** Reads `{ "signedBy": "Acme" }`; a text says why it is none */
+export function signedEntry(raw: unknown, signers: Signers): SignedEntry | string {
+  if (!isRecord(raw) || typeof raw.signedBy !== 'string' || Object.keys(raw).length !== 1) return `${PLUGIN}, got ${JSON.stringify(raw).slice(0, 80)}`;
+  return signerOf(raw.signedBy, signers) ?? noSigner(raw.signedBy);
+}
+export const signerOf = (name: string, signers: Signers): SignedEntry | null => (Object.hasOwn(signers, name) && signers[name].length ? { signedBy: name, keys: signers[name] } : null);
+export const noSigner = (name: string): string => `"plugins.keys" has no key that can be read for ${JSON.stringify(name)}`;
 
 // ---------- One way to ask ----------
 
@@ -246,12 +275,13 @@ export function entryProblem(kind: UseKind, entry: unknown): string | null {
   }
 }
 
-/** A thing an entry covers, to try the list with (app/policy-check.ts): `*` becomes a word */
-export function sampleOf(kind: UseKind, entry: string): string | HookWhat {
-  const text = entry.trim();
+/** A thing an entry covers, to try the list with (app/policy-check.ts): `*` becomes a word, and a plugin is one that was fetched */
+export function sampleOf(kind: UseKind, entry: UseEntry): UseThing {
   const fill = (s: string): string => s.replace(/\*+/g, 'sample');
+  if (typeof entry !== 'string') return { source: entry.from ?? UNLISTED.plugin.source, got: { signed: { key: entry.keys[0] } } };
+  const text = entry.trim();
   if (kind === 'model') return fill(text);
-  if (kind === 'plugin') return text === '*' ? UNLISTED.plugin : fill(text);
+  if (kind === 'plugin') return text === '*' ? UNLISTED.plugin : { source: fill(text), got: {} };
   if (kind === 'mcp' || kind === 'hook') {
     if (text === '*') return UNLISTED[kind];
     if (isAddress(text)) return { url: fill(text) };
@@ -270,21 +300,22 @@ export const UNLISTED = {
   provider: 'https://not-listed.example/',
   model: 'not-listed',
   mcp: { url: 'https://not-listed.example/mcp' } as McpWhat,
-  plugin: 'https://github.com/not-listed/not-listed',
+  plugin: { source: 'https://github.com/not-listed/not-listed', got: {} } as PluginAsked & Required<Pick<PluginAsked, 'got'>>,
   hook: { url: 'https://not-listed.example/hook' } as HookWhat,
   web: 'https://not-listed.example/',
-} as const satisfies Record<UseKind, string | HookWhat>;
+} as const satisfies Record<UseKind, UseThing>;
 
 /** Ollama's qwen3 is qwen3:latest */
 const modelNames = (id: string): string[] => (id.includes(':') ? [id, id.replace(/:latest$/i, '')] : [id, `${id}:latest`]);
 
 /** Whether an entry covers a thing. `deny`: for a list of what is not allowed, where a doubt counts against the thing. */
-export function covers(kind: UseKind, entry: string, thing: string | HookWhat, deny = false): boolean {
-  if (kind === 'hook') return hookFits(entry, typeof thing === 'string' ? { url: thing } : thing, deny);
-  if (kind === 'mcp') return mcpFits(entry, typeof thing === 'string' ? { url: thing } : thing, deny);
+export function covers(kind: UseKind, entry: UseEntry, thing: UseThing, deny = false): boolean {
+  if (kind === 'plugin') return pluginFits(entry, typeof thing === 'string' ? { source: thing } : (thing as PluginAsked), deny);
+  if (typeof entry !== 'string') return false;
+  if (kind === 'hook') return hookFits(entry, typeof thing === 'string' ? { url: thing } : (thing as HookWhat), deny);
+  if (kind === 'mcp') return mcpFits(entry, typeof thing === 'string' ? { url: thing } : (thing as HookWhat), deny);
   const text = String(thing);
   if (kind === 'model') return modelNames(text).some((id) => glob(entry.trim(), id));
-  if (kind === 'plugin') return pluginFits(entry, text, deny);
   const [e, h] = [hostEntry(entry), hostOf(text)];
   return !!e && (h ? hostFits(e, h) : e.name === '*');
 }
