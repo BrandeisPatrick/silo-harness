@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginAnswers } from '../../shared/plugins';
 import type { AppHost, AuditService, ModsService } from '../app';
-import { policy } from '../config';
+import { policy, settingsLayer } from '../config';
 import { reloadSettingsNow } from '../config/setup';
 import { count } from '../parts';
 import { isRecord, primeKeychain, trashItem } from '../platform';
@@ -58,8 +58,9 @@ export function setupPlugins(app: AppHost): Plugins {
   const bring = async () => {
     if (!svc.due()) return;
     if (await svc.getRequired((message) => app.runtime.emit(app.runtime.foregroundId(), { type: 'error', kind: 'notice', message }))) changed();
-    // (what is missing is said in Settings too)
-    else reloadSettingsNow();
+    // What is missing, or no longer is: the window says it in Settings, and in the banner where no run starts
+    app.push('settings:changed', settingsLayer.info(app.config()));
+    app.push('config:changed', app.windowConfig());
   };
   const brought = () => void bring().catch((err: unknown) => console.warn('[plugins] what your organisation requires:', err));
   const off = policy.onChange(brought);

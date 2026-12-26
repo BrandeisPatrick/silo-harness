@@ -208,6 +208,32 @@ const root = path.join(__dirname, '..', '..');
     org.clear();
     await app.waitFor(`document.querySelector('#conn-banner').hidden`, 8000, 'the banner to go');
     check('without the file nothing is locked', await app.evaluate(`oc.getConfig().then((c) => !c.managed)`));
+
+    // Plugins it requires: one that is there, and one that is not yet
+    const made = (name) => {
+      const dir = path.join(app.project, 'plugins', name);
+      fs.mkdirSync(path.join(dir, 'skills', 'house-style'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'skills', 'house-style', 'SKILL.md'), '---\nname: house-style\ndescription: How we write.\n---\nShort.\n');
+      return dir;
+    };
+    const late = path.join(app.project, 'plugins', 'acme-late');
+    org.write({ plugins: { required: [{ source: made('acme-setup') }, { source: late }] } });
+    await page('plugins');
+    await app.waitFor(`!!document.querySelector('#sp-row-plugin-acme-setup .sp-lock')`, 10_000, 'the plugin');
+    await app.settle();
+    const row = await app.evaluate(`(() => { const r = document.querySelector('#sp-row-plugin-acme-setup'); return { off: r.querySelector('.switch').disabled, on: r.querySelector('.switch').checked, why: r.querySelector('.sp-lock').title, remove: [...r.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Remove') }; })()`);
+    check('a plugin it requires: installed by itself, on, with a lock and no way to remove it', row.off && row.on && !row.remove && /requires it/.test(row.why), row);
+    const said = await app.evaluate(`[...document.querySelectorAll('#settings .sp-note')].filter((n) => n.offsetParent).map((n) => n.textContent)`);
+    check('… one that is not there is named, with the reason', said.length === 1 && /acme-late, which your organisation requires, is not in use: .*is not a folder/.test(said[0]), said);
+    await app.screenshotThemes(path.join(shots, 'plugins-required'));
+    await close();
+    org.write({ plugins: { required: [{ source: made('acme-setup') }, { source: late }], failClosed: true } });
+    await app.waitFor(`!document.querySelector('#conn-banner').hidden`, 8000, 'the banner');
+    check('failClosed: the window says why no run starts', /No run can start\. The plugin .*acme-late/.test(await text('#conn-text')), await text('#conn-text'));
+    made('acme-late');
+    org.write({ plugins: { required: [{ source: made('acme-setup') }, { source: late }], failClosed: true }, maxTurns: 30 });
+    await app.waitFor(`document.querySelector('#conn-banner').hidden`, 10_000, 'the banner to go');
+    check('… until it is there', true);
   } catch (err) {
     check('went through', false, err.stack);
     await app.screenshot(path.join(shots, 'crash.png')).catch(() => {});
