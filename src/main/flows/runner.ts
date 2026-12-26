@@ -285,6 +285,7 @@ export class Runner {
     const at = this.at(step, unit, session, old !== undefined);
     this.live.set(session, at);
     this.clock.run(true);
+    for (const r of made.files ?? []) at.noteRead(r);
     const bad = at.start();
     if (!bad) return true;
     this.live.delete(session);

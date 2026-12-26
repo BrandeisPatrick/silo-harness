@@ -21,6 +21,8 @@ export interface AgentStart {
   worktree: boolean;
   /** What is not as its file asks, a clause each (its model, a skill that is not there) */
   notes: string[];
+  /** What its instructions were read from: its own file, and those of the skills it names */
+  files: { file: string; as: 'agent' | 'skill' }[];
 }
 
 /** A sub-session's start: its brief, and the custom agent it runs as */
@@ -70,10 +72,13 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
   // The skills it names go in whole; those only the user may use, or turned off, stay out as everywhere else
   const skills = a.skills.length ? skillsOn(loadSkills(cwd, app.appRoot), cfg.skillsOff).filter((s) => s.modelInvocable) : [];
   const texts: string[] = [];
+  const files: AgentStart['files'] = [{ file: a.path, as: 'agent' }];
   for (const n of a.skills) {
     const s = skillFor(skills, n, a.name);
-    if (s) texts.push(skillText(s));
-    else notes.push(`the skill ${n} it names is not available`);
+    if (s) {
+      texts.push(skillText(s));
+      files.push({ file: s.path, as: 'skill' });
+    } else notes.push(`the skill ${n} it names is not available`);
   }
   const prompt = a.promptChanges ? agentPrompt(a.promptChanges, path.dirname(a.path)) : null;
   if (prompt) notes.push(...prompt.notes);
@@ -94,6 +99,7 @@ export async function prepareAgent(app: App, parentId: string, cwd: string, name
     ...(a.mode ? { mode: { mode: a.mode, source: a.source } } : {}),
     worktree: a.worktree,
     notes,
+    files,
   };
 }
 

@@ -73,7 +73,7 @@ export interface SubagentsService {
   merge(intoId: string, fromId: string): Promise<{ ok: boolean; error?: string }>;
   related(id: string): RelatedSessions;
   /** The custom agent `name` made ready for a session in `cwd` that `parentId` starts ('': no session does); throws an Error that says why it cannot */
-  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; mode?: { mode: PermissionMode }; notes: string[] }>;
+  prepare(parentId: string, cwd: string, name: string): Promise<{ agent: SessionAgent; model: SessionModel; mode?: { mode: PermissionMode }; notes: string[]; /** What its instructions were read from */ files: { file: string; as: 'agent' | 'skill' }[] }>;
   /** Adds a line of the app's own ("[…]") to a session, shown as a quiet notice. No run starts. */
   notice(sessionId: string, text: string): void;
   /** Resolves once neither the session nor a sub-session below it is at work, with every report taken in, or when `over` says so */

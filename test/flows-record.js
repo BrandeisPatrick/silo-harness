@@ -139,7 +139,7 @@ Is this right?
 
   // ---------- The same in both, and nothing that is not its own ----------
   const flat = plain(md);
-  const missing = leaves(r).filter(([at, v]) => !/^\/(record|written\/|file\/text)/.test(at) && !/\/(state|outcome|answer|what|mode|how|maybe|seconds)$/.test(at) && !flat.includes(plain(v)));
+  const missing = leaves(r).filter(([at, v]) => !/^\/(record|written\/|file\/text)/.test(at) && !/\/(state|outcome|answer|what|mode|how|maybe|seconds|git|reads)$/.test(at) && !flat.includes(plain(v)));
   check('everything the JSON says stands in the Markdown', missing.length === 0, missing.slice(0, 5));
   check('no key is in it, in either form', !md.includes(SECRET) && !JSON.stringify(r).includes(SECRET) && r.outside[0].what.includes('touch sent'), r.outside[0]);
   const mine = own(md);

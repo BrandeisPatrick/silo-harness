@@ -188,6 +188,8 @@ In the app a run that is done or was ended has **Export** at the top of the Flow
 
 `silo flow list` names every run, the newest first: which flow, from which version of a plugin, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
 
+**What was read** stands under each step: every file its agent opened with `read_file`, those the step's text attached with `@`, its agent's own file and the skills it had. Each has the SHA-256 of the whole file as it was at that moment, and which lines, rows or pages were read when it was not all of it (`shasum -a 256 rulebook.xlsx` tells whether yours is that one). A file that changed in between stands there twice. One that may hold keys has no hash. Not in the record is what a search showed of a file, what a command, a script or an MCP server read, and the [instructions files](customize.md#instructions) every session has. At the top is the Git commit the folder was at when the run began, and the files that were not as in it.
+
 What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 
 It says itself what it is worth. A name in it is that of the user account on that computer, and nobody checks who sat there. The file is not sealed: whoever has it can change it. Keys and passwords that Silo knows are left out.

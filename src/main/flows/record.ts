@@ -7,10 +7,11 @@ import type { FlowLimits, FlowOthers, FlowRelease, FlowRunState, FlowStep, FlowS
 import type { PermissionMode } from '../../shared/types';
 import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
+import type { FileRead } from '../tools';
 import { limitsText } from './limits';
 import type { AskWhy, DoneBy, Entry } from './journal';
 import { exitOf, shownFor, toldFiles } from './material';
-import type { Shown } from './signature';
+import { type Base, named, type Shown } from './signature';
 import { apply, replay, runOf, type RunState } from './state';
 
 /** One session's work on a step in one round. With `each` there is one for every entry. */
@@ -39,6 +40,33 @@ export interface RecordPart {
   exit?: number;
   result?: string;
   problems?: string[];
+  /** The files its agent opened with read_file or was given, each as it was then. What a search showed, and what a command read, is not among them */
+  read?: RecordRead[];
+}
+
+export interface RecordRead {
+  /** From the run's folder; whole when it lies outside of it */
+  file: string;
+  /** Of the whole file, also when only `parts` of it were read. Not there for one that may hold keys (`secret`) */
+  sha256?: string;
+  secret?: true;
+  bytes: number;
+  /** "lines 1 to 400 of 5200"; none: all of it */
+  parts?: string[];
+  /** The text of the step carried it, or it is the file of its agent, or of a skill */
+  as?: 'attached' | 'agent' | 'skill';
+}
+
+/** Where the folder's repository was when the run began */
+export interface RecordCommit {
+  /** false: the folder is in no repository */
+  git: boolean;
+  /** None: no commit yet */
+  id?: string;
+  /** Files that were not as in it, from the run's folder: changed, new or gone */
+  uncommitted?: string[];
+  /** … and so many more */
+  more?: number;
 }
 
 export interface RecordStep {
@@ -122,6 +150,10 @@ export interface FlowRecord {
   startedFrom?: string;
   endedAt?: string;
   folder: string;
+  /** Not there in a run from before this was written down */
+  commit?: RecordCommit;
+  /** Which files the steps read was written down (RecordPart.read) */
+  reads?: true;
   /** It worked in a copy of the project: the worktree and its branch */
   copy?: { path: string; branch: string };
   mode?: PermissionMode;
@@ -283,6 +315,11 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         begun.delete(e.session);
         reached(e.step, { ...action(e), how: e.how, ...(e.exit === undefined ? {} : { exit: e.exit }) });
         break;
+      case 'read': {
+        const part = at.get(e.session)?.part;
+        if (part) reading(part, e, named(state.cwd, e.file));
+        break;
+      }
       case 'held':
         happened(e, `A hook did not let the result of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1},`} pass: ${e.why}`);
         break;
@@ -303,6 +340,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   }
 
   const run = runOf(state);
+  const base = first.base ?? state.base;
   for (const { did, waits } of begun.values()) {
     const works = !state.over && state.steps.get(did.step)!.units.some((u) => u.session === did.session && u.state === 'running');
     if (!waits) reached(did.step, { ...did, how: works ? 'running' : 'cut' });
@@ -325,6 +363,8 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     ...(first.from ? { startedFrom: first.from } : {}),
     ...(run.endedAt === undefined ? {} : { endedAt: stamp(run.endedAt) }),
     folder: first.cwd,
+    ...(base ? { commit: commitOf(base, base === first.base ? first.cwd : state.cwd) } : {}),
+    ...(first.reads ? { reads: true as const } : {}),
     ...(run.worktree ? { copy: run.worktree } : {}),
     ...(first.mode ? { mode: first.mode } : {}),
     answers: first.answers,
@@ -340,6 +380,22 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
     file: { path: run.flow.file, sha256: createHash('sha256').update(raw).digest('hex'), text: raw },
     written: { at: stamp(made.now), by: made.by },
   });
+}
+
+/** One line for each file and state of it, with the parts that were read; once all of it was, no part is said */
+function reading(part: RecordPart, r: FileRead, file: string): void {
+  part.read ??= [];
+  const known = part.read.find((x) => x.file === file && x.sha256 === r.sha256 && x.bytes === r.bytes && x.as === r.as);
+  if (!known) part.read.push({ file, ...(r.sha256 ? { sha256: r.sha256 } : {}), ...(r.secret ? { secret: r.secret } : {}), bytes: r.bytes, ...(r.part ? { parts: [r.part] } : {}), ...(r.as ? { as: r.as } : {}) });
+  else if (!r.part) delete known.parts;
+  else if (known.parts && !known.parts.includes(r.part)) known.parts.push(r.part);
+}
+
+/** So many files are named that were not as in the commit */
+const NAMED_UNCOMMITTED = 100;
+function commitOf({ top, head, dirty }: Base, cwd: string): RecordCommit {
+  const files = Object.keys(dirty).map((f) => named(cwd, f)).sort();
+  return { git: top !== undefined, ...(head ? { id: head } : {}), ...(files.length ? { uncommitted: files.slice(0, NAMED_UNCOMMITTED) } : {}), ...(files.length > NAMED_UNCOMMITTED ? { more: files.length - NAMED_UNCOMMITTED } : {}) };
 }
 
 const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent ? { agent: w.agent } : {}), ...(w.model ? { model: w.model } : {}), ...(w.provider ? { provider: w.provider } : {}), mode: w.mode, ...(w.installed ? { installed: w.installed } : {}) } : {});

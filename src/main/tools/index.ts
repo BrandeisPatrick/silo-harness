@@ -11,6 +11,7 @@ export { NEXT_STEP_NUDGE, nextStep, nextStepOrNull, SHOWN } from './next-step';
 export { ANSWER_MISSING, ANSWER_NOTE, answerTool, type AnswerTool, schemaProblem } from './answer';
 export { submitPlan } from './plan';
 export { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from './proposals';
+export { type FileRead, hearReads, readFor, skillRead, wasRead } from './reads';
 export { cleanSavedOutput, cleanSpaceOutput, safeSegment, savedOutputDir, saveOutput } from './saved-output';
 export { bash, bashThere, COMMAND_OUTPUT, keepSecretsFromCommands, OUTPUT_BUDGET, runShell, sandboxBash, sitesBash } from './shell';
 export { updateTasks } from './tasks';

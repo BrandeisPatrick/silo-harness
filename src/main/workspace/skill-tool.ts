@@ -1,5 +1,5 @@
 import { folderLines, isSkillOff, rescanSkill, skillFor, substituteArguments, supportingFiles, unescapeArguments, withSkillDir, type Skill } from './skills';
-import type { Tool } from '../tools';
+import { skillRead, type Tool } from '../tools';
 
 /** A skill's body (with `args` in its placeholders), and where its files are */
 export function skillText(skill: Skill, args = ''): string {
@@ -45,6 +45,7 @@ export const skillTool: Tool = {
     }
     if (!skill.body) throw new Error(`Skill "${skill.name}" has no instructions. Problems: ${skill.problems.join('; ')}`);
     ctx.skillLoaded?.(skill);
+    skillRead(ctx.sessionId, skill.path);
     return { content: skillToolResult(skill, String(args.arguments ?? '').trim()) };
   },
 };
