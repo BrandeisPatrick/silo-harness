@@ -159,7 +159,7 @@ records/       what is kept beside the conversations (docs/records.md). The audi
                chain (audit-file.ts), one process's writing (audit-log.ts), whether it is on (audit-on.ts), and `silo audit`
                (audit-print.ts) and what the other silo commands change (command.ts); setup.ts: setupRecords.
                What decided a tool call is noted where it is decided: agent/decided.ts. The usage totals: the calls of the `cost`
-               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and `silo usage` (usage-print.ts).
+               events counted into the day's file (usage.ts, usage-file.ts), Settings → Usage and its export (usage-export.ts), `silo usage` (usage-print.ts).
                lock.ts: one writer at a time, since the app and a script's run write to the same files. How long things are kept
                (`retention`) and when they go: retention.ts, which has each module remove its own (history/expire.ts, flows/kept.ts)
 ```

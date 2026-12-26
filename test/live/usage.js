@@ -38,6 +38,7 @@ const day = (ago) => {
     check('by project, the dearest first, with its cost code', projects.length === 3 && /code\/shop ACME-12 · 214 calls · 459K tokens \$6\.42/.test(projects[0]), projects);
     const models = await rows('model');
     check('by model, and a model without a price says so', models.length === 4 && models.some((m) => /^qwen3:8b .*No price known$/.test(m)), models);
+    check('outside a space the heading names none, and there is something to export', (await app.evaluate(`document.querySelector('#sp-sec-usage .sp-title').textContent`)) === 'Usage' && (await app.evaluate(`!document.querySelector('#sp-row-usage-export button').disabled`)));
     await app.screenshotThemes(path.join(shots, 'usage-1-week'));
     await app.evaluate(`[...document.querySelectorAll('#sp-row-usage-total label')].find((l) => /30/.test(l.innerText)).click()`);
     await app.waitFor(`document.querySelector('#sp-row-usage-project-rest')`, 5000, 'the longer list');

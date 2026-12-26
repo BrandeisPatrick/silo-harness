@@ -9,6 +9,6 @@ export { createHeader } from './header.js';
 export { modeOf, MODES } from './modes.js';
 export { activeProvider, allProviders, sessionProvider } from './provider-view.js';
 export { type SetupChecks } from './setup.js';
-export { setupSpaceMark } from './space-mark.js';
+export { setupSpaceMark, spaceTag } from './space-mark.js';
 export { createStatusLine } from './status-line.js';
 export { setupUpdateLine } from './update-line.js';

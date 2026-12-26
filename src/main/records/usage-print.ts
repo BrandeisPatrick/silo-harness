@@ -15,6 +15,9 @@ export function usageSince(text: string, now = new Date()): string | null {
 
 const HEADS: Record<keyof UsageKeys, string> = { day: 'day', project: 'project', code: 'costCode', model: 'model', purpose: 'purpose' };
 
+/** Everything a group can be by: the rows of an export that says nothing else */
+export const USAGE_KEYS: readonly (keyof UsageKeys)[] = ['day', 'project', 'code', 'model', 'purpose'];
+
 export function usageCsv(groups: readonly UsageGroup[], keys: readonly (keyof UsageKeys)[]): string {
   const head = [...keys.map((k) => HEADS[k]), 'calls', 'inputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'outputTokens', 'usd', 'callsWithoutPrice'];
   // (a sum of many small prices has a tail of digits that means nothing)

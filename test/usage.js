@@ -44,7 +44,9 @@ const row = (day, project, model, more = {}) => ({ day, project, code: '', model
   // ---------- 2. An app at work ----------
   const t = await runApp(projectDir, 'usage', { prices: { mock: { input: 1000, output: 1000 } }, costCode: 'HOUSE' });
   const { app, rt, state } = t;
-  dist('records/setup.js').setupRecords(app, { source: 'app' });
+  /** What the save dialog answers, and the name it proposed */
+  let [chosen, proposed] = [null, ''];
+  dist('records/setup.js').setupRecords(app, { source: 'app', chooseUsage: async (name) => ((proposed = name), chosen) });
   const one = async (cwd, model) => {
     const s = rt.create({ foreground: true, cwd });
     if (model) app.updateConfig((c) => ({ ...c, portkey: { ...c.portkey, model } }));
@@ -60,6 +62,22 @@ const row = (day, project, model, more = {}) => ({ day, project, code: '', model
   const totals = await app.invokeRpc('usage.totals', [7]);
   check('what the window is told: all, by project and by model', totals.all.calls === 4 && totals.byProject.length === 1 && totals.byProject[0].project === t.cwd && totals.byProject[0].code === 'HOUSE' && same(totals.byModel.map((g) => [g.model, g.calls, g.unpriced]), [['mock', 2, 0], ['other-model', 2, 2]]), totals);
   check('a worktree counts for its project; a call without a price is counted as one', totals.all.unpriced === 2 && totals.all.usd > 0 && totals.all.input > 0, totals.all);
+  // The button in Settings: the days on screen, as the command writes them
+  check('Export CSV: the dialog closed, nothing is written', (await app.invokeRpc('usage.export', [7])) === null && proposed === `Silo usage ${totals.since} to ${firstDay(1)}.csv`, proposed);
+  chosen = path.join(t.tmp, 'week.csv');
+  const written = await app.invokeRpc('usage.export', [7]);
+  const csv = fs.readFileSync(chosen, 'utf8');
+  check('… else the days shown are, by everything there is', written === chosen && csv.startsWith('day,project,costCode,model,purpose,calls') && csv.endsWith('\n') && csv.trim().split('\n').length === 3 && csv.includes(',HOUSE,mock,turn,2,'), csv);
+  addToDays(usageDir(t.tmp), [row(firstDay(9), '/long-ago', 'm1')]);
+  await app.invokeRpc('usage.export', [7]);
+  check('… and no other day', fs.readFileSync(chosen, 'utf8') === csv && ((await app.invokeRpc('usage.export', [30])), fs.readFileSync(chosen, 'utf8').includes('/long-ago')));
+  fs.rmSync(path.join(usageDir(t.tmp), `${firstDay(9)}.json`));
+  process.env.SILO_SPACE = 'acme';
+  await app.invokeRpc('usage.export', [7]);
+  delete process.env.SILO_SPACE;
+  check('in a space the file is named after it', proposed.startsWith('Silo usage acme '), proposed);
+  chosen = path.join(t.tmp, 'no-such-folder', 'week.csv');
+  check('a file that cannot be written is said', (await app.invokeRpc('usage.export', [7]).catch((err) => err.message)).includes('no-such-folder'));
   const usd = totals.byModel[0].usd;
   rt.forget(a.id);
   app.store.delete(a.id);

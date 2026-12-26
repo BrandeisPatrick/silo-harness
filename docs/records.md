@@ -79,7 +79,7 @@ It is done shortly after the app opens and once a day; `silo run` and `silo acp`
 
 ## Usage
 
-What the model calls came to: tokens, and dollars where the price is known. Settings → Usage shows the last 7 and 30 days by project and by model. The command has more:
+What the model calls came to: tokens, and dollars where the price is known. Settings → Usage shows the last 7 and 30 days by project and by model, and **Export CSV** saves the days it shows. In a [space](spaces.md) these are the space's calls alone, and the heading says its name. The command has more:
 
 ```bash
 silo usage --since 30d --by project
