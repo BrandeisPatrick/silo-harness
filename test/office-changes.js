@@ -54,6 +54,21 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   check('1: one change of it cannot be undone alone', /revert the whole file/.test(await undoChangePart(session, project, at('pandoc.docx'), { oldStart: 1, newStart: 1, oldLines: [], newLines: [] }).then(() => '', (e) => e.message)));
   check('1: the count without the texts is the same', changedFileCount(session, project) === 3);
 
+  // What somebody else tracked elsewhere is no change of this session, though it has one more author now
+  {
+    const W = (inside) => `<w:p>${inside}</w:p>`;
+    const words = (t) => `<w:r><w:t xml:space="preserve">${t}</w:t></w:r>`;
+    fs.writeFileSync(at('two.docx'), docx(W(words('Pay {++now++}')) + W(`<w:ins w:id="1" w:author="Lee, Ann (Legal)">${words('Main St 1')}</w:ins>`) + W(words('within 30 days'))));
+    await call(readFile, { path: 'two.docx' });
+    await call(editDocument, { path: 'two.docx', edits: [{ old_text: '30', new_text: '45' }] });
+    const [entry, seen] = [(await listChanges(session, project)).find((e) => e.relPath === 'two.docx'), await diffOf(session, project, at('two.docx'))];
+    check('1: one tracked change is one line, whoever tracked others before', same([entry.additions, entry.deletions, seen.additions, seen.deletions], [1, 1, 1, 1]) && seen.original.split('\n')[1] === '{++Main St 1++}(Lee, Ann (Legal))' && seen.current.split('\n')[1] === seen.original.split('\n')[1], [entry, seen]);
+    const parts = seen.tracked && [seen.tracked.original, seen.tracked.current].map((t) => Object.entries(t).map(([n, list]) => `${n}: ${list.map((x) => (x.change ? `${x.change} ${x.text}` : x.text)).join('|')}`));
+    check('1: … and the diff says which pieces of a line are changes', same(parts, [['2: ins Main St 1'], ['2: ins Main St 1', '3: within |del 30|ins 45| days']]) && seen.tracked.current[2][0].by === 'Lee, Ann (Legal)', seen.tracked);
+    await revertChange(session, project, at('two.docx'));
+    check('1: a workbook has none', (await diffOf(session, project, at('openpyxl.xlsx'))).tracked === undefined);
+  }
+
   // ---- 2. Revert and Rewind ----
   list = await revertChange(session, project, at('pandoc.docx'));
   check('2: Revert puts the file back to the byte, and it is off the list', bytes('pandoc.docx').equals(first.docx) && !of('pandoc.docx') && list.length === 2, list);
@@ -253,6 +268,30 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   const told = work({ do: 'read', ext: 'docx', room: 9000 }, [docx(`<w:p>${by('Ann', 'ins', 'x')}</w:p>`, HEADER)]).text;
   check('4: … also for the agent', told.includes('by Ann, Bob.') && told.includes('Header: {++Draft++}(Bob)') && told.includes('{++x++}(Ann)'), told);
 
+  // The lines the Diff pane compares: plain text, and beside it which pieces of a line are changes, by whom
+  const compared = (documentBody, more, room = 9e5) => work({ do: 'text', ext: 'docx', room }, [docx(documentBody, more)]);
+  const tableOf = (inside) => `<w:tbl><w:tr><w:tc><w:p>${run('=')}${inside}${run('=')}</w:p></w:tc><w:tc><w:p>${run('b')}</w:p></w:tc></w:tr></w:tbl>`;
+  const asLine = (x) => (x.change ? (x.change === 'ins' ? `{++${x.text}++}(${x.by ?? 'somebody'})` : `{--${x.text}--}(${x.by ?? 'somebody'})`) : x.text);
+  let lines = compared(`<w:p>${run('Pay {++now++} ')}${by(LEE, 'ins', 'Main St 1\nBerlin')}${by('', 'del', 'x')}</w:p>${tableOf(by('Bob', 'del', 'a | b\nc') + run('~~', 't', STRUCK))}`, HEADER);
+  check('4: the Diff pane: a name with brackets, a line break in a change, signs that somebody typed, a cell, a header', same(lines, {
+    text: `[Header: {++Draft++}(Bob)]\nPay {++now++} {++Main St 1++}(${LEE})\n{++Berlin++}(${LEE}){--x--}(somebody)\n\n| ={--a \\| b--}(Bob)<br>{--c--}(Bob)~~~~~~= | b |\n| --- | --- |`,
+    tracked: {
+      1: [{ text: '[Header: ' }, { text: 'Draft', change: 'ins', by: 'Bob' }, { text: ']' }],
+      2: [{ text: 'Pay {++now++} ' }, { text: 'Main St 1', change: 'ins', by: LEE }],
+      3: [{ text: 'Berlin', change: 'ins', by: LEE }, { text: 'x', change: 'del' }],
+      5: [{ text: '| =' }, { text: 'a \\| b', change: 'del', by: 'Bob' }, { text: '<br>' }, { text: 'c', change: 'del', by: 'Bob' }, { text: '~~~~~~= | b |' }],
+    },
+  }), lines);
+  lines = compared(`<w:p>${run('one {++x++}')}</w:p><w:p>${run('two')}</w:p>`);
+  check('4: … nothing is said to be a change where nobody tracked one', same(lines, { text: 'one {++x++}\ntwo' }), lines);
+  lines = compared(`<w:p>${by('Ann', 'ins', 'one')}</w:p><w:p>${by('Ann', 'ins', 'two three')}</w:p>`, {}, 24);
+  check('4: … and a line that is cut has no pieces', same(lines, { text: '{++one++}(Ann)\n{++two th', tracked: { 1: [{ text: 'one', change: 'ins', by: 'Ann' }] } }), lines);
+  for (const name of ['pandoc.docx', 'libreoffice.docx']) {
+    const file = fs.readFileSync(path.join(FIXTURES, name));
+    const [seen, read] = [work({ do: 'text', ext: 'docx', room: 9e5 }, [file]).text.split('\n').filter((l) => !/^\[(Header|Footer): /.test(l)), work({ do: 'read', ext: 'docx', room: 9e5 }, [file]).text.split('\n')];
+    check(`4: … the lines of ${name} are those that read_file shows, with the same numbers`, same(seen, read.slice(-seen.length)), [seen, read]);
+  }
+
   // Paragraphs made at random: what each change and each other piece says is what is drawn, and nothing else is a change
   const off = [];
   let state = 11;
@@ -277,11 +316,20 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
       else if (/^\/?s$/.test(open)) struck = open === 's' ? '-' : '';
       else if (!/^\/?(p|br|a)$/.test(open)) off.push([i, tag]);
     }
+    // The Diff pane: a line in its pieces is the line, and its changes are those that are there
+    const lines = compared(cell ? tableOf(inside) : `<w:p>${run('=')}${inside}${run('=')}</w:p>`);
+    const shows = lines.text.split('\n').flatMap((l, n) => lines.tracked?.[n + 1] ?? [{ text: l }]);
+    // (without what a cell has for a bar and a line, and ~~, which stands for what is struck out)
+    const bare = (t) => (cell ? t.replace(/\\\|/g, '|').replace(/<br>/g, '') : t).replace(/~~/g, '').replace(/\s/g, '');
+    const sum = (list) => list.reduce((o, [who, t]) => (o.length && o[o.length - 1][0] === who ? [...o.slice(0, -1), [who, o[o.length - 1][1] + t]] : [...o, [who, t]]), []).filter(([, t]) => t);
+    const wanted = sum(pieces.map((x) => [x.kind ? `${x.kind} ${x.who}` : '', bare(x.t)]).filter(([, t]) => t));
+    const given = sum(shows.map((x) => [x.change ? `${x.change} ${x.by}` : '', bare(x.change ? x.text : x.text.replace(cell ? /^\| =|= \| b \|$|^\| --- \| --- \|$/g : /^=|=$/g, ''))]).filter(([, t]) => t));
+    if (!same(given, wanted) || !Object.entries(lines.tracked ?? {}).every(([n, parts]) => parts.map(asLine).join('') === lines.text.split('\n')[n - 1])) off.push([i, 'Diff pane', pieces, lines, given, wanted]);
     // (a link that happens to be typed is drawn as one, without its signs)
     if (/<a /.test(part)) continue;
     if (!same(has, ['=', ...want, '='])) off.push([i, pieces, part]);
   }
-  check('4: 400 paragraphs and cells made at random are drawn as what they are', !off.length, off.slice(0, 3));
+  check('4: 400 paragraphs and cells made at random are drawn as what they are, in the preview and in the Diff pane', !off.length, off.slice(0, 3));
   p = await page(path.join(FIXTURES, 'openpyxl.xlsx'));
   check('4: a workbook: each sheet as a grid, a formula at its result', p.html.includes('<h2>Sales</h2>') && p.html.includes('<th>F</th>') && p.html.includes('<td class="num">1,200.00 EUR</td>') && p.html.includes('<td class="open">=C2*D2</td>') && !p.html.includes('<h2>Rates</h2>'), body(p.html));
   check('4: … one that LibreOffice saved has the results, the formula at the pointer', /<td class="num" title="=C2\*D2">234\.00[^<]*<\/td>/.test((await page(path.join(FIXTURES, 'libreoffice.xlsx'))).html));

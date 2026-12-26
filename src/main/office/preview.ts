@@ -56,7 +56,7 @@ function linesToHtml(lines: string[], inline: (text: string) => string): string 
     const line = lines[i];
     if (line.startsWith('\x07')) {
       const rows: string[][] = [];
-      for (; lines[i]?.startsWith('\x07'); i++) rows.push(lines[i].slice(1).split('\x07').map((c) => c.split('\x06').map(inline).join('<br>')));
+      for (; lines[i]?.startsWith('\x07') || lines[i] === '\x06'; i++) if (lines[i] !== '\x06') rows.push(lines[i].slice(1).split('\x07').map((c) => c.split('\x06').map(inline).join('<br>')));
       i--;
       out.push(`<table><thead>${row(rows[0], 'th')}</thead><tbody>${rows.slice(1).map((r) => row(r, 'td')).join('')}</tbody></table>`);
       continue;

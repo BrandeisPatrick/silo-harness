@@ -234,6 +234,7 @@ In Word:
 - The change is a **tracked change** in your name (the name of your Mac account), to accept or reject in Word. Say so when you want it changed at once.
 - The document is read back before it is written. If it does not say what the change should give, nothing is written, and the agent is told.
 - Page breaks, footnotes and pictures beside the words stay, and so does what somebody else inserted or deleted.
+- One cell of a table can be changed also when its text is in the document many times: the agent names the row it is in. Each cell that differs is a tracked change of its own. Rows and columns are added in Word.
 - A field that shows data of the document gets its data changed too. A field that is locked stays as it is.
 - Word works some fields out itself: a date, a sum, the number of a page. It would undo a change in one, so the agent is told which field it is and how to turn it into text.
 - After a word was changed everywhere, the agent is told where the file still has the old one: a comment, the name of a picture, the properties of the file, a workbook inside of it. It matters when a name has to go.

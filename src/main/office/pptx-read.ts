@@ -43,7 +43,7 @@ function bodyText(body: El | undefined, listed: boolean, signs: boolean): string
   });
 }
 
-/** `signs`: with those for the preview (parts.ts) where a model reads ~~ */
+/** `signs`: with those that no text can hold (parts.ts) where a model reads ~~ and the lines of a table */
 export function readPptx(zip: Zip, main: string, signs = false): SlidesText {
   const show = tree(zip, main);
   const rels = relsOf(zip, main);
