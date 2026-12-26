@@ -17,13 +17,13 @@ import { count, projectSets, whose } from '../parts';
 import { modeWords, storedLists } from '../permissions';
 import { editUserSettings } from '../providers';
 import type { SettingsFilesService } from '../app';
-import { configDir, forgetKeychain, isRecord, projectFolder } from '../platform';
+import { configDir, editJsonFile, forgetKeychain, isRecord, projectFolder } from '../platform';
 import { envChanges } from './env-changes';
 import { policy } from './policy';
-import { pluginsOn } from '../workspace';
+import { pluginsOn, projectFolders } from '../workspace';
 import { backToPlugin } from './plugin-settings';
 import { settingsLayer, type SettingsLayer } from './settings';
-import { stampOf } from './settings-file';
+import { contentHash, stampOf, trustKey } from './settings-file';
 
 export interface SettingsServiceOptions {
   /** Default: the app's layer, the one config.ts loads and saves through */
@@ -174,17 +174,20 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
   });
 
   /** SettingsFilesService: what the pages of Settings write in a file rather than in config.json */
-  const edit: SettingsFilesService['edit'] = (scope, mutate) => {
+  const edit: SettingsFilesService['edit'] = (scope, mutate, folder = app.config().workingDirectory) => {
     if (scope === 'user') {
       editUserSettings(layer.userFile(), mutate);
       recompute();
       return { file: layer.userFile(), applied: true };
     }
-    const file = layer.projectFile();
-    const mine = !fs.existsSync(file) || layer.info().files.some((f) => f.scope === 'project' && f.applied);
-    editUserSettings(file, mutate, { what: "The project's settings.json", mode: 0o644 });
-    recompute(mine ? (cfg) => layer.withTrust(cfg, true) : undefined);
-    return { file, applied: mine };
+    // (a git worktree's is its project's)
+    const key = trustKey(folder);
+    const file = layer.projectFile(key);
+    // (what was there right before the write, not what was read of it a moment ago: a pull may have brought a line since)
+    const { was, now } = editJsonFile(file, mutate, { what: `The settings.json of ${path.basename(key)}`, within: projectFolders(key).root });
+    const applied = !was || app.config().settingsTrusted?.[key] === contentHash(was);
+    recompute(applied ? (cfg) => layer.withTrust(cfg, true, { hash: contentHash(now), addresses: [] }, folder) : undefined);
+    return { file, applied };
   };
   app.provide('settings-files', { edit } satisfies SettingsFilesService);
 
@@ -196,7 +199,7 @@ export function setupSettings(app: App, opts: SettingsServiceOptions = {}): Sett
     app.rpc.handle('settings.usePlugin', (p) => recompute((cfg) => (Object.hasOwn(layer.info().plugins ?? {}, String(p)) ? backToPlugin(cfg, String(p)) : cfg))),
     app.rpc.handle('settings.reload', () => recompute()),
     app.rpc.handle('settings.open', async (scope) => {
-      const file = scope === 'project' ? layer.projectFile(app.config().workingDirectory) : layer.userFile();
+      const file = scope === 'project' ? layer.projectFile(trustKey(app.config().workingDirectory)) : layer.userFile();
       if (!fs.existsSync(file)) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, '{}\n', { flag: 'wx' });

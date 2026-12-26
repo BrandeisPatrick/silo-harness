@@ -159,7 +159,7 @@ Every command but `run` and `acp`, which have their own output, takes `--json` (
 
 A key is never taken from a command-line argument, which would stay in your shell history: `--key-env VAR` names the variable that holds it, and `--key-stdin` reads it from standard input (`pbpaste | silo provider add openrouter --type openrouter --key-stdin`, or type it at the prompt, where it is not shown) and stores it as `apiKey` in your settings.json.
 
-But for `run`, `acp`, `plugin` and `space`, the command writes only your settings.json (and what it changed there into the audit log), atomically, keeping every key it does not know about, in two-space JSON. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place. `--space <name>`, or `SILO_SPACE`, puts any command into a [space](spaces.md), whose data and default folder no other variable moves.
+But for `run`, `acp`, `plugin` and `space`, the command writes only your settings.json (and what it changed there into the audit log), atomically, and changes only the lines that say something else than before: your order, indent and long numbers stay. `SILO_HARNESS_CONFIG_DIR` moves the folder it uses, as it does for the app; `SILO_HARNESS_USER_DATA` tells it where the app's data folder (with config.json) is, if not in the usual place. `--space <name>`, or `SILO_SPACE`, puts any command into a [space](spaces.md), whose data and default folder no other variable moves.
 
 ### silo run in CI
 
@@ -213,7 +213,7 @@ Precedence: defaults < plugins < config.json < your settings.json < the project'
 
 **An address for a provider has a tick of its own, off at first.** Without it the rest of the file applies and that provider is not used; "Allow" under the file adds it later. An address on this Mac, or of a provider of yours, needs none. You are asked again for another address.
 
-When the file changes it stops applying, and Review shows only what is different from what you approved. "Stop applying" takes back all of it.
+When the file changes it stops applying, and Review shows only what is different from what you approved. A change you make in Settings (a hook, for one) keeps the approval, when the file was the approved one right before it. Silo does not write a project's file that is a link to one outside the project. "Stop applying" takes back all of it.
 
 ### What a project's file may set
 

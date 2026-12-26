@@ -27,7 +27,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
-import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, noteSettingsEnv, secretValue, settingsEnv, useNetwork, withEnv } from '../platform';
+import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, noteSettingsEnv, parseJson, secretValue, settingsEnv, useNetwork, withEnv } from '../platform';
 import { letShorter, type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
 import { policy } from './policy';
 import { changedAny, isYours, type Placed, placePlugins, pluginLayer, takeOut } from './plugin-settings';
@@ -392,11 +392,12 @@ export class SettingsLayer {
   }
 
   /**
-   * `current` with the project file of its folder approved (or the approval removed). `shown`: the content the user was
-   * shown, which it must still be, and the provider addresses they said yes to; without it, as it is on disk now and none.
+   * `current` with the project file of its folder (or of `folder`) approved, or the approval removed. `shown`: the content
+   * the user was shown, which it must still be, and the provider addresses they said yes to; without it, as it is on disk
+   * now and none.
    */
-  withTrust(current: AppConfig, trust: boolean, shown?: { hash: string; addresses: string[] }): AppConfig {
-    const key = trustKey(current.workingDirectory);
+  withTrust(current: AppConfig, trust: boolean, shown?: { hash: string; addresses: string[] }, folder = current.workingDirectory): AppConfig {
+    const key = trustKey(folder);
     const trusted = { ...(current.settingsTrusted ?? {}) };
     const approved = { ...(current.settingsApproved ?? {}) };
     if (!trust) {
@@ -413,7 +414,7 @@ export class SettingsLayer {
     }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(raw);
+      parsed = parseJson(raw);
     } catch {
       parsed = null;
     }

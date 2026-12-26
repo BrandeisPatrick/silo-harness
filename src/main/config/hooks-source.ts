@@ -10,7 +10,7 @@ import { contentHash, projectSettingsPath, trustKey, userSettingsPath } from './
 import { validateHooks, validatePortableHooks, type HooksBlock } from '../hooks';
 import type { HookHandler, HooksInEffect, SettingsHookSet } from '../hooks';
 import { type InstalledPlugin, pluginsOn, pluginValues } from '../workspace';
-import { isRecord, optionTexts } from '../platform';
+import { isRecord, optionTexts, parseJson } from '../platform';
 import type { ManagedSource } from './managed-file';
 import { policy } from './policy';
 
@@ -63,7 +63,7 @@ export class SettingsHooks {
     }
     const r: Read = { sig, hash: contentHash(raw), block: null };
     try {
-      const parsed = JSON.parse(raw) as unknown;
+      const parsed = parseJson(raw);
       if (isRecord(parsed)) {
         if (parsed.hooks !== undefined) r.block = validateHooks(parsed.hooks);
         if (parsed.disableAllHooks === true) r.disabled = true;

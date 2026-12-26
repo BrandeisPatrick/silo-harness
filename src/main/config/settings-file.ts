@@ -11,7 +11,7 @@ import { ENV_NAME, expandEnvRefs } from '../platform';
 import { isRecord, parseSite } from '../platform';
 import { between, bool, describe, intBetween, kind, nonNegative, oneOf, positive, positiveInt, str, stringList, stringMap, timeOfDay, type Check } from '../platform';
 import { BUILT_IN_PROVIDERS, providerEntrySchema, validateProviderEntry } from './provider-presets';
-import { configDir, onMachine, projectConfigDir, projectFolder } from '../platform';
+import { configDir, onMachine, parseJson, projectConfigDir, projectFolder } from '../platform';
 import { fileCheck, noProxyCheck, proxyCheck } from '../platform';
 import { SUBAGENT_LIMITS } from './subagent-limits';
 import { handlerLabel, hooksSchema, validateHooks } from '../hooks';
@@ -508,7 +508,7 @@ export function analyse(file: string, opts: { own?: AppConfig; trustedHash?: str
   }
   let parsed: unknown;
   try {
-    parsed = managed ?? JSON.parse(raw);
+    parsed = managed ?? parseJson(raw);
   } catch (e) {
     info.error = `is not valid JSON: ${e instanceof Error ? e.message : String(e)}`;
     return out;

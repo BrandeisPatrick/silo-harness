@@ -17,10 +17,9 @@
 // one are mode 600 (config.ts saveConfig, editUserSettings below). The window never receives a whole key (providers.ts providerView: set or not, and
 // the last four characters of a long one), and a key never reaches a log or an error text (secrets.ts).
 
-import fs from 'node:fs';
 import type { SettingOwner } from '../../shared/settings-info';
 import type { AppConfig, NamedProviderConfig } from '../../shared/types';
-import { dropSecret, isRecord, keepSecret, keychainName, writeJsonAtomic } from '../platform';
+import { dropSecret, editJsonFile, isRecord, keepSecret, keychainName } from '../platform';
 import { bundledProviders, type EnvOwner, PRESETS } from '../config';
 
 /** A place a key can be kept: a field of config.json or of the user's settings.json (path from the top) */
@@ -102,31 +101,12 @@ export function cleanKey(raw: unknown): string {
 }
 
 /**
- * Changes a settings.json, the user's unless told otherwise: reads it (a missing or empty file is {}), lets `mutate`
- * change the object and writes it back atomically (json-file.ts: through a link, to the file it points to), two-space
- * JSON, owner-only (600), since yours may hold a key. A file that is not a JSON object is left alone and the change
- * refused.
+ * Changes your settings.json: `mutate` changes the object, and only the lines of that are written (json-file.ts: through a
+ * link, to the file it points to), owner-only (600), since it may hold a key. A file that is not a JSON object is left
+ * alone and the change refused.
  */
-export function editUserSettings(file: string, mutate: (data: Record<string, unknown>) => void, { what = 'Your settings.json', mode = 0o600 } = {}): void {
-  let data: Record<string, unknown> = {};
-  let raw = '';
-  try {
-    raw = fs.readFileSync(file, 'utf8');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`${what} could not be read (${(err as NodeJS.ErrnoException).code ?? 'error'}). Nothing was changed.`);
-  }
-  if (raw.trim()) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      throw new Error(`${what} is not valid JSON. Fix it first; nothing was changed.`);
-    }
-    if (!isRecord(parsed)) throw new Error(`${what} must hold a JSON object. Fix it first; nothing was changed.`);
-    data = parsed;
-  }
-  mutate(data);
-  writeJsonAtomic(file, data, { mode, space: 2 });
+export function editUserSettings(file: string, mutate: (data: Record<string, unknown>) => void): void {
+  editJsonFile(file, mutate, { what: 'Your settings.json', mode: 0o600 });
 }
 
 /** Sets (or, with undefined, deletes) the value at `keys` in a plain object, making the objects on the way. */

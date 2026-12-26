@@ -440,7 +440,7 @@ function readSettings() {
   if (!raw.trim()) return { file, data: {}, exists: true };
   let data;
   try {
-    data = JSON.parse(raw);
+    data = load('platform/index.js').parseJson(raw);
   } catch (err) {
     fail(`${file} is not valid JSON (${err.message}). Fix it first; nothing was changed.`);
   }
@@ -448,18 +448,20 @@ function readSettings() {
   return { file, data, exists: true };
 }
 
-/** Writes settings.json atomically (a temporary file renamed over it), two-space JSON, owner-only when it is new. */
+/** Writes settings.json so that it says `data`: only the lines of what changed (platform/json-file.ts), owner-only when it is new. */
 function writeSettings(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  let mode = 0o600;
   try {
-    mode = fs.statSync(file).mode & 0o777;
-  } catch {
-    /* new file */
+    load('platform/index.js').editJsonFile(
+      file,
+      (now) => {
+        for (const key of Object.keys(now)) if (!(key in data)) delete now[key];
+        Object.assign(now, data);
+      },
+      { what: file, ...(fs.existsSync(file) ? {} : { mode: 0o600 }) },
+    );
+  } catch (err) {
+    fail(err.message);
   }
-  const tmp = path.join(path.dirname(file), `.settings.json.${process.pid}.${Date.now()}.tmp`);
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode });
-  fs.renameSync(tmp, file);
 }
 
 /** What the app would use now: config.json with the settings files applied, the way the app loads it. */

@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { McpOAuthConfig, McpServerConfig } from '../../shared/types';
 import { words } from '../permissions';
-import { expandEnvRefs } from '../platform';
+import { editJsonFile, expandEnvRefs, isRecord, parseJson } from '../platform';
 import { headerVarName, maskedConfig, VAR_REF } from '../platform';
 import { scrub } from '../platform';
 
@@ -210,7 +210,7 @@ export function readProjectServers(cwd: string): { servers: Record<string, McpSe
   if (!fs.existsSync(file)) return { servers, invalid, fingerprints };
   let raw: unknown;
   try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    raw = parseJson(fs.readFileSync(file, 'utf8'));
   } catch (err) {
     return { servers, invalid, fingerprints, fileError: `${PROJECT_FILE} could not be read: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -295,15 +295,9 @@ export function projectKeys(cwd: string): string[] {
 }
 
 export function writeProjectServers(cwd: string, update: (map: Record<string, unknown>) => void): void {
-  const file = path.join(cwd, PROJECT_FILE);
-  let root: Record<string, unknown> = {};
-  if (fs.existsSync(file)) {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown; // throws on a malformed file: do not clobber it
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${PROJECT_FILE} is not a JSON object`);
-    root = parsed as Record<string, unknown>;
-  }
-  const map = root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers) ? (root.mcpServers as Record<string, unknown>) : {};
-  update(map);
-  root.mcpServers = map;
-  fs.writeFileSync(file, JSON.stringify(root, null, 2) + '\n');
+  const change = (root: Record<string, unknown>) => {
+    if (!isRecord(root.mcpServers)) root.mcpServers = {};
+    update(root.mcpServers as Record<string, unknown>);
+  };
+  editJsonFile(path.join(cwd, PROJECT_FILE), change, { what: `The ${PROJECT_FILE} of ${path.basename(cwd)}`, within: cwd });
 }
