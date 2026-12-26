@@ -1,10 +1,10 @@
 // How a run stands, worked out from its journal and nothing else: replay() for the runner, runOf() for the window.
 // Pure, and the only place that knows what a line of the journal means.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
-import { clip, entriesOf, fill, shownFor } from './material';
+import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
 import { allSteps } from './parse';
 import type { Base, Shown } from './signature';
 
@@ -50,6 +50,8 @@ export interface StepState {
   signed?: string;
   /** …and by whom */
   signedBy?: string;
+  /** What was left out when it was asked for last: it stays so when it is asked for again */
+  leftOut?: FlowLeftOut[];
   startedAt?: number;
   endedAt?: number;
   sessions: FlowSession[];
@@ -203,7 +205,8 @@ export function apply(state: RunState, e: Entry): void {
       else goOn(state, e.from, e.at);
       break;
     case 'ask':
-      state.ask = { step: e.step, why: e.why, hash: e.hash, ...(e.files ? { files: e.files } : {}), ...(e.sums ? { sums: e.sums } : {}), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.since ? { since: e.since } : {}) };
+      state.ask = askOf(e);
+      step!.leftOut = e.out;
       break;
     case 'signed':
       if (!state.ask) break;
@@ -394,8 +397,13 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
   return { state: 'running' };
 }
 
-function signoffOf(state: RunState, { step, why, hash, files, uncovered, since }: NonNullable<RunState['ask']>): FlowSignoff {
-  return { step, ...shownFor(state, step, why), ...(files ? { files } : {}), ...(uncovered ? { uncovered } : {}), ...(since ? { since } : {}), hash };
+type Ask = NonNullable<RunState['ask']>;
+
+const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...toldFiles(e), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.since ? { since: e.since } : {}) });
+
+function signoffOf(state: RunState, ask: Ask): FlowSignoff {
+  const { why, ...told } = askOf(ask);
+  return { ...told, ...shownFor(state, ask.step, why) };
 }
 
 /** The run as the window draws it */

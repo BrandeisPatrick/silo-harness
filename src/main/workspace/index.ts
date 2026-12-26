@@ -16,8 +16,8 @@ export { digestOf, type InstalledFiles, installedFilesPath, layLocal, LOCAL, loc
 export { byNeeds, entryBrings, fillPluginText, gatePlugins, type InstalledPlugin, installedPlugins, isPluginName, looksLikePlugin, type PackageOptions, pathInside, pluginData, PluginError, pluginRefused, type PluginPackage, type PluginParts, type PluginRecord, type PluginRecords, type PluginServer, pluginsDir, type PluginText, pluginValues, type PluginVersion, pluginServers, pluginsOn, pluginText, readPackage, readRecords, recordsFile, secretsIn, signedBy, writeRecords } from './plugins';
 export { officeText } from './office-text';
 export { MAX_PART, namesFile, partProblem, PROMPT_PARTS } from './prompt-names';
-export { changedSince, markProject, type ProjectMark } from './since';
-export { contentHash, type Listing } from './listing';
+export { type Changed, changedSince, markProject, NAMED_LEFT, type ProjectMark } from './since';
+export { contentHash, holds, type Listing } from './listing';
 export { hasSkill, SKILL_NOTE_RE, skillCovers, skillNote } from './skill-rules';
 export { skillText, skillTool } from './skill-tool';
 export { expandSlashCommand, findSkill, loadSkills, rescanSkill, type Skill, skillsOfPlugin, skillsOn, skillsPrompt, SLASH_RE, supportingFiles, toInfo, withSkillDir } from './skills';

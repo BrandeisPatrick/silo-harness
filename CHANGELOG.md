@@ -138,6 +138,7 @@
 - **Git LFS.** The Diff pane and Revert find `git-lfs`, and other filters, when Homebrew put them there and Silo was opened from the Dock.
 - **One MCP sign-in per project.** Two projects that each have a server of the same name no longer share or delete each other's sign-in.
 - **A killed `silo run --flow`** no longer keeps its run from going on when another program has its process number.
+- **`silo run` that does not start** ends as soon as it has said why, not three seconds later.
 - **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
 
 ### Security
@@ -150,7 +151,7 @@
 - **What a flow's commands may have done outside.** The record lists every `run:` command with its exit code, and `may: act outside` on one says it for sure ([details](docs/flows.md#the-record-of-a-run)).
 - **A hook that takes something out of a long result** now sees all of it, and what it took out stays in no file on this computer ([details](docs/hooks.md#changing-what-a-tool-returned)).
 - **Going on never loosens.** `silo run --resume` with a tighter `--mode`, and a tighter mode in an editor's panel, hold for the sub-sessions of before too; a run of an agent keeps its file's mode when the file is gone ([details](docs/agents.md#permission-mode)).
-- **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too; what cannot be looked at is named beside the signature ([details](docs/flows.md#signatures)).
+- **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too, and so are git's own settings and hooks and files it was told not to look at: what matters most first, a build's output as a number, and all of it by name with Show all. What cannot be looked at is named beside the signature, and a log that a program keeps writing can be left out by its name ([details](docs/flows.md#signatures)).
 - **A person signs.** `silo run --approve` and `--send-back` refuse in a command an agent runs; every such command can tell by `SILO_AGENT_SESSION` ([details](docs/flows.md#signatures)).
 - **One customer's files from another's space.** A command that gets there by a variable, by taking a folder above whole or through `silo` itself now asks as one that names the folder does ([details](docs/spaces.md#what-is-apart)).
 - **More ways into another space ask.** `env -C <folder>`, a character class in a name (`[[:alpha:]]paces`) and git told to work there got past the card in Auto and Plan mode, and to files with keys as well. So did what a program is given to read: `xargs cat <<< <path>`, `bash <<< "…"`, `echo "…" | sh` ([details](docs/spaces.md#what-is-apart)).
@@ -164,7 +165,7 @@
 - **The command on the Usage page is the space's.** In a space it reads `silo --space acme usage --csv`; without the name it would print your own numbers ([details](docs/records.md#usage)).
 - **Usage that cannot be read is said.** `silo usage` and Settings → Usage name a day's file they could not read, instead of showing less ([details](docs/records.md#usage)).
 - **`--space` on every command.** `silo --space acme audit`, `usage` and `flow record` refused it; `silo run --stream` with it in front now ends a failure with its line of JSON too ([details](docs/spaces.md)).
-- **No agent signs for you.** A command that answers a flow's signature asks you in every mode, Bypass too, and `silo run` refuses it ([details](docs/reference.md#signing-for-you)).
+- **No agent signs for you.** A command that answers a flow's signature asks you in every mode, Bypass too, and `silo run` refuses it, also when the agent types it in a terminal tab you opened ([details](docs/reference.md#signing-for-you)).
 - **Variables in a command.** `S=~/.aws; cat $S/credentials` is judged as the file it reads, and a line that only starts with a variable is no longer let through as if a rule covered it ([details](docs/reference.md#auto-mode)).
 - **An agent keeps to its tools.** An agent file whose list of tools had its dashes at the edge gave the agent every tool; now it gets those listed ([details](docs/agents.md#tools)).
 - **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)). A card for a message to a session elsewhere names its folder.

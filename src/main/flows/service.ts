@@ -1,7 +1,7 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowConsent, FlowInfo, FlowRun } from '../../shared/flows';
+import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { whatItRuns } from './describe';
@@ -9,7 +9,7 @@ import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo 
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
-import type { Signature } from './runner';
+import type { LeaveOut, Signature } from './runner';
 import { answersFor, mistakesOf, type Runs, type Started } from './runs';
 
 export interface FlowStart {
@@ -122,6 +122,10 @@ export class Flows implements FlowsService {
     return at.map((r) => this.runs.run(r.id)).filter((r): r is FlowRun => !!r?.signoff);
   }
 
+  changed(id: string): FlowFileChange[] | null {
+    return this.runs.changed(id);
+  }
+
   sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {
     return this.runs.sign(id, answer);
   }
@@ -129,6 +133,10 @@ export class Flows implements FlowsService {
   startedFrom(sessionId: string): { flow: FlowInfo; answers: Record<string, string> } | null {
     const id = this.app.store.get(sessionId)?.flow?.run ?? this.runs.list(sessionId)[0]?.id;
     return id === undefined ? null : this.runs.begunWith(id);
+  }
+
+  leaveOut(id: string, answer: LeaveOut): Promise<{ ok: boolean; error?: string }> {
+    return this.runs.leaveOut(id, answer);
   }
 
   onState(cb: (run: FlowRun) => void): () => void {
