@@ -98,7 +98,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       if (not) return says(`Not started: ${not}`);
       const said = Object.entries(answers).map(([k, v]) => `${k}: ${String(v).length > SHOWN ? `${String(v).slice(0, SHOWN)} … (${String(v).length} characters)` : v}`);
       const first = !agreed(app, cwd, f);
-      const card = `Start the flow "${f.info.name}": ${f.info.description || 'no description'}${said.length ? `\n${said.join('\n')}` : ''}\n\n${(await flows.runsOf(cwd, f.info, flows.runs.modeFor(ctx.sessionId, cwd), ctx.sessionId)).join('\n')}${first ? `\n\nIt came with ${cameWith(f)}, and you have not started it as it is now: ${f.info.file}` : ''}`;
+      const card = `Start the flow "${f.info.name}": ${f.info.description || 'no description'}${said.length ? `\n${said.join('\n')}` : ''}\n\n${(await flows.runsOf(cwd, f.info, flows.runs.modeFor(ctx.sessionId, cwd), ctx.sessionId)).join('\n')}${first ? `\n\nIt ${cameWith(f)}, and you have not started it as it is now: ${f.info.file}` : ''}`;
       const ok = await ctx.approve('flow_start', card, undefined, { custom: true, alwaysAsk: first });
       if (!ok.ok) return says(`Not started: ${ok.message}`);
       // (what they allowed, not what the file has become meanwhile)

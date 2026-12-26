@@ -12,7 +12,7 @@ import { problemLines, standingText } from './describe';
 import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { limitsTyped } from './limits';
-import { lastResult } from './material';
+import { clip, lastResult } from './material';
 import { heldLimits } from './models';
 import { mayStart, readLimits } from './parse';
 import type { Flows } from './service';
@@ -253,7 +253,14 @@ function check(r: { ok: boolean; error?: string }): void {
 /** What to do next, for a run that is not done */
 export function nextStep(run: FlowRun): string {
   const again = siloCommand(`run --resume ${run.id}`);
-  if (run.signoff) return `${run.state === 'waiting' ? standingText(run) : run.reason ?? standingText(run)} ${run.signoff.text}\nTo go on: ${again} --approve${run.signoff.mayLeave ? `\nTo sign without what a program keeps writing: ${again} --approve ${run.signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}` : ''}\nTo send it back: ${again} --send-back "what is wrong"`;
+  const { signoff } = run;
+  if (signoff) {
+    // (the reason a run is stuck is the question itself; what could not be done, and with which entry, is among what is shown)
+    const asks = run.state === 'waiting' ? `${standingText(run)} ${signoff.text}` : run.reason && run.reason !== signoff.text ? `${run.reason} ${signoff.text}` : signoff.text;
+    const why = signoff.why === 'stuck' ? signoff.shows.map((x) => `  ${x.title}: ${clip(x.markdown.replace(/\s+/g, ' ').trim(), 300)}`) : [];
+    const leave = signoff.mayLeave ? [`To sign without what a program keeps writing: ${again} --approve ${signoff.mayLeave.map((f) => `--leave-out ${shellWord(f)}`).join(' ')}`] : [];
+    return [asks, ...why, `To go on: ${again} --approve`, ...leave, `To send it back: ${again} --send-back "what is wrong"`].join('\n');
+  }
   if (run.state === 'paused') return `${run.reason}\nTo go on: ${again}${run.raise ? ` --limits ${shellWord(limitsTyped(run.raise))}` : ''}`;
   if (run.state === 'stopped') return standingText(run);
   return `${standingText(run)}\nTo try again: ${again}`;

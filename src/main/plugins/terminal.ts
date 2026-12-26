@@ -5,6 +5,7 @@ import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginInste
 import { isPermissionMode, modeWords } from '../permissions';
 import { siloCommand, tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
+import { notSet } from './review';
 
 const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], case: ['case', 'cases'], mod: ['mod', 'mods'] };
 /** Of its INSTRUCTIONS.md on a first look; an update shows what changed in it */
@@ -86,7 +87,7 @@ function factsText(r: PluginFacts & Partial<PluginReview>, given: Record<string,
   const runs = r.parts.filter((p) => p.kind === 'hook' || p.kind === 'server');
   const rest = r.parts.filter((p) => !runs.includes(p));
   // (in an update its text is among the files that changed)
-  const told = r.changes ? [] : (r.instructions ?? '').split('\n').filter((l, i) => l || i);
+  const told = r.changes ? [] : r.settings.reduce((text, s) => (given[s.key] && !s.secret ? text.split(notSet(s.title)).join(String(given[s.key])) : text), r.instructions ?? '').split('\n').filter((l, i) => l || i);
   return [
     [r.title, r.version].filter(Boolean).join(' '),
     [r.source, r.commit, signedText(r)].filter(Boolean).join(' · '),

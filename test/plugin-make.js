@@ -43,6 +43,10 @@ s = silo('check', './acme-setup');
 check('2: … with nothing wrong in it', s.code === 0 && s.out === 'acme-setup 0.1.0 would install: 1 skill, 1 setting, instructions.\n', s);
 s = silo('install', './acme-setup', '--yes');
 check('2: … that installs', s.code === 0 && /Installed acme-setup\./.test(s.out) && /It sets these, under your own:\n {2}permissions\.deny {2}Read\(\*\*\/\.env\)/.test(s.out) && /Tells every session:\n {2}- Say what you changed/.test(s.out), s);
+// (what a session is told has the value that is given, or the name of the one that is not: never a hole in the sentence)
+tree(path.join(tmp, 'told'), { '.claude-plugin/plugin.json': { name: 'told', version: '1.0.0', description: 'd', userConfig: { client: { type: 'string', title: 'Client' }, region: { type: 'string', title: 'Region', default: 'EU' } } }, 'INSTRUCTIONS.md': 'You work for ${user_config.client} in the ${user_config.region}.\n' });
+const saysTo = (...args) => /Tells every session:\n(.*)\n/.exec(silo('install', './told', ...args).out)?.[1];
+check('2: the review tells what a session is told with the values given', saysTo('--set', 'client=Hospital North') === '  You work for Hospital North in the EU.' && saysTo() === '  You work for [Client: not set] in the EU.', [saysTo('--set', 'client=Hospital North'), saysTo()]);
 check('2: nothing is written over', silo('new', 'acme-setup').code === 1 && /not empty/.test(silo('new', 'acme-setup').err) && /no name/.test(silo('new', '___').err) && /named "local"/.test(silo('new', 'local').err));
 tree(path.join(web, 'acme/base'), { '.claude-plugin/plugin.json': { name: 'base', version: '1.4.0' }, 'settings.json': { maxTurns: 20, permissions: { deny: ['Bash(git push *)'], ask: ['Edit(infra/**)'] } } });
 for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x']]) execFileSync('git', args, { cwd: path.join(web, 'acme/base'), stdio: 'pipe' });

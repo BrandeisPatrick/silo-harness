@@ -187,6 +187,8 @@
 - **A skill that a plugin's agent names** goes along with it. `skills: letter` in an agent of a plugin was "not available", though `silo plugin check` found it ([details](docs/plugins.md#its-parts-once-installed)).
 - **A case signs as a case.** The audit log called the signature that `silo cases` gives in its copy a person's on the command line, and noted trust that nobody gave. It says "approved by the case" now, and nothing about trust ([details](docs/records.md#the-audit-log)).
 - **A rule that came with a plugin has its name in the audit log.** What such a rule allowed was put down to the permission mode; it says "by the rule Bash(npm test:*) of the plugin acme-kit" now ([details](docs/records.md#the-audit-log)).
+- **What is stuck is asked once.** `silo run --flow` printed the question twice and left out which entry of an `each` it was about and why; now it says both, a line each ([details](docs/flows.md#without-the-window)).
+- **The review of a plugin shows what it tells every session** with the values you give by `--set`, and with the name of a setting that has none yet; there was a hole in the sentence.
 
 ### Security
 

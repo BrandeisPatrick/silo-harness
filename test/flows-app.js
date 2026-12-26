@@ -216,7 +216,7 @@ const flow = (name, body, top = '') => `---\nname: ${name}\ndescription: About $
     t.flow('strange', flow('strange', '## Do\nDo.'), inProject);
     const by = say(s, { content: 'ok' }, call('flow_start', { name: 'strange' }));
     const c5 = await waitFor(() => t.events.filter((e) => e.sid === s && e.type === 'approval_request')[4], 5000, 'the card in Bypass');
-    check("in Bypass too, a project's flow is shown before its first start", c5.detail.includes('came with this project'), c5.detail);
+    check("in Bypass too, a project's flow is shown before its first start", c5.detail.includes('\n\nIt came with this project, and you have not started it as it is now'), c5.detail);
     t.app.runtime.respondApproval(c5.id, true);
     await by;
     await t.until((await last('strange')).id, 'done');
