@@ -103,6 +103,8 @@ export interface FlowRecord {
   /** The form of this file, for programs that read it */
   record: 1;
   flow: string;
+  /** What it was started with, in a few words: beside the flow's name it tells the run from the others */
+  about?: string;
   description?: string;
   run: string;
   state: FlowRunState;
@@ -301,6 +303,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
   return hidden({
     record: 1,
     flow: run.flow.name,
+    ...(run.about ? { about: run.about } : {}),
     ...(run.flow.description ? { description: run.flow.description } : {}),
     run: run.id,
     state: run.state,

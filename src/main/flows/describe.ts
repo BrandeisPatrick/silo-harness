@@ -3,6 +3,7 @@
 import type { FlowInfo, FlowLimits, FlowRun, FlowRunSummary, FlowStep } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { modeWords } from '../permissions';
+import { titleOf } from './about';
 import { limitsText } from './limits';
 import { clip } from './material';
 import { allSteps } from './parse';
@@ -60,7 +61,7 @@ export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) 
 
 const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
 
-export const runLine = (r: FlowRunSummary): string => `${r.name} (${r.id}): ${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
+export const runLine = (r: FlowRunSummary): string => `${titleOf(r)} (${r.id}): ${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
 
 export function spentText(run: FlowRun): string {
   const { usd, tokens, minutes } = run.spent;
@@ -69,7 +70,8 @@ export function spentText(run: FlowRun): string {
 
 /** How a run stands, in a sentence or two */
 export function standingText(run: FlowRun): string {
-  if (run.signoff && run.state === 'waiting') return `"${run.flow.name}" waits for a signature on "${run.signoff.step}" (${run.signoff.person}).`;
-  if (run.state === 'done') return `"${run.flow.name}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}`;
-  return `"${run.flow.name}" ${STATE[run.state].replace(': you decide', '')}. ${run.reason ? clip(run.reason, 600) : ''}`.trim();
+  const title = titleOf({ name: run.flow.name, about: run.about });
+  if (run.signoff && run.state === 'waiting') return `"${title}" waits for a signature on "${run.signoff.step}" (${run.signoff.person}).`;
+  if (run.state === 'done') return `"${title}" is done (${spentText(run)}).${run.worktree ? ` What it made is on the branch ${run.worktree.branch}, in ${run.worktree.path}.` : ''}`;
+  return `"${title}" ${STATE[run.state].replace(': you decide', '')}. ${run.reason ? clip(run.reason, 600) : ''}`.trim();
 }

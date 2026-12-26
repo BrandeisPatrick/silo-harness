@@ -3,6 +3,7 @@
 import type { FlowAsk } from '../../shared/flows';
 import type { CommandResult } from '../../shared/types';
 import type { Command } from '../app';
+import { titleOf } from './about';
 import { problemLines, runLine } from './describe';
 import { cameWith, type FlowFile } from './files';
 import { mayStart } from './parse';
@@ -65,7 +66,7 @@ export function flowCommand(flows: Flows): Command {
     if (!hits.length) return { notice: which ? `No run of "${which}" is going.` : 'No flow is running.' };
     if (hits.length > 1) return { card: ['Which one?', '', ...hits.map((r) => `- ${runLine(r)}`), '', `\`/flow stop ${hits[0].id}\` stops the first.`].join('\n') };
     const r = flows.runs.stop(hits[0].id);
-    return r.ok ? { notice: `Stopped "${hits[0].name}"${hits[0].at ? ` at "${hits[0].at}"` : ''}. What its steps gave is in ${flows.runs.folderOf(hits[0].id)}/results.` } : { error: r.error };
+    return r.ok ? { notice: `Stopped "${titleOf(hits[0])}"${hits[0].at ? ` at "${hits[0].at}"` : ''}. What its steps gave is in ${flows.runs.folderOf(hits[0].id)}/results.` } : { error: r.error };
   }
 
   return {

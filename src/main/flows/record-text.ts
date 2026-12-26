@@ -3,6 +3,7 @@
 
 import type { FlowRunState, FlowStepState } from '../../shared/flows';
 import { modeWords } from '../permissions';
+import { titleOf } from './about';
 import { limitsText } from './limits';
 import type { FlowRecord, RecordAction, RecordAnswer, RecordPart, RecordStep } from './record';
 
@@ -128,7 +129,7 @@ export function recordText(r: FlowRecord): string {
     ['Used', `${number(tokens)} tokens${usd === undefined ? '' : `, ${money(usd)}`}, ${minutes} min of work`],
   ];
   const out = [
-    `# ${line(r.flow)}: the record of a run`,
+    `# ${line(titleOf({ name: r.flow, about: r.about }))}: the record of a run`,
     ...(r.description ? [line(r.description)] : []),
     ['| | |', '| --- | --- |', ...rows.filter(([, v]) => v).map(([k, v]) => `| ${k} | ${v} |`)].join('\n'),
     '## What this record is worth',

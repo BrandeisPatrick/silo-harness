@@ -9,6 +9,7 @@ import { limitIsTheirs } from '../agent';
 import { type App, type AuditService, makeWorktree } from '../app';
 import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
+import { titleIn } from './about';
 import { WorkClock } from './clock';
 import { type AskWhy, type Fact, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
@@ -472,7 +473,7 @@ export class Runner {
     }
     const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) }));
     if (failed) return failed;
-    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
+    this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
     this.pump();
     return { ok: true };
   }

@@ -134,7 +134,8 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     const run = runs.run(id(runId));
     if (!run) return { ok: false, error: 'There is no such run.' };
     const format: RecordFormat = as === 'json' ? 'json' : 'markdown';
-    const name = `${run.flow.name.replace(/[\\/:*?"<>|\s]+/g, '-')} ${run.id}.${format === 'json' ? 'json' : 'md'}`;
+    const plain = (text: string): string => text.replace(/[\\/:*?"<>|\s]+/g, '-').replace(/^[.…-]+|-+$/g, '');
+    const name = `${[run.flow.name, run.about ?? '', run.id].map(plain).filter(Boolean).join(' ')}.${format === 'json' ? 'json' : 'md'}`;
     try {
       const file = await (opts.chooseRecord ?? ((n, f) => chooseIn(app, n, f)))(name, format);
       if (!file) return { ok: true };

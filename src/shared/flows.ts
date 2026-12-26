@@ -198,6 +198,8 @@ export interface FlowRun {
   id: string;
   /** The flow as it was when the run started: the run has a copy of the file */
   flow: FlowInfo;
+  /** What it was started with, in a few words ("1042, urgent"): beside the flow's name it tells the run from the others. None: the flow asks for nothing */
+  about?: string;
   state: FlowRunState;
   /** Why it is paused, stuck or failed, in a sentence */
   reason?: string;
@@ -227,6 +229,8 @@ export interface FlowRun {
 export interface FlowRunSummary {
   id: string;
   name: string;
+  /** As FlowRun.about */
+  about?: string;
   state: FlowRunState;
   sessionId?: string;
   cwd: string;

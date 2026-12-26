@@ -125,7 +125,8 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
 }
 
 export type SiloFlowEvent =
-  | { type: 'start'; run: string; flow: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean }
+  /** `about`: what the run was started with, in a few words */
+  | { type: 'start'; run: string; flow: string; about?: string; folder: string; provider: string; model: string; mode: PermissionMode; resumed: boolean }
   /** A step began, ended, or goes round again */
   | { type: 'step'; step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string; seconds?: number }
   | ({ type: 'refused'; step?: string } & RefusedAction)
@@ -146,6 +147,8 @@ export interface SiloFlowResult {
   /** For --resume */
   run: string;
   flow: string;
+  /** What it was started with, in a few words: it tells the run from others of the same flow */
+  about?: string;
   folder: string;
   /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
   waits?: { step: string; person: string; text: string; uncovered?: string; all?: string } & FlowFiles;

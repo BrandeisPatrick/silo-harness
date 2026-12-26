@@ -11,6 +11,7 @@ import { narrower } from '../permissions';
 import { onMachine } from '../platform';
 import { providerNames, resolveProvider, withModel } from '../providers';
 import { markProject, whyNoWorktree } from '../workspace';
+import { aboutOf } from './about';
 import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
@@ -231,9 +232,11 @@ export class Runs {
     return gone.length;
   }
 
-  /** The name of the flow a run is of, without opening anything */
-  nameOf(id: string): string {
-    return replay(readJournal(this.folderOf(id)))?.flow.name ?? '';
+  /** The flow a run is of and what the run is about (FlowRun), without opening anything */
+  named(id: string): { name: string; about?: string } | null {
+    const state = this.going.get(id)?.now ?? replay(readJournal(this.folderOf(id)));
+    const about = state && aboutOf(state.flow, state.words);
+    return state && { name: state.flow.name, ...(about ? { about } : {}) };
   }
 
   run(id: string): FlowRun | null {

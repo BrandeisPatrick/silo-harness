@@ -642,11 +642,11 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     if (ended) throw new SiloRunError('Stopped before it began.');
     host?.begin(app);
     const provider = resolveProvider(cfg);
-    const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
-    const name = start?.file.info.name ?? flows.runs.nameOf(run);
+    const how = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const dropped = was && policy.dropped(was, 'run');
     const begun = () => {
-      onEvent({ type: 'start', flow: name, ...about, resumed: !start });
+      const { name = '', about } = flows.runs.named(run) ?? {};
+      onEvent({ type: 'start', flow: name, ...(about ? { about } : {}), ...how, resumed: !start });
       if (dropped) onEvent({ type: 'notice', text: dropped });
     };
     const came = await drive({
@@ -683,6 +683,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       ...(cut ? { reason: ended } : {}),
       run,
       flow: now.flow.name,
+      ...(now.about ? { about: now.about } : {}),
       folder: cwd,
       ...(signoff ? { waits: { step: signoff.step, person: signoff.person, text: signoff.text, ...toldFiles(signoff), ...(signoff.uncovered ? { uncovered: signoff.uncovered } : {}), ...(changedOf(dir, signoff.hash)?.length ? { all: path.join(dir, CHANGED) } : {}) } } : {}),
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),

@@ -3,6 +3,7 @@
 
 import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
+import { aboutOf } from './about';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
 import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
 import { allSteps } from './parse';
@@ -409,10 +410,12 @@ function signoffOf(state: RunState, ask: Ask): FlowSignoff {
 /** The run as the window draws it */
 export function runOf(state: RunState): FlowRun {
   const { usd, tokens } = spentOf(state);
+  const about = aboutOf(state.flow, state.words);
   const loops = [...state.steps.values()].flatMap(({ step }) => (step.back ? [{ from: step.name, to: step.back.to, used: state.used.get(step.name) ?? 0, ...(step.back.max === undefined ? {} : { max: step.back.max }) }] : []));
   return {
     id: state.id,
     flow: state.flow,
+    ...(about ? { about } : {}),
     ...standing(state),
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,
@@ -431,9 +434,11 @@ export function runOf(state: RunState): FlowRun {
 
 export function summaryOf(state: RunState): FlowRunSummary {
   const at = state.over === 'done' ? undefined : state.flow.steps[state.at]?.name;
+  const about = aboutOf(state.flow, state.words);
   return {
     id: state.id,
     name: state.flow.name,
+    ...(about ? { about } : {}),
     state: standing(state).state,
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,
