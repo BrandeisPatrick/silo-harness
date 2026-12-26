@@ -101,7 +101,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       const from = String(args.keep ?? '').trim();
       if (from && each.length) return says('Not started: `keep` goes on from one run, and `each` starts several. Give one of them.');
       const on = from ? await flows.goOn(from, answers, { as: f, sessionId: ctx.sessionId, tell: true }) : null;
-      if (from && !on) return says(`Not started: ${flows.run(from) ? `the run ${from} is at work` : `there is no run ${from}`}.`);
+      if (from && !on) return says(`Not started: ${flows.runs.whyNotFrom(from)}`);
       if (on) ({ answers } = on);
       const starts = each.length ? each.map((x) => ({ ...answers, ...x })) : [answers];
       // Nobody is asked about a flow that cannot start

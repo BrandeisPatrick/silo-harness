@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { flowApp, call, gives, approves, refuses, stuck, textOf } = require('./support/flow-app.js');
+const { flowApp, call, gives, approves, refuses, stuck, textOf, projectDir } = require('./support/flow-app.js');
 const { check, done, same, waitFor } = require('./support/check.js');
 
 const HEAD = '---\nname: contracts\ndescription: Reads contracts.\n---\nYou work for a law firm.\n\n';
@@ -278,7 +278,7 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     fs.writeFileSync(path.join(t.project, '.silo-harness', 'flows', 'contracts.md'), HEAD + LIST + READ + SORT + SIGN);
     const written = await say(call('flow_write', { text: HEAD + LIST + READ + SORT + SIGN + LEGAL }));
     check('whoever changes the flow of a run that waits is told how to go on with it', written.includes(`flow_start with keep: "${id}"`), written);
-    check('with one that nobody knows, or several at once, nothing starts', /^Not started: there is no run nope\./.test(await say(call('flow_start', { name: 'contracts', keep: 'nope' }))) && /Give one of them/.test(await say(call('flow_start', { name: 'contracts', keep: id, each: [{}] }))));
+    check('with one that nobody knows, or several at once, nothing starts', /^Not started: There is no run nope to go on from\./.test(await say(call('flow_start', { name: 'contracts', keep: 'nope' }))) && /Give one of them/.test(await say(call('flow_start', { name: 'contracts', keep: id, each: [{}] }))));
     const from = t.events.length;
     const start = say(call('flow_start', { name: 'contracts', keep: id }));
     const card = await waitFor(() => t.events.slice(from).find((e) => e.sid === session && e.type === 'approval_request'), 8000, 'the card, in Bypass too: it ends a run that waits');
@@ -293,6 +293,37 @@ const LETTER = '## Letter\n- gets: Sort\n- may: change files\nWrite the letter.\
     await waitFor(() => heard().length, 8000, 'the message');
     check('and one message when it waits', heard().length === 1 && heard()[0].includes(next), heard());
     fs.rmSync(path.join(t.project, '.silo-harness'), { recursive: true });
+  }
+
+  // ---------- One of the command line ----------
+  {
+    const { execFile } = require('node:child_process');
+    const silo = (...args) => new Promise((resolve) => execFile(process.execPath, [path.join(projectDir, 'bin', 'silo.js'), 'run', ...args, '--json'], { cwd: t.project, env: { ...process.env, HOME: path.join(t.tmp, 'home'), SILO_HARNESS_USER_DATA: path.join(t.tmp, 'data') } }, (_e, out) => resolve(JSON.parse(out))));
+    fs.writeFileSync(path.join(t.home, 'settings.json'), JSON.stringify({ provider: 'portkey', portkey: { baseURL: `http://127.0.0.1:${t.port}/v1`, apiKey: 'k', model: 'mock' }, prices: { mock: { input: 1, output: 1 } } }));
+    flow(LIST, READ, SORT, SIGN);
+    const one = await silo('--flow', 'contracts');
+    check('a command ran it, and it waits', one.state === 'waiting', one);
+    flow(LIST, READ, SORT, SIGN, LEGAL);
+    const folder = path.join(t.tmp, 'data', 'runs', 'flows', one.run);
+    const plan = await goOn(one.run);
+    check('the app says what it would keep, and leaves it where it is', kept(plan) === 'List,Read 3/3,Sort' && fs.existsSync(path.join(folder, 'journal.jsonl')), plan);
+    const no = await t.rpc('flows.start', front(), 'contracts', {}, undefined, { run: one.run, hash: 'x' });
+    check('a start that is refused leaves it there too', !no.ok && fs.existsSync(path.join(folder, 'journal.jsonl')) && !fs.existsSync(path.join(folder, 'lock')), no);
+    const before = asked();
+    const next = await go(one.run);
+    await t.until(next, 'waiting');
+    check('gone on from, it is the app\'s, and has ended', same(more(before), {}) && !fs.existsSync(folder) && t.run(one.run).next === next && t.step(next, 'Read').sessions.every((s) => t.app.store.get(s.id)), t.run(one.run));
+    const two = await silo('--flow', 'contracts');
+    const three = await silo('--resume', two.run, '--end');
+    flow(LIST, READ, SORT, SIGN, LEGAL, LETTER);
+    const over = await go(two.run);
+    script.Sort = { status: 400, error: 'too long' };
+    const failed = await silo('--flow', 'contracts');
+    check('one that failed there goes on there', failed.state === 'failed' && (await goOn(failed.run)) === null && t.runs.whyNotFrom(failed.run).endsWith(`run --flow contracts --keep ${failed.run}`), [failed.state, t.runs.whyNotFrom(failed.run)]);
+    script.Sort = gives('C-1, C-2, C-3');
+    await t.until(over, 'waiting');
+    const theirs = fs.readFileSync(path.join(t.tmp, 'data', 'runs', 'flows', two.run, 'journal.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    check('one that is over stays the command\'s, and names the run that went on', three.state === 'stopped' && theirs.at(-1).t === 'next' && theirs.at(-1).run === over && t.step(over, 'Sort').sessions.every((s) => t.app.store.get(s.id)), theirs.at(-1));
   }
 
   // ---------- When it does not go ----------

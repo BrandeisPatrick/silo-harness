@@ -8,7 +8,7 @@ import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { policy, subagentLimits } from '../config';
 import { narrower } from '../permissions';
-import { onMachine } from '../platform';
+import { onMachine, shellWord, siloCommand } from '../platform';
 import { providerNames, resolveProvider, withModel } from '../providers';
 import { readNotes, type Session, SessionStore } from '../sessions';
 import { markProject, whyNoWorktree } from '../workspace';
@@ -412,6 +412,7 @@ export class Runs {
     const entries = readJournal(dir);
     const state = going?.now ?? replay(entries);
     if (!state || (going?.run() ?? runOf(state)).state === 'running' || (!going && !ours && workedOn(dir))) return null;
+    if (this.left(id, state)) return null;
     // (a command's run has its sessions in its own folder)
     let own: SessionStore | undefined;
     const theirs = (id: string): Session | undefined => {
@@ -422,6 +423,18 @@ export class Runs {
       return s;
     };
     return { entries, state, session: (s) => this.app.store.get(s) ?? theirs(s) };
+  }
+
+  /** It is a command's, which has more to do on it: the app takes over only what waits for a person */
+  private left(id: string, state: RunState): boolean {
+    return !!this.commands && this.whereIs(id) === this.commands.folderOf(id) && !state.over && !state.ask;
+  }
+
+  /** Why `before` has nothing */
+  whyNotFrom(id: string): string {
+    const state = replay(readJournal(this.whereIs(id)));
+    if (!state) return `There is no run ${id} to go on from.`;
+    return this.left(id, state) ? `The run ${id} is one of the command line: ${siloCommand(`run --flow ${shellWord(state.flow.name)} --keep ${id}`)}` : 'That run is at work. Pause it or wait for it, then go on from it.';
   }
 
   /** The new run is of the session the one before is of, unless who goes on with it is to hear of it (`tell`) */
@@ -435,15 +448,13 @@ export class Runs {
   /** The start of a run that goes on from another */
   private async startFrom(input: StartInput, keep: { run: string; hash?: string }, mode: PermissionMode, answers: Record<string, string>): Promise<Started> {
     const { flow, cwd } = input;
-    const taken = this.take(keep.run);
-    if (taken) return no(taken.error ?? '');
     let unlock = (): void => {};
     try {
       // (one of the app has no lock: this process alone works on those)
       const locked = !this.commands && !this.going.has(keep.run) && runIds(this.root).includes(keep.run);
       if (locked) unlock = lockRun(this.folderOf(keep.run));
       const before = this.before(keep.run, locked);
-      if (!before) return no(runIds(this.root).includes(keep.run) ? 'That run is at work. Pause it or wait for it, then go on from it.' : `There is no run ${keep.run} to go on from.`);
+      if (!before) return no(this.whyNotFrom(keep.run));
       const { state: old } = before;
       const first = before.entries[0] as Entry & { t: 'start' };
       if (first.cwd !== cwd) return no(`The run ${keep.run} works in ${first.cwd}. Go on with it there.`);
@@ -454,6 +465,11 @@ export class Runs {
       const wrote = [...old.steps.values()].some((s) => s.sessions.length && s.step.may !== 'look');
       const marked = flow.copy || (wrote && old.base) ? undefined : await markProject(cwd, [this.app.userData]);
       if (this.closed) return no('The app is closing.');
+      // (whoever answered it meanwhile, here or on the command line, made another run of it)
+      if (readJournal(this.whereIs(keep.run)).length !== before.entries.length) return no('That run went on meanwhile. Look at it again.');
+      // One of a command that waits is the app's from here on, as with any answer to it
+      const taken = old.over ? null : this.take(keep.run);
+      if (taken) return no(taken.error ?? '');
       const id = input.id ?? newRunId(this.host.now());
       try {
         this.begin(id, { ...input, sessionId: plan.sessionId, ...(old.tell ? { tell: true } : {}) }, mode, answers, marked, input.batch, { before, plan });
@@ -473,10 +489,11 @@ export class Runs {
   private wentOn(id: string, next: string): void {
     const going = this.going.get(id);
     if (going) return going.wentOn(next);
-    const state = replay(readJournal(this.folderOf(id)));
+    const dir = this.whereIs(id);
+    const state = replay(readJournal(dir));
     if (!state) return;
     const by = this.host.who();
-    const journal = Journal.open(this.root, id);
+    const journal = Journal.open(path.dirname(dir), id);
     if (!state.over) journal.add({ t: 'stop' }, this.host.now(), state.ms);
     journal.add({ t: 'next', run: next, ...(by ? { by } : {}) }, this.host.now(), state.ms);
     journal.close();
