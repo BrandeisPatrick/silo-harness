@@ -25,15 +25,22 @@ export function unmet(needs: PluginNeed[], there: There[]): string[] {
   });
 }
 
-/** Everything that `name` needs of what is there, on or off, each with the need it meets, and those these need in turn; and a line for each that is missing or off */
-export function below(name: string, there: There[]): { has: Map<string, PluginNeed>; missing: string[] } {
+/** A need that is not met: whose it is, and what to say of it. `gone`: no plugin of that name is here */
+export interface Missing {
+  need: PluginNeed;
+  text: string;
+  gone: boolean;
+}
+
+/** Everything that `name` needs of what is there, on or off, each with the need it meets, and those these need in turn; and what is missing or off */
+export function below(name: string, there: There[]): { has: Map<string, PluginNeed>; missing: Missing[] } {
   const has = new Map<string, PluginNeed>();
-  const missing: string[] = [];
+  const missing: Missing[] = [];
   const look = (of: string): void => {
     for (const n of there.find((p) => p.name === of)?.pkg.needs ?? []) {
       if (n.name === name || has.has(n.name)) continue;
-      missing.push(...unmet([n], there).map((line) => (of === name ? line : line.replace(/^It\b/, plain(of)))));
       const p = there.find((x) => x.name === n.name);
+      for (const line of unmet([n], there)) missing.push({ need: n, text: of === name ? line : line.replace(/^It\b/, plain(of)), gone: !p });
       if (!p || !fits(n, p.pkg.version)) continue;
       has.set(n.name, n);
       look(n.name);

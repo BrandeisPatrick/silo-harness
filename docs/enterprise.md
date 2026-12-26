@@ -118,7 +118,8 @@ An `allow` list for websites also closes `localhost`, the search service and the
 }
 ```
 
-`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md); `signedBy` who must have [signed it](#plugins-we-signed). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. It needs no entry in `policy.use.plugin`.
+`source` is a repository, a link to a folder in one, or a folder of the Mac; `ref` its branch, tag or commit; `name` which plugin, where it holds [several](plugins.md); `signedBy` who must have [signed it](#plugins-we-signed). Each is fetched when the app, `silo run` or an editor's panel starts, and by `silo plugin update`, as the person: a private repository needs their access. It is there and on, and nobody here switches it off, removes it, or puts another of its name in its place. 
+It needs no entry in `policy.use.plugin`: it is let in by its place and its `name`, also where its marketplace points to a repository of somebody else's, and nothing else from there is. An entry in `deny` still keeps it out. With such a list, what it needs has to be required or allowed as well.
 
 - **Your yes in place of theirs.** What a plugin changes of the person's settings and [needs a yes](plugins.md#what-needs-your-yes) waits for theirs, except what you name under `agreed` (`permissions.allow`, `providers.acme`, as `silo plugin agree` names it). That holds for what later versions say under the same name too.
 - **What it needs.** The other plugins it [needs](plugins.md#plugins-that-need-others) come with it from the same marketplace, and stay, and stay on, as it does. What they ask a yes for is asked: to answer that too, name such a plugin here yourself, as you do one of another marketplace.
@@ -144,7 +145,7 @@ An `allow` list for websites also closes `localhost`, the search service and the
 - **One that is there and not allowed any more** is off, and says why. Nothing of it is deleted: once it is allowed again, it is as it was.
 - **What a person changed in it does not count.** Where a plugin is allowed for who signed it, and would not be without that, it runs as it was signed: [their own files over it](plugins.md#updating-turning-off-removing), and what they changed in its folder, stay where they are, and are not used. Its row says so and names them. One that is allowed for its place keeps them.
 - **Another key.** Name both for a while, `"Acme": ["<new>", "<old>"]`, sign the plugins with the new one, then take the old one out: what only that one signed is off from then on. A version with a key you name takes the place of one with another key, which otherwise needs the plugin removed first. For a plugin you require nobody can do that: when its makers change their key, a new `ref` is not enough, and the new key has to stand under `keys`.
-- **A required plugin with `signedBy`** is not installed without that signature, and one a person installed from there without it is off. It opens the list for itself as signed; a required one without `signedBy` opens it for its whole repository.
+- **A required plugin with `signedBy`** is not installed without that signature, and one a person installed from there without it is off.
 - **A name without a key**, or with one that cannot be read, is reported. In `allow` the entry counts for nothing; in `deny` it shuts the list.
 
 ## Three files to start from

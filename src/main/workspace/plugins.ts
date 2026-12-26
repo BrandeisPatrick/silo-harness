@@ -265,6 +265,8 @@ export interface PluginAsked extends Partial<Pick<PluginRecord, 'ref' | 'path' |
   source: string;
   /** Once it was fetched: who signed it. Until then only where it is from can be judged */
   got?: Pick<PluginRecord, 'signed'>;
+  /** The plugin that its marketplace has from this place */
+  of?: Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick'>> & { source: string };
 }
 
 /** Why it may not be used, or null (config/gates.ts says it) */
@@ -275,7 +277,8 @@ export const gatePlugins = (gate: typeof refuses): void => void (refuses = gate)
 export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partial<Pick<PluginRecord, 'ref' | 'path' | 'pick' | 'hash' | 'signed'>>): string | null {
   const got = r.hash === undefined ? {} : { got: { signed: r.signed } };
   const at = isRecord(r.entry?.source) ? [r.entry.source.repo, r.entry.source.url] : [];
-  for (const what of [{ source: r.source, ref: r.ref, path: r.path, pick: r.pick }, ...at.map((source) => ({ source }))]) {
+  const it = { source: r.source, ref: r.ref, path: r.path, pick: r.pick };
+  for (const what of [it, ...at.map((source) => ({ source, of: it }))]) {
     const no = typeof what.source === 'string' && what.source ? refuses({ ...what, source: what.source, ...got }) : null;
     if (no) return no;
   }

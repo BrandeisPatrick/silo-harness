@@ -9,16 +9,15 @@ import { type PluginAsked, signedBy, type Signers } from '../workspace';
 
 export type UseKind = 'provider' | 'model' | 'mcp' | 'plugin' | 'hook' | 'web';
 
-/** A plugin by who signed it: the name of keys that the managed files have, never what a marketplace calls its own. `from`: only from there (one that is required) */
+/** A plugin by who signed it: the name of keys that the managed files have, never what a marketplace calls its own */
 export interface SignedEntry {
   signedBy: string;
   keys: readonly string[];
-  from?: string;
 }
 export type UseEntry = string | SignedEntry;
 
 /** An entry as it is shown */
-export const entryText = (e: UseEntry): string => (typeof e === 'string' ? e : `${e.from ? `${e.from} ` : ''}signed by ${e.signedBy}`);
+export const entryText = (e: UseEntry): string => (typeof e === 'string' ? e : `signed by ${e.signedBy}`);
 
 /** An MCP server as it would be started or called, its variables filled in */
 export interface McpWhat {
@@ -233,7 +232,7 @@ function repositoryEntry(entry: string): { host: HostEntry; path: string } | nul
 }
 
 /** Until it is fetched nobody knows who signed it: what may be used takes it in, and what may not does not */
-const signedFits = (e: SignedEntry, what: PluginAsked, deny: boolean): boolean => (!e.from || pluginFits(e.from, what, deny)) && (what.got ? signedBy(what.got, { [e.signedBy]: e.keys }) !== null : !deny);
+const signedFits = (e: SignedEntry, what: PluginAsked, deny: boolean): boolean => (what.got ? signedBy(what.got, { [e.signedBy]: e.keys }) !== null : !deny);
 
 function pluginFits(entry: UseEntry, what: PluginAsked, deny: boolean): boolean {
   if (typeof entry !== 'string') return signedFits(entry, what, deny);
@@ -278,7 +277,7 @@ export function entryProblem(kind: UseKind, entry: unknown): string | null {
 /** A thing an entry covers, to try the list with (app/policy-check.ts): `*` becomes a word, and a plugin is one that was fetched */
 export function sampleOf(kind: UseKind, entry: UseEntry): UseThing {
   const fill = (s: string): string => s.replace(/\*+/g, 'sample');
-  if (typeof entry !== 'string') return { source: entry.from ?? UNLISTED.plugin.source, got: { signed: { key: entry.keys[0] } } };
+  if (typeof entry !== 'string') return { source: UNLISTED.plugin.source, got: { signed: { key: entry.keys[0] } } };
   const text = entry.trim();
   if (kind === 'model') return fill(text);
   if (kind === 'plugin') return text === '*' ? UNLISTED.plugin : { source: fill(text), got: {} };

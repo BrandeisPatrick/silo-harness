@@ -8,7 +8,7 @@ import type { PluginAnswers, PluginFetched, PluginInfo, PluginNeed, PluginReview
 import { gateRequired, policy, type RequiredPlugin } from '../config';
 import { isOffline, offlineWhy } from '../platform';
 import { installedPlugins, PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
-import { below, fits, needText } from './needs';
+import { below, fits, type Missing, needText } from './needs';
 import { Plugins as AnyPlugins } from './service';
 import { parseSource, type PluginSource, showSource } from './source';
 
@@ -46,11 +46,14 @@ function lacks(r: RequiredPlugin, dir = pluginsDir()): string | null {
   if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(dir, name))) return failed.get(JSON.stringify(r)) ?? 'It was not fetched yet ("silo plugin update" fetches it)';
   const no = pluginRefused(record) ?? (record.enabled ? null : 'It is switched off');
   if (no) return no;
-  const [need] = below(name, installedPlugins(dir)).missing;
-  if (!need) return null;
-  const why = failed.get(JSON.stringify(r));
-  return why && !why.includes(need) ? `${need} ${why}` : need;
+  const [short] = below(name, installedPlugins(dir)).missing;
+  if (!short) return null;
+  const why = barred(short, record) ?? failed.get(JSON.stringify(r));
+  return why && !why.includes(short.text) ? `${short.text} ${why}` : short.text;
 }
+
+/** Why the organisation's list keeps out what a plugin of a marketplace needs from there, or null */
+const barred = ({ need, gone }: Missing, { source, ref, path: at, pick }: PluginRecord): string | null => (gone && pick ? pluginRefused({ source, ref, path: at, pick: need.name }) : null);
 gateRequired((r) => lacks(r));
 
 /** The installed plugins, with those an organisation requires kept as it says */
@@ -215,7 +218,7 @@ export class Plugins extends AnyPlugins {
     const under = below(now, installedPlugins(this.dir));
     for (const n of under.has.keys()) if (!readRecords(this.dir)[n]?.enabled) await super.setEnabled(n, true);
     const [short] = below(now, installedPlugins(this.dir)).missing;
-    if (short) throw new PluginError(short);
+    if (short) throw new PluginError(short.text);
     for (const w of this.waits(r)) await super.agree(w.name, w.key, true);
   }
 
@@ -223,7 +226,7 @@ export class Plugins extends AnyPlugins {
   private canBring(name: string, record: PluginRecord): boolean {
     const there = installedPlugins(this.dir);
     // (what is there and off is put on, with nothing to fetch)
-    return !!record.pick && below(name, there.map((p) => ({ ...p, refused: undefined, record: { ...p.record, enabled: true } }))).missing.length > 0;
+    return !!record.pick && below(name, there.map((p) => ({ ...p, refused: undefined, record: { ...p.record, enabled: true } }))).missing.some((m) => !barred(m, record));
   }
 
   private async fetched(r: RequiredPlugin): Promise<PluginReview> {

@@ -598,7 +598,7 @@ export class Plugins {
       if (!r) return false;
       return r.pick ? r.pick === p.name && r.source === f.got.src.url : !!p.at && 'git' in p.at && r.source === p.at.git.url;
     };
-    const from = (p: MarketPlugin) => ({ source: f.got.src.url, entry: p.entry });
+    const from = (p: MarketPlugin) => asked(f, p);
     const why = (p: MarketPlugin) => p.problem ?? pluginRefused(from(p));
     // What of it goes by who signed it is not known yet
     const signed = [...new Set(plugins.flatMap((p) => (why(p) ? [] : (pluginRefused({ ...from(p), hash: '' }) ?? []))))];
@@ -642,7 +642,7 @@ export class Plugins {
         const has = there.find((p) => p.name === n.name);
         const pick = f.market?.plugins.find((p) => p.name === n.name && p.at);
         // One from elsewhere keeps its place: it is another plugin of that name
-        if (!pick || pluginRefused({ source: f.got.src.url, entry: pick.entry }) || (has && (fits(n, has.pkg.version) || has.record.source !== f.got.src.url))) continue;
+        if (!pick || pluginRefused(asked(f, pick)) || (has && (fits(n, has.pkg.version) || has.record.source !== f.got.src.url))) continue;
         if (s.brings.length >= MAX_BROUGHT) throw new PluginError(`${s.name} needs more than ${MAX_BROUGHT} other plugins.`);
         const b = await this.copyOf(f, pick);
         if (!fits(n, b.pkg.version) || pluginRefused(b.record)) continue;
@@ -673,7 +673,7 @@ export class Plugins {
     let folder = f.got.src.path;
     if (pick) {
       if (!pick.at) throw new PluginError(`${pick.name} can't be installed: ${pick.problem ?? 'its marketplace does not say where it is'}`);
-      mustAllow({ source: f.got.src.url, entry: pick.entry });
+      mustAllow(asked(f, pick));
       if ('git' in pick.at) {
         from = await fetchSource(pick.at.git, fs.mkdtempSync(path.join(f.dir, 'repo-')));
         folder = from.src.path;
@@ -733,6 +733,9 @@ export class Plugins {
   }
 }
 
+
+/** What the organisation is asked about a plugin of the marketplace that was fetched (pluginRefused) */
+const asked = ({ got: { src } }: Fetching, p: MarketPlugin) => ({ source: src.url, ref: src.ref, path: src.path, pick: p.name, entry: p.entry });
 
 /** Throws why the organisation does not allow a plugin from there (pluginRefused) */
 function mustAllow(r: Parameters<typeof pluginRefused>[0]): void {

@@ -176,8 +176,6 @@ export function readPolicy(files: readonly ManagedSource[]): Policy {
       } else unkept(at, `this version knows no such lock (it knows allowedModes, ${FLAGS.join(', ')}, features, minimumVersion and use)`);
     }
   }
-  // What it requires is on its own list, signed as it is to be
-  for (const { source, signed } of out.required.plugins) out.use.plugin?.allow?.push(signed ? { ...signed, from: placeOf(source)! } : placeOf(source)!);
   return out;
 }
 
@@ -353,12 +351,31 @@ function useWhy(p: Policy, kind: UseKind, thing: UseThing): string | null {
   if (!l) return null;
   if (l.shut) return `Your organisation's list "${l.shut}" cannot be read, so no ${KINDS[kind]} is allowed. ${ASK}`;
   if (onList(l, kind, thing)) return null;
-  if (isPlugin(thing)) return signerWhy(l, thing) ?? `Your organisation does not allow ${named(kind, thing)}.`;
+  if (isPlugin(thing)) return letIn(p, l, thing) ? null : (signerWhy(l, thing) ?? onlyWhy(p, l, thing) ?? `Your organisation does not allow ${named(kind, thing)}.`);
   return codeWhy(l, kind, thing) ?? `Your organisation does not allow ${named(kind, thing)}.`;
 }
 
 const isPlugin = (thing: UseThing): thing is PluginAsked => typeof thing === 'object' && 'source' in thing;
 
+/** Whether what is asked about is this one that they require: from its place, under its name there. Of what is not fetched only the place is known. */
+function isRequired(r: RequiredPlugin, what: PluginAsked): boolean {
+  const { source, ref, path: at, pick } = what.of ?? what;
+  if (placeOf(r.source) !== placeOf(source)) return false;
+  if (!what.got && !what.of && !pick) return true;
+  const folder = TREE.exec(r.source)?.[1];
+  return (!r.name || !pick || r.name === pick) && (folder ? folder === [ref, at].filter(Boolean).join('/') : !at);
+}
+
+/** A required one needs no place on the list, signed as it is to be; what is never allowed is not let in by it */
+const letIn = (p: Policy, l: UseList, what: PluginAsked): boolean =>
+  !l.deny.some((e) => covers('plugin', e, what, true)) && p.required.plugins.some((r) => isRequired(r, what) && (!r.signed || !what.got || signedBy(what.got, { [r.signed.signedBy]: r.signed.keys }) !== null));
+
+/** The sentence for another one from the place of one that is required */
+function onlyWhy(p: Policy, l: UseList, what: PluginAsked): string | null {
+  const its = p.required.plugins.filter((r) => r.name && placeOf(r.source) === placeOf(what.source));
+  if (!its.length || l.deny.some((e) => covers('plugin', e, what, true)) || its.some((r) => isRequired(r, what))) return null;
+  return `Your organisation allows only ${list(its.map((r) => r.name!))} from ${placeOf(what.source)}.`;
+}
 
 /** The sentence for a plugin that was fetched, where who signed it is what is wrong with it and not its place */
 function signerWhy(l: UseList, what: PluginAsked): string | null {
@@ -371,11 +388,7 @@ function signerWhy(l: UseList, what: PluginAsked): string | null {
 /** … and for one that is required, where the list says nothing of it: this very one, by its place and its name there */
 function requiredWhy(p: Policy, what: string | PluginAsked): string | null {
   if (typeof what === 'string' || !what.got) return null;
-  const its = (r: RequiredPlugin): boolean => {
-    const folder = TREE.exec(r.source)?.[1];
-    return placeOf(r.source) === placeOf(what.source) && (!r.name || !what.pick || r.name === what.pick) && (!folder || folder === [what.ref, what.path].filter(Boolean).join('/'));
-  };
-  const r = p.required.plugins.find((x) => x.signed && its(x));
+  const r = p.required.plugins.find((x) => x.signed && isRequired(x, what));
   if (!r?.signed || signedBy(what.got, { [r.signed.signedBy]: r.signed.keys })) return null;
   return `Your organisation requires the plugin from ${placeOf(r.source)} to be signed by ${r.signed.signedBy}, and it is not.`;
 }
@@ -471,7 +484,8 @@ function locksOf(p: Policy): ManagedLock[] {
   for (const [f, on] of Object.entries(p.features)) if (!on) locks.push({ key: `policy.features.${f}`, text: `Off: ${FEATURES[f as ManagedFeature]}` });
   for (const [k, l] of Object.entries(p.use)) {
     const what = `${KINDS[k as UseKind]}s`;
-    const text = l.shut ? `No ${what}: "${l.shut}" cannot be read` : [l.allow ? (l.allow.length ? `Only these ${what}: ${l.allow.map(entryText).join(', ')}` : `No ${what}`) : '', l.deny.length ? `Never these ${what}: ${l.deny.map(entryText).join(', ')}` : ''].filter(Boolean).join('. ');
+    const too = k === 'plugin' && plugins.length ? (l.allow?.length ? ', and those it requires' : ' but those it requires') : '';
+    const text = l.shut ? `No ${what}: "${l.shut}" cannot be read` : [l.allow ? `${l.allow.length ? `Only these ${what}: ${l.allow.map(entryText).join(', ')}` : `No ${what}`}${too}` : '', l.deny.length ? `Never these ${what}: ${l.deny.map(entryText).join(', ')}` : ''].filter(Boolean).join('. ');
     if (text) locks.push({ key: `policy.use.${k}`, text });
   }
   return locks;
