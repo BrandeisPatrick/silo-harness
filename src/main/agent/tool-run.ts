@@ -6,7 +6,7 @@ import { policy } from '../config';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { OUTPUT_BUDGET, truncate, truncateMiddle, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict, unreadReason } from '../permissions';
+import { askedByRule, BASH_TOOLS, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, NOT_READ, type RuleVerdict, ruleVerdict, UNREAD_RULE, unreadReason } from '../permissions';
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
@@ -218,14 +218,25 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // beats neither.
   const scfg = host.sessionConfig();
   const line = judgedCommand(name, args, localPart(ctx.cwd));
-  const unread = line && unreadReason(line, name === 'terminal_run');
+  let unread: string | null = null;
+  let verdict: RuleVerdict | null = null;
+  // An organisation that asks, by a rule or a hook, wants the user's own answer: no hook's yes stands for it
+  let theirs = false;
+  try {
+    unread = line ? unreadReason(line, name === 'terminal_run') : null;
+    if (!unread) verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
+    theirs = (pre?.permission === 'ask' && pre.permissionBy === 'managed') || ((verdict?.list === 'ask' || asks) && askedByManaged(host, name, args, localPart(ctx.cwd)));
+  } catch (err) {
+    // (a line that Silo breaks on is no reason to end the run, nor to let it by)
+    if (!line) throw err;
+    unread = NOT_READ;
+  }
   if (unread) {
     // (no rule and no guard has seen all of it: a hook's allow and Bypass count for nothing here either)
-    unrun(unread, { ok: false, by: 'rule', rule: 'not read to its end' }, 'refused');
+    unrun(unread, { ok: false, by: 'rule', rule: UNREAD_RULE }, 'refused');
     await denied({ ok: false, message: unread, by: 'rule' });
     return end({ content: unread }, 'blocked');
   }
-  const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule, verdict.file);
     unrun(content, refusedByRule(verdict.rule, verdict.file), 'refused');
@@ -251,8 +262,6 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     const input = seen().opts.tool!.input;
     const what = typeof input.command === 'string' ? input.command : typeof input.file_path === 'string' ? input.file_path : truncate(JSON.stringify(args ?? {}), 800);
     const probe = timing?.permission();
-    // An organisation that asks, by a rule or a hook, wants the user's own answer: no hook's yes stands for it
-    const theirs = (pre?.permission === 'ask' && pre.permissionBy === 'managed') || askedByManaged(host, name, args, localPart(ctx.cwd));
     const answer = await host.inLane(async (): Promise<ApprovalResult> => {
       if (ctx.signal?.aborted) return { ok: false, message: notRun(ctx.signal) };
       const said = await permissionHooks(host, { name, args: visible(args), id: call.id }, { text: what, reason: askReason }, !theirs);
@@ -311,7 +320,14 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       result = ok && !ok.ok ? { content: ok.message } : await tool.run(args, timedCtx);
       result.content = truncate(result.content);
     } catch (err) {
-      result = { content: `Error: ${errorMessage(err)}`, notAllowed: refusalIn(err) };
+      if (BASH_TOOLS.has(name) && !said && isMistake(err)) {
+        // (the tool looks at the line before it asks whether it may: nothing has run)
+        const no: ApprovalResult = { ok: false, message: NOT_READ, by: 'rule' };
+        said = 'no';
+        host.decisions.note(call.id, { ok: false, by: 'rule', rule: UNREAD_RULE });
+        await denied(no);
+        result = { content: NOT_READ };
+      } else result = { content: `Error: ${errorMessage(err)}`, notAllowed: refusalIn(err) };
     }
     if (result.notAllowed) host.decisions.note(call.id, { ok: false, by: 'organisation', rule: policy.key(result.notAllowed) });
     timing?.ran();
@@ -401,6 +417,9 @@ export function inLane<T>(host: ToolRunHost, fn: () => Promise<T>): Promise<T> {
   );
   return run;
 }
+
+/** An error of the language, which no part of Silo throws on purpose: one of its own mistakes */
+const isMistake = (err: unknown): boolean => [TypeError, RangeError, ReferenceError, SyntaxError, URIError].some((E) => err instanceof E);
 
 /** How a call that ran ended, for its timing record: read from its permission answers and its result (not kept). */
 export function outcomeOf(host: ToolRunHost, ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome {

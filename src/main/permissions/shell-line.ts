@@ -54,7 +54,7 @@ export interface Line {
 
 /** What keeps a line from being read whole: too many commands, a quote with no end, a text that is run and not there to read */
 interface Unread {
-  why: 'many' | 'open' | 'hidden';
+  why: 'many' | 'open' | 'hidden' | 'broken';
   /** What has no end, and in which line of which text */
   open?: string;
 }
@@ -729,7 +729,20 @@ export function kept<T>(make: (text: string) => T): (text: string) => T {
 /** The texts of a line that a program of another language runs, or may load: not read as commands, but looked through */
 export const codeOf = (command: string): string[] => readLine(command).docs.filter((d) => d.use === 'code').map((d) => d.body);
 
-const lineOf = kept(readNew);
+/** A line the reader broke on: nothing of it is known, so it is run in no mode */
+const BROKEN: Line = { commands: [], all: [], unread: { why: 'broken' }, typed: { why: 'broken' }, deep: false, docs: [], parts: [] };
+/** What the model reads of a line that could not be judged, whatever went wrong in here (a mistake of Silo's own) */
+export const NOT_READ = "Not run: Silo could not read this line, so the user's permission rules could not be applied to it. Write it more simply, or as several commands.";
+/** … and what the records name in a rule's place */
+export const UNREAD_RULE = 'not read to its end';
+
+const lineOf = kept((line: string): Line => {
+  try {
+    return readNew(line);
+  } catch {
+    return BROKEN;
+  }
+});
 /** A command line, read (its spaces at both ends left out) */
 export const readLine = (command: string): Line => lineOf(trimmed(command));
 
@@ -766,6 +779,7 @@ export const lineCommands = (command: string): string[] => readLine(command).all
 export function unreadReason(command: string, tab = false): string | null {
   const { unread: any, typed: there } = readLine(command);
   const unread = any ?? (tab ? there : null);
+  if (unread?.why === 'broken') return NOT_READ;
   if (unread?.why === 'many') return `Not run: this holds more commands than Silo can check in one call (${MAX_COMMANDS}, ${MAX_DEPTH} inside each other, or ${MOST_WORDS} words out of one {a,b}), so the user's permission rules could not be held to it. Do not put them so deep inside each other, or split it into several calls.`;
   if (unread?.why === 'open') return `Not run: ${unread.open}, so nobody can tell what a shell makes of what follows. Close it, or put a backslash before a lone ' " \` or ( that is only text. Inside '…' a backslash does nothing: write '\\'' for an apostrophe there, or use double quotes. Long text goes into a file with write_file first.`;
   if (unread?.why === 'hidden') return 'Not run: ${(e)…}, ${…@P}, a wildcard with (e…) or (+…) after it, functions[x]=…, commands=(…) and hash x=… make the shell run a text that is not there to read, or another command than the one it names. Write the commands themselves. If the brackets are part of a file\'s name, put the path in quotes.';

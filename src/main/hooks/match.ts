@@ -81,11 +81,16 @@ function namesMoreThanProgram(pattern: string): boolean {
 export function bashRuleMatches(pattern: string, command: string): boolean {
   const p = pattern.trim();
   if (!p || p === '*') return true;
-  const subs = bashSubcommands(command);
-  if (subs === null) return true; // cannot tell what it runs
-  if (namesMoreThanProgram(p) && /\$\(|`|\$[A-Za-z_{]/.test(command)) return true;
-  // (as it is written, and by its words: git \ and push on the next line)
-  return [...subs, ...allSimpleCommands(command).map((c) => commandArgv(c).join(' '))].some((c) => bashPatternMatches(p, c));
+  try {
+    const subs = bashSubcommands(command);
+    if (subs === null) return true; // cannot tell what it runs
+    if (namesMoreThanProgram(p) && /\$\(|`|\$[A-Za-z_{]/.test(command)) return true;
+    // (as it is written, and by its words: git \ and push on the next line)
+    return [...subs, ...allSimpleCommands(command).map((c) => commandArgv(c).join(' '))].some((c) => bashPatternMatches(p, c));
+  } catch {
+    // (nor here: the hook runs, and the line itself is refused after it)
+    return true;
+  }
 }
 
 /**

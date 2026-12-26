@@ -26,7 +26,7 @@ const sleep = (ms, signal) =>
     }, { once: true });
   });
 
-/** Drives runSchedule with fakes: each item { share, ms, fail, done }; returns the log of starts, ends and commits. */
+/** Drives runSchedule with fakes: each item { share, ms, fail, broken, done }; returns the log of starts, ends and commits. */
 async function drive(items, limit, opts = {}) {
   const log = [];
   let inFlight = 0;
@@ -37,6 +37,7 @@ async function drive(items, limit, opts = {}) {
     candidate: (it) => it.share !== false && it.candidate !== false,
     prepare: async (it, i) => {
       log.push(`p${i}`);
+      if (it.broken) throw new TypeError('boom');
       if (it.done) return { done: `early${i}` };
       return { ready: it, share: !!it.share };
     },
@@ -89,6 +90,10 @@ const idx = (log, x) => log.indexOf(x);
   {
     const r = await drive([{ share: true, ms: 30 }, { share: true, ms: 10, fail: true }, { share: true, ms: 40 }], 4);
     check('1: one failed call does not end its siblings', r.commits.join() === 'c0=r0:g1,c1=failed1,c2=r2:g1', r.commits);
+  }
+  {
+    const r = await drive([{ share: true, ms: 30 }, { share: true, broken: true }, { share: false, broken: true }, { share: true, ms: 10 }], 4);
+    check('1: nor does one that breaks before it runs: it is a failed call, and the rest goes on', r.commits.join() === 'c0=r0:g1,c1=failed1,c2=failed2,c3=r3:g2' && !r.log.includes('s1'), r.commits);
   }
   {
     const r = await drive([{ share: true, ms: 10 }, { share: true, ms: 60 }, { share: true, ms: 60 }, { share: true, ms: 10 }, { share: false, ms: 10 }], 3, { stopAt: 0 });

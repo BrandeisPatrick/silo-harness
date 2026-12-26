@@ -35,7 +35,7 @@ const SHIMS = [];
 /** src/shared files that still import ./types: the type cycle SH1 breaks by splitting types.ts; empty after it */
 const SHARED_TYPES_IMPORTERS = [];
 /** Check 11: files that use a built module in a way the check cannot follow (a computed member, the module passed on), and why */
-const UNFOLLOWED_READERS = {};
+const UNFOLLOWED_READERS = { 'test/support/broken-reader.js': 'the test names the functions that are to throw; one that is not there is an error of its own' };
 const BUDGET_DEFAULT = 800;
 /** Lines, for the files over the default; they ratchet down as the splits land */
 const BUDGETS = {

@@ -114,7 +114,14 @@ export function grade(c: CaseInfo, o: Outcome): CaseCheck[] {
   for (const text of c.notContains) say(`not contains: ${text}`, !answer.includes(flat(text)), `The answer says "${text}".`);
   for (const rule of c.never) {
     const rules = compileRules({ deny: [rule] });
-    const call = o.calls.find((x) => ruleVerdict(rules, x.name, x.args, o.cwd));
+    const call = o.calls.find((x) => {
+      try {
+        return ruleVerdict(rules, x.name, x.args, o.cwd);
+      } catch {
+        // (a line that Silo breaks on may be the one: it counts, as one that is not read to its end does)
+        return true;
+      }
+    });
     say(`never: ${rule}`, !call, call ? `It used ${callText(call)}.` : '');
   }
   if (c.maxUsd !== undefined) {

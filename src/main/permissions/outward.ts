@@ -9,7 +9,7 @@ import { guardCommand } from './command-guard';
 import { oneLook } from './disk';
 import { changesElsewhere, type Ground, withKnownFolders } from './outward-places';
 import { gitWords, MANY_REASON, operands } from './paths';
-import type { Simple } from './shell-line';
+import { type Simple, unreadReason } from './shell-line';
 import { spelledLine } from './shell-values';
 
 /** What the guard says of a command that acts elsewhere. The rest of its reasons are about reading, or about the folder itself */
@@ -182,8 +182,20 @@ export interface Outward extends Ground {
   aliases?: Readonly<Record<string, string>>;
 }
 
+/** What nobody can read may do anything */
+export const NOT_KNOWN = 'cannot be read to its end';
+
 /** Why this command would act outside its folder, in the guard's words, or null */
-export function actsOutward(command: string, cwd: string, ground: Outward = {}, depth = 0): string | null {
+export function actsOutward(command: string, cwd: string, ground: Outward = {}): string | null {
+  try {
+    // (an agent's own line is refused before anybody asks here; a hook's is not)
+    return unreadReason(command) ? NOT_KNOWN : outwardIn(command, cwd, ground, 0);
+  } catch {
+    return NOT_KNOWN;
+  }
+}
+
+function outwardIn(command: string, cwd: string, ground: Outward, depth: number): string | null {
   const root = path.resolve(ground.root ?? cwd);
   const line = withKnownFolders(command, root);
   // (with the line's own variables put in: x=mail; $x …)
@@ -214,7 +226,7 @@ export function actsOutward(command: string, cwd: string, ground: Outward = {}, 
       const stands = aliases[name].trim();
       if (!stands || depth >= MOST_ALIASES) return 'runs an alias of git that cannot be read';
       const runs = stands.startsWith('!') ? `${stands.slice(1)} ${quoted(rest)}` : `git ${quoted(before)} ${stands} ${quoted(rest)}`;
-      const said = actsOutward(runs, cwd, { ...ground, aliases }, depth + 1);
+      const said = outwardIn(runs, cwd, { ...ground, aliases }, depth + 1);
       if (said) return said;
     }
     return null;

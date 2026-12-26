@@ -284,6 +284,15 @@ function readOnlyArgs(prog: string, argv: string[]): boolean {
  * The whole line, the cd included, has to be plain for the shell first.
  */
 export function isReadOnlyCommand(command: string): boolean {
+  try {
+    return onlyReads(command);
+  } catch {
+    // (what cannot be read is no plain read)
+    return false;
+  }
+}
+
+function onlyReads(command: string): boolean {
   const raw = trimmed(command);
   if (!raw) return false;
   if (!plainForShell(raw)) return false;
@@ -298,8 +307,11 @@ export function isReadOnlyCommand(command: string): boolean {
  * check. So does one that sets a variable there, which bash forgets.
  */
 export function isReadOnlyCall(name: string, command: string): boolean {
-  if (name !== 'bash') return !leadingCd(command) && isReadOnlyCommand(command);
-  return isReadOnlyCommand(command) || readsWithItsOwn(command);
+  try {
+    return name !== 'bash' ? !leadingCd(command) && onlyReads(command) : onlyReads(command) || readsWithItsOwn(command);
+  } catch {
+    return false;
+  }
 }
 
 /** Variables that mean something to the shell itself, to what it starts or to how it finds it */

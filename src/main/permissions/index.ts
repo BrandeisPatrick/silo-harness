@@ -7,7 +7,7 @@
 export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUTO_NOTE_PREFIX, blockedReason, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './auto-rules';
 export { guardCommand, guardWrite, ruleFileReason } from './command-guard';
 export { isPermissionMode, looser, modeNamed, modeWords, narrower } from './modes';
-export { actsOutward } from './outward';
+export { actsOutward, NOT_KNOWN } from './outward';
 export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, leadsOut, leadsToSecret, protectedWrite, PROTECTED_REASONS, reachesSpace, SCAN_REASON, setAppDataDir, shellStart, SIGN_REASON, SPACE_REASON, writesRuleFile } from './paths';
 export { isReadOnlyCall, isReadOnlyCommand, readsUnknown } from './read-only';
 export { signsForPerson } from './silo-guard';
@@ -18,5 +18,5 @@ export { holdsSpaces } from './space-guard';
 export { BLOCK_KIND_WORDS, brokenProfile, deniedPorts, detectBlock, outputLines, probeSandbox, profileFor, realish, SANDBOX_EXEC, sandboxableFolder, sandboxEnv, sandboxHostNow, sandboxSettings, sandboxWord, siteBlock, skipsSandbox } from './sandbox';
 export { escapeRegex, type Profile, sandboxArgs } from './sandbox-profile';
 export { oneLook } from './disk';
-export { allSimpleCommands, hereTexts, programsOf, readsWhole, splitCommands, unreadReason } from './shell-line';
+export { allSimpleCommands, hereTexts, NOT_READ, programsOf, readsWhole, splitCommands, UNREAD_RULE, unreadReason } from './shell-line';
 export { commandArgv, words, writtenAlone } from './shell-words';
