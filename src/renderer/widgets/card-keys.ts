@@ -38,5 +38,8 @@ export function yesByKey(e: KeyboardEvent, card: HTMLElement): 'yes' | 'nothing'
   return after(answered) < 2 * MOMENT_MS ? 'nothing' : 'pass';
 }
 
+/** The card was in view long enough to have been read */
+export const cardRead = (card: HTMLElement): boolean => after(since.get(card) ?? Infinity) >= MOMENT_MS;
+
 /** ⌘↵ in the chat bar is still the yes to the card before: it sends nothing. */
 export const stillAnswering = (e: KeyboardEvent): boolean => e.repeat || ((e.metaKey || e.ctrlKey) && after(answered) < MOMENT_MS);

@@ -1,6 +1,6 @@
 // Live check of which keys may answer a waiting card in the real window, with the mock model scripted to call bash and
 // ask_user. A message typed while a card waits answers nothing, whatever its first letter (a, p, s, a digit); ⌘↵ and Esc
-// answer from the chat bar; ↓ and Tab move the focus onto the card, where A, P, the arrows and ⌄ choose the wider
+// answer from the chat bar, and with words in it the line above says that Esc denies with them: they go to the agent; ↓ and Tab move the focus onto the card, where A, P, the arrows and ⌄ choose the wider
 // scopes. A card behind a page (Scheduled tasks) or a dialog (New task) takes no key at all, and one scrolled out of
 // view is shown first. The same for the question card. A card that just came takes no yes by key, nor does a held key:
 // one ⌘↵ too many answers no card the user has not seen, and sends no half-written message.
@@ -52,10 +52,26 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
       await type(text);
       await sleep(150);
       check(`typing "${text}" writes it whole in the chat bar and answers nothing`, (await input()) === text && (await seen()) && !made(`t${i}.txt`), { input: await input(), card: await seen(), ran: made(`t${i}.txt`) });
+      const keys = await app.evaluate(`[...document.querySelector('#status-hint').children].map((e) => e.textContent).join(' ')`);
+      check('… the line above says what Esc does with it', keys === '⌘↵ allow esc deny with these words', keys);
+      if (!i) await app.screenshotThemes(path.join(shots, 'card-with-words'));
       await app.key('Escape');
+      await app.waitIdle(30_000);
+      const after = requests.at(-1).payload.messages;
+      const no = after.findLastIndex((m) => m.role === 'tool');
+      check('… Esc denies it from there, and the agent reads the words right after the refusal', !made(`t${i}.txt`) && /denied/i.test(after[no].content) && after.slice(no + 1).some((m) => m.role === 'user' && JSON.stringify(m.content).includes(text)), after.slice(no).map((m) => JSON.stringify(m.content).slice(0, 120)));
+      check('… and the keys of that card are gone from the line', !(await app.evaluate(`document.querySelector('#status-hint').classList.contains('words')`)));
+      check('… which are in the conversation, and no longer in the chat bar', (await input()) === '' && (await app.evaluate(`[...document.querySelectorAll('.msg.user')].some((e) => e.innerText.includes(${JSON.stringify(text)}))`)), await input());
       await settle();
-      check('… Esc denies it from there, with the text kept', !made(`t${i}.txt`) && /denied/i.test(lastTool() ?? ''), lastTool());
     }
+    await card('empty.txt');
+    const plain = await app.evaluate(`[...document.querySelector('#status-hint').children].map((e) => e.textContent).join(' ')`);
+    check('with nothing typed the line is what it was', plain === '⌘↵ allow esc deny', plain);
+    await type('keep me');
+    await app.evaluate(`document.querySelector('${CARD} .deny').click()`);
+    await app.waitIdle(30_000);
+    check('the Deny button only denies: what is typed stays', !made('empty.txt') && (await input()) === 'keep me', await input());
+    await settle();
     const rules = await app.evaluate(`oc.rules.list()`);
     check('no rule was saved', JSON.stringify(rules).includes('touch') === false, rules);
 
@@ -109,7 +125,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     await card('clock.txt', 'cp /dev/null');
     const line = () => app.evaluate(`({
       text: document.querySelector('#status-text').textContent,
-      hint: document.querySelector('#status-hint').innerText.replace(/\\s+/g, ' ').trim(),
+      hint: [...document.querySelector('#status-hint').children].map((e) => e.textContent).join(' '),
       shown: ['.spinner', '.status-time', '#stop-btn', '.status-dot'].filter((s) => document.querySelector('#status-line ' + s).checkVisibility()),
       head: [...document.querySelectorAll('.turn-head.live')].map((h) => h.innerText.trim()).join(),
     })`);
@@ -305,7 +321,7 @@ const LIB = { question: 'Which chart library?', header: 'Library', options: [{ l
     const says = await app.evaluate(`[document.querySelector('#plan-build').innerText.replace(/\\s+/g, ''), document.querySelector('#input').placeholder]`);
     check('the button and the chat bar name ⌘↵', says[0] === 'Buildit⌘↵' && says[1] === 'Say what to change, or press ⌘↵ to build', says);
     await app.waitFor(`document.querySelector('#status-hint').checkVisibility()`, 5000, 'the keys').catch(() => undefined);
-    const hint = await app.evaluate(`document.querySelector('#status-hint').innerText.replace(/\\s+/g, ' ').trim()`);
+    const hint = await app.evaluate(`[...document.querySelector('#status-hint').children].map((e) => e.textContent).join(' ')`);
     check('… and so does the status line', hint === '⌘↵ build esc keep planning', hint);
     await app.screenshotThemes(path.join(shots, 'plan'));
     replies.push({ content: 'Built with a Map.' });

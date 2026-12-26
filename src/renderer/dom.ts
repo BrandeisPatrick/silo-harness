@@ -159,6 +159,11 @@ export function composerListOpen(): boolean {
   return document.querySelector('.slash-menu:not([hidden])') !== null;
 }
 
+/** The chat bar holds words for the agent: no command, and no note for the project's instructions */
+export function composerWords(): boolean {
+  return /^[^/#\s]/.test(byId<HTMLTextAreaElement>('input').value.trim());
+}
+
 export function isTextField(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLTextAreaElement) return true;

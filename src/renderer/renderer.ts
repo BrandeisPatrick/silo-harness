@@ -186,7 +186,7 @@ const tray = createAttachmentTray({
   root: $('attachments'),
   onChange: () => {
     updateSendButton();
-    statusLine.syncPlanHint();
+    statusLine.syncKeys();
     void refreshVisionNote();
   },
   onPreview: (a) => openLightbox(a.dataUrl, a.name, attachmentLabel(a)),
@@ -363,6 +363,7 @@ const approvals = createApprovals({
   finishThinking,
   scrollToBottom,
   settleRun,
+  send: () => sendBar(),
   onWaiting: (card) => {
     statusLine.setWaiting(card);
     turnFold.setWaiting(card !== null);
@@ -894,7 +895,7 @@ function searchFiles(query: string, limit: number): Promise<FileHit[]> {
   return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(currentSessionId(), query, limit);
 }
 
-const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { drafts, sending, send: sendBar, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
   sessionId: () => currentSessionId(),
   state,
   oc,

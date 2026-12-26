@@ -4,7 +4,7 @@
 // window's actions with their keys (actions.ts), the keyboard shortcuts sheet (shortcuts.ts) and when a key may answer
 // a waiting card (card-keys.ts).
 export { type ActionId, ACTIONS, actionOfKeys } from './actions.js';
-export { cardShown, stillAnswering, yesByKey } from './card-keys.js';
+export { cardRead, cardShown, stillAnswering, yesByKey } from './card-keys.js';
 export { createConfirmDialog } from './confirm.js';
 export { changeNote, changeRows } from './change-rows.js';
 export { type DiffRow, diffStats, lineDiff, numberRows, parseEditPreview, renderDiff, setDiffBaseDir, statHtml } from './diff.js';

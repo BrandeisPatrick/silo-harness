@@ -1092,7 +1092,10 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .status-hint span { margin-right: 6px; }
 .status-hint span:last-child { margin-right: 2px; }
 /* A narrow chat keeps the words (the card's buttons show the keys too); in a plan's open field the keys are text */
-@container status-line (max-width: 400px) { .status-line:is(.idle, .waiting) .status-hint { display: none; } }
+@container status-line (max-width: 400px) { .status-line:is(.idle, .waiting) .status-hint:not(.words) { display: none; } }
+/* (that Esc sends what is typed is said nowhere else) */
+@container status-line (max-width: 400px) { .status-hint.words > :nth-child(-n + 2) { display: none; } }
+@container status-line (max-width: 350px) { .status-text:has(~ .status-hint.words) { display: none; } }
 body:has(.plan-card textarea) .status-line:is(.idle, .waiting) .status-hint { display: none; }
 .status-time { margin-left: -4px; color: var(--text-400); font-variant-numeric: tabular-nums; }
 .status-tokens { color: var(--text-400); font-size: var(--fs-small); line-height: var(--lh-small); font-variant-numeric: tabular-nums; cursor: default; }

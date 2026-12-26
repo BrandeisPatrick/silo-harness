@@ -50,7 +50,7 @@ export interface ComposerViewDeps {
   queueList: QueueList;
   pickedPaths: Set<string>;
   transcript: Pick<Transcript, 'userText' | 'atBottom'>;
-  statusLine: Pick<StatusLine, 'syncPlanHint'>;
+  statusLine: Pick<StatusLine, 'syncKeys'>;
   approvals: { waiting(): unknown };
   DEFAULT_PLACEHOLDER: string;
   setBasePlaceholder(text: string): void;
@@ -151,12 +151,13 @@ export function createComposerView(deps: ComposerViewDeps) {
   /** What came back into the chat bar because nothing knows its command: Enter again sends it as it is */
   let held: { session: string; text: string } | null = null;
 
-  function send(): void {
+  /** Settled once the message is with the main process (or back in the chat bar) */
+  async function send(): Promise<void> {
     const session = sessionId();
     if (!session || state.rewinding || !composerHasContent()) return;
     // "#…" goes to the project's instructions, never to the model
     const memory = memoryText(inputEl.value);
-    if (memory !== null) return void addToInstructions(session, memory);
+    if (memory !== null) return addToInstructions(session, memory);
     const text = inputEl.value.trim();
     const plain = /^\s/.test(inputEl.value) || (held?.session === session && held.text === text);
     held = null;
@@ -166,7 +167,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     hideSlashMenu();
     mentionPicker.close();
     const out: Outgoing = { text, images: items, ...(waits ? { rest } : {}), worktree: worktreeWanted(), plain, plan: waitingPlan() };
-    void inLine(session, () => sendTyped(session, out)).catch(() => undefined);
+    await inLine(session, () => sendTyped(session, out)).catch(() => undefined);
   }
 
   /**
@@ -332,7 +333,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     if (inputEl.value === typed) {
       inputEl.value = '';
       autosize();
-      statusLine.syncPlanHint();
     }
     const left = tray.items().length;
     const imagesLeft = left ? ` · ${left === 1 ? 'the image stays' : 'images stay'} in the composer` : '';
@@ -457,6 +457,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     inputEl.style.height = 'auto';
     inputEl.style.height = `${Math.min(240, Math.max(44, inputEl.scrollHeight))}px`;
     updateSendButton();
+    statusLine.syncKeys();
     drafts.touch();
   }
 
@@ -481,7 +482,6 @@ export function createComposerView(deps: ComposerViewDeps) {
       hideSlashMenu();
       mentionPicker.close();
       autosize();
-      statusLine.syncPlanHint();
     },
   });
 
@@ -498,7 +498,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     autosize();
     mentionPicker.sync();
     void updateSlashMenu();
-    statusLine.syncPlanHint();
   });
   inputEl.addEventListener('blur', () =>
     setTimeout(() => {
@@ -708,5 +707,5 @@ export function createComposerView(deps: ComposerViewDeps) {
     flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
   }
 
-  return { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
+  return { drafts, sending, send, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
 }

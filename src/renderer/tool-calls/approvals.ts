@@ -7,10 +7,10 @@
 
 import type { AgentEvent, AppConfig, ApprovalScope, PermissionMode, QuestionAnswer, SiloHarnessApi } from '../../shared/types';
 import { changeNote, changeRows, lineDiff, numberRows, parseEditPreview, renderDiff } from '../widgets/index.js';
-import { basename, cardPlace, chatHasKeys, composerListOpen, escapeHtml, isTextField } from '../dom.js';
+import { basename, cardPlace, chatHasKeys, composerListOpen, composerWords, escapeHtml, isTextField } from '../dom.js';
 import { highlight } from '../highlight.js';
 import { icon } from '../icons.js';
-import { cardShown, closeMenu, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
+import { cardRead, cardShown, closeMenu, isMenuOpen, menuAnchoredTo, openMenu, yesByKey } from '../widgets/index.js';
 import { createQuestionCard, unfinishedAnswers } from './questions.js';
 import { savedRule } from './saved-rule.js';
 import { approvalList } from './approval-list.js';
@@ -52,11 +52,13 @@ export interface ApprovalsDeps extends CardDeps {
   settleRun(anchor: Element): void;
   /** A card came up, or the last one left (null): the status line and the turn's clock follow */
   onWaiting(card: 'approval' | 'question' | null): void;
+  /** Sends what stands in the chat bar, as Enter does; settled once it is with the agent */
+  send?(): Promise<void>;
   /** The cards of other sessions than the one on screen, beside its own (`ownCard`: one of those waits) */
   aside?: { ownCard(): boolean };
 }
 
-export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError, aside }: ApprovalsDeps) {
+export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError, aside, send: sendBar }: ApprovalsDeps) {
   /** The approval card waiting for an answer, if any */
   let pendingApproval: {
     id: string;
@@ -349,13 +351,15 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       );
       scrollToBottom();
     };
-    const decide = async (ok: boolean, answer: Answer = 'once') => {
+    /** `saying`: with what stands in the chat bar. It is sent first, so the agent reads it right after the refusal */
+    const decide = async (ok: boolean, answer: Answer = 'once', saying = false) => {
       if (settled) return;
       settled = true;
       const kind: Answer = ok ? answer : 'once';
       settle(words(ok, kind), ok);
       if (synthetic) return;
       const before = currentMode();
+      if (saying) await sendBar?.();
       try {
         const next = kind === 'project' || kind === 'skill' ? await api.respondApproval(ev.id, true, true, kind) : await api.respondApproval(ev.id, ok, kind === 'session');
         if (next && typeof next === 'object' && 'permissionMode' in next) setConfig(next);
@@ -387,7 +391,8 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
       const what = menu ? (e.key === 'Enter' && (e.metaKey || e.ctrlKey) ? yes(e, el) : e.metaKey || e.ctrlKey || e.altKey ? null : 'on-card') : cardKey(e, el);
       let action: (() => void) | null = null;
       if (what === 'yes') action = () => void decide(true);
-      else if (what === 'esc') action = () => void decide(false);
+      // (not into a card that just came up: whoever was writing has not read it yet, and the words stay)
+      else if (what === 'esc') action = () => void decide(false, 'once', e.target === inputEl && composerWords() && cardRead(el));
       else if (what === 'move') action = () => allow.focus();
       else if (what === 'show' || what === 'nothing') action = () => {};
       else if (what === 'on-card') {
