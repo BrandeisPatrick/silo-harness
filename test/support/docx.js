@@ -75,7 +75,7 @@ module.exports = (dist) => {
     const go = (el) => {
       for (const k of els(el)) {
         if (k.tag === 'w:rPr' || (mine(k) && k.tag === (accept ? 'w:del' : 'w:ins'))) continue;
-        if (/^w:(drawing|sym|footnoteReference|bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|commentReference|sectPr)$/.test(k.tag) || (k.tag === 'w:br' && attr(k, 'type'))) out.push(`${k.tag} ${k.attrs.join(' ')}`);
+        if (/^w:(drawing|sym|footnoteReference|bookmarkStart|bookmarkEnd|commentRangeStart|commentRangeEnd|commentReference|sectPr|fldChar|instrText)$/.test(k.tag) || (k.tag === 'w:br' && attr(k, 'type'))) out.push(`${k.tag} ${k.attrs.join(' ')}`);
         if (k.tag === 'w:del' && !mine(k)) out.push(`deleted ${textIn(k)}`);
         go(k);
       }

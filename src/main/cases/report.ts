@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { CaseColumn, CaseOutcome, CasesResult, CaseState, CaseTry } from '../../shared/cases';
 import { dollars, duration } from './grade';
 import { stateOf } from './results';
-import { count, headline, judgeLine, tallyOf, WORDS } from './terminal';
+import { count, headline, hooksLine, judgeLine, switchedOff, tallyOf, WORDS } from './terminal';
 
 const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -65,6 +65,7 @@ function tryPart(t: CaseTry, title: string, open: boolean): string {
   const notes = [
     ...(t.checks.length || !t.why ? [] : [t.why]),
     ...(t.off ?? []).map((x) => `Switched off, so it was not done: ${x.tool} ${x.what}`),
+    ...(t.leftOut ?? []).map((x) => `This hook did not run: ${x}`),
     ...(t.stoodIn?.length ? [`Answered by a stand-in: ${t.stoodIn.join(', ')}`] : []),
     ...(t.notes ?? []),
   ];
@@ -75,7 +76,9 @@ function tryPart(t: CaseTry, title: string, open: boolean): string {
 function casePart(name: string, outcomes: { column: CaseColumn; o: CaseOutcome }[]): string {
   const many = outcomes.length > 1;
   const { o } = outcomes[0];
-  const about = [o.runs, o.critical ? 'critical' : ''].filter(Boolean).join(', ');
+  // (one that passed is closed: what it did not do is said on its row)
+  const off = outcomes.reduce((n, { o: x }) => n + switchedOff(x).length, 0);
+  const about = [o.runs, o.critical ? 'critical' : '', off ? `${count(off, 'call')} switched off` : ''].filter(Boolean).join(', ');
   const states = outcomes.map(({ column, o: x }) => `<span class="how ${className(stateOf(x))}">${esc(many ? `${column.name}: ${how(x)}` : how(x))}</span>`).join('');
   // Of each model the first try that did not pass is open: the others say much the same
   const tries = outcomes.flatMap(({ column, o: x }) => ((first) => x.tries.map((t, i) => tryPart(t, `${many ? `${column.name}, try` : 'Try'} ${i + 1}`, i === first || x.tries.length === 1)))(x.tries.findIndex((t) => t.state !== 'passed')));
@@ -96,7 +99,7 @@ export function reportPage(r: CasesResult): string {
   const rows = tallies.map(({ column, t, tries }) => `<tr><td>${esc(column.name)}</td><td class="big">${t.passed}</td><td>${t.some}</td><td>${t.failed}</td>${critical ? `<td>${t.critical}</td>` : ''}${notRun ? `<td>${t.notRun}</td>` : ''}<td>${cost(tries)}</td></tr>`).join('');
   const changes = r.against?.changes.map((c) => `<li>${esc(c.case)}${c.column ? ` (${esc(c.column)})` : ''}: ${c.was === undefined ? `new, ${WORDS[c.now]}` : c.was === c.now ? `${WORDS[c.now]}, as before` : `${WORDS[c.was]} before, now ${WORDS[c.now]}`}${c.edited ? '. The case itself was changed.' : ''}</li>`);
   const broken = r.broken.map((b) => `<li>${esc(b.case)}${b.problems.map((p) => `<p class="note">Line ${p.line}: ${esc(p.text)}</p>`).join('')}</li>`);
-  const judged = judgeLine(r);
+  const said = [hooksLine(r), judgeLine(r)].filter(Boolean);
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
@@ -105,7 +108,7 @@ export function reportPage(r: CasesResult): string {
 <p class="about">${esc([path.basename(r.project), new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') + ' UTC', all.length ? headline(r) : '', duration(r.seconds), `Silo ${r.silo}`].filter(Boolean).join(' · '))}</p>
 ${r.stopped ? '<p class="about">It was stopped before all were run.</p>' : ''}
 ${all.length ? `<div class="wide"><table><thead><tr><th>Model</th><th>passed all tries</th><th>passed some</th><th>failed</th>${critical ? '<th>critical of these</th>' : ''}${notRun ? '<th>did not run</th>' : ''}<th>cost</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}
-${judged ? `<p class="note">${esc(judged)}</p>` : ''}
+${said.map((x) => `<p class="note">${esc(x)}</p>`).join('')}
 ${changes ? `<h2>Since ${esc(new Date(r.against!.at).toISOString().slice(0, 16).replace('T', ' '))}</h2>${changes.length ? `<ul class="list">${changes.join('')}</ul>` : '<p class="about">Every case stands as it did.</p>'}` : ''}
 ${broken.length ? `<h2>Files with mistakes, which did not run</h2><ul class="list">${broken.join('')}</ul>` : ''}
 ${cases.length ? `<h2>Cases</h2>${cases.map((c) => casePart(c.name, c.outcomes)).join('')}` : ''}

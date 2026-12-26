@@ -193,6 +193,8 @@ export interface AppConfig {
   overPlugins?: string[];
   /** Skills turned off, by name (Settings → Skills): not offered to the model, not in the / menu */
   skillsOff?: string[];
+  /** Flows turned off, by name (Settings → Flows): they do not start, and nothing offers them */
+  flowsOff?: string[];
   /** Hooks turned off, by name: "<event>(<matcher>) <command or URL>" (Settings → Hooks); yours alone, since a hook may be a guard */
   hooksOff?: string[];
   /** Tools the agent goes without, by name or pattern ("browser_*", "WebSearch", "mcp__github"); settings.json only */

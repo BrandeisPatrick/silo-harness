@@ -164,7 +164,9 @@ const call = (name, args) => ({ id: `c${++n}`, name, args });
   reply(spawns(), { content: 'Waiting.' }, { content: 'Never said.' });
   sub(calls(call('read_file', { path: 'sum.js' })), { content: 'Never either.' });
   r = await run(['--json', '--max-tokens', '900', 'x']);
-  check('--max-tokens counts what the sub-sessions use, and ends all of it: exit 4', r.code === 4 && json(r).reason === 'max_spend' && json(r).tokens.input === 900 && left() >= 1, json(r));
+  const unsaid = left();
+  // (one more call than three when both of them ask before either answer is counted)
+  check('--max-tokens counts what the sub-sessions use, and ends all of it: exit 4', r.code === 4 && json(r).reason === 'max_spend' && [900, 1200].includes(json(r).tokens.input) && unsaid >= 1, [json(r).tokens, json(r)]);
   requests();
 
   // What it cost: a part at the limit that asked no model has no price, and takes none away

@@ -1,0 +1,135 @@
+// A run of a flow in the sidebar, without the DOM: one row with the flow's name and its state, the sessions of its
+// steps folded under it, and the whole under the session that started it when that one is in the list. The rows are
+// made as sessions (a meta of their own), so the tree, the groups and the search for a place treat them like any other.
+// Imports types only: test/sidebar.js loads it under plain Node.
+
+import type { FlowRunState, FlowRunSummary } from '../../shared/flows';
+import type { SessionMeta, SessionStatus } from '../../shared/types';
+
+/** What a run's row knows of its run */
+export interface RunRow {
+  id: string;
+  name: string;
+  /** null: its record is gone, only the sessions are left */
+  state: FlowRunState | null;
+  /** The step it is at */
+  at?: string;
+  /** The session it was started from, listed or not */
+  starter?: string;
+  /** The sessions of its steps that are in the list, oldest first */
+  steps: string[];
+}
+
+export type SideMeta = SessionMeta & { run?: RunRow };
+
+const PREFIX = 'run:';
+/** The id of a run's row, which is no session's */
+export const rowOfRun = (runId: string): string => PREFIX + runId;
+export const isRunRow = (id: string): boolean => id.startsWith(PREFIX);
+
+/** Whether a session does a step of a flow (a fork of one is the user's own) */
+export const doesStep = (m: Pick<SessionMeta, 'origin' | 'flow' | 'forkedFrom'>): boolean => m.origin === 'flow' && !!m.flow?.run && !m.forkedFrom;
+
+/** At work, or it waits for the user's signature */
+export const isGoing = (state: FlowRunState): boolean => state === 'running' || state === 'waiting';
+
+/** It stands still until the user does something: signs, answers what it is stuck on, or says that it goes on */
+export const wantsYou = (state: FlowRunState): boolean => state === 'waiting' || state === 'stuck' || state === 'paused';
+
+/** A run's state in words: of one that is over, at the right end of its row */
+export function runWord(state: FlowRunState): string {
+  return { running: 'Working', waiting: 'Waits for you', paused: 'Paused', done: 'Done', stuck: 'Stuck', failed: 'Failed', stopped: 'Stopped' }[state];
+}
+
+/** The second line of a run that goes or wants the user: its state, and the step it is at. "Waits for you: Send" */
+export const runLine = (run: Pick<RunRow, 'state' | 'at'>): string | null => (run.state && (run.state === 'running' || wantsYou(run.state)) ? `${runWord(run.state)}${run.at ? `: ${run.at}` : ''}` : null);
+
+/** A step's title without the name of its flow, which the row above it says: "report: Check (round 3)" */
+const stepTitle = (m: SessionMeta, flow: string): string => (m.title.startsWith(`${flow}: `) ? m.title.slice(flow.length + 2) : m.title);
+
+export interface RunOptions {
+  /** The run came to rest, and the user has not seen it */
+  unseen?: (runId: string) => boolean;
+  status?: (sessionId: string) => SessionStatus | undefined;
+}
+
+/**
+ * The session list with its runs: a row for each run that a listed session does a step of, that still goes or wants
+ * something, or that is `unseen`. A run the list of runs does not know (its record was removed) is named by its steps.
+ */
+export function withRuns(metas: SessionMeta[], runs: FlowRunSummary[], { unseen = () => false, status = () => undefined }: RunOptions = {}): SideMeta[] {
+  const steps = new Map<string, SessionMeta[]>();
+  const listed = new Map<string, SessionMeta>();
+  for (const m of metas) {
+    if (!m || typeof m.id !== 'string') continue;
+    listed.set(m.id, m);
+    if (doesStep(m)) steps.set(m.flow!.run, [...(steps.get(m.flow!.run) ?? []), m]);
+  }
+  if (!runs.length && !steps.size) return metas;
+  const known = new Map(runs.filter((r) => r && typeof r.id === 'string').map((r) => [r.id, r]));
+  const rows = new Map<string, SideMeta>();
+  for (const id of new Set([...known.keys(), ...steps.keys()])) {
+    const r = known.get(id);
+    const own = (steps.get(id) ?? []).sort((a, b) => a.createdAt - b.createdAt);
+    const wants = r && r.state !== 'done' && r.state !== 'stopped' && r.state !== 'failed';
+    if (!own.length && !wants && !unseen(id)) continue;
+    const first = own[0];
+    const name = r?.name ?? (/^(.+?): /.exec(first?.title ?? '')?.[1] || 'Flow');
+    const state = r?.state ?? null;
+    const starter = r?.sessionId ?? first?.parentId;
+    const at = r?.startedAt ?? first?.createdAt ?? 0;
+    // The session that started it has the run's message, and so a mark of its own: one is enough
+    const told = starter && listed.has(starter) && (status(starter) ?? listed.get(starter)!.status)?.unread;
+    const waits = !!state && wantsYou(state);
+    const unread = unseen(id) && !waits && !told;
+    rows.set(id, {
+      id: rowOfRun(id),
+      title: name,
+      createdAt: at,
+      updatedAt: Math.max(at, r?.endedAt ?? 0),
+      messageCount: 0,
+      origin: 'flow',
+      ...(starter && listed.has(starter) ? { parentId: starter } : {}),
+      status: { running: state === 'running', ...(waits ? { attention: 'approval' as const } : {}), ...(unread ? { unread: true } : {}) },
+      run: { id, name, state, ...(r?.at ? { at: r.at } : {}), ...(starter ? { starter } : {}), steps: own.map((m) => m.id) },
+    });
+  }
+  const out: SideMeta[] = metas.map((m) => {
+    const row = m && doesStep(m) ? rows.get(m.flow!.run) : undefined;
+    return row ? { ...m, title: stepTitle(m, row.title), parentId: row.id } : m;
+  });
+  return [...out, ...rows.values()];
+}
+
+/** The session a click on a run's row brings up: the one that started it, else the step at work, else the last one */
+export function sessionOfRun(row: SideMeta, running: (id: string) => boolean): string | undefined {
+  const { steps, starter } = row.run!;
+  if (row.parentId) return row.parentId;
+  return steps.find(running) ?? steps[steps.length - 1] ?? starter;
+}
+
+/** Whether the run is in front of the user with this session: it started the run, or does a step of it */
+export const showsRun = (run: Pick<RunRow, 'starter' | 'steps'>, sessionId: string): boolean => !!sessionId && (run.starter === sessionId || run.steps.includes(sessionId));
+
+/** What this window remembers of the runs, so that one marks unread once: when it comes to rest */
+export interface SeenRuns {
+  /** Seen at work, and not at rest since */
+  going: string[];
+  /** Came to rest out of sight */
+  unseen: string[];
+}
+
+/** The runs as they are now, against what was remembered. A run that was over before this window ever saw it is no news. */
+export function followRuns(before: SeenRuns, runs: Pick<FlowRunSummary, 'id' | 'state'>[], onScreen: (runId: string) => boolean): SeenRuns {
+  const going = new Set(before.going);
+  const unseen = new Set(before.unseen);
+  const here = new Set(runs.map((r) => r.id));
+  for (const { id, state } of runs) {
+    if (isGoing(state)) {
+      going.add(id);
+      unseen.delete(id);
+    } else if (going.delete(id) && !onScreen(id)) unseen.add(id);
+  }
+  const kept = (ids: Set<string>): string[] => [...ids].filter((id) => here.has(id));
+  return { going: kept(going), unseen: kept(unseen).filter((id) => !onScreen(id)) };
+}

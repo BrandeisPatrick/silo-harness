@@ -2,7 +2,7 @@
 // rename this session.
 
 import { type App, worktreeState } from '../app';
-import type { Tool, ToolContext, ToolResult } from '../tools';
+import type { OneCard, Tool, ToolContext, ToolResult } from '../tools';
 import { looser, modeNamed, modeWords } from '../permissions';
 import { worktreeInfo } from '../workspace';
 import { cardLines, modelWords, notesText, prepareAgent, whyNoAgentWorktree } from './agents';
@@ -45,6 +45,52 @@ const SPAWN_TEXT =
 
 export function subagentTools(app: App, svc: Subagents): Tool[] {
   const dir = svc.directory;
+
+  /** What a call of session_spawn asks for, checked: its agent, its folder and its mode. Throws when it cannot start. */
+  async function wished(call: unknown, ctx: ToolContext) {
+    const args = (call ?? {}) as { title?: unknown; prompt?: unknown; worktree?: unknown; agent?: unknown; mode?: unknown };
+    const title = String(args.title ?? '').trim();
+    const prompt = String(args.prompt ?? '').trim();
+    if (!title) throw new SubagentError('give the sub-session a title.');
+    if (!prompt) throw new SubagentError('give the sub-session a prompt: its whole, self-contained brief.');
+    const name = String(args.agent ?? '').trim();
+    const cwd = dir.cwdOf(ctx.sessionId);
+    const as = name ? await prepareAgent(app, ctx.sessionId, cwd, name).catch(refuse) : undefined;
+    // The call decides when it says so; else the agent's file does
+    const worktree = typeof args.worktree === 'boolean' ? args.worktree : !!as?.worktree;
+    const here = app.configFor(ctx.sessionId).permissionMode;
+    // (a folder and a branch in the user's repository: nothing a run that only looks may make by itself)
+    if (worktree && app.unattended && !looser(here, 'ask')) throw new SubagentError(`nobody is here to allow a git worktree, and this run is in the permission mode ${modeWords(here).name}. Start it with worktree: false, to work in this folder.`);
+    if (worktree && as?.worktree) refuseIf(await whyNoAgentWorktree(as, cwd));
+    else if (worktree) await svc.checkWorktree(ctx.sessionId);
+    const mode = modeNamed(args.mode);
+    if (args.mode && !mode) throw new SubagentError(`there is no permission mode "${String(args.mode)}".`);
+    const works = workerMode(app, ctx.sessionId, { call: mode, file: as?.mode });
+    return { title, prompt, as, worktree, works, here, about: [...(as ? cardLines(as) : []), modeLine(works), ...(worktree ? ['In a git worktree of its own'] : [])] };
+  }
+  type Wished = Awaited<ReturnType<typeof wished>>;
+  const detailOf = (w: Wished): string => [`Start sub-session "${w.title}"`, ...w.about, '', w.prompt].join('\n');
+
+  /**
+   * The other starts of the reply that the same card asks for: as many as may still start (`room`), without those that
+   * cannot, which say so themselves, and without those in a looser mode, each of which the user answers by itself.
+   */
+  async function alsoAsks(first: Wished, ctx: ToolContext, room: number): Promise<OneCard | undefined> {
+    const all = [first];
+    const calls: Record<string, string> = {};
+    for (const other of ctx.others?.() ?? []) {
+      if (all.length >= room) break;
+      const w = await wished(other.args, ctx).catch(() => null);
+      if (!w || w.works.looserBy) continue;
+      all.push(w);
+      calls[other.id] = detailOf(w);
+    }
+    if (all.length < 2) return undefined;
+    const list = all.map((w) => ({ title: w.title, about: w.about, text: w.prompt }));
+    const detail = [`Start ${all.length} sub-sessions`, ...list.map((w, i) => [`${i + 1}. "${w.title}"`, ...w.about, '', w.text].join('\n'))].join('\n\n');
+    return { detail, list, calls };
+  }
+
   const named = (ref: unknown, ctx: ToolContext) => dir.resolve(String(ref ?? ''), { from: ctx.sessionId, byModel: true });
   const spawn: Tool = {
     name: 'session_spawn',
@@ -64,32 +110,17 @@ export function subagentTools(app: App, svc: Subagents): Tool[] {
       required: ['title', 'prompt'],
     },
     inPlan: true,
-    run: (args: { title?: unknown; prompt?: unknown; worktree?: unknown; agent?: unknown; mode?: unknown }, ctx: ToolContext) =>
+    run: (args: unknown, ctx: ToolContext) =>
       guarded(async () => {
-        const title = String(args?.title ?? '').trim();
-        const prompt = String(args?.prompt ?? '').trim();
-        if (!title) throw new SubagentError('give the sub-session a title.');
-        if (!prompt) throw new SubagentError('give the sub-session a prompt: its whole, self-contained brief.');
         // Check the limits first, so the user is never asked about a sub-session that cannot start
-        svc.checkSpawn(ctx.sessionId);
-        const name = String(args?.agent ?? '').trim();
-        const cwd = dir.cwdOf(ctx.sessionId);
-        const as = name ? await prepareAgent(app, ctx.sessionId, cwd, name).catch(refuse) : undefined;
-        // The call decides when it says so; else the agent's file does
-        const worktree = typeof args?.worktree === 'boolean' ? args.worktree : !!as?.worktree;
-        const here = app.configFor(ctx.sessionId).permissionMode;
-        // (a folder and a branch in the user's repository: nothing a run that only looks may make by itself)
-        if (worktree && app.unattended && !looser(here, 'ask')) throw new SubagentError(`nobody is here to allow a git worktree, and this run is in the permission mode ${modeWords(here).name}. Start it with worktree: false, to work in this folder.`);
-        if (worktree && as?.worktree) refuseIf(await whyNoAgentWorktree(as, cwd));
-        else if (worktree) await svc.checkWorktree(ctx.sessionId);
-        const call = modeNamed(args?.mode);
-        if (args?.mode && !call) throw new SubagentError(`there is no permission mode "${String(args.mode)}".`);
-        const works = workerMode(app, ctx.sessionId, { call, file: as?.mode });
+        const room = svc.checkSpawn(ctx.sessionId);
+        const start = await wished(args, ctx);
+        const { title, prompt, as, worktree, works, here } = start;
         const mode = works.mode;
-        const lines = [`Start sub-session "${title}"`, ...(as ? cardLines(as) : []), modeLine(works), ...(worktree ? ['In a git worktree of its own'] : [])];
         // In Plan mode, and for a looser mode the user never wrote down, this card is the only yes there is. Auto mode
         // starts one by itself, but shows a looser one whoever asked: an agent can write a file into the agents folder too.
-        const ok = await ctx.approve('session_spawn', `${lines.join('\n')}\n\n${prompt}`, undefined, { custom: true, autoRuns: !works.looserBy, userOnly: here === 'plan' || needsWord(works), unattendedRuns: true });
+        const together = works.looserBy ? undefined : await alsoAsks(start, ctx, room);
+        const ok = await ctx.approve('session_spawn', detailOf(start), undefined, { custom: true, autoRuns: !works.looserBy, userOnly: here === 'plan' || needsWord(works), unattendedRuns: true, ...(together ? { together } : {}) });
         if (!ok.ok) return { content: `Not started: ${ok.message}` };
         const input = { title, prompt, as, mode };
         const { meta, made } = await svc.start(ctx.sessionId, input, { worktree, signal: ctx.signal });

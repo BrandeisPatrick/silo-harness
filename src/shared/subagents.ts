@@ -14,7 +14,31 @@ export interface RelatedSessions {
   forks: SessionMeta[];
 }
 
+/** What a sub-session has done so far, and what it is at (its row in the sidebar) */
+export interface SessionWork {
+  /** How long its turns worked, without the one at work now */
+  ms: number;
+  /** At work: since when */
+  since?: number;
+  /** Every token of its model calls, cached ones included */
+  tokens: number;
+  /** Its price in words, when every call's is known: "$0.12" */
+  cost?: string;
+  /** The tool call at work */
+  tool?: { name: string; args: unknown };
+  /** A card of it waits for the user: the question, or '' for a tool call that asks */
+  asks?: string;
+  /** The first line of its last reply */
+  result?: string;
+  /** Its last run ended in an error: what it said */
+  failed?: string;
+  /** When its last run ended */
+  endedAt?: number;
+}
+
 export interface SubagentsRpc {
+  /** The work of these sessions; one that is gone is left out */
+  'sessions.work': (ids: string[]) => Record<string, SessionWork>;
   /** Starts a sub-session of `parentId` with `prompt` as its first message; it runs in the background */
   'sessions.spawn': (parentId: string, input: { title: string; prompt: string }) => SessionMeta;
   /**

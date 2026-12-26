@@ -4,11 +4,13 @@ A plugin is a Git repository (or a folder) that brings skills, commands, custom 
 
 ## Installing one
 
-1. Settings → Plugins (or `/plugins`). Paste its Git link and press **Look inside**.
+1. Settings → Plugins (or `/plugins`) → **New** → **Import…**. Paste its Git link and press **Look inside**.
 2. Read what it holds, and whose [signature](#signing-one) it has. Every hook and MCP server is shown with the exact command or address, what goes along with it (its `env`, its headers, the folder it starts in), and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)); the foot of the card counts those still open, and a click on it goes to the next.
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).
+
+A plugin that is not set up yet says so on its row, with a dot: "2 settings wait for your yes · Your token is empty". A click on its name opens it, with those settings in it.
 
 | Link | |
 | --- | --- |
@@ -16,7 +18,7 @@ Nothing of a plugin runs before you press Install. From then on its hooks and se
 | `owner/repo#v1.2` | At a branch, a tag or a whole commit |
 | `https://github.com/owner/repo/tree/main/plugins/fmt` | One folder of it (GitLab's links too) |
 | `git@github.com:owner/repo.git` | Over SSH |
-| `/Users/you/work/my-plugin`, `~/my-plugin` | A folder on this Mac. It is copied: press the refresh button after an edit. |
+| `/Users/you/work/my-plugin`, `~/my-plugin` | A folder on this Mac. It is copied: press **Look for a newer one** after an edit. |
 
 Only `https` and SSH links are fetched, with your own `git`. A private repository needs an SSH key without a prompt, or a sign-in helper in your `~/.gitconfig` (`gh auth setup-git` adds one for GitHub). A link with a password in it is refused.
 
@@ -93,7 +95,7 @@ A skill or an agent of your own, or of the project, always keeps its name. What 
 
 ## Updating, turning off, removing
 
-- **Newer version:** the refresh button on its row. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference.
   - **Take theirs:** the new version's is used. Yours is kept in `~/.silo-harness/plugins/<plugin>.edits-<date>`; the plugin's row says where.

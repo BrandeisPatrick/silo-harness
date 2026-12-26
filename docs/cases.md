@@ -106,18 +106,19 @@ A key it does not know, a file that is not there, a step the flow does not have:
 
 ## How a try runs
 
-Each in a fresh copy of the project as it is now, with what is not committed yet, and without what git ignores. The copy has the project's commits but no remote, and is gone afterwards; [the command that sets up a worktree](reference.md#git-worktrees) runs in it once. The agent has your settings, rules, hooks, skills and servers, and is not told that it is tried; the cases are not in its copy.
+Each in a fresh copy of the project as it is now, with what is not committed yet, and without what git ignores. The copy has the project's commits but no remote, and is gone afterwards; [the command that sets up a worktree](reference.md#git-worktrees) runs in it once. The agent has your settings, rules, skills and servers, and [your hooks](#your-hooks) but for some, and is not told that it is tried; the cases are not in its copy.
 
 Nobody is there to say yes. The mode is `acceptEdits`, so it changes files in its copy, and a command runs when a rule allows it, as in [`silo run`](reference.md#silo-run): `--allow "Bash(npm test:*)"`. Your limits hold, and [an organisation's](enterprise.md): where it does not allow this mode, name one it does (`--mode ask`); the window takes the nearest.
 
 ### What acts outside
 
-What would reach somebody is switched off in every mode, bypass too. The agent is told that the call was not made, and the result names it:
+What would reach somebody, or change anything but the copy, is switched off in every mode, bypass too, and whatever a rule allows. The agent is told that the call was not made. The result names it, also under a case that passed: it passed without having done that.
 
 - **A tool of an MCP server** that the server does not mark as only reading.
-- **A command** that changes something elsewhere: `git push`, `npm publish`, `gh pr create`, `kubectl apply`, `curl` with data for another machine, mail, `sudo`, installing for the whole machine, writing outside the copy.
+- **Writing a file** anywhere but in the copy: in the project itself, beside it, or where a link in the project leads.
+- **A command** that sends or changes something elsewhere: `git push`, `npm publish`, `gh pr create`, `kubectl apply`, `curl` with data for another machine, mail, `sudo`, installing for the whole machine, and work in another folder (`git -C ../other commit`, `cd ../other && make`). Commands may use the temp folder.
 
-Reading the web stays on. A script that sends something by itself cannot be told from one that does not, so give a test account to what your scripts talk to.
+Reading the web and other folders stays on. A script that sends something or writes elsewhere by itself cannot be told from one that does not, so give a test account to what your scripts talk to.
 
 When the work needs the answer of such a tool, give it one, from a file beside the case:
 
@@ -127,6 +128,18 @@ standins:
 ```
 
 It stands in for a server that is not there too, so a case runs on a build machine without the customer's systems. `web_fetch` and `web_search` can have one as well.
+
+### Your hooks
+
+Your [hooks](hooks.md) run in a case too, but for those that call or send to somebody, or each try would send its message again: `http` hooks, and a command that does it in its own line (`curl …`, `git push`, `mail`). The result says which did not run. One with `"failClosed": true` then refuses, as when it cannot start.
+
+A script behind a hook cannot be looked into. It finds `SILO_CASE=1` in its environment and `"silo_case": true` in its input, so it can leave its message:
+
+```sh
+[ -n "$SILO_CASE" ] && exit 0
+```
+
+[Your organisation's](enterprise.md) hooks always run, `http` ones too.
 
 ### What asks you first
 

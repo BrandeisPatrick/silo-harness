@@ -21,6 +21,7 @@ export { checkOption, fillForModel, keptFor, type KeptOptions, namesKey, OPTION_
 export { isOurs } from './process';
 export { commandLine, programFile } from './program-path';
 export { isGitUrl, safeGit } from './safe-git';
+export { realPlace } from './real-place';
 export { asRefusal, refusalIn } from './refusal';
 export { hideKnown, remember, scrub } from './secrets';
 export { createSpace, currentSpace, dataDir, dropSettingsEnv, enterSpace, findSpace, forASecond, inOtherSpace, listSpaces, noteSettingsEnv, otherSpaceFolders, otherSpaces, otherSpaceTest, outerDataDir, outsideSpaces, readOnlyHere, readSpace, REMOVED_SPACES, settingsEnv, SPACE_COLOURS, SPACE_SHARES, spaceAsked, spaceDataDir, SpaceError, spaceGitEnv, spaceNameProblem, tempDir, userFolders } from './space';

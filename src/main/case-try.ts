@@ -12,6 +12,7 @@ import type { AppHost } from './app';
 import { below, duration, grade, type MadeCall, nothingOutside, OUTCOME, type Outside, readCase, scriptOf, type TryJob, USUAL_SECONDS } from './cases';
 import { settingsLayer } from './config';
 import { outcomesOf } from './flows';
+import type { HookEngine } from './hooks';
 import { isOfficePath, MAX_OFFICE_BYTES } from './office';
 import { parseRule } from './permissions';
 import { envOf, hideKnown, projectFolder } from './platform';
@@ -116,6 +117,7 @@ async function work(job: TryJob, outside: Outside, signal: AbortSignal): Promise
     of: job.of,
     ready: (app) => {
       app.provide('tool-swap', outside.swap);
+      app.service<HookEngine>('hooks')?.inTry(outside.hooks);
       app.events.on((_id, ev) => {
         if (ev.type !== 'tool_start') return;
         let args: unknown = ev.args;
@@ -234,7 +236,7 @@ async function askJudge(job: TryJob, came: Came, signal: AbortSignal): Promise<{
 
 export async function tryCase(job: TryJob, signal: AbortSignal): Promise<CaseTry> {
   const { case: c } = job;
-  const outside = nothingOutside(Object.fromEntries(Object.entries(c.standins).map(([tool, rel]) => [tool, fs.readFileSync(below(path.dirname(c.file), rel)!, 'utf8')])));
+  const outside = nothingOutside(Object.fromEntries(Object.entries(c.standins).map(([tool, rel]) => [tool, fs.readFileSync(below(path.dirname(c.file), rel)!, 'utf8')])), job.of);
   const started = Date.now();
   let done: Awaited<ReturnType<typeof work>>;
   try {
@@ -255,6 +257,7 @@ export async function tryCase(job: TryJob, signal: AbortSignal): Promise<CaseTry
     tokens: came.tokens,
     ...(outside.off.length ? { off: outside.off } : {}),
     ...(outside.stoodIn.length ? { stoodIn: outside.stoodIn } : {}),
+    ...(outside.leftOut.length ? { leftOut: outside.leftOut } : {}),
     ...(notes.length ? { notes } : {}),
     kept: path.relative(root, came.kept),
     ...(came.session ? { session: came.session } : {}),

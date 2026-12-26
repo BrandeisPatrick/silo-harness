@@ -315,6 +315,8 @@ export interface Verdict {
   output?: string;
   /** … and a hook that must see the result (failClosed) could not: nobody gets it */
   withheld?: true;
+  /** It was not to run (engine.ts HooksInTry), which is told elsewhere */
+  left?: true;
   exitCode?: number;
   /** The first line of stderr */
   stderr?: string;

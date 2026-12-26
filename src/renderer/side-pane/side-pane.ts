@@ -772,6 +772,11 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     visible: () => paneVisible,
     tab: () => paneTab,
     showPaneTab,
+    /** A run of a flow, in the Flow tab */
+    showRun: (id: string) => {
+      showPaneTab('flow');
+      flowPane.showRun(id);
+    },
     togglePane,
     hidePane,
     /** Closes a tab of the strip, as its × does: 'page:<id>', or a tool's tab */

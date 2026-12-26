@@ -38,13 +38,14 @@ function standing(c: CaseListed): { text: string; tone: string; glyph: string } 
   return { text, tone: state === 'passed' || state === 'not run' ? '' : 'failed', glyph: GLYPH[state] };
 }
 
-/** What it runs, whose it is and when it ran */
+/** What it runs, whose it is, when it ran, and that it did less than it would have */
 const about = (c: CaseListed): string =>
   [
     c.critical ? 'critical' : '',
     c.runs ?? '',
     c.source === 'user' ? 'yours' : c.source === 'plugin' ? 'from a plugin' : '',
     c.last ? `${formatWhenAt(c.last.at)}${c.last.edited ? ', changed since' : ''}` : many(c.tries, 'try').replace('trys', 'tries'),
+    c.last?.off ? `${many(c.last.off, 'call')} switched off` : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -104,6 +105,7 @@ export function createCasesPage(d: CasesPageDeps): CasesPage {
       h('div', { class: 'case-try-head' }, h('span', { class: 'case-try-state' }, of > 1 ? `Try ${i + 1}: ${word.toLowerCase()}` : word), h('span', { class: 'pg-row-meta' }, facts), h('span', { class: 'spacer' }), opens),
       t.why ? h('p', { class: 'case-why' }, t.why) : null,
       t.off.length ? h('p', { class: 'pg-row-meta' }, `Switched off for the try: ${t.off.join(', ')}`) : null,
+      t.leftOut.length ? h('p', { class: 'pg-row-meta' }, `Hooks that did not run: ${t.leftOut.join(', ')}`) : null,
     );
   }
 

@@ -1,15 +1,16 @@
-// Settings → MCP servers: the server list (status, scope, target, tools; enable, reconnect, remove) and the
-// "Add server" form. Changes go straight to oc.mcp (they are not part of the Settings form's Save).
-// Also: the /mcp notice card's markup and an in-memory stand-in for oc.mcp (the debug hook's mock).
+// Settings → MCP servers: the list by whose a server is, a line each (its name, how it stands, the one thing to do, its
+// switch); one opens to its address, its tools and the rest that can be done with it. And the form that adds one. Changes
+// go straight to oc.mcp (they are not part of the Settings form's Save).
+// Also: an in-memory stand-in for oc.mcp (the debug hook's mock).
 
 import type { McpApi, McpScope, McpServerConfig, McpServerInfo } from '../../shared/types';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import { escapeHtml } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { shortDir } from '../home.js';
-import { callServer, noteMcpServers } from './mcp-labels.js';
-import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, shownName, type MenuKind } from './mcp-model.js';
-import { openMenu, type MenuItem } from '../widgets/index.js';
+import { noteMcpServers } from './mcp-labels.js';
+import { parseHeaders, suggestName, understood, toolGroups, type ToolEntry, hasSwitch, MENU_LABELS, menuActions, primaryAction, importedServers, reasonLine, safeLines, serverSubtitle, STATUS_WORDS, statusText, statusTone, trustLines, unsetText, copyText, shownName, type MenuKind } from './mcp-model.js';
+import { WHOSE } from '../widgets/index.js';
 
 /** The status words (mcp-model.ts), kept under the old name for the debug hook and tests */
 export const MCP_STATUS_LABEL = STATUS_WORDS;
@@ -100,6 +101,10 @@ export interface McpPanel {
   servers(): McpServerInfo[];
   /** Clears the messages left from last time (Settings opened again) */
   resetMessages(): void;
+  /** The form for a new server, with what the user has so far */
+  openForm(): void;
+  /** … with the servers of a file of another app's in it (its text) */
+  bring(text: string): void;
   /** Scrolls to a server's row and focuses it; with `trust`, its Trust confirmation opens */
   showRow(key: string, trust?: boolean): void;
 }
@@ -126,7 +131,7 @@ const MENU_ICONS: Record<MenuKind, IconName> = { reconnect: 'refresh', 'sign-out
 
 export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   const { els } = opts;
-  /** Rows whose tool list is open, by scope:name (kept across re-renders) */
+  /** Rows that are open, by scope:name (kept across re-renders) */
   const expanded = new Set<string>();
   /** Rows with an action in flight; for enable/disable, the state the switch shows meanwhile */
   const busy = new Map<string, { enabled?: boolean }>();
@@ -145,7 +150,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   // The form's other parts, found by id (the panel's hookup in renderer.ts names only the original ones)
   const form = {
     root: document.getElementById('mcp-add'),
-    open: document.getElementById('mcp-add-open') as HTMLButtonElement | null,
     cancel: document.getElementById('mcp-add-cancel') as HTMLButtonElement | null,
     understood: document.getElementById('mcp-understood'),
     envLabel: document.getElementById('mcp-env-label'),
@@ -170,15 +174,13 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   };
   /** The name the form filled in last (a name the user typed is never replaced) */
   let suggested = '';
-  const formOpen = () => !!form.root && !form.root.hidden;
   const setFormOpen = (open: boolean, focus = true) => {
     if (!form.root) return;
     form.root.hidden = !open;
-    form.open?.setAttribute('aria-expanded', String(open));
     if (open && focus) els.spec.focus();
     if (!open) {
       hideAddError();
-      if (focus) form.open?.focus();
+      if (focus) document.getElementById('mcp-new')?.focus();
     }
   };
 
@@ -216,8 +218,8 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     const on = pending?.enabled ?? (s.status !== 'disabled' && s.status !== 'blocked');
     const tools = s.tools;
     const listed = tools.length + (s.offTools?.length ?? 0);
-    const open = expanded.has(key) && listed > 0;
-    const toolsId = `mcp-tools-${slug(key)}`;
+    const open = expanded.has(key);
+    const detailId = `mcp-detail-${slug(key)}`;
     const tone = statusTone(s.status);
     const el = document.createElement('div');
     el.className = `mcp-row ${s.status} tone-${tone}${busy.has(key) ? ' busy' : ''}${flashKeys.has(key) ? ' flash' : ''}`;
@@ -227,43 +229,30 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     el.dataset.scope = s.scope;
     el.dataset.status = s.status;
 
-    const words = STATUS_WORDS[s.status];
+    const words = statusText(s);
     const primary = primaryAction(s);
-    let primaryHtml = '';
-    if (primary?.kind === 'tools') {
-      primaryHtml = `<button type="button" class="btn sm mcp-primary mcp-tools-toggle" aria-expanded="${open}" aria-controls="${toolsId}" data-focus-key="${fk}|tools"><span>${escapeHtml(primary.label)}</span>${icon('chevron-down', 14)}</button>`;
-    } else if (primary) {
-      const extra = primary.kind === 'trust' ? ` aria-expanded="${confirming.has(key)}"` : '';
-      primaryHtml = `<button type="button" class="btn sm mcp-primary" data-action="${primary.kind}" data-focus-key="${fk}|${primary.kind}"${extra}>${escapeHtml(primary.label)}</button>`;
-    }
+    const primaryHtml = primary
+      ? `<button type="button" class="btn sm mcp-primary" data-action="${primary.kind}" data-focus-key="${fk}|${primary.kind}"${primary.kind === 'trust' ? ` aria-expanded="${confirming.has(key)}"` : ''}>${escapeHtml(primary.label)}</button>`
+      : '';
     const reason = s.status === 'error' || s.status === 'reconnecting' || s.status === 'needs-auth' || (s.status === 'blocked' && s.error) ? reasonLine(s) : '';
     const unset = unsetText(s);
     const copied = copiedKey === key;
     const statusHtml =
-      `<span class="mcp-words">${escapeHtml(copied ? 'Config copied' : words)}</span>` +
+      `<span class="mcp-dot ${s.status}" aria-hidden="true"></span><span class="mcp-words">${escapeHtml(copied ? 'Config copied' : words)}</span>` +
       (!copied && reason ? `<span class="mcp-reason" title="${escapeHtml(reason)}">${escapeHtml(reason)}</span>` : '') +
       (!copied && unset ? `<span class="mcp-unset">${escapeHtml(unset)}</span>` : '');
     const sub = serverSubtitle(s);
-    const pill =
-      s.scope === 'project'
-        ? `<span class="mcp-scope project" title="${escapeHtml(`${shortDir(opts.projectDir()) || 'This project'}/.mcp.json`)}">project</span>`
-        : s.plugin
-          ? `<span class="mcp-scope plugin" title="${escapeHtml(`From the plugin ${s.plugin.name}`)}">${escapeHtml(s.plugin.name)}</span>`
-          : '';
+    const pill = s.plugin ? `<span class="mcp-scope plugin" title="${escapeHtml(`From the plugin ${s.plugin.name}`)}">${escapeHtml(s.plugin.name)}</span>` : '';
     const target = s.target || (s.transport === 'stdio' ? '' : s.transport);
-    const initial = (Array.from(name)[0] ?? '?').toUpperCase();
     el.innerHTML =
       `<div class="mcp-main">` +
-      `<span class="mcp-tile" aria-hidden="true">${escapeHtml(initial)}<span class="mcp-dot ${s.status}"></span></span>` +
-      `<div class="mcp-info"><div class="mcp-line"><span class="mcp-name">${escapeHtml(name)}</span>${pill}${sub ? `<span class="mcp-sub" title="${escapeHtml(sub)}">${escapeHtml(sub)}</span>` : ''}</div>` +
-      (target ? `<div class="mcp-target" title="${escapeHtml(target)}">${escapeHtml(target)}</div>` : '') +
+      `<div class="mcp-info"><div class="mcp-line"><button type="button" class="sp-open mcp-open" aria-expanded="${open}" aria-controls="${detailId}" data-focus-key="${fk}|open">${icon('chevron-right', 14)}<span class="mcp-name">${escapeHtml(name)}</span></button>${pill}${sub ? `<span class="mcp-sub" title="${escapeHtml(sub)}">${escapeHtml(sub)}</span>` : ''}</div>` +
       `<div class="mcp-status-line tone-${tone}" role="status">${statusHtml}</div>` +
       `</div>` +
       primaryHtml +
       (hasSwitch(s)
         ? `<label class="mcp-switch" title="${escapeHtml(on ? `Turn ${name} off` : `Turn ${name} on`)}"><input type="checkbox" class="switch" ${on ? 'checked' : ''} aria-label="${escapeHtml(`${name} on`)}" data-focus-key="${fk}|switch"></label>`
         : '<span class="mcp-switch-space" aria-hidden="true"></span>') +
-      `<button type="button" class="icon-btn sm mcp-more" aria-label="${escapeHtml(`More for ${name}`)}" aria-haspopup="menu" title="More" data-focus-key="${fk}|more">${icon('more', 16)}</button>` +
       `</div>`;
 
     if (confirming.has(key) && s.status === 'blocked') {
@@ -278,6 +267,18 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         `<button type="button" class="btn sm primary mcp-confirm-ok" data-focus-key="${fk}|confirm-ok">Trust</button></div>`;
       el.appendChild(box);
     }
+    const detail = document.createElement('div');
+    detail.className = 'mcp-detail';
+    detail.id = detailId;
+    detail.hidden = !open;
+    // What else can be done with it, Remove apart from the others
+    const kinds = menuActions(s);
+    const doButton = (k: MenuKind) => `<button type="button" class="btn sm${k === 'remove' ? ' sp-danger' : ''}" data-menu="${k}" data-focus-key="${fk}|menu-${k}" aria-label="${escapeHtml(`${k === 'log' && logs.has(key) ? 'Hide log' : MENU_LABELS[k]}: ${name}`)}">${icon(MENU_ICONS[k], 14)}<span>${k === 'log' && logs.has(key) ? 'Hide log' : MENU_LABELS[k]}</span></button>`;
+    detail.innerHTML =
+      (target ? `<div class="mcp-target">${escapeHtml(target)}</div>` : '') +
+      `<div class="mcp-actions">${kinds.filter((k) => k !== 'remove').map(doButton).join('')}<span class="spacer"></span>${kinds.includes('remove') ? doButton('remove') : ''}</div>`;
+    detail.querySelectorAll<HTMLButtonElement>('[data-menu]').forEach((b) => (b.onclick = () => !busy.has(key) && void menuAction(s, b.dataset.menu as MenuKind)));
+    el.appendChild(detail);
     const log = logs.get(key);
     if (log) {
       const box = document.createElement('div');
@@ -286,15 +287,13 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       pre.className = 'mcp-log-text';
       pre.textContent = log === 'loading' ? 'Loading…' : log.length ? log.join('\n') : 'Nothing printed yet.';
       box.appendChild(pre);
-      el.appendChild(box);
+      detail.appendChild(box);
     }
     if (listed) {
       const list = document.createElement('div');
       list.className = 'mcp-tools';
-      list.id = toolsId;
       list.setAttribute('role', 'list');
       list.setAttribute('aria-label', `${name} tools`);
-      list.hidden = !open;
       // A user server's tools have a switch each (it writes disabledTools); a project server's file is shared: read-only here
       const switchable = s.scope === 'user';
       const offCount = s.offTools?.length ?? s.hiddenTools?.length ?? 0;
@@ -303,7 +302,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         toolGroups(s)
           .map((g) => `<div class="mcp-tools-group" role="presentation">${escapeHtml(g.label)}</div>` + g.tools.map((t) => toolHtml(t, key, switchable)).join(''))
           .join('');
-      el.appendChild(list);
+      detail.appendChild(list);
       list.querySelectorAll<HTMLInputElement>('input.switch[data-tool]').forEach((box) => {
         box.addEventListener('change', () => {
           const tool = box.dataset.tool ?? '';
@@ -317,10 +316,9 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     }
 
     const sw = el.querySelector<HTMLInputElement>('input.switch');
-    const more = el.querySelector<HTMLButtonElement>('.mcp-more')!;
-    const toggle = el.querySelector<HTMLButtonElement>('.mcp-tools-toggle');
+    const opens = el.querySelector<HTMLButtonElement>('.mcp-open')!;
     // While an action runs the controls stay focusable (a re-render keeps keyboard focus) but do nothing.
-    if (busy.has(key)) [sw, more].forEach((c) => c?.setAttribute('aria-disabled', 'true'));
+    if (busy.has(key)) [sw, ...detail.querySelectorAll('[data-menu]')].forEach((c) => c?.setAttribute('aria-disabled', 'true'));
     sw?.addEventListener('change', () => {
       if (busy.has(key)) {
         sw.checked = !sw.checked;
@@ -367,38 +365,22 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         panel.render(current);
       }
     });
-    more.onclick = () => {
-      if (busy.has(key)) return;
-      const kinds = menuActions(s);
-      const item = (k: MenuKind): MenuItem => ({
-        label: k === 'log' && logs.has(key) ? 'Hide log' : MENU_LABELS[k],
-        icon: MENU_ICONS[k],
-        danger: k === 'remove',
-        onSelect: () => void menuAction(s, k),
-      });
-      openMenu(
-        [{ items: kinds.filter((k) => k !== 'remove').map(item) }, { items: kinds.filter((k) => k === 'remove').map(item) }],
-        { anchor: more, placement: 'bottom-end', className: 'mcp-menu', minWidth: 160 },
-      );
+    const toggle = () => {
+      if (!expanded.delete(key)) expanded.add(key);
+      detail.hidden = !expanded.has(key);
+      opens.setAttribute('aria-expanded', String(!detail.hidden));
     };
-    if (toggle) {
-      toggle.onclick = () => {
-        const listEl = el.querySelector<HTMLElement>('.mcp-tools');
-        if (!listEl) return;
-        const show = listEl.hidden;
-        listEl.hidden = !show;
-        toggle.setAttribute('aria-expanded', String(show));
-        if (show) expanded.add(key);
-        else expanded.delete(key);
-      };
-    }
+    opens.onclick = toggle;
+    el.querySelector<HTMLElement>('.mcp-info')!.addEventListener('click', (e) => {
+      if (!(e.target as HTMLElement).closest('button')) toggle();
+    });
     return el;
   };
 
   async function menuAction(s: McpServerInfo, k: MenuKind): Promise<void> {
     const key = mcpKey(s);
     const name = shownName(s);
-    const focusMore = () => els.list.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(`${key}|more`)}"]`)?.focus();
+    const focusBack = () => els.list.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(`${key}|menu-${k}`)}"]`)?.focus();
     switch (k) {
       case 'reconnect':
         return act(s, 'reconnect', (api) => api.reconnect(s.name, s.scope));
@@ -417,13 +399,13 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
         } catch (err) {
           showStatus(`Couldn't copy the config of ${name}: ${opts.cleanError(err)}`);
         }
-        focusMore();
+        focusBack();
         return;
       case 'log': {
         if (logs.has(key)) {
           logs.delete(key);
           panel.render(current);
-          focusMore();
+          focusBack();
           return;
         }
         logs.set(key, 'loading');
@@ -436,7 +418,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
           showStatus(`Couldn't read the log of ${name}: ${opts.cleanError(err)}`);
         }
         panel.render(current);
-        focusMore();
+        focusBack();
         return;
       }
       case 'remove': {
@@ -563,7 +545,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   els.env.addEventListener('input', () => {
     if (!els.error.hidden) hideAddError();
   });
-  form.open?.addEventListener('click', () => setFormOpen(!formOpen()));
   form.cancel?.addEventListener('click', () => setFormOpen(false));
   form.root?.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !e.isComposing) {
@@ -584,8 +565,8 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       const focusKey = active && els.list.contains(active) ? active.dataset.focusKey : undefined;
       // An opened tools list keeps its scroll position across the rebuild (a switch, a status update, a reconnect)
       const scrolls = new Map<string, number>();
-      for (const t of els.list.querySelectorAll<HTMLElement>('.mcp-row > .mcp-tools')) {
-        const k = (t.parentElement as HTMLElement).dataset.key;
+      for (const t of els.list.querySelectorAll<HTMLElement>('.mcp-row .mcp-tools')) {
+        const k = t.closest<HTMLElement>('.mcp-row')!.dataset.key;
         if (k && t.scrollTop > 0) scrolls.set(k, t.scrollTop);
       }
       els.list.innerHTML = '';
@@ -593,10 +574,19 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       if (!current.length) {
         els.list.innerHTML = `<div class="mcp-empty">${icon('plug', 16)}<p>No servers yet.</p></div>`;
       } else {
-        for (const s of current) els.list.appendChild(row(s));
+        for (const g of WHOSE) {
+          const its = current.filter((s) => s.scope === g.whose);
+          if (!its.length) continue;
+          // (the markup of every other list in Settings: settings/ui.ts `card`)
+          const group = document.createElement('div');
+          group.className = 'sp-card-group';
+          group.innerHTML = `<div class="sp-card-head"><h4 class="sp-card-title">${g.title}</h4></div><div class="sp-card" role="list" aria-label="${g.title}"></div>`;
+          group.lastElementChild!.append(...its.map(row));
+          els.list.append(group);
+        }
         for (const [k, top] of scrolls) {
-          const t = els.list.querySelector<HTMLElement>(`.mcp-row[data-key="${CSS.escape(k)}"] > .mcp-tools`);
-          if (t && !t.hidden) t.scrollTop = top;
+          const t = els.list.querySelector<HTMLElement>(`.mcp-row[data-key="${CSS.escape(k)}"] .mcp-tools`);
+          if (t) t.scrollTop = top;
         }
       }
       const keys = new Set(current.map(mcpKey));
@@ -626,87 +616,26 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
       panel.render(current);
       const el = els.list.querySelector<HTMLElement>(`.mcp-row[data-key="${CSS.escape(key)}"]`);
       el?.scrollIntoView({ block: 'center' });
-      (el?.querySelector<HTMLElement>('.mcp-confirm') ?? el?.querySelector<HTMLElement>('.mcp-primary, .mcp-more'))?.focus();
+      (el?.querySelector<HTMLElement>('.mcp-confirm') ?? el?.querySelector<HTMLElement>('.mcp-primary') ?? el?.querySelector<HTMLElement>('.mcp-open'))?.focus();
     },
     resetMessages() {
       hideStatus();
       hideAddError();
     },
+    openForm: () => setFormOpen(true),
+    bring(text) {
+      setFormOpen(true);
+      try {
+        els.spec.value = importedServers(text);
+      } catch (err) {
+        return showAddError(opts.cleanError(err), els.spec);
+      }
+      hideAddError();
+      syncForm();
+    },
   };
   syncForm();
   return panel;
-}
-
-// ---------- /mcp notice card ----------
-
-/**
- * The body of the /mcp card: one line per server (dot, name, status words with the count, and its action as a link:
- * Sign in, Retry, or Trust, which opens Settings at that row), or how to add one. The links send an "mcp-action"
- * event (see installMcpActions).
- */
-export function mcpCardHtml(servers: McpServerInfo[], note?: string): string {
-  const list = cleanServers(servers);
-  let html = '<div class="md"><p><strong>MCP servers</strong></p>';
-  if (note) html += `<p>${escapeHtml(note)}</p>`;
-  if (!list.length) return html + '<p>No servers yet. Add one in Settings → MCP servers.</p></div>';
-  html += '</div><ul class="mcp-card-list">';
-  for (const s of list) {
-    const p = primaryAction(s);
-    const action = p && p.kind !== 'tools' ? (p.kind === 'cancel' ? null : p) : null;
-    const link = action
-      ? `<button type="button" class="link-btn mcp-card-action" data-action="${action.kind}" data-name="${escapeHtml(s.name)}" data-scope="${s.scope}">${escapeHtml(action.label)}</button>`
-      : '';
-    html +=
-      `<li class="mcp-card-item" data-name="${escapeHtml(s.name)}" data-status="${s.status}"><span class="mcp-dot ${s.status}" aria-hidden="true"></span>` +
-      `<span class="mcp-card-name">${escapeHtml(shownName(s))}</span>${s.scope === 'project' ? '<span class="mcp-scope project">project</span>' : s.plugin ? `<span class="mcp-scope plugin">${escapeHtml(s.plugin.name)}</span>` : ''}` +
-      `<span class="mcp-card-status tone-${statusTone(s.status)}">${escapeHtml(statusText(s))}</span>${link}</li>`;
-  }
-  return html + '</ul>';
-}
-
-export interface McpActionsOptions {
-  source: () => McpApi;
-  servers: () => McpServerInfo[];
-  /** Opens Settings at MCP servers */
-  openSettings: () => void;
-  panel: McpPanel;
-  cleanError: (err: unknown) => string;
-  /** Where a failure is said (the row's own line stays as it was) */
-  notify: (message: string) => void;
-}
-
-/**
- * Answers the "mcp-action" events of the /mcp card's links and of a failed call's row: Sign in and Retry act on the
- * server (only on that click), Trust and "Open MCP servers" open Settings at the row (Trust with its confirmation open).
- */
-export function installMcpActions(root: HTMLElement | Document, o: McpActionsOptions): void {
-  const handle = async (ev: Event) => {
-    const d = (ev as CustomEvent).detail as { action?: string; server?: string; scope?: string } | undefined;
-    const name = typeof d?.server === 'string' ? d.server : '';
-    if (!name) return;
-    const find = () => o.servers().find((x) => x.name === name && (!d?.scope || x.scope === d.scope)) ?? o.servers().find((x) => x.name === name || callServer(x) === name);
-    if (!find()) await o.panel.refresh();
-    const s = find();
-    const api = o.source();
-    try {
-      if (d?.action === 'sign-in' && s && s.status === 'needs-auth') await api.signIn(s.name, s.scope);
-      else if (d?.action === 'retry' && s) await api.reconnect(s.name, s.scope);
-      else {
-        o.openSettings();
-        // After Settings has opened and re-read the list
-        if (s) window.setTimeout(() => o.panel.showRow(mcpKey(s), d?.action === 'trust'), 250);
-      }
-    } catch (err) {
-      o.notify(`Couldn't ${d?.action === 'retry' ? 'reconnect' : 'sign in to'} ${name}: ${o.cleanError(err)}`);
-    }
-  };
-  root.addEventListener('mcp-action', (ev) => void handle(ev));
-  // The /mcp card's links
-  root.addEventListener('click', (ev) => {
-    const btn = (ev.target as HTMLElement | null)?.closest?.<HTMLButtonElement>('.mcp-card-action');
-    if (!btn) return;
-    btn.dispatchEvent(new CustomEvent('mcp-action', { bubbles: true, detail: { action: btn.dataset.action, server: btn.dataset.name, scope: btn.dataset.scope } }));
-  });
 }
 
 // ---------- In-memory stand-in for oc.mcp (debug hook) ----------

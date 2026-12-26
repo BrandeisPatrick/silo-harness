@@ -243,7 +243,7 @@ export interface AgentModelGroup {
 
 /** AppConfig.agentModels' word for "the model of the session that starts it" */
 export const INHERIT = 'inherit';
-const SESSION = 'Same as the session';
+export const SESSION = 'Same as the session';
 const namesModel = (model: string): boolean => !!model && model.toLowerCase() !== INHERIT;
 
 /**

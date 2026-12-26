@@ -64,15 +64,25 @@ function changeLine(c: CaseChange): string {
   return `  ${c.case}${c.column ? ` (${c.column})` : ''}: ${how}${c.edited ? '. The case itself was changed.' : ''}`;
 }
 
-/** The first try that did not pass, and what the others did */
+/** The calls of a case that were not made, in all its tries */
+export const switchedOff = (o: CaseOutcome): NonNullable<CaseTry['off']> => o.tries.flatMap((t) => t.off ?? []);
+
+/** The hooks that did not run, each once. '' without one */
+export function hooksLine(r: CasesResult): string {
+  const out = [...new Set(tries(r).flatMap((t) => t.leftOut ?? []))];
+  return out.length ? `Hooks that did not run, since they call or send to somebody: ${out.join(', ')}.` : '';
+}
+
+/** Why its tries did not pass, and what was switched off, also when they did: it passed without having done that */
 function outcomeLines(o: CaseOutcome, column: string | undefined): string[] {
   const good = o.tries.filter((t) => t.state === 'passed').length;
-  const bad = o.tries.filter((t) => t.state !== 'passed');
-  const head = `${o.case}${o.critical ? ' (critical)' : ''}${column ? `, ${column}` : ''}: ${good ? `passed ${good} of ${o.tries.length}` : WORDS[stateOf(o)]}`;
+  const state = stateOf(o);
+  const head = `${o.case}${o.critical ? ' (critical)' : ''}${column ? `, ${column}` : ''}: ${good && state !== 'passed' ? `passed ${good} of ${o.tries.length}` : WORDS[state]}`;
   // (each reason once, with how often)
   const whys = new Map<string, number>();
-  for (const t of bad) whys.set(t.why ?? '', (whys.get(t.why ?? '') ?? 0) + 1);
-  return [head, ...[...whys].map(([why, n]) => `  ${n > 1 ? `${n} times: ` : ''}${why}`), ...new Set(bad.flatMap((t) => (t.off ?? []).map((x) => `  Switched off: ${x.tool}${x.what && x.tool === 'bash' ? ` ${x.what}` : ''}`)))];
+  for (const t of o.tries) if (t.state !== 'passed') whys.set(t.why ?? '', (whys.get(t.why ?? '') ?? 0) + 1);
+  // (the arguments of a server's tool are for the report)
+  return [head, ...[...whys].map(([why, n]) => `  ${n > 1 ? `${n} times: ` : ''}${why}`), ...new Set(switchedOff(o).map((x) => `  Switched off: ${x.tool}${x.what && !x.tool.startsWith('mcp__') ? ` ${x.what}` : ''}`))];
 }
 
 export function brokenLines(r: Pick<CasesResult, 'broken'>): string[] {
@@ -95,13 +105,12 @@ export function resultText(r: CasesResult, dir: string): string {
       out.push(`${pad(c.name, wide)}${cells.join('')}${t.some + t.failed ? `   ${t.critical ? `${t.critical} critical` : '(not critical)'}` : ''}`);
     });
   }
-  const bad = r.columns.flatMap((c) => c.outcomes.filter((o) => stateOf(o) !== 'passed').map((o) => outcomeLines(o, r.columns.length > 1 ? c.name : undefined)));
-  for (const lines of bad) out.push('', ...lines);
+  const told = r.columns.flatMap((c) => c.outcomes.filter((o) => stateOf(o) !== 'passed' || switchedOff(o).length).map((o) => ({ o, lines: outcomeLines(o, r.columns.length > 1 ? c.name : undefined) })));
+  for (const passed of [false, true]) for (const { o, lines } of told) if ((stateOf(o) === 'passed') === passed) out.push('', ...lines);
   const broken = brokenLines(r);
   if (broken.length) out.push('', ...broken);
   if (r.against) out.push('', r.against.changes.length ? `Against ${r.against.id}:` : `Nothing changed since ${r.against.id}.`, ...r.against.changes.map(changeLine));
-  const judge = judgeLine(r);
-  out.push('', ...(judge ? [judge] : []), ...(r.stopped ? ['It was stopped before all were run.'] : []), costLine(r), `Kept in ${dir}`);
+  out.push('', ...[hooksLine(r), judgeLine(r)].filter(Boolean), ...(r.stopped ? ['It was stopped before all were run.'] : []), costLine(r), `Kept in ${dir}`);
   return out.join('\n').replace(/^\n+/, '');
 }
 

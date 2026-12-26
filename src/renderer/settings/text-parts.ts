@@ -1,0 +1,143 @@
+// The editor of a skill or a flow: its file as text (docs/skills.md, docs/flows.md have the format). One of yours or the
+// project's is changed in place; one of the app or a plugin is shown, to copy; a new one starts from a short text that
+// works, and an imported one from what was picked. Main reads and saves the files.
+
+import type { Brought, PartTarget } from '../../shared/part-files';
+import { dirname, h } from '../dom.js';
+import { shortDir } from '../home.js';
+import type { Whose } from '../widgets/index.js';
+import type { Ctx } from './ctx.js';
+import { formField, formPanel } from './form.js';
+import type { PartForm, PartsPage } from './parts-page.js';
+import { button, type MenuItem, note, segmented } from './ui.js';
+
+/** What the editor has to know of one in the list */
+export interface TextPart {
+  name: string;
+  file: string;
+  whose: Whose;
+  /** In a space: yours in every space, which this one only reads */
+  shared?: boolean;
+}
+
+export interface TextPartsOptions {
+  /** The word for one, in sentences and ids */
+  what: 'skill' | 'flow';
+  /** What a new one starts from */
+  starter: string;
+  /** Under the text: how such a file is written */
+  hint: string;
+  /** `session`: the one that was on screen when the form was opened. Its project is where a project's file is. */
+  read(name: string, session: string): Promise<string>;
+  /** Gives the name it has now */
+  write(raw: string, to: PartTarget, session: string): Promise<string>;
+  bring(): Promise<Brought | null>;
+  /** Reads the list and draws it again */
+  reload(): Promise<void>;
+  /** What stands above the text of one that is there */
+  facts?(name: string): HTMLElement[];
+  /** What starts one, for the chat bar ("/flow weekly "); '' for one that the user cannot start */
+  starts(name: string): string;
+}
+
+export interface TextParts {
+  /** A click on a row */
+  toggle(p: TextPart): void;
+  /** New ⌄: a new one, and Import… */
+  items(): MenuItem[];
+}
+
+/** The text with another name in its header */
+const renamed = (raw: string, name: string): string => (/^name:.*$/m.test(raw) ? raw.replace(/^name:.*$/m, `name: ${name}`) : raw);
+/** One of the app keeps its name, since yours goes before it; a plugin's loses the plugin's; another gets a new one */
+const copyName = (p: TextPart): string => (p.whose === 'builtin' ? p.name : p.whose === 'plugin' ? p.name.split(':').pop()! : `${p.name}-copy`);
+const listed = (files: string[]): string => (files.length > 6 ? `${files.slice(0, 5).join(', ')} and ${files.length - 5} more` : files.join(', '));
+
+export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextParts {
+  /** The name of the one that was saved last */
+  let saved = '';
+
+  function build(how: 'new' | 'edit' | 'read', raw: string, p?: TextPart, more: { like?: string; files?: string[] } = {}): PartForm {
+    const session = ctx.currentSessionId();
+    const folder = ctx.config().workingDirectory;
+    const its = how !== 'new' ? p! : null;
+    const text = h('textarea', { class: 'sp-input sp-file-text', id: `${o.what}-form-text`, spellcheck: 'false', 'aria-label': its ? `The file of ${its.name}` : `The new ${o.what}`, 'aria-describedby': `${o.what}-form-hint` });
+    text.value = raw;
+    text.readOnly = how === 'read';
+    let scope = its ? (its.whose === 'project' ? 'project' : 'user') : ctx.scope();
+    const whose = segmented([{ value: 'user' as const, label: 'You' }, { value: 'project' as const, label: 'This project' }], scope, (v) => (scope = v));
+    const target = (): PartTarget => (how === 'edit' ? { edit: its!.name, was: raw } : { scope, ...(more.like ? { like: more.like } : {}), ...(more.files ? { brought: true } : {}) });
+    const box = formPanel(
+      {
+        label: its ? its.name : `New ${o.what}`,
+        id: `${o.what}-form`,
+        plain: Boolean(its),
+        ...(how === 'read' ? {} : { save: how === 'edit' ? 'Save' : 'Create' }),
+        aside: its
+          ? [
+              ...(o.starts(its.name) ? [button('Try it', () => void tryIt(box), { icon: 'play', aria: `Put ${o.starts(its.name).trim()} in the chat bar` })] : []),
+              button('Copy', () => copy(its, raw), { icon: 'copy', aria: `Copy ${its.name}` }),
+              button('Show file', () => void reveal(its), { icon: 'folder', aria: `Show the file of ${its.name}` }),
+            ]
+          : [],
+        async onSave() {
+          saved = await o.write(text.value, target(), session);
+          await o.reload();
+          page.saved(saved);
+          if (scope === 'project' && folder !== ctx.config().workingDirectory) page.say(`${saved} is saved in ${shortDir(folder)}, which is not the project on screen.`);
+        },
+        onCancel: () => page.close(),
+      },
+      ...(its ? [] : [h('div', { class: 'sp-form-title' }, `New ${o.what}`)]),
+      ...(how === 'read' ? [note(its!.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${its!.whose === 'plugin' ? `the plugin ${its!.name.split(':')[0]}` : 'the app'}. Copy it to change it.`)] : []),
+      ...(its ? (o.facts?.(its.name) ?? []) : []),
+      text,
+      h('p', { class: 'sp-note', id: `${o.what}-form-hint` }, o.hint),
+      ...(more.files?.length ? [note(`Comes along: ${listed(more.files)}.`)] : []),
+      ...(its ? [] : [formField('For', whose)]),
+    ) as PartForm;
+    box.first = text;
+    box.project = () => (scope === 'project' ? folder : undefined);
+    return box;
+  }
+
+  const start = (raw: string, p?: TextPart, more?: { like?: string; files?: string[] }) => page.open('', () => build('new', raw, p, more));
+  const copy = (p: TextPart, raw: string) => void start(renamed(raw, copyName(p)), p, { like: p.name });
+
+  /** What was typed is saved first: what starts is what is in the file */
+  async function tryIt(box: PartForm): Promise<void> {
+    let name = page.form()?.key ?? '';
+    if (box.typed()) {
+      if (!(await box.store())) return;
+      name = saved;
+    }
+    ctx.askAgent(o.starts(name));
+  }
+
+  async function reveal(p: TextPart): Promise<void> {
+    try {
+      await window.oc.changes.openInEditor(dirname(p.file).replace(/\/$/, ''));
+    } catch (err) {
+      page.form()?.el.problem(`Couldn't show the folder: ${ctx.cleanError(err)}`);
+    }
+  }
+
+  async function bring(): Promise<void> {
+    // (what is typed in an open one is not thrown away, so no file is asked for either)
+    if (page.form()?.el.typed()) return void start('');
+    try {
+      const got = await o.bring();
+      if (got) await start(got.raw, undefined, { files: got.files });
+    } catch (err) {
+      page.say(ctx.cleanError(err), true);
+    }
+  }
+
+  return {
+    toggle: (p) => page.toggle(p.name, async () => build((p.whose === 'user' && !p.shared) || p.whose === 'project' ? 'edit' : 'read', await o.read(p.name, ctx.currentSessionId()), p)),
+    items: () => [
+      { label: `New ${o.what}…`, icon: 'file-plus', run: () => void start(o.starter) },
+      { label: 'Import…', icon: 'download', run: () => void bring() },
+    ],
+  };
+}

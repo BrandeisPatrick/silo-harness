@@ -3,9 +3,12 @@
 // words to be found go across; what is put in looks like what stood there.
 
 import { firstOther, type Own, type Said, sameThings, whatItSays } from './docx-check';
+import { type Worked, workedIn, workedNote } from './docx-codes';
 import { boxesOf, leftNote } from './docx-copies';
-import { rubyOf, SIGNS } from './docx-read';
 import { Fields, fieldWords, lockedIn } from './docx-fields';
+import { alike, differing, namesIn, sameMarks, short, unmarked } from './docx-marks';
+import { rubyOf } from './docx-read';
+import { cellText, type Change, isPartOfRow, isRow, rowChanges } from './docx-rows';
 import type { Package } from './package';
 import { attr, below, copy, type El, els, first, isEl, parse, setAttr, textIn, write } from './xml';
 import { OfficeError } from './zip';
@@ -171,11 +174,18 @@ function takeOut(p: El, parent: El): void {
   parent.kids.splice(parent.kids.indexOf(p), 1);
 }
 
+/** How words look in a paragraph that has none: as its end, without what somebody did to that */
+function plainLook(p: El): El | undefined {
+  const end = first(p, 'w:pPr', 'w:rPr');
+  return end && { ...copy(end), kids: copy(end).kids.filter((k) => !isEl(k) || !/^w:(ins|del|moveFrom|moveTo|rPrChange)$/.test(k.tag)) };
+}
+
 /**
  * Puts `text` in the place of the characters from `a` to `b`. `parent`: of the paragraph, where new ones go. Returns the
  * paragraph that has the characters before `a` now: another one when it was cut in two. `locked`: runs in a locked field.
+ * `behind`: the end of a field that the text goes behind.
  */
-function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tracker | null, locked: Map<El, El>): El {
+function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tracker | null, locked: Map<El, El>, behind?: El): El {
   const whole = runsOf(p).text;
   const all = a === 0 && b === whole.length;
   splitAt(p, a);
@@ -184,7 +194,8 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   const { runs } = runsOf(p);
   const gone = runs.filter((r) => r.from >= a && r.to <= b && r.to > r.from);
   const near = gone[0] ?? [...runs].reverse().find((r) => r.to <= a && r.to > r.from) ?? runs[0];
-  const look = near && first(near.run, 'w:rPr');
+  // (where no words are yet, they look as the paragraph has it for some)
+  const look = near ? first(near.run, 'w:rPr') : plainLook(p);
   for (const { run, parent: from } of by ? gone : []) {
     for (const k of els(run, 'w:t')) Object.assign(k, { tag: 'w:delText', raw: k.raw.replace(/t$/, 'delText') });
     from.kids[from.kids.indexOf(run)] = trackedBy(run, 'del', by!, [run]);
@@ -206,7 +217,8 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   let at = startOf(p);
   if (anchor) {
     // (behind a locked field, not in it)
-    const mark = locked.get(anchor.run) ?? anchor.run;
+    const lock = locked.get(anchor.run);
+    const mark = lock && !(behind && !holds(lock, behind)) ? lock : (behind ?? anchor.run);
     const way = wayTo(p, mark);
     // An addition cannot stand in somebody's addition: that is cut in two there. So is whatever is around it when the paragraph is
     const cut = more.length && rest ? Math.min(1, way.length - 1) : by ? way.findIndex((el) => /^w:(ins|moveTo)$/.test(el.tag)) : 0;
@@ -266,7 +278,9 @@ function replaceAt(p: El, parent: El, a: number, b: number, text: string, by: Tr
   } else if (all && !text && whole) {
     // Nothing is left of it: the paragraph goes too, but for the last one of a section, and one that ends a cell alone
     const beside = els(parent);
-    const [before, after] = [beside[beside.indexOf(p) - 1], beside[beside.indexOf(p) + 1]];
+    const after = beside[beside.indexOf(p) + 1];
+    // (one before it that goes as well does not count)
+    const before = beside.slice(0, beside.indexOf(p)).reverse().find((k) => k.tag !== 'w:p' || !first(k, 'w:pPr', 'w:rPr', 'w:del'));
     const ends = (!after || after.tag === 'w:sectPr') && before?.tag !== 'w:p';
     if (ends || first(p, 'w:pPr', 'w:sectPr')) return p;
     if (by) markEnd(p, 'del', by);
@@ -296,17 +310,10 @@ function stripped(el: El): El {
   return el;
 }
 
-/** Signs a model writes in another way than Word: each is one character on both sides */
-const alike = (s: string): string => s.replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"').replace(/[‐‑‒–—]/g, '-').replace(/[\u00a0\u2007\u202f]/g, ' ');
-/** Signs that are no letters of the text: a box of a form, a tick from a picture font */
-const BOXES = new RegExp(`[${[...new Set([...Object.values(SIGNS), '□'])].join('')}]`, 'g');
-/** The text as it is in the paragraph, without the marks read_file put into it. `rubies`: words with how they are said */
-const unmarked = (s: string, rubies: { base: string; said: string }[]): string => rubies.reduce((t, r) => t.replaceAll(`${r.base}(${r.said})`, r.base), s).replace(/~~/g, '').replace(BOXES, '').replace(/\[comment \d+\]|\[\^\d+\]/g, '').replace(/\[([^\]]*)\]\((?:https?:|mailto:)[^)\s]*\)/g, '$1').replace(/^(?:#{1,6} |\s*- )/, '');
-
 /** A paragraph and what it says before a change, with the change of its words: the places, and what goes there */
 interface Told extends Paragraph {
   text: string;
-  changes: { from: number; to: number; next: string }[];
+  changes: Omit<Change<Told>, 'at'>[];
 }
 
 /** Where `wanted` stands in a paragraph */
@@ -338,23 +345,6 @@ function expected(list: Told[]): string[] {
 const spoiled = (word: string | null): OfficeError =>
   new OfficeError(`was not changed: ${word === null ? 'a picture, a note, a page break or somebody else’s change' : `other words ("${short(word)}")`} would have been changed or lost with it. Change fewer words with one edit, or ask the user to make this change in Word`);
 
-/** Whether a place in a text is inside a word, or inside a number as 1,200.50. (Chinese, Japanese and Thai have no spaces: each letter counts) */
-const LETTER = '(?![\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}])[\\p{L}\\p{N}]';
-const [ENDS_IN, BEGINS_WITH] = [new RegExp(`${LETTER}$`, 'u'), new RegExp(`^${LETTER}`, 'u')];
-const inWord = (s: string, i: number): boolean => (ENDS_IN.test(s.slice(Math.max(0, i - 2), i)) && BEGINS_WITH.test(s.slice(i, i + 2))) || (/\d[.,]?$/.test(s.slice(0, i).slice(-2)) && /^[.,]?\d/.test(s.slice(i, i + 2)));
-
-/** The words that differ: what two texts have in common before and after them stays as it is. `seen`: how a text is compared */
-function differing(old: string, next: string, seen: (s: string) => string): { from: number; old: string; next: string } {
-  const [x, y] = [seen(old), seen(next)];
-  let a = 0;
-  while (a < x.length && a < y.length && x[a] === y[a]) a++;
-  while (a > 0 && (inWord(x, a) || inWord(y, a))) a--;
-  let z = 0;
-  while (z < x.length - a && z < y.length - a && x[x.length - 1 - z] === y[y.length - 1 - z]) z++;
-  while (z > 0 && (inWord(x, x.length - z) || inWord(y, y.length - z))) z--;
-  return { from: a, old: old.slice(a, old.length - z), next: next.slice(a, next.length - z) };
-}
-
 const toldBy = (roots: El[]): Told[] => roots.flatMap(paragraphs).map((t) => ({ ...t, text: runsOf(t.p).text, changes: [] }));
 
 /** The locked field that a change would be in */
@@ -372,8 +362,23 @@ function lockOn({ p, text }: Told, { from, to, next }: Told['changes'][number], 
   return of(before) === of(after) ? of(before) : undefined;
 }
 
-/** Makes the changes that these paragraphs have, and reads the document again */
-function make(roots: El[], list: Told[], by: Tracker | null, locked: Map<El, El>): void {
+/** The fields that Word works out itself (docx-codes.ts) which a change is in, or the end of the one it is right behind */
+function workedAt({ p }: Told, { from, to }: Told['changes'][number], worked: Map<El, Worked>): { inside: Worked[]; behind?: El } {
+  const { runs } = runsOf(p);
+  const pieces = runs.flatMap(({ run, from: at }) => els(run).flatMap((k) => (shown(k) ? [{ from: at, to: (at += shown(k).length), by: worked.get(k) }] : [])));
+  if (from < to) return { inside: pieces.flatMap((k) => (k.by && k.from < to && k.to > from ? [k.by] : [])) };
+  const by = pieces.find((k) => k.from < from && k.to >= from)?.by;
+  if (!by) return { inside: [] };
+  if (pieces.find((k) => k.from <= from && k.to > from)?.by === by) return { inside: [by] };
+  // It is added at the end of what the field shows. (The end may be in another paragraph, or in a run with more words)
+  const end = by.end;
+  const its = runs.filter((r) => end && (r.run === end || holds(end, r.run)));
+  return its.length && its[its.length - 1].to === from ? { inside: [], behind: end } : { inside: [by] };
+}
+
+/** Makes the changes that these paragraphs have, and reads the document again. `met`: gets the fields that they are in */
+function make(roots: El[], list: Told[], by: Tracker | null, locked: Map<El, El>, met: string[]): void {
+  const worked = workedIn(roots);
   for (const t of list) {
     const lock = t.changes.map((c) => lockOn(t, c, locked)).find(Boolean);
     if (lock) throw new OfficeError(`was not changed: "${short(t.text)}" is in ${fieldWords(lock)}, which is locked. Whoever made the form meant it to stay; ask the user, who can unlock it in Word (Developer › Properties)`);
@@ -381,50 +386,60 @@ function make(roots: El[], list: Told[], by: Tracker | null, locked: Map<El, El>
     if (said) throw new OfficeError(`was not changed: ${t.text.slice(said.from, said.to)} has how it is said written over it, which is not changed here. Change the words around it, or ask the user to change it in Word`);
     // From the end, so that the places before stay where they are
     let { p } = t;
-    for (const c of [...t.changes].reverse()) p = replaceAt(p, t.parent, c.from, c.to, c.next, by, locked);
+    const at = t.changes.map((c) => workedAt(t, c, worked));
+    met.push(...at.flatMap(({ inside }) => inside.map((f) => f.name)));
+    for (const [i, c] of [...t.changes.entries()].reverse()) p = replaceAt(p, t.parent, c.from, c.to, c.next, by, locked, at[i].behind);
   }
   const other = firstOther(expected(list), whatItSays(roots).words);
   if (other !== null) throw spoiled(other);
 }
 
 /** Puts a text into a field, in the place of all of its own */
-function fillField(roots: El[], field: El, text: string, by: Tracker | null): void {
+function fillField(roots: El[], field: El, text: string, by: Tracker | null, met: string[]): void {
   const list = toldBy(roots);
   const its = list.map((t) => ({ t, runs: runsOf(t.p).runs.filter((r) => r.to > r.from && (holds(field, r.run) || holds(field, t.p))) })).filter(({ runs }) => runs.length);
   // (an empty one, or one of several paragraphs, gets it when Word opens the file)
   if (its.length !== 1) return;
   const [{ t, runs }] = its;
   t.changes.push({ from: runs[0].from, to: runs[runs.length - 1].to, next: text });
-  make(roots, list, by, new Map());
+  make(roots, list, by, new Map(), met);
 }
 
 /** Makes one change in these trees (the body first, then headers, notes); how many places it had */
-function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
+function editText(roots: El[], edit: TextEdit, by: Tracker | null, met: string[]): number {
   const list = toldBy(roots);
   let old = alike(edit.old_text.replace(/\r\n/g, '\n'));
   let next = edit.new_text.replace(/\r\n/g, '\n');
   const find = () => list.map((t) => ({ t, at: placesIn(t, old) })).filter(({ at }) => at.length);
   let hits = find();
-  if (!hits.length) {
-    const rubies = roots.flatMap((r) => below(r, 'w:ruby')).map(rubyOf);
-    old = alike(unmarked(edit.old_text, rubies));
-    next = unmarked(edit.new_text, rubies);
+  const same = () => new OfficeError(`was not changed: "${short(edit.old_text)}" and "${short(edit.new_text)}" are the same text in it. Marks such as ~~ and [^1] are how read_file shows what is no text`);
+  const names = hits.length ? null : namesIn(roots);
+  if (names) {
+    old = alike(unmarked(edit.old_text, names));
+    next = unmarked(edit.new_text, names);
     hits = old.trim() ? find() : [];
-    // Read without them the two would be the same, and the box as it was
-    const boxes = (t: string) => (t.match(BOXES) ?? []).join('');
-    if (hits.length && boxes(edit.old_text) !== boxes(edit.new_text)) throw new OfficeError(`was not changed: a box or sign (${boxes(edit.old_text + edit.new_text)}) is no text in it, so it is not changed here. Give new_text with the signs of old_text, and ask the user to tick a box in Word`);
+    if (hits.length) sameMarks(edit.old_text, edit.new_text);
   }
-  if (!hits.length && /\n/.test(old.trim())) {
+  if (names && !hits.length) {
+    const rows = rowChanges(roots, list, edit, names);
+    if (rows) {
+      if (!rows.places) throw same();
+      for (const { at, ...change } of rows.changes) at.changes.push(change);
+      make(roots, list, by, lockedIn(roots), met);
+      return rows.places;
+    }
     // Several paragraphs, each changed to one: one change in each
     const [from, to] = [edit.old_text, edit.new_text].map((s) => s.trim().split(/\n+/));
-    if (from.length !== to.length) throw new OfficeError('was not changed: old_text goes over several paragraphs. Change one paragraph with each edit; new_text may hold several');
-    return from.reduce((n, line, i) => n + (line === to[i] ? 0 : editText(roots, { old_text: line, new_text: to[i], all: false }, by)), 0);
-  }
-  if (!hits.length) {
+    if (from.length > 1 && from.length === to.length) return from.reduce((n, line, i) => n + (line === to[i] ? 0 : editText(roots, { old_text: line, new_text: to[i], all: false }, by, met)), 0);
+    const part = from.find((line) => isPartOfRow(roots, list, line, names));
+    if (part) throw new OfficeError(`was not changed: "${short(part)}" is not the whole row of a table. Give old_text and new_text as the row that read_file shows, or each cell as an edit of its own`);
+    if (from.length > 1) throw new OfficeError('was not changed: old_text goes over several paragraphs. Change one paragraph with each edit; new_text may hold several');
+    // (the text of one cell has its own marks for a line and for |)
+    if (cellText(edit.old_text) !== edit.old_text) return editText(roots, { ...edit, old_text: cellText(edit.old_text), new_text: cellText(edit.new_text) }, by, met);
     const marked = /\{(\+\+|--)|(\+\+|--)\}/.test(edit.old_text);
-    throw new OfficeError(`was not changed: "${short(edit.old_text)}" is not in it${marked ? '. Give the text without the marks of tracked changes; what somebody deleted cannot be changed' : '. Copy the words as read_file shows them'}`);
+    throw new OfficeError(`was not changed: "${short(edit.old_text)}" is not in it${marked ? '. Give the text without the marks of tracked changes; what somebody deleted cannot be changed' : `. Copy the words as read_file shows them${isRow(edit.old_text) ? '; each cell of a table is an edit of its own' : ''}`}`);
   }
-  if (next.split('~~').length > edit.old_text.split('~~').length) throw new OfficeError('was not changed: new_text is plain text, so ~~ would stand in it. Nothing is struck out here; a tracked change shows the old words as taken out');
+  if (!names && next.split('~~').length > edit.old_text.split('~~').length) sameMarks(edit.old_text, next);
   const places = hits.reduce((n, { at }) => n + at.length, 0);
   if (places > 1 && !edit.all) throw new OfficeError(`was not changed: "${short(edit.old_text)}" is in it ${places} times. Give more of the text around it, or set all`);
   for (const { t, at } of hits) {
@@ -436,8 +451,8 @@ function editText(roots: El[], edit: TextEdit, by: Tracker | null): number {
       if (d.old !== d.next) t.changes.push({ from: from + d.from, to: from + d.from + d.old.length, next: d.next });
     }
   }
-  if (!list.some((t) => t.changes.length)) throw new OfficeError(`was not changed: "${short(edit.old_text)}" and "${short(edit.new_text)}" are the same text in it. Marks such as ~~ and [^1] are how read_file shows what is no text`);
-  make(roots, list, by, lockedIn(roots));
+  if (!list.some((t) => t.changes.length)) throw same();
+  make(roots, list, by, lockedIn(roots), met);
   return places;
 }
 
@@ -463,8 +478,9 @@ export function editDocument(file: Package, main: string, edits: TextEdit[], tra
   const fields = new Fields(file, main, roots);
   const copyBoxes = boxesOf(roots);
 
-  const places = edits.reduce((n, e) => n + editText(roots, e, by), 0);
-  const notes = fields.settle(own, Boolean(by), (field, text) => fillField(roots, field, text, by));
+  const met: string[] = [];
+  const places = edits.reduce((n, e) => n + editText(roots, e, by, met), 0);
+  const notes = fields.settle(own, Boolean(by), (field, text) => fillField(roots, field, text, by, met));
 
   copyBoxes();
   if (by) numberOnce(roots, start, by);
@@ -478,16 +494,15 @@ export function editDocument(file: Package, main: string, edits: TextEdit[], tra
   check(now.words, whatItSays(written, own()));
   if (by) check(before.words, whatItSays(written, own(), true));
   parts.forEach((p, i) => write(roots[i]) !== was[i] && file.put(p, roots[i]));
-  notes.push(...edits.filter((e) => e.all).map((e) => leftNote(file, parts, e.old_text, e.new_text, own())).filter(Boolean));
+  notes.push(...[workedNote(met)].filter(Boolean), ...edits.filter((e) => e.all).map((e) => leftNote(file, parts, e.old_text, e.new_text, own())).filter(Boolean));
   return { places, notes };
 }
 
 /** A document's fields before a template is filled; settle() them after */
 export function fieldsOf(file: Package, main: string, roots: El[]): { settle(): void } {
   const fields = new Fields(file, main, roots);
-  return { settle: () => void fields.settle(() => undefined, false, (field, text) => fillField(roots, field, text, null)) };
+  return { settle: () => void fields.settle(() => undefined, false, (field, text) => fillField(roots, field, text, null, [])) };
 }
-const short = (s: string): string => (s.length > 80 ? `${s.slice(0, 80)}…` : s).replace(/\s+/g, ' ');
 
 const PLACEHOLDER = /\{\{\s*([^{}\n]{1,80}?)\s*\}\}/g;
 export const placeholders = (text: string): string[] => [...text.matchAll(PLACEHOLDER)].map((m) => m[1]);

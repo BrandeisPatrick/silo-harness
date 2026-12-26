@@ -17,11 +17,15 @@ const COLUMNS = 50;
 /** Pictures larger than this together stay out: the page would take long to open */
 const PICTURE_ROOM = 24 * 1024 * 1024;
 
-/** Markup of the lines (docx-read.ts, pptx-read.ts) in words of HTML: links, changes, note numbers, pictures */
+/**
+ * Markup of the lines (docx-read.ts, pptx-read.ts) in words of HTML: links, note numbers, pictures, and what is struck out
+ * or changed, which stands between signs of its own (parts.ts): nothing that somebody typed is one
+ */
 function inlineOf(zip: Zip, pictures: Pictures, editors: string[] = []): (text: string) => string {
-  const change = (tag: string, did: string) => (all: string, text: string, by: string): string => (editors.length ? `<${tag} title="${did} by ${by || escapeXml(editors[0])}">${text}</${tag}>` : all);
-  // (one that is alone is not named after each change: what stands in brackets there is the text's)
-  const by = editors.length > 1 ? String.raw`\(([^()\n]*)\)` : '()';
+  const change = (_: string, kind: string, who: string, text: string): string => {
+    const [tag, did] = /i/i.test(kind) ? ['ins', 'Added'] : ['del', 'Taken out'];
+    return `<${tag} title="${did} by ${escapeXml(editors[who ? Number(who) : -1] ?? 'somebody')}">${text}</${tag}>`;
+  };
   let room = PICTURE_ROOM;
   const picture = (all: string, n: string, alt = ''): string => {
     const part = pictures.list[Number(n) - 1]?.part;
@@ -32,28 +36,29 @@ function inlineOf(zip: Zip, pictures: Pictures, editors: string[] = []): (text: 
     return `<img src="data:${mime};base64,${Buffer.from(data).toString('base64')}" alt="${alt}">`;
   };
   return (text) =>
-    escapeXml(text)
-      .replace(/\[([^[\]\n]*)\]\(((?:https?:\/\/|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-      .replace(new RegExp(String.raw`\{\+\+([^]*?)\+\+\}${by}`, 'g'), change('ins', 'Added'))
-      .replace(new RegExp(String.raw`\{--([^]*?)--\}${by}`, 'g'), change('del', 'Taken out'))
-      .replace(/~~(?=\S)([^\n]*?\S)~~/g, '<s>$1</s>')
+    text
+      .replace(/[^\x01-\x07]+/g, (s) => escapeXml(s))
+      .replace(/\[([^[\]\n]*)\]\(((?:https?:\/\/|mailto:)[^\s()\x01-\x05]*(?:\([^\s()\x01-\x05]*\)[^\s()\x01-\x05]*)*)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
       .replace(/\[\^(\d+)\]/g, '<sup>$1</sup>')
-      .replace(/\[image (\d+)(?:: ([^\]\n]*))?\]/g, picture);
+      .replace(/\[image (\d+)(?:: ([^\]\n\x01-\x05]*))?\]/g, picture)
+      .replace(/\x01([^\x01\x02]*)\x02/g, '<s>$1</s>')
+      .replace(/\x03([id])(\d*)\x04([^\x03-\x05]*)\x05/gi, change)
+      .replace(/[\x01-\x05]/g, '')
+      .replace(/[\x06\x07]/g, ' ');
 }
 
 const row = (cells: string[], tag: string): string => `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
 
-/** Lines as docx-read.ts and pptx-read.ts write them: "# " a heading, "- " and "2. " a list, "| … |" a table, "> " a comment */
+/** Lines as docx-read.ts and pptx-read.ts write them: "# " a heading, "- " and "2. " a list, "> " a comment; tables with signs (tableText) */
 function linesToHtml(lines: string[], inline: (text: string) => string): string {
   const out: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const next = lines[i + 1] ?? '';
-    if (/^\|.*\|$/.test(line) && /^\|( --- \|)+$/.test(next)) {
+    if (line.startsWith('\x07')) {
       const rows: string[][] = [];
-      for (; /^\|.*\|$/.test(lines[i] ?? ''); i++) rows.push(lines[i].slice(2, -2).split(/(?<!\\) \| /).map((c) => c.split('<br>').map((t) => inline(t.replace(/\\\|/g, '|'))).join('<br>')));
+      for (; lines[i]?.startsWith('\x07') || lines[i] === '\x06'; i++) if (lines[i] !== '\x06') rows.push(lines[i].slice(1).split('\x07').map((c) => c.split('\x06').map(inline).join('<br>')));
       i--;
-      out.push(`<table><thead>${row(rows[0], 'th')}</thead><tbody>${rows.slice(2).map((r) => row(r, 'td')).join('')}</tbody></table>`);
+      out.push(`<table><thead>${row(rows[0], 'th')}</thead><tbody>${rows.slice(1).map((r) => row(r, 'td')).join('')}</tbody></table>`);
       continue;
     }
     const heading = /^(#{1,6}) (.*)$/.exec(line);
@@ -118,15 +123,15 @@ export function previewCsv(bytes: Buffer, ext: string): string {
 }
 
 export function previewPptx(zip: Zip, main: string): string {
-  const { slides, pictures } = readPptx(zip, main);
+  const { slides, pictures } = readPptx(zip, main, true);
   const inline = inlineOf(zip, pictures);
   return slides.map((s, i) => `<section class="slide"><p class="off">Slide ${i + 1} of ${slides.length}</p>${linesToHtml(s.split('\n').map((l) => l.replace(/^# /, '## ')), inline)}</section>`).join('\n') || cut('No slides');
 }
 
 export function previewDocx(zip: Zip, main: string): string {
-  const { head, lines, pictures, editors } = readDocx(zip, main);
+  const { head, lines, pictures, editors } = readDocx(zip, main, true);
   const inline = inlineOf(zip, pictures, editors);
   const edges = head.filter((l) => /^(Header|Footer): /.test(l)).map((l) => `<p class="off">${inline(l)}</p>`);
-  const changes = !editors.length ? 0 : lines.join('\n').match(/\{(\+\+|--)[^]*?\1\}/g)?.length ?? 0;
+  const changes = lines.join('\n').match(/\x03[ID]/g)?.length ?? 0;
   return [...edges, changes ? cut(`${plural(changes, 'tracked change')}: what was added is underlined, what was taken out is struck through. Point at one to see whose it is.`) : '', linesToHtml(lines, inline) || cut('No text')].join('\n');
 }

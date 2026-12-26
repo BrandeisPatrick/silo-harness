@@ -1,9 +1,10 @@
 // Line diffs (LCS) and the diff component used by edit/write tool rows and approval cards.
 
+import type { ChangeDiff } from '../../shared/types';
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { highlight, langFromPath } from '../highlight.js';
 import { tilde } from '../home.js';
-import { saysWho, trackedParts } from './tracked-text.js';
+import { trackedHtml } from './tracked-text.js';
 
 export type DiffKind = 'add' | 'del' | 'ctx';
 export interface DiffRow {
@@ -105,21 +106,16 @@ export interface DiffOptions {
   keep?: ReadonlySet<number>;
   /** Each line's element names its row's index (data-i), for what is put beside it */
   indexed?: boolean;
-  /** The lines are a document's text: its tracked changes are drawn, not their marks */
-  tracked?: boolean;
+  /** The tracked changes in a document's lines: they are drawn, not their marks */
+  tracked?: ChangeDiff['tracked'];
 }
 
 const SIGN: Record<DiffKind, string> = { add: '+', del: '−', ctx: '' };
 
 /** How a line's text is drawn: as code in the file's language, or as a document's with its tracked changes */
-function drawText(path: string, rows: DiffRow[], tracked: boolean): (r: DiffRow) => string {
+function drawText(path: string, tracked: DiffOptions['tracked']): (r: DiffRow) => string {
   const lang = langFromPath(path);
-  if (!tracked) return (r) => highlight(r.text, lang);
-  const who = { del: saysWho(rows.filter((r) => r.kind !== 'add').map((r) => r.text)), add: saysWho(rows.filter((r) => r.kind !== 'del').map((r) => r.text)) };
-  return (r) =>
-    trackedParts(r.text, r.kind === 'del' ? who.del : who.add)
-      .map((p) => (p.change ? `<${p.change}${p.by ? ` title="${p.change === 'ins' ? 'Added' : 'Taken out'} by ${escapeHtml(p.by)}"` : ''}>${escapeHtml(p.text)}</${p.change}>` : escapeHtml(p.text)))
-      .join('');
+  return (r) => trackedHtml(tracked, r) ?? highlight(r.text, lang);
 }
 
 function lineHtml(r: DiffRow, numbered: boolean, draw: (r: DiffRow) => string, index?: number): string {
@@ -137,7 +133,7 @@ function gapHtml(index: number, hidden: number, label: string, numbered: boolean
 export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}): HTMLElement {
   const { added, removed } = opts.stat ?? diffStats(rows);
   const numbered = rows.some((r) => r.no !== undefined);
-  const draw = drawText(path, rows, opts.tracked === true);
+  const draw = drawText(path, opts.tracked);
   const el = document.createElement('div');
   el.className = 'diff' + (numbered ? '' : ' no-numbers') + (opts.className ? ` ${opts.className}` : '');
 

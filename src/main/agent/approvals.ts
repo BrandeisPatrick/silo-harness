@@ -5,8 +5,8 @@ import { localPart, notRun, onMachine, projectFolder, tilde, wasNotRun } from '.
 import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import type { CallInfo, CallSource, Usage } from '../providers';
-import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, type SandboxPlan } from '../tools';
-import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, PROTECTED_REASONS, sandboxHostNow, sandboxSettings } from '../permissions';
+import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, type OneCard, type SandboxPlan } from '../tools';
+import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, leadsOut, probeSandbox, PROTECTED_REASONS, sandboxHostNow, sandboxSettings } from '../permissions';
 import { repositoryOf } from '../workspace';
 import { policy } from '../config';
 import { claudeToolName } from '../hooks';
@@ -22,6 +22,7 @@ import type { AgentOptions, AutoState, CallRef } from './agent';
 import { accessOf, EDITS_HERE, flowRefuses } from './flow-wall';
 import { rulesThatAllow } from './unattended';
 import { type Decisions, rulesBehind } from './decided';
+import type { Together } from './together';
 import type { AnsweredFrom, DecidedBy } from '../../shared/records';
 
 /**
@@ -53,6 +54,8 @@ export interface PendingApproval {
   skill?: SkillOffer;
   /** The repository of the file it asks to write, which the card offers to add to the session */
   folder?: string;
+  /** Other calls of the reply the card asks for as well, each with its detail */
+  others?: Record<string, string>;
   callId?: string;
   /** What Auto mode learns from the answer (agent/learned.ts): the tool, its target and the card's line */
   learn: { tool: string; key: string; line: string };
@@ -78,6 +81,7 @@ export interface ApprovalsHost extends DecisionHost {
   sandboxBy: Map<string, 'check' | 'user'>;
   refusedLast: { callId?: string; action: RefusedAction } | null;
   readonly decisions: Decisions;
+  readonly together: Together;
   readonly getConfig: () => AppConfig;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
@@ -94,7 +98,7 @@ export interface ApprovalsHost extends DecisionHost {
   autoCheck(checker: Checker, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult>;
   learnAnswer(learn: { tool: string; key: string; line: string } | undefined, decision: 'allow' | 'deny'): void;
   charge(src: CallSource | null, usage: Usage, info: CallInfo): void;
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string): Promise<ApprovalResult>;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard): Promise<ApprovalResult>;
   notifyHook(type: 'permission_prompt' | 'idle_prompt', message: string): void;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
 }
@@ -140,6 +144,7 @@ export function resolveApproval(host: ApprovalsHost, id: string, ok: boolean, al
   const out: ApprovalOutcome = {};
   const answered = (held: 'once' | ApprovalScope): ApprovalOutcome => {
     host.decisions.note(p.callId, { ok, by: 'person', from, scope: held });
+    if (p.others) host.together.answered(p.others, { ok, from });
     p.resolve(ok ? { ok: true } : { ok: false, message: DENIED });
     host.emit({ type: 'approval_resolved', id, ok, scope: held });
     return out;
@@ -349,12 +354,20 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
       const rules = d.custom || opts.browser || theirs ? [] : rulesThatAllow(name, detail, target, cwd, (allow) => decide(level(), false, [...agreed(), ...allow]).kind === 'allow');
       return done('refused', refuseUnattended(host, name, detail, d.reason, call?.id, rules), 'nobody');
     }
+    // The card of a call before it in the reply asked for this one too
+    const given = d.custom ? host.together.take(call?.id, detail) : null;
+    if (given) {
+      host.decisions.note(call?.id, { ok: given.ok, by: 'person', from: given.from, scope: 'once' });
+      return done('card', given.ok ? { ok: true } : { ok: false, message: DENIED });
+    }
     const session = d.custom && opts.sessionKey && opts.sessionLabel ? { key: opts.sessionKey, label: opts.sessionLabel } : undefined;
     // The card also offers the list of a skill in use when it covers this call
     const skill = d.custom || opts.browser || theirs ? null : host.skillUse.offer(host.getConfig().skillTools, (rules) => decide(level(), false, rules).kind === 'allow');
     // A file of another repository: the card offers to work there too, rather than to allow writes anywhere
-    const folder = !theirs && !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(target, cwd) : null;
-    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined, opts.note);
+    const elsewhere = EDIT_TOOLS.has(name) && target ? leadsOut(target, cwd, cfg.folders) : null;
+    const folder = !theirs && !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(elsewhere ?? target, cwd) : null;
+    const note = [elsewhere ? `This is a link to ${tilde(elsewhere)}.` : '', opts.note].filter(Boolean).join(' ');
+    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined, note || undefined, d.custom ? opts.together : undefined);
     if (answer.ok && opts.sandboxBlock && call) host.sandboxBy.set(call.id, 'user');
     return done('card', answer);
   };
@@ -421,7 +434,7 @@ function refuseUnattended(host: ApprovalsHost, name: string, detail: string, rea
  * Shows an approval card and waits for its answer. A custom card has Allow once and Deny, plus `session.label` when
  * the tool offers a "for this session" answer for its key.
  */
-export function ask(host: ApprovalsHost, name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note = browser?.note): Promise<ApprovalResult> {
+export function ask(host: ApprovalsHost, name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note = browser?.note, together?: OneCard): Promise<ApprovalResult> {
   if (host.opts.unattended) {
     host.decisions.note(callId, { ok: false, by: 'nobody' });
     return Promise.resolve(refuseUnattended(host, name, detail, reason, callId));
@@ -445,8 +458,8 @@ export function ask(host: ApprovalsHost, name: string, detail: string, mode: Per
   if (custom) {
     // Allow and Deny (and the tool's own "for this session" answer): the renderer hides the buttons whose label is empty.
     return new Promise((resolve) => {
-      host.pendingApprovals.set(id, { resolve: answered(resolve), callId, name, programs, reason, custom: true, browser, learn, ...(session ? { sessionKey: session.key } : {}) });
-      host.emit({ type: 'approval_request', id, name, detail, mode, ...(reason ? { reason } : {}), alwaysLabel: (!once && session?.label) || '', projectLabel: '', ...(once && session ? { once } : {}), ...extra, ...owner });
+      host.pendingApprovals.set(id, { resolve: answered(resolve), callId, name, programs, reason, custom: true, browser, learn, ...(session ? { sessionKey: session.key } : {}), ...(together ? { others: together.calls } : {}) });
+      host.emit({ type: 'approval_request', id, name, detail: together?.detail ?? detail, ...(together ? { list: together.list } : {}), mode, ...(reason ? { reason } : {}), alwaysLabel: (!once && session?.label) || '', projectLabel: '', ...(once && session ? { once } : {}), ...extra, ...owner });
     });
   }
   const { alwaysLabel, projectLabel } = once ? { alwaysLabel: '', projectLabel: '' } : approvalLabels(name, reason, programs, browser?.card === 'site' ? browser.site : undefined, folder && shortFolder(folder), host.mcp?.names(name)?.server);

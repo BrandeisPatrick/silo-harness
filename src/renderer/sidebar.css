@@ -99,6 +99,22 @@
 .session-item .lead { display: inline-flex; flex: none; margin-right: 6px; color: var(--text-400); }
 .session-item.active .lead, .session-item:hover .lead { color: var(--text-200); }
 
+/* A run of a flow that is over: how it ended, in a word before the dot */
+.trail-meta.run { gap: 6px; padding-right: 8px; font-size: var(--fs-small); line-height: var(--lh-small); }
+.trail-meta.run .run-word { white-space: nowrap; }
+
+/* A second line: what a sub-session does, or what those of a session do together. The first line keeps its place. */
+.session-item.two { height: calc(var(--row-h) + 16px); padding-bottom: 16px; }
+.sub-line {
+  position: absolute; left: calc(var(--pad) + var(--indent, 0) * var(--step)); right: 12px; bottom: 6px;
+  display: flex; gap: 8px; pointer-events: none;
+  font-size: var(--fs-micro); line-height: var(--lh-micro); color: var(--text-400);
+}
+.sub-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-facts { flex: none; font-variant-numeric: tabular-nums; }
+.sub-facts:empty { display: none; }
+.sub-line.failed .sub-text { color: var(--danger); }
+
 /* A parent: a small chevron right after its title (collapses its children) */
 .tree-toggle {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
@@ -151,6 +167,7 @@
   content: ''; position: absolute; left: -1px; top: calc(100% - 6px); height: calc(var(--row-h) / 2 + 6px);
   border-left: 1px solid var(--tree-line);
 }
+.session-item.two .tree-line.elbow.more::after { height: calc(var(--row-h) / 2 + 22px); }
 
 /* ---------- Search results ---------- */
 .search-result {

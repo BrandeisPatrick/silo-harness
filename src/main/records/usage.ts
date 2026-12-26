@@ -86,8 +86,8 @@ export function usageTotals(dir: string, days: number): UsageTotals {
   return { ...(unread.length ? { unread } : {}), ...(space ? { space } : {}), since, all, byProject: usageBy(rows, ['project', 'code']), byModel: usageBy(rows, ['model']) };
 }
 
-/** `project`: whose the calls are, when the app works in a copy of it */
-export function countUsage(app: App, project?: string): void {
+/** `project`: whose the calls are, when the app works in a copy of it. Returns what writes the calls of the last moment at once */
+export function countUsage(app: App, project?: string): () => void {
   const dir = usageDir(app.userData);
   const counter = new UsageCounter(dir);
   const off = app.events.on((id, ev) => {
@@ -103,4 +103,5 @@ export function countUsage(app: App, project?: string): void {
     off();
     counter.flush();
   });
+  return () => counter.flush();
 }

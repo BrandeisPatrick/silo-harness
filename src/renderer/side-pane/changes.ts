@@ -255,7 +255,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       if (!rows.length || (!changed && d.status === 'modified')) {
         el = shell(e, `${icon('info', 14)}<span>${!rows.length ? 'Empty file.' : d.inside ? 'The text is the same: only its look or its pictures changed.' : 'Only whitespace or line endings changed.'}</span>`);
       } else {
-        el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS, keep: comments.keep(e.path, rows), indexed: true, tracked: d.inside && /\.do[ct][xm]$/i.test(e.path) });
+        el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS, keep: comments.keep(e.path, rows), indexed: true, tracked: d.tracked });
         lines = rows;
         el.querySelector('.diff-stat')!.insertAdjacentHTML('beforebegin', kindTag(e));
         el.querySelector('.diff-head')!.appendChild(detailHead(e));

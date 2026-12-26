@@ -228,6 +228,274 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   check('4: … and nothing is said when they are nowhere, or one place was changed', same([edit(plain, all, false).notes, edit(plain, [{ old_text: 'Acme pays', new_text: 'He pays' }]).notes, edit(plain, [{ old_text: 'Acme', new_text: 'Acme Ltd', all: true }], false).notes], [[], [], []]));
 }
 
+// ---- 4. Rows of a table as read_file shows them ----
+{
+  const cellOf = (...lines) => `<w:tc>${lines.map((l) => para(l && run(l))).join('')}</w:tc>`;
+  const row = (...cells) => `<w:tr>${cells.join('')}</w:tr>`;
+  const table = docx(`${para(run('Before | after'))}<w:tbl>${row(cellOf('Item'), cellOf('Price'))}${row(cellOf('Bolt | nut'), cellOf('Main St 1', 'Berlin'))}${row(cellOf('Screw'), cellOf(''))}${row(cellOf('5'), `<w:tc><w:p><w:r><w:t>one</w:t><w:br/><w:t>two</w:t></w:r></w:p></w:tc>`)}</w:tbl>`);
+  const shown = work({ do: 'read', ext: 'docx', room: 9000 }, [table]).text.split('\n').filter((l) => l.startsWith('|') && !l.includes('---'));
+  check('4: a table as it is shown', same(shown, ['| Item | Price |', '| Bolt \\| nut | Main St 1<br>Berlin |', '| Screw |  |', '| 5 | one<br>two |']), shown);
+  const PART = ' is not the whole row of a table. Give old_text and new_text as the row that read_file shows, or each cell as an edit of its own';
+  const SAME = ' is a row of a table. Give new_text as a row with the same 2 cells, an empty one too. Rows and columns are added and taken out in Word: ask the user';
+  const REFUSED = [
+    [shown[0], '| Item | Price | Tax |', `"| Item | Price |"${SAME}`],
+    [shown[0], '', `"| Item | Price |"${SAME}`],
+    [`${shown[0]}\n| --- | --- |\n${shown[1]}`, 'x', `"| Item | Price |"${SAME}`],
+    ['Bolt \\| nut | Main', 'x | y', `"Bolt \\| nut | Main"${PART}`],
+    ['Price | Item', 'x | y', '"Price | Item" is not in it. Copy the words as read_file shows them; each cell of a table is an edit of its own'],
+    ['Price now', 'x', '"Price now" is not in it. Copy the words as read_file shows them'],
+    [shown[0], shown[0], '"| Item | Price |" and "| Item | Price |" are the same text in it. Marks such as ~~ and [^1] are how read_file shows what is no text'],
+  ];
+  for (const [old, now, why] of REFUSED) {
+    const out = edit(table, [{ old_text: old, new_text: now }]);
+    check(`4: ${old.split('\n').join(' / ')} to ${now || 'nothing'}: ${why.split('. ').slice(-1)[0]}`, out.error === `was not changed: ${why}` && !out.bytes, out.error ?? 'it was changed');
+  }
+  const DONE = [
+    ['Before | after', 'Before | now', 'after', 'now'],
+    ['Bolt \\| nut', 'Bolt \\| screw', 'Bolt | nut', 'Bolt | screw'],
+    ['Main St 1<br>Berlin', 'Main St 2<br>Berlin', 'Main St 1', 'Main St 2'],
+    ['one<br>two', 'one<br>three', 'one\ntwo', 'one\nthree'],
+  ];
+  for (const [old, now, from, to] of DONE) {
+    const want = paragraphsOf(table).map((t) => t.replace(from, to));
+    check(`4: the text of one cell as it is shown is found: ${old}`, same(both(table, [{ old_text: old, new_text: now }]), [words(want), words(want), words(paragraphsOf(table))]), both(table, [{ old_text: old, new_text: now }]));
+  }
+
+  // A whole row, which stands for its cells: one with a text that stands elsewhere too can be changed alone
+  const others = (kind, text) => `<w:${kind} w:id="7" w:author="Ann"><w:r><w:${kind === 'del' ? 'delText' : 't'}>${text}</w:${kind === 'del' ? 'delText' : 't'}></w:r></w:${kind}>`;
+  const cell = (inside, props = '') => `<w:tc>${props && `<w:tcPr>${props}</w:tcPr>`}${inside}</w:tc>`;
+  const LINK = { rels: `<Relationship Id="rId9" Type="${R}/hyperlink" Target="https://e.example/a" TargetMode="External"/>` };
+  const link = `<w:hyperlink r:id="rId9">${run('the list')}</w:hyperlink>`;
+  const ROWS = [
+    [cellOf('Item'), cellOf('Units'), cellOf('Price')],
+    [cellOf('Bolt'), cellOf('5'), cellOf('5')],
+    [cellOf('Nut'), cellOf('5'), cellOf('7')],
+    [cellOf('Sum'), cell(para('', '<w:jc w:val="right"/><w:rPr><w:b/></w:rPr>')), cellOf('12')],
+    [cellOf('Bolt'), cellOf('5'), cellOf('5')],
+    [cellOf('Road 1', 'Berlin'), cell('<w:p><w:r><w:t>one</w:t><w:br/><w:t>two</w:t><w:br/><w:t>three</w:t></w:r></w:p>'), cellOf('a | b')],
+    [cell(para(others('ins', 'Pin') + others('del', 'Pen'))), cell(para(run('4 ') + others('del', 'old ') + run('boxes'))), cellOf('5')],
+    [cell(para(run('See ') + link + run(' of 2025'))), cell(para(run('5', '<w:strike/>') + run('6', '<w:color w:val="FF0000"/>'))), cellOf('5')],
+    [cell(para(run('wide')), '<w:gridSpan w:val="2"/>'), cellOf('5')],
+  ];
+  const wide = docx(`${para(run('5'))}<w:tbl>${ROWS.map((r) => row(...r)).join('')}</w:tbl>${para(run('end'))}`, LINK);
+  const read = (bytes) => work({ do: 'read', ext: 'docx', room: 90_000 }, [bytes]).text.split('\n').filter((l) => l.startsWith('|') && !l.includes('---'));
+  const lines = read(wide);
+  check('4: … a table with more in it', same(lines.slice(3), ['| Sum |  | 12 |', '| Bolt | 5 | 5 |', '| Road 1<br>Berlin | one<br>two<br>three | a \\| b |', '| {++Pin++}{--Pen--} | 4 {--old --}boxes | 5 |', '| See [the list](https://e.example/a) of 2025 | ~~5~~6 | 5 |', '| wide |  | 5 |']), lines);
+  const CHANGED = [
+    // [what, the rows it names, those that are to be there, how many cells differ, the rows that the document has then where they are others]
+    ['one cell whose text is in many', '| Nut | 5 | 7 |', '| Nut | 6 | 7 |', 1],
+    ['two cells, without the bars at the ends', 'Nut | 5 | 7', 'Nut | 6 | 8', 2, '| Nut | 6 | 8 |'],
+    ['an empty cell is filled', '| Sum |  | 12 |', '| Sum | 10 | 12 |', 1],
+    ['a cell is emptied', '| Nut | 5 | 7 |', '| Nut |  | 7 |', 1],
+    ['a row that stands twice, with the one before it', '| Sum |  | 12 |\n| Bolt | 5 | 5 |', '| Sum |  | 12 |\n| Bolt | 5 | 9 |', 1],
+    ['two rows with the line under the head', '| Item | Units | Price |\n| --- | --- | --- |\n| Bolt | 5 | 5 |', '| Item | Pieces | Price |\n| --- | --- | --- |\n| Bolt | 5 | 6 |', 2, '| Item | Pieces | Price |\n| Bolt | 5 | 6 |'],
+    ['a row that stands twice, everywhere', '| Bolt | 5 | 5 |', '| Bolt | 5 | 6 |', 2, null, { all: true }],
+    ['a line of a cell', lines[5], lines[5].replace('Berlin', 'Bonn').replace('two', 'zwei').replace('a \\| b', 'a \\| c'), 3],
+    ['a line more in a cell', lines[5], lines[5].replace('Berlin', '2nd floor<br>Berlin').replace('three', 'three<br>four'), 2],
+    ['a line less in a cell', lines[5], lines[5].replace('<br>Berlin', '').replace('one<br>two<br>', ''), 2],
+    ['the middle line of a cell goes', lines[5], lines[5].replace('two<br>', ''), 1],
+    ['all lines of a cell go', lines[5], '|  | one<br>two<br>three | a \\| b |', 1],
+    ['beside what somebody else changed', lines[6], '| {++Pin++}{--Pen--} | 4 {--old --}boxes | 6 |', 1],
+    ['in a cell where somebody else changed something', lines[6], '| Pin | 4 crates | 5 |', 1, '| {++Pin++}{--Pen--} | 4 {--old --}crates | 5 |'],
+    ['beside a link and what is struck out', lines[7], lines[7].replace('2025', '2026').replace('| 5 |', '| 8 |'), 2],
+    ['a merged cell', '| wide |  | 5 |', '| broad |  | 5 |', 1],
+  ];
+  for (const [what, old, now, places, then, more] of CHANGED) {
+    const [from, to] = [old, then ?? now].map((t) => t.split('\n').filter((l) => !l.includes('---')).map((l) => (l.startsWith('|') ? l : `| ${l} |`)));
+    let want = lines.join('\n');
+    do want = want.replace(from.join('\n'), () => to.join('\n'));
+    while (more?.all && want.includes(from.join('\n')));
+    if (what.includes('one before it')) want = lines.with(4, to[1]).join('\n');
+    const edits = [{ old_text: old, new_text: now, ...more }];
+    const [plain, tracked] = [edit(wide, edits, false), edit(wide, edits)];
+    const words2 = plain.bytes && tracked.bytes && [paragraphsOf(plain.bytes), paragraphsOf(tracked.bytes, { by: ME }), paragraphsOf(tracked.bytes, { by: ME, accept: false }), paragraphsOf(wide)].map(words);
+    const good = words2 && read(plain.bytes).join('\n') === want && same(words2[0], words2[1]) && same(words2[2], words2[3]) && [plain.places, tracked.places].every((n) => n === places) && [plain.bytes, tracked.bytes].every((b) => same(thingsOf(b, { by: ME }), thingsOf(wide)));
+    check(`4: a whole row: ${what}`, good, plain.error ?? tracked.error ?? { now: read(plain.bytes), want, places: [plain.places, tracked.places], words2 });
+  }
+  const filled = Zip.read(edit(wide, [{ old_text: '| Sum |  | 12 |', new_text: '| Sum | 10 | 12 |' }]).bytes).text('word/document.xml');
+  check('4: … an empty cell gets the look that its paragraph has for new text', /<w:ins [^>]*><w:r><w:rPr><w:b\/><\/w:rPr><w:t[^>]*>10</.test(filled), /.{200}>10<.{40}/.exec(filled)?.[0]);
+  const marks = Zip.read(edit(wide, [{ old_text: '| Nut | 5 | 7 |', new_text: '| Nut | 5 | 8 |' }]).bytes).text('word/document.xml');
+  check('4: … a tracked change is only in the cell that differs', below(parse(marks), 'w:ins', 'w:del').filter((e) => e.attrs.some(([, v]) => v === ME)).length === 2);
+  const NOT = [
+    ['| Bolt | 5 | 5 |', '| Bolt | 5 | 6 |', '"| Bolt | 5 | 5 |" is a row that stands in it 2 times. Give the row before or after it too, the same in both texts, or set all'],
+    ['| wide |  | 5 |', '| wide | x | 5 |', '"| wide |  | 5 |" has a merged cell. What is in it goes in the first of its cells, the others stay empty'],
+    [lines[7], lines[7].replace('/a)', '/b)'), 'https://e.example/b is how read_file shows what is no text, and new_text has it where old_text does not. Ask the user to change that in Word'],
+    [lines[6], '| {++Pin++}{--Pen--} | 4 {--old --}boxes | [^1] |', '[^1] is how read_file shows what is no text, and new_text has it where old_text does not. Ask the user to change that in Word'],
+    [lines[7], lines[7].replace('~~5~~6', '~~5~~~~6~~'), 'new_text is plain text, so ~~ would stand in it. Nothing is struck out here; a tracked change shows the old words as taken out'],
+  ];
+  for (const [old, now, why] of NOT) {
+    const out = edit(wide, [{ old_text: old, new_text: now }]);
+    check(`4: … not made: ${why.slice(0, 90)}`, out.error?.replace(/\s+/g, ' ') === `was not changed: ${why}`.replace(/\s+/g, ' ') && !out.bytes, out.error ?? 'it was changed');
+  }
+  const locked = docx(`<w:tbl>${row(cellOf('a'), cell(`<w:sdt><w:sdtPr><w:alias w:val="Fee"/><w:lock w:val="contentLocked"/></w:sdtPr><w:sdtContent>${para(run('5'))}</w:sdtContent></w:sdt>`))}</w:tbl>${para(run('x'))}`);
+  check('4: … nor in a locked field', /is in the field "Fee", which is locked/.test(edit(locked, [{ old_text: '| a | 5 |', new_text: '| a | 6 |' }]).error));
+  const linked = edit(docx(para(run('See ') + link + run(' here')), LINK), [{ old_text: 'See [the list](https://e.example/a) here', new_text: 'See [the list](https://e.example/b) there' }]);
+  check('4: a link’s address is not said to be changed outside of a table either', /^was not changed: https:\/\/e\.example\/b is how read_file shows/.test(linked.error), linked.error ?? 'it was changed');
+
+  // What a cell can have in it besides its words: the row is found, and the words change around it
+  const listed = (n) => `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${n}"/></w:numPr>`;
+  const levels = (n, fmt, text) => `<w:abstractNum w:abstractNumId="${n}"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="${text}"/></w:lvl></w:abstractNum>`;
+  const LISTS = {
+    rels: `<Relationship Id="rId8" Type="${R}/numbering" Target="numbering.xml"/><Relationship Id="rId5" Type="${R}/image" Target="media/a.png"/>`,
+    parts: { 'word/numbering.xml': `<w:numbering xmlns:w="${W}">${levels(0, 'decimal', '%1.')}${levels(1, 'bullet', '•')}<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`, 'word/media/a.png': 'x' },
+  };
+  const editor = (kind, text, who) => others(kind, text).replace('"Ann"', `"${who}"`);
+  const boxed = (inside) => `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>${inside}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+  const five = cellOf('5');
+  const MORE = 'has more in it than lines of text';
+  const INSIDE = [
+    // [what, the first cell; the second one has 5 in it, what is typed for what, why it is refused]
+    ['a list with numbers', cell(para(run('a'), listed(1)) + para(run('b'), listed(1))), [['2. b', '2. c']], [['5', '6']], [['2. b', '3. b'], '"2." is the number of a line in a list'], [['2. b', '2. b<br>3. c'], MORE]],
+    ['a list with points', cell(para(run('a'), listed(2)) + para(run('b'), listed(2))), [['- b', '- b<br>- c']], [['- a<br>', '']], [['5', '']]],
+    ['a table', cell(`<w:tbl>${row(cellOf('in'), cellOf('7'))}</w:tbl>${para('')}`), [['5', '6']], [['in', 'out'], MORE]],
+    ['a text box', cell(para(run('t') + boxed(para(run('boxed'))))), [['5', '6']], [['boxed', 'new']], [['boxed', 'boxed<br>more'], MORE]],
+    ['changes of two people', cell(para(editor('ins', 'Pin', 'Lee, Ann (Legal)') + editor('del', 'Pen', 'Ben') + run(' x'))), [['5', '6']], [['Pin', 'Pan']], [['Pen', 'Pan'], '{--Pan--} is how read_file shows what is no text']],
+    ['marks that somebody typed', cellOf('{++x++} [^1] ~~y~~'), [['5', '6']], [['x', 'z']]],
+    ['a line that somebody deleted', cell(para(others('del', 'gone')) + para(run('b'))), [['b |', 'c |']], [['5', '6']]],
+    ['a picture', cell(para('<w:r><w:drawing><wp:inline><wp:docPr id="1" name="x" descr="A bolt"/><a:blip r:embed="rId5"/></wp:inline></w:drawing></w:r>')), [['5', '6']], [['bolt]', 'bolt]Bolt'], 'is no text ([image 1: A bolt]), so words cannot be put beside it here']],
+    ['spaces and a tab', cell(para('<w:r><w:t xml:space="preserve"> a  b</w:t><w:tab/><w:t xml:space="preserve">c </w:t></w:r>')), [['a  b', 'a  d']]],
+    ['a content control around it', `<w:sdt><w:sdtContent>${cellOf('a')}</w:sdtContent></w:sdt>`, [['| a', '| b']]],
+    ['<br> that somebody typed', cellOf('a &lt;br> b'), [['5', '6']], [['a', 'c'], MORE]],
+    ['<br> alone that somebody typed', `${cellOf('&lt;br>')}${five}</w:tr><w:tr>${cellOf('')}`, [['5', '6']]],
+  ];
+  const top = (bytes) => work({ do: 'read', ext: 'docx', room: 90_000 }, [bytes]).text.split('\n').find((l) => l.startsWith('|'));
+  for (const [what, first, ...tries] of INSIDE) {
+    const bytes = docx(`<w:tbl>${row(first, five)}</w:tbl>${para(run('5'))}`, LISTS);
+    const line = top(bytes);
+    for (const [[from, to], why] of tries) {
+      const next = from === '5' ? line.replace(/5 \|$/, `${to} |`) : line.replace(from, () => to);
+      const edits = [{ old_text: line, new_text: next }];
+      const [plain, tracked] = [edit(bytes, edits, false), edit(bytes, edits)];
+      const good = why ? plain.error?.includes(why) && plain.error === tracked.error : plain.bytes && tracked.bytes && top(plain.bytes) === next && same(words(paragraphsOf(tracked.bytes, { by: ME })), words(paragraphsOf(plain.bytes))) && same(words(paragraphsOf(tracked.bytes, { by: ME, accept: false })), words(paragraphsOf(bytes)));
+      check(`4: a cell with ${what}: ${from} to ${to || 'nothing'} is ${why ? 'refused' : 'done'}`, good && next !== line, [line, next, plain.error ?? top(plain.bytes), tracked.error]);
+    }
+  }
+
+  // Tables made at random: a row as read_file shows it, with other words in some cells, gives that row and leaves the others
+  const wrong = [];
+  let [made, twice, typed] = [0, 0, 0];
+  let state = 5;
+  const upTo = (n) => (state = (state * 48271) % 2147483647) % n;
+  const one = (list) => list[upTo(list.length)];
+  const some = () => one(['5', '5', '7', 'x', 'and so on', 'a | b', 'A & B', '<br>', '- y', 'Ann’s', '\\']);
+  const safe = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  for (let i = 0; i < 500; i++) {
+    const columns = 2 + upTo(3);
+    const tableOf = () => {
+      const made = Array.from({ length: 2 + upTo(4) }, () => {
+        const cells = [];
+        for (let c = 0; c < columns; c++) {
+          const kind = upTo(12);
+          if (kind === 0) cells.push(cell(para('')));
+          else if (kind === 1) cells.push(cellOf(safe(some()), safe(some())));
+          else if (kind === 2) cells.push(cell(para(`<w:r><w:t>${safe(some())}</w:t><w:br/><w:t>${safe(some())}</w:t></w:r>`)));
+          else if (kind === 3) cells.push(cell(para(run('5') + others(one(['ins', 'del']), 'z') + run(safe(some())))));
+          else if (kind === 4) cells.push(cell(para(run('9', '<w:strike/>') + run('5'))));
+          else if (kind === 5 && c < columns - 1) c += cells.push(cell(para(run('w')), '<w:gridSpan w:val="2"/>')) && 1;
+          else if (kind === 6) cells.push(cell(para(run('m')), '<w:vMerge/>'));
+          else cells.push(cellOf(safe(some())));
+        }
+        return row(...cells);
+      });
+      if (!upTo(3)) made.push(one(made));
+      return `<w:tbl>${made.join('')}</w:tbl>`;
+    };
+    const inside = `${para(run('5'))}${tableOf()}${para(run('x'))}${tableOf()}`;
+    const bytes = Object.assign(docx(inside), { typed: inside.includes('&lt;br>') });
+    const before = read(bytes);
+    const at = upTo(before.length);
+    const split = (l) => l.slice(2, -2).split(' | ');
+    const cells = split(before[at]);
+    const next = cells.map((c) => (/[{~]|^w?$/.test(c) || upTo(2) ? c : Array.from({ length: upTo(4) }, () => one(['5', '6', 'new', 'a \\| b', ...c.split('<br>')])).join('<br>')));
+    if (same(cells, next)) continue;
+    const bare = (l) => l.replace(/\{--.*?--\}|\{\+\+|\+\+\}|~~|(?<=\| )- |(?<=<br>)- /g, '');
+    const often = before.filter((l) => bare(l) === bare(before[at])).length;
+    const edits = [{ old_text: before[at], new_text: `| ${next.join(' | ')} |` }];
+    const [plain, tracked] = [edit(bytes, edits, false), edit(bytes, edits)];
+    if (often > 1) {
+      twice++;
+      if (!/stands in it \d+ times/.test(plain.error) || !/stands in it \d+ times/.test(tracked.error)) wrong.push([i, 'stands more than once', edits, plain.error, before]);
+      continue;
+    }
+    made++;
+    // (<br> that somebody typed looks like the end of a line: the row is found, and that cell is not changed)
+    if (/has more in it than lines of text \([^)]*<br>/.test(plain.error) && plain.error === tracked.error && bytes.typed) typed++;
+    else if (plain.error || tracked.error) wrong.push([i, plain.error ?? tracked.error, edits, before]);
+    else if (!same(read(plain.bytes), before.with(at, edits[0].new_text))) wrong.push([i, 'another text', edits, read(plain.bytes)]);
+    else if (!same(words(paragraphsOf(tracked.bytes, { by: ME })), words(paragraphsOf(plain.bytes))) || !same(words(paragraphsOf(tracked.bytes, { by: ME, accept: false })), words(paragraphsOf(bytes)))) wrong.push([i, 'tracked in another way', edits, paragraphsOf(tracked.bytes, { by: ME })]);
+    else if (![plain, tracked].every((o) => same(thingsOf(o.bytes, { by: ME }), thingsOf(bytes)))) wrong.push([i, 'something else is gone', edits]);
+  }
+  check(`4: ${made} rows made at random are changed in the cells that differ, and in no other (${twice} stand more than once)`, made > 100 && twice > 20 && typed > 5 && !wrong.length, [made, twice, typed, wrong.length, ...wrong.slice(0, 4)]);
+}
+
+// ---- 4. Fields that Word works out itself ----
+{
+  const char = (type, more = '') => `<w:fldChar w:fldCharType="${type}"${more}/>`;
+  const code = (s) => `<w:instrText xml:space="preserve"> ${s} </w:instrText>`;
+  const r = (inside) => `<w:r>${inside}</w:r>`;
+  const field = (what, result, more = '') => `${r(char('begin', more))}${r(code(what))}${r(char('separate'))}${result}${r(char('end'))}`;
+  const simple = (what, result) => `<w:fldSimple w:instr=" ${what} ">${result}</w:fldSimple>`;
+  const boxOf = (inside) => `<w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml"><v:textbox><w:txbxContent>${inside}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;
+  const today = para(run('Today is ') + field('DATE \\@ "d MMMM"', run('3 ') + run('March')) + run(' and so on'));
+  const links = (inside) => field('HYPERLINK \\l "a"', inside);
+  const CASES = [
+    // [what, the document, old, new, the fields that are named]
+    ['a date', today, '3 March', '4 March', 'DATE'],
+    ['… taken out with the words around it', today, 'Today is 3 March and so on', 'Now', 'DATE'],
+    ['… named with a word beside it that changes', today, 'Today is 3 March', 'It is 3 March', ''],
+    ['… and the words behind it', today, '3 March and', '3 March or', ''],
+    ['a sum in a table', `<w:tbl><w:tr><w:tc>${para(field('=SUM(ABOVE) \\# "0.00"', run('30.00')))}</w:tc></w:tr></w:tbl>`, '30.00', '35.00', '=SUM(ABOVE)'],
+    ['a short field', para(run('Page ') + simple('PAGE \\* MERGEFORMAT', run('2'))), 'Page 2', 'Page 3', 'PAGE'],
+['one in another', para(`${r(char('begin'))}${r(code('IF'))}${field('MERGEFIELD Sex', run('f'))}${r(code('= "f" "Ms" "Mr"'))}${r(char('separate'))}${run('Ms')}${r(char('end'))}${run(' Lee')}`), 'Ms Lee', 'Mrs Lee', 'IF'],
+    ['a table of contents, its second line', para(`${r(char('begin'))}${r(code('TOC \\o "1-3"'))}${r(char('separate'))}${links(run('Scope') + run(' ') + field('PAGEREF _1', run('1')))}`) + para(links(run('Price') + run(' ') + field('PAGEREF _2', run('2')))) + para(r(char('end'))) + para(run('Scope of it')), 'Price', 'Prices', 'TOC'],
+    ['… and the text behind it', para(field('TOC', run('Scope'))) + para(run('Price')), 'Price', 'Prices', ''],
+    ['a link', para(run('See ') + links(run('the page'))), 'the page', 'our page', ''],
+    ['… and the number of a page in one', para(links(run('Scope ') + field('PAGEREF _1', run('1')))), 'Scope 1', 'Scope 2', 'PAGEREF'],
+    ['a box of a form to write in', para(field('FORMTEXT', run('Ann'))), 'Ann', 'Bo', ''],
+    ['one that is locked', para(field('DATE', run('3 March'), ' w:fldLock="1"')), '3 March', '4 March', ''],
+    ['a text box in one', para(field('SHAPE', boxOf(para(run('in the box'))))), 'in the box', 'in a box', ''],
+    ['one that somebody deleted', para(`<w:del w:id="5" w:author="Berta">${field('DATE', '<w:r><w:delText>3 March</w:delText></w:r>').replaceAll('instrText', 'delInstrText')}</w:del>${run('4 March')}`), '4 March', '5 March', ''],
+    ['one whose end is missing, in another part', para(run('x')), 'Draft', 'Final', '', { parts: { 'word/header1.xml': `<w:hdr xmlns:w="${W}">${para(run('Draft'))}</w:hdr>`, 'word/header2.xml': `<w:hdr xmlns:w="${W}">${para(r(char('begin')) + r(code('PAGE')) + r(char('separate')) + run('1'))}</w:hdr>` }, rels: `<Relationship Id="rId1" Type="${R}/header" Target="header2.xml"/><Relationship Id="rId2" Type="${R}/header" Target="header1.xml"/>` }],
+    ['all of it in one run', para(r(`<w:t>At </w:t>${char('begin')}${code('TIME')}${char('separate')}<w:t>10:00</w:t>${char('end')}<w:t> sharp</w:t>`)), '10:00', '11:00', 'TIME'],
+    ['… and the words in the same run', para(r(`<w:t>At </w:t>${char('begin')}${code('TIME')}${char('separate')}<w:t>10:00</w:t>${char('end')}<w:t> sharp</w:t>`)), '10:00 sharp', '10:00 about', ''],
+    ['one that an add-in fills', para(field('ADDIN ZOTERO_ITEM {&quot;a&quot;:1}', run('(Lee 2020)'))), 'Lee 2020', 'Lee 2021', 'ADDIN'],
+  ];
+  for (const [what, body, old, now, named, more] of CASES) {
+    const outs = [true, false].map((track) => edit(docx(body, more), [{ old_text: old, new_text: now }], track));
+    const by = named === 'ADDIN' ? 'an add-in of Word fills' : 'Word works out itself';
+    const says = (o) => (named ? o.notes?.length === 1 && o.notes[0].startsWith(`The change is in a field that ${by} (${named}), and is gone `) && /⌘⇧F9/.test(o.notes[0]) : same(o.notes, []));
+    check(`4: a change in a field: ${what}: ${named || 'nothing to say'}`, outs.every(says), outs.map((o) => o.error ?? o.notes));
+  }
+  const two = edit(docx(today + para(run('on ') + simple('CREATEDATE', run('3 March'))) + para(field('DATE', run('3 March')))), [{ old_text: '3 March', new_text: '4 March', all: true }]);
+  check('4: several fields are named in one line', two.notes?.length === 2 && two.notes[0].startsWith('Changes are in fields that Word works out itself (DATE, CREATEDATE), and are gone '), two.notes ?? two.error);
+
+  // What is written right behind a field is behind it, not in it, and what is written before it before
+  const place = (body, old, now, track) => {
+    const out = edit(docx(body), [{ old_text: old, new_text: now }], track);
+    if (out.error) return out.error;
+    let deep = 0;
+    const where = [];
+    const go = (el) => {
+      for (const k of els(el)) {
+        if (k.tag === 'w:fldChar') deep += { begin: 1, end: -1 }[k.attrs.find(([n]) => n === 'w:fldCharType')[1]] ?? 0;
+        if (k.tag === 'w:t') where.push(`${k.kids.join('')}${deep ? '!' : ''}`);
+        deep += k.tag === 'w:fldSimple' ? 1 : 0;
+        go(k);
+        deep -= k.tag === 'w:fldSimple' ? 1 : 0;
+      }
+    };
+    go(parse(Zip.read(out.bytes).text('word/document.xml')));
+    return [...where, ...out.notes.map(() => 'told')].join('|');
+  };
+  for (const track of [true, false]) {
+    const t = track ? ', tracked' : '';
+    const fields = [field('PAGE', run('30')), simple('PAGE', run('30')), field('PAGE', run('30')).replace(/<\/w:r><w:r>/g, '')];
+    const got = fields.flatMap((f) => [place(para(run('Total ') + f), 'Total 30', 'Total 30 euros', track), place(para(run('Total ') + f + run('.')), 'Total 30.', 'Total 30 euros.', track), place(para(run('Total ') + f), 'Total 30', 'Total of 30', track), place(para(f), '30', 'Page 30', track)]);
+    const want = ['Total |30!| euros', 'Total |30!| euros|.', 'Total |of |30!', 'Page |30!'];
+    check(`4: words right behind a field are behind it, and those before it before${t}`, same(got, [...want, ...want, ...want]), got);
+  }
+}
+
 // ---- 5. The check behind it: a change that would touch anything else is not made ----
 {
   const { whatItSays, firstOther, sameThings } = dist('office/docx-check.js');
@@ -304,13 +572,14 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
     const other = (name) => `<w:${name} w:id="${++id}" w:author="${one(['Berta', 'Carl'])}" w:date="2026-01-02T03:04:05Z">`;
     for (let i = 1 + upTo(4); i > 0; i--) {
       const n = 1 + upTo(4);
-      const kind = upTo(10);
+      const kind = upTo(11);
       xml += between();
       if (kind < 5) xml += runs(n);
       else if (kind === 5) xml += `<w:hyperlink w:anchor="there">${runs(n)}</w:hyperlink>`;
       else if (kind === 6) xml += `${other('ins')}${runs(n)}</w:ins>`;
       else if (kind === 7) xml += `${other('del')}${runs(n, true)}</w:del>`;
       else if (kind === 8) xml += `<w:smartTag w:element="place">${runs(n)}</w:smartTag>`;
+      else if (kind === 9) xml += `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText> DATE </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>${runs(n)}<w:r><w:fldChar w:fldCharType="end"/></w:r>`;
       else xml += `<w:sdt><w:sdtPr><w:alias w:val="field"/></w:sdtPr><w:sdtContent>${runs(n)}</w:sdtContent></w:sdt>`;
     }
     const props = `${one(['', '', '<w:pStyle w:val="Heading1"/>', '<w:jc w:val="center"/>', '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'])}${maybe(0.1) ? `<w:rPr>${other('ins')}</w:ins></w:rPr>` : ''}`;
@@ -332,12 +601,30 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
   };
 
   const signs = (s) => s.replace(/[’]/g, "'").replace(/[“”]/g, '"');
+  /** What stands in the fields that Word works out, once all is accepted; a paragraph that begins in one is a line */
+  const inFields = (bytes) => {
+    let [out, deep] = ['', 0];
+    const go = (el) => {
+      for (const k of els(el)) {
+        if (k.tag === 'w:del') continue;
+        if (k.tag === 'w:p' && deep) out += PARAGRAPH;
+        if (k.tag === 'w:fldChar') deep += { begin: 1, end: -1 }[k.attrs[0][1]] ?? 0;
+        if (k.tag === 'w:fldChar') out += '|';
+        else if (deep && k.tag === 'w:t') out += k.kids.join('');
+        else if (deep && /^w:(tab|br|noBreakHyphen)$/.test(k.tag) && !k.attrs.length) out += '-';
+        go(k);
+      }
+    };
+    go(parse(Zip.read(bytes).text('word/document.xml')));
+    return out;
+  };
   const count = (texts, s) => texts.reduce((n, t) => n + signs(t).split(signs(s)).length - 1, 0);
   const changed = (texts, old, now) => texts.flatMap((t) => signs(t).split(signs(old)).join(signs(now)).split(PARAGRAPH));
   const [firstSeed, many] = [Number(process.argv[3] ?? 1), Number(process.argv[4] ?? 600)];
   const wrong = [];
   let made = 0;
   let refused = 0;
+  let inField = 0;
   for (let seed = firstSeed; seed < firstSeed + many; seed++) {
     state = seed * 7919;
     ends = [];
@@ -383,10 +670,14 @@ const bound = (path, id = DATA, spaces = '') => `<w:dataBinding ${spaces && `w:p
     const [plainly, accepted, rejected] = [out[0].map(signs), out[1].map(signs), out[2]];
     if (!same(plainly, target) || !same(accepted, target)) wrong.push({ seed, edits, target, plainly, accepted });
     else if (!same(rejected, start)) wrong.push({ seed, edits, start, rejected });
-    const tracked = edit(bytes, edits).bytes;
+    const { bytes: tracked, notes } = edit(bytes, edits);
+    // (a change that another one takes back is told all the same, and a paragraph that begins before a field's last space)
+    const told = notes.some((n) => n.includes('Word works out itself (DATE)'));
+    if (told !== (inFields(bytes) !== inFields(tracked)) && !(told && (edits.length > 1 || edits[0].new_text.endsWith('\n')))) wrong.push({ seed, edits, notes, before: inFields(bytes), after: inFields(tracked) });
+    if (told) inField++;
     for (const now of [thingsOf(edit(bytes, edits, false).bytes), thingsOf(tracked, { by: ME }), thingsOf(tracked, { by: ME, accept: false })]) if (!same(now, things)) wrong.push({ seed, edits, things, now });
   }
-  check(`6: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, and all else is there`, made > many / 2 && !wrong.length, { wrong: wrong.length, refused });
+  check(`6: ${made} made-up changes of made-up documents: the words are what each asked for, accepted the new ones, rejected the old ones, all else is there, and a change in a field is told (${inField})`, made > many / 2 && !wrong.length && (inField || many < 100), { wrong: wrong.length, refused });
   // (one of them alone: node test/office-edit.js . <seed> 1)
   for (const w of wrong.slice(0, 5)) console.log(JSON.stringify(w, null, 1));
 }

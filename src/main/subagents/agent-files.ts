@@ -1,7 +1,7 @@
 // Settings → Agents: the list, a file read and saved, the models that are not there, and a session to try one in.
 
 import type { App } from '../app';
-import { agentInfo, loadAgents, openAgent, saveAgent } from '../workspace';
+import { agentInfo, loadAgents, openAgent, pickFile, readAgentText, readPicked, saveAgent } from '../workspace';
 import { missingModels, tryAgent } from './agents';
 
 export function setupAgentFiles(app: App): void {
@@ -9,6 +9,10 @@ export function setupAgentFiles(app: App): void {
   const list = () => loadAgents(here()).map(agentInfo);
   app.rpc.handle('agents.list', list);
   app.rpc.handle('agents.open', (name) => openAgent(here(), String(name)));
+  app.rpc.handle('agents.import', async () => {
+    const file = await pickFile(app, 'An agent’s file');
+    return file ? readAgentText(readPicked(file).raw, file) : null;
+  });
   app.rpc.handle('agents.save', async (draft, to) => {
     const { name } = await saveAgent(here(), draft, to);
     if ('edit' in to && to.edit !== name) renamed(app, to.edit, name);

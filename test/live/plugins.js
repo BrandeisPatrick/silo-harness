@@ -82,7 +82,8 @@ const root = path.resolve(__dirname, '..', '..');
   const folder = path.join(app.profile, 'home-config', 'plugins', 'format-tools');
   const card = '.sp-plug-review';
   const look = async (link) => {
-    await app.fill('[aria-label="Git link, or a folder"]', link);
+    if (!(await app.exists('#plugin-link'))) await ev(`document.querySelector('#plugins-new').click(); [...document.querySelectorAll('#sp-sec-plugins [role="menuitem"]')].find((b) => /^Import/.test(b.textContent)).click()`);
+    await app.fill('#plugin-link', link);
     await press('Look inside');
   };
   try {
@@ -93,7 +94,7 @@ const root = path.resolve(__dirname, '..', '..');
     await app.openSettings('plugins');
     check('with none installed the page says what a plugin is', /No plugins yet/.test(await text('.settings, body')));
     await look('acme/tools-that-are-not-there');
-    await app.waitFor(`/Couldn't fetch/.test(document.querySelector('.sp-form .sp-problem:not([hidden])')?.innerText ?? '')`, 15_000, 'the error');
+    await app.waitFor(`/Couldn't fetch/.test(document.querySelector('#plugin-form .sp-ff-problem:not([hidden])')?.innerText ?? '')`, 15_000, 'the error');
     check('a link that leads nowhere is said under the field', true);
     await look('https://github.com/acme/format-tools');
     await app.waitFor(`document.querySelector('${card}')`, 15_000, 'the review');
@@ -120,7 +121,7 @@ const root = path.resolve(__dirname, '..', '..');
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'plugins-mcp'));
     await go('skills');
-    await app.waitFor(`/From plugins/i.test(document.querySelector('.settings, body').innerText)`, 5000, 'its skills');
+    await app.waitFor(`/format-tools:explain/.test(document.querySelector('.settings, body').innerText)`, 5000, 'its skills');
     check('Skills lists its skill and its command', /format-tools:review/.test(await text('.settings, body')));
     await go('agents');
     await app.waitFor(`/format-tools:style-checker/.test(document.querySelector('.settings, body').innerText)`, 5000, 'its agent');

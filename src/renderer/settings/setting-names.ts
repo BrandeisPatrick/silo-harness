@@ -12,6 +12,7 @@ const NAMES: Record<string, string> = {
   costCode: 'Cost code',
   skillsOff: 'Skills turned off',
   agentsOff: 'Agents turned off',
+  flowsOff: 'Flows turned off',
   hooks: 'Hooks',
   env: 'Variables',
 

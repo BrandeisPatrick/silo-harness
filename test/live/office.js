@@ -16,7 +16,12 @@ const LETTER = '# Offer for Northwind\n\nThank you for your request of **4 March
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));
   const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-office-')));
   const at = (name) => path.join(project, name);
-  fs.copyFileSync(path.join(__dirname, '../fixtures/office/pandoc.docx'), at('supply-agreement.docx'));
+  // With one more paragraph: a name with brackets, a line break in a change, and marks that somebody typed
+  const { Zip } = require('../../dist/main/office/zip.js');
+  const agreement = Zip.read(fs.readFileSync(path.join(__dirname, '../fixtures/office/pandoc.docx')));
+  const hard = '<w:p><w:r><w:t xml:space="preserve">Send {++two++} copies to </w:t></w:r><w:ins w:id="90" w:author="Lee, Ann (Legal)" w:date="2026-03-04T10:00:00Z"><w:r><w:t>Main St 1</w:t><w:br/><w:t>10115 Berlin</w:t></w:r></w:ins></w:p>';
+  agreement.set('word/document.xml', agreement.text('word/document.xml').replace(/<w:p>(?:(?!<\/w:p>)[^])*The price is/, (p) => hard + p));
+  fs.writeFileSync(at('supply-agreement.docx'), agreement.bytes());
   const app = await launch({ mode: 'ask', mock: true, project, size: { width: 1440, height: 1000 }, args: (process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean), config: { toolActivity: 'all' } });
   const ev = (x) => app.evaluate(x);
   const card = () => ev(`[...document.querySelectorAll('.approval:not(.decided)')].pop()?.innerText ?? ''`);
@@ -96,7 +101,11 @@ const LETTER = '# Offer for Northwind\n\nThank you for your request of **4 March
     await app.waitFor(`document.querySelector('#change-detail').offsetParent && document.querySelector('#change-detail').innerText.includes('45')`, 10_000, 'the diff');
     const diff = await ev(`document.querySelector('#change-detail').innerText`);
     const drawn = await ev(`[...document.querySelectorAll('#change-detail .line.add :is(ins, del)')].map((e) => [e.tagName, e.innerText, e.title, getComputedStyle(e).textDecorationLine].join('|'))`);
-    check('the Diff pane draws tracked changes, struck and underlined, with who made them', !/\{\+\+|\{--/.test(diff) && drawn.some((d) => /^DEL\|30\|Taken out by .+\|line-through$/.test(d)) && drawn.some((d) => /^INS\|45\|Added by .+\|underline$/.test(d)) && drawn.includes('INS|goods|Added by Ann Lee|underline'), { drawn, diff });
+    check('the Diff pane draws tracked changes, struck and underlined, with who made them', !/\{\+\+|\{--/.test(diff.replace('{++two++}', '')) && drawn.some((d) => /^DEL\|30\|Taken out by .+\|line-through$/.test(d)) && drawn.some((d) => /^INS\|45\|Added by .+\|underline$/.test(d)) && drawn.includes('INS|goods|Added by Ann Lee|underline'), { drawn, diff });
+    const beside = await ev(`[...document.querySelectorAll('#change-detail .line.ctx')].filter((l) => /Main St|Berlin/.test(l.innerText)).map((l) => l.querySelector('.tx').innerHTML)`);
+    check('… also with brackets in a name and a line break in the change, and marks that somebody typed are text', beside.join('|') === 'Send {++two++} copies to <ins title="Added by Lee, Ann (Legal)">Main St 1</ins>|<ins title="Added by Lee, Ann (Legal)">10115 Berlin</ins>', beside);
+    const copied = await ev(`(() => { const [a, b] = [...document.querySelectorAll('#change-detail .line.ctx .tx')].filter((l) => /Main St|Berlin/.test(l.innerText)); const s = getSelection(); s.setBaseAndExtent(a, 0, b, b.childNodes.length); const t = s.toString(); s.removeAllRanges(); return t; })()`);
+    check('… and they are copied as the text that is there', copied.replace(/\s*\n\s*/g, '|').replace(/^\|/, '') === 'Send {++two++} copies to Main St 1|10115 Berlin', copied);
     check('the Diff pane shows the text that changed, and no Undo for one line of it', diff.includes('45 days') && diff.includes('Pack the goods') && !diff.includes('Binary file') && (await ev(`!document.querySelector('.du-undo')`)), diff);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'office-diff'));

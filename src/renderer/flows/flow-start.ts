@@ -39,19 +39,24 @@ export function createFlowList({ openFlow, openRun, openTree }: ListDeps) {
     b.onclick = run;
     return b;
   }
+  const runRow = (r: FlowRunSummary, now: number): HTMLElement =>
+    row('', markHtml(markOf(r.state)), r.name, r.at && r.state !== 'done' ? `${RUN_WORDS[r.state]} at ${r.at}` : RUN_WORDS[r.state], relativeTime(r.startedAt, now), false, () => openRun(r.id));
 
   return {
     el,
-    draw(flows: FlowInfo[], runs: FlowRunSummary[], subSessions: number, now: number): void {
+    /** `beside`: runs of the project's other sessions that wait for the user */
+    draw(flows: FlowInfo[], { own: runs, beside }: { own: FlowRunSummary[]; beside: FlowRunSummary[] }, subSessions: number, now: number): void {
       const rows = [
         ...(subSessions ? [() => row('', icon('sub-session', 16), 'Sub-sessions', '', String(subSessions), false, openTree)] : []),
-        ...runs.map((r) => () => row('', markHtml(markOf(r.state)), r.name, r.at && r.state !== 'done' ? `${RUN_WORDS[r.state]} at ${r.at}` : RUN_WORDS[r.state], relativeTime(r.startedAt, now), false, () => openRun(r.id))),
+        ...runs.map((r) => () => runRow(r, now)),
       ];
-      const when = runs.map((r) => [r.id, r.name, r.state, r.at, relativeTime(r.startedAt, now)]);
+      const facts = (of: FlowRunSummary[]) => of.map((r) => [r.id, r.name, r.state, r.at, relativeTime(r.startedAt, now)]);
+      const when = facts(runs);
+      part('beside', beside.length ? JSON.stringify(facts(beside)) : '', () => (beside.length ? [h('h3', {}, `Waiting for you in ${beside.length > 1 ? 'other sessions' : 'another session'}`), ...beside.map((r) => runRow(r, now))] : []));
       part('session', JSON.stringify([subSessions, when]), () => (rows.length ? [h('h3', {}, 'In this session'), ...rows.map((make) => make())] : []));
       const from = { project: 'this project', user: 'yours', plugin: 'from a plugin' };
-      part('flows', JSON.stringify([rows.length > 0, flows.map((f) => [f.name, f.description, f.source, mistakesOf(f)])]), () => [
-        ...(rows.length && flows.length ? [h('h3', {}, 'Start a flow')] : []),
+      part('flows', JSON.stringify([rows.length + beside.length > 0, flows.map((f) => [f.name, f.description, f.source, mistakesOf(f)])]), () => [
+        ...(rows.length + beside.length && flows.length ? [h('h3', {}, 'Start a flow')] : []),
         ...flows.map((f) => {
           const n = mistakesOf(f);
           return row('', icon('flow', 16), f.name, f.description, n ? `${n} mistake${n === 1 ? '' : 's'}` : from[f.source], n > 0, () => openFlow(f.name));

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, spaceDataDir, spaceName, tempDir } from '../platform';
+import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_NAME, otherSpaceFolders, otherSpaceTest, outerConfigDir, outerDataDir, PROJECT_DIR_NAME, projectFolder, realPlace, spaceDataDir, spaceName, tempDir } from '../platform';
 import { entriesOf, lookedUp, namedIn, onceEach } from './disk';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { spelledLine } from './shell-values';
@@ -16,6 +16,15 @@ export function insideCwd(target: string, cwd: string, folders: readonly string[
   const abs = path.resolve(cwd, expandHome(target));
   return [cwd, ...folders].some((f) => holds(path.resolve(f), abs));
 }
+
+/** The same of where a path really is: a link in the project (a repository can bring one) may lead out of it */
+export function reallyInside(abs: string, cwd: string, folders: readonly string[] = []): boolean {
+  const real = realish(abs);
+  return [cwd, ...folders].some((f) => holds(realish(path.resolve(f)), real));
+}
+
+/** Where a path in the project leads when that is out of it, else null */
+export const leadsOut = (abs: string, cwd: string, folders: readonly string[] = []): string | null => (insideCwd(abs, cwd, folders) && !reallyInside(abs, cwd, folders) ? realish(abs) : null);
 
 const TMP_RE = /^(\/private)?\/tmp(\/|$)|^\/var\/folders\//;
 
@@ -111,7 +120,7 @@ export function writesOutside(paths: string[], line: LineFolders, cwd: string, f
   return paths.some((p) => {
     if (!p || NULL_DEVICES.has(p)) return false;
     const at = placements(p, line);
-    return at === null || at.some((a) => !insideCwd(a, cwd, folders) && !TMP_RE.test(a) && !NULL_DEVICES.has(a));
+    return at === null || at.some((a) => (insideCwd(a, cwd, folders) ? !reallyInside(a, cwd, folders) && !TMP_RE.test(realish(a)) : !TMP_RE.test(a) && !NULL_DEVICES.has(a)));
   });
 }
 
@@ -549,25 +558,8 @@ export function setAppDataDir(dir: string | null): void {
   appDataDir = dir ? path.resolve(dir) : null;
 }
 
-/** The real path of `p`, or of its nearest existing folder with the rest appended */
-export const realish = (p: string): string => lookedUp('real', p, () => realOf(p));
-
-function realOf(p: string): string {
-  let cur = p;
-  const rest: string[] = [];
-  for (let i = 0; i < 64; i++) {
-    try {
-      // (native: on a Mac's disk, where .ENV is .env, the name comes back as it is there)
-      return path.join(fs.realpathSync.native(cur), ...rest.reverse());
-    } catch {
-      const up = path.dirname(cur);
-      if (up === cur) return p;
-      rest.push(path.basename(cur));
-      cur = up;
-    }
-  }
-  return p;
-}
+/** Where `p` really is, or would be made (platform/real-place.ts) */
+export const realish = (p: string): string => lookedUp('real', p, () => realPlace(p));
 
 /**
  * The files that hold permission rules: the user's settings.json (under every name the config folder has had) and
