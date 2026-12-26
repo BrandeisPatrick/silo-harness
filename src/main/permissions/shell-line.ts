@@ -626,7 +626,7 @@ export function readAll(line: string): Line {
       return among;
     });
   };
-  const top = build(line.replace(/[\ue000\ue001]/g, '\ufffd'), 0, null, 'run', ['zsh', 'bash', 'tab', ...(plainShell() ? ['sh' as const] : [])], { must: RUN_BY, by: RUN_BY, sure: true });
+  const top = build(line.replace(/[\ue000\ue001]/g, '\ufffd'), 0, null, 'run', ['zsh', 'bash', 'tab', ...(plainShell() ? ['sh' as const] : [])], { must: RUN_BY, by: RUN_BY, sure: true, plain: plainShell() });
   out.parts = top.flatMap((a) => a.list);
 
   const own = [...every];

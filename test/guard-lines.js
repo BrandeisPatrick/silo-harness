@@ -216,12 +216,12 @@ check('on a Mac RM is rm, and GIT push git push; an allow rule stays as it is wr
 {
   const deny = compileRules(undefined, { allow: [], ask: [], deny: ['Bash(git push:*)'] });
   const denied = (l) => ruleVerdict(deny, 'bash', { command: l }, cwd)?.list === 'deny';
-  const plain = ['((git push))', 'if ((git push)); then :; fi', 'echo $[ a; git push; ]'];
+  const plain = ['((git push))', 'if ((git push)); then :; fi', 'echo $[ a; git push; ]', "[[ -z a || $y git push ]]", "eval '[[ -z a || $y git push ]]'"];
   const before = plain.map(denied);
   dist('platform/index.js').noteShell('/bin/bash');
   const same_ = plain.map(denied);
   dist('platform/index.js').noteShell('/bin/sh');
-  check('what only a plain sh runs is seen once a machine that has no other is worked on', same_.join() === before.join() && plain.every(denied) && !denied('(( x > 1 )) && git status'), { before, same_, now: plain.map(denied) });
+  check('what only a plain sh runs is seen once a machine that has no other is worked on', same_.join() === before.join() && plain.every(denied) && !denied('(( x > 1 )) && git status') && guardCommand('[[ -n $x && $y == *.js ]] && echo a', cwd) === null, { before, same_, now: plain.map(denied) });
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });
