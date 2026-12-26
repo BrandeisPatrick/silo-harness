@@ -44,6 +44,12 @@ export interface Doc {
   closed: boolean;
 }
 
+/** A sign without its other half: a quote, a bracket, <<EOF, case */
+export interface Opened {
+  at: number;
+  sign: string;
+}
+
 /** A simple command: the operator before it, where it starts, and its text, which comments and here-documents cut in pieces */
 export interface Command {
   op: string;
@@ -54,8 +60,34 @@ export interface Command {
 export interface Code {
   end: number;
   closed: boolean;
+  /** What has no end in it, or closes nothing, and where */
+  open?: Opened;
   commands: Command[];
   docs: Doc[];
+}
+
+/**
+ * A line may be of any length, and somebody else wrote it. What reads it counts its steps (not the time: the same line
+ * always gets the same answer), and gives up when there were too many: the line is not run then.
+ */
+class TooManySteps extends Error {}
+let stepsLeft = Infinity;
+export function spend(steps: number): void {
+  stepsLeft -= steps;
+  if (stepsLeft < 0) throw new TooManySteps();
+}
+/** What `work` gives, or `beyond` when it takes more than so many steps (or goes deeper than the program can) */
+export function within<T>(steps: number, work: () => T, beyond: T): T {
+  const had = stepsLeft;
+  stepsLeft = steps;
+  try {
+    return work();
+  } catch (e) {
+    if (e instanceof TooManySteps || e instanceof RangeError) return beyond;
+    throw e;
+  } finally {
+    stepsLeft = had;
+  }
 }
 
 /** Quotes and brackets inside each other: more than this is not followed */
@@ -66,7 +98,7 @@ const PLAIN: Record<Place, RegExp> = {
   double: /[^\\"`$!]+/y,
   brace: /[^\\'"`$<>={}!]+/y,
   quotedBrace: /[^\\'"`$}!]+/y,
-  sum: /[^\\'"`$()\]!]+/y,
+  sum: /[^\\'"`$()[\]!]+/y,
   body: /[^\\`$]+/y,
 };
 /** What may stand before the = of an =(…) that zsh runs: x==(cmd), ${x:+=(cmd)}. But x+=(a b) is a list */
@@ -115,6 +147,7 @@ export abstract class QuoteReader {
   /** What stands at `i`, whole: a quote, an expansion, or plain characters */
   piece(i: number, place: Place): Piece {
     const { s } = this;
+    spend(1);
     const run = matchAt(PLAIN[place], s, i).length;
     if (run) return this.text(i, run);
     const c = s[i];
@@ -130,7 +163,8 @@ export abstract class QuoteReader {
     if ((c === "'" && place === 'quotedBrace') || ((c === "'" || c === '"') && place === 'sum')) {
       // "${x:-'}'}", $(( "1" )): a quote to bash, though it runs a $(…) in it; to zsh a character like others
       this.odd = true;
-      if (!this.zsh) return this.around('double', i, i + 1, 'double', c);
+      // (a " between '…' in x['…']=1 and $(('…')) is one like others)
+      if (!this.zsh) return this.around('double', i, i + 1, c === "'" && place === 'sum' ? 'body' : 'double', c);
     } else if (c === '"' && place !== 'body') return this.around('double', i, i + 1, 'double', '"');
     if (next === '(' && !quoted && this.dialect !== 'sh' && (c === '<' || c === '>' || c === '=')) {
       if (place === 'brace') this.odd = true;
@@ -180,6 +214,12 @@ export abstract class QuoteReader {
         Object.assign(out, { end: j + 1, to: j, closed });
         break;
       }
+      // $[ a[1] ]
+      if (inner === 'sum' && (c === '[' || c === ']')) {
+        braces += c === '[' ? 1 : -1;
+        j++;
+        continue;
+      }
       if (inner === 'brace' && (c === '{' || c === '}')) {
         // ${x:-{a}}: zsh counts them, for bash the first } ends it
         this.odd = true;
@@ -190,7 +230,9 @@ export abstract class QuoteReader {
       const p = this.piece(j, inner);
       if (p.docs) (out.docs ??= []).push(...p.docs);
       closed &&= p.closed;
-      j = p.end;
+      // (plain characters go on past a ' that ends this)
+      const stop = p.kind === 'text' && close === "'" ? s.indexOf(close, j) : -1;
+      j = stop >= 0 && stop < p.end ? stop : p.end;
     }
     this.deep--;
     return out;
@@ -206,7 +248,12 @@ export abstract class QuoteReader {
     const { s } = this;
     const next = s[i + 1];
     if (next === '(') return (s[i + 2] === '(' && this.sumAt(i, i + 2)) || this.commandsIn('command', i, i + 2);
-    if (next === '{') return this.around('param', i, i + 2, quoted ? 'quotedBrace' : 'brace', '}');
+    if (next === '{') {
+      const p = this.around('param', i, i + 2, quoted ? 'quotedBrace' : 'brace', '}');
+      // ${x@P}: bash alone runs what is in x
+      if (s.startsWith('@P', p.to - 2)) this.odd = true;
+      return p;
+    }
     if (this.dialect !== 'sh') {
       if (next === '[') return this.around('sum', i, i + 2, 'sum', ']');
       if (next === "'" && place === 'quotedBrace') this.odd = true;
@@ -238,25 +285,35 @@ export abstract class QuoteReader {
     if (known !== undefined) return known;
     if (this.deep >= DEEPEST) return -1;
     this.deep++;
-    const opens: number[] = [];
+    // `level`: how many [ stand open there; `low`: the fewest since
+    const opens: { at: number; level: number; low: number }[] = [];
+    let level = 0;
     for (let j = open; j < this.s.length; ) {
       // (to zsh a \( is a bracket too)
       if (this.zsh && this.s[j] === '\\' && this.s[j + 1] === '(') {
         this.odd = true;
         j++;
       }
-      if (this.s[j] === '(') opens.push(j++);
+      if (this.s[j] === '(') opens.push({ at: j++, level, low: level });
       else if (this.s[j] === ')') {
-        this.sums.set(opens.pop()!, j++);
+        const { at, level: from, low } = opens.pop()!;
+        // $(( ] ⏎ cmd ⏎ )): with a [ or a ] too many, zsh takes it for a command
+        const whole = level === from && low === from;
+        if (!whole) this.odd = true;
+        this.sums.set(at, whole || !this.zsh ? j : -1);
+        j++;
         if (!opens.length) break;
+        opens[opens.length - 1].low = Math.min(opens[opens.length - 1].low, low);
       } else {
         const p = this.piece(j, 'sum');
         if (!p.closed) break;
+        if (p.kind === 'text' && this.s[j] === '[') level++;
+        else if (p.kind === 'text' && this.s[j] === ']') opens[opens.length - 1].low = Math.min(opens[opens.length - 1].low, --level);
         j = p.end;
       }
     }
     this.deep--;
-    for (const o of opens) this.sums.set(o, -1);
+    for (const o of opens) this.sums.set(o.at, -1);
     return this.sums.get(open) ?? -1;
   }
 
@@ -277,6 +334,13 @@ export abstract class QuoteReader {
     const out: Piece[] = [];
     for (let i = from; i < to; i = out[out.length - 1].end) out.push(this.piece(i, place));
     return out;
+  }
+
+  /** What a piece without an end leaves open: the innermost of what is in it */
+  opened(p: Piece, deep = 0): Opened {
+    if (p.code?.open) return p.code.open;
+    const inner = p.inner && !p.code && deep < DEEPEST ? this.pieces(p.from, p.to, p.inner).find((q) => !q.closed) : undefined;
+    return inner ? this.opened(inner, deep + 1) : { at: p.at, sign: this.s.slice(p.at, p.from) };
   }
 
   /** `visit` for each piece from one place to another, and for those inside one while it answers true */
@@ -302,6 +366,13 @@ export abstract class QuoteReader {
     if (p.kind === 'ansi') return ansiText(s.slice(p.from, p.to));
     if (p.kind === 'double') return this.pieces(p.from, p.to, 'double').map((q) => this.value(q, 'double')).join('');
     return written;
+  }
+
+  /** … in a word that may go on: "$x"'y' says ${x}y, not $xy */
+  said(p: Piece): string {
+    const value = this.value(p);
+    const goesOn = (p.kind === 'name' || p.kind === 'double') && matchAt(/["'\\]*\w/y, this.s, p.end);
+    return goesOn ? value.replace(/\$(\w+)$/, '${$1}') : value;
   }
 
   /** The text of a `…`, as the shell runs it; `quoted`: it stands in double quotes */

@@ -4,8 +4,8 @@
 
 import path from 'node:path';
 import { type HereDoc, readCommands, type Reading } from './shell-commands';
-import { type Dialect, trimmed } from './shell-quotes';
-import { argvOf, ASSIGNMENT, docCommands, lex, type Lexed, MOST_WORDS, programName, runsHidden, substitutions, unmarked } from './shell-words';
+import { type Dialect, type Opened, spend, trimmed, within } from './shell-quotes';
+import { afterOptions, argvOf, ASSIGNMENT, besides, docCommands, lex, type Lexed, mayVanish, MOST_WORDS, NULL_DEVICES, option, programName, readTwice, runsHidden, substitutions, unmarked } from './shell-words';
 
 /** One command of a line */
 export interface Simple {
@@ -21,6 +21,8 @@ export interface Simple {
   lexed: Lexed;
   /** It loads something, which a shell or another interpreter in the line then runs: curl … | sh */
   runsLoaded: boolean;
+  /** ((a)) for a plain sh, which runs the line where there is no zsh and no bash: to those it is arithmetic */
+  plainSh?: boolean;
 }
 
 export interface Line {
@@ -28,16 +30,23 @@ export interface Line {
   commands: Simple[];
   /** … and after each sudo or doas what it runs */
   all: Simple[];
-  /** What keeps that from being every one */
+  /** What keeps that from being every one; `typed`: when it is typed into a terminal tab */
   unread: Unread | null;
+  typed: Unread | null;
+  /** A text that the line only puts in a file or gives to no shell holds more than was read: the guard asks */
+  deep: boolean;
   /** The commands of the line itself, not those inside others */
   parts: Simple[];
 }
 
 /** What keeps a line from being read whole: too many commands, a quote with no end, a text that is run and not there to read */
-type Unread = 'many' | 'open' | 'hidden';
+interface Unread {
+  why: 'many' | 'open' | 'hidden';
+  /** What has no end, and in which line of which text */
+  open?: string;
+}
 
-const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish']);
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'rbash', 'mksh', 'ash', 'csh', 'tcsh']);
 /** Commands of the shell itself that run the text they are given */
 const RUNNERS = new Set(['eval', '.', 'source']);
 const LOADS = new Set(['curl', 'wget']);
@@ -47,28 +56,47 @@ const PASS_ON = new Set(['cat', 'tee', 'head', 'tail', 'grep', 'egrep', 'fgrep',
 /** They run what they read, unless they are told a program */
 const INTERPRETER = /^(?:python[\d.]*|node|perl|ruby|php)$/;
 /** They look into the brackets of a word in quotes, and run what they find: [[ 'a[$(cmd)]' -eq 0 ]] */
-const EVALUATES = new Set(['[[', '[', 'test', 'let', 'unset', 'declare', 'typeset', 'local', 'integer', 'read', 'printf']);
-/** xargs options that take a value as the next word */
-const XARGS_VALUE_FLAGS = new Set(['-I', '-J', '-L', '-n', '-P', '-s', '-E', '-d', '-a', '-R', '-S', '--max-args', '--max-procs', '--delimiter', '--arg-file', '--max-lines', '--replace']);
+const EVALUATES = new Set(['[[', '[', 'test', 'let', 'unset', 'declare', 'typeset', 'local', 'export', 'readonly', 'integer', 'float', 'read', 'printf', 'print', 'getopts', 'mapfile', 'readarray']);
+/** xargs options that take a value */
+const XARGS_OPTIONS = { short: 'IJLnPsEdaRS', long: ['--max-args', '--max-procs', '--max-chars', '--delimiter', '--arg-file', '--process-slot-var'] };
+const TIMEOUT = { short: 'sk', long: ['--signal', '--kill-after'], own: 1 };
+/** Programs that run the rest of their words, after their options and as many words of `own` */
+const RUNS_REST: Record<string, { short?: string; long?: string[]; own: number }> = {
+  timeout: TIMEOUT, gtimeout: TIMEOUT, flock: { short: 'wE', long: ['--timeout', '--wait', '--conflict-exit-code'], own: 1 }, script: { short: 'tTIOBoEm', own: 1 },
+  taskset: { own: 1 }, chrt: { short: 'TPD', own: 1 }, setarch: { own: 1 }, unshare: { short: 'SGRw', long: ['--setuid', '--setgid', '--root', '--wd'], own: 0 },
+  prlimit: { own: 0 }, setpriv: { own: 0 }, 'sandbox-exec': { short: 'fnpD', own: 0 },
+};
+/** Programs that run the word after their -c as a shell does */
+const RUNS_TEXT = new Set(['su', 'emulate', 'flock', 'script']);
 
 /** A word list back into a command line; as they were written, when they are the last ones of a command */
 function joinWords(w: string[], of?: Lexed): string {
   const all = of?.words ?? [];
   const from = all.length - w.length;
   if (from >= 0 && w.every((x, i) => x === all[from + i])) return of!.raw.slice(from).join(' ');
-  return w.map((x) => (/^[\w@%+=:,./~-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`)).join(' ');
+  return w.map((x) => (/^(?:[\w@%+=:,./~-]+|\$\w+|\$\{\w+\})$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`)).join(' ');
 }
+
+/** What a \ means to echo and printf: \n, \040, \x20 */
+const SAID = /\\(?:0([0-7]{1,3})|([0-7]{1,3})|x([0-9a-fA-F]{1,2})|([abefnrtv\\]))/g;
+const SIGNS: Record<string, string> = { a: '\x07', b: '\b', e: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\' };
 
 /** What echo or printf prints, as far as its words show */
 function printedText(argv: string[]): string {
-  let words = argv.slice(1);
-  while (/^-[a-zA-Z]+$/.test(words[0] ?? '')) words = words.slice(1);
+  let from = 1;
+  // (print $x -r y: an empty word is none)
+  while (/^[$`*]/.test(argv[from] ?? '') && argv[from + 1]?.startsWith('-')) from++;
+  // (zsh's print has more of them: -u1, -C 2, --r)
+  if (argv[0] === 'print') from += afterOptions(argv.slice(from).map(option), { short: 'uCvfxX' });
+  else while (/^-[a-zA-Z]+$/.test(option(argv[from] ?? ''))) from++;
+  if (argv[from] === '--') from++;
+  const form = argv[from] ?? '';
   let out = '';
-  if (programName(argv[0]) === 'printf' && /%[^%]/.test(words[0] ?? '')) {
-    const [form, ...rest] = words;
-    do out += form.replace(/%%|%[-+ #0-9.]*[a-zA-Z]/g, (m) => (m === '%%' ? '%' : (rest.shift() ?? ''))); while (rest.length && out.length < 100_000);
-  } else out = words.join(' ');
-  return out.replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  if (programName(argv[0]) === 'printf' && /%[^%]/.test(form)) {
+    let k = from + 1;
+    do out += form.replace(/%%|%[-+ #0-9.]*[a-zA-Z]/g, (m) => (m === '%%' ? '%' : (argv[k++] ?? ''))); while (k > from + 1 && k < argv.length && out.length < 100_000);
+  } else out = argv.slice(from).join(' ');
+  return out.replace(SAID, (_, zero, octal, hex, sign) => (sign ? SIGNS[sign] : String.fromCharCode((zero ?? octal) ? parseInt(zero ?? octal, 8) & 255 : parseInt(hex, 16))));
 }
 
 /** The texts a command is given on its standard input, as far as the line shows them: <<< "x", echo x | */
@@ -81,10 +109,13 @@ function givenTo(node: Node): string[] {
 }
 
 const prints = (nodes: Node[]): string[] => nodes.filter((n) => PRINT.has(n.prog)).map((n) => (n.prints ??= printedText(n.argv)));
-/** The commands before one in the text it stands in, with those inside them */
-const earlier = (node: Node): Node[] => node.among.list.slice(0, node.at).flatMap(withInner);
-const withInner = (node: Node): Node[] => [node, ...node.inside.flatMap((a) => a.list.flatMap(withInner))];
 const GROUP_ENDS = /^(?:\}|\)|done|fi|esac)/;
+
+/** What the commands read so far print and write, for those after them */
+interface Seen {
+  printers: Node[];
+  writers: Map<string, Node[]>;
+}
 
 /**
  * What a command may be given to run by a pipe that starts further back, or in a file: { echo x; } | sudo sh, echo x > a;
@@ -92,18 +123,21 @@ const GROUP_ENDS = /^(?:\}|\)|done|fi|esac)/;
  */
 function mayRun(node: Node, file?: string): string[] {
   const out: string[] = [];
+  const { seen } = node.among;
   for (let n: Node | null = node; n; n = n.among.outer) {
+    spend(1);
     // (a text that came this way is not asked again: it would find itself)
     if (n.among.printed) return [];
-    if (file === undefined) {
-      if (n.lexed.strings.length) out.push(...n.lexed.strings.map(unmarked));
-      if (n.among.list.slice(0, n.at + 1).some((m) => m.op === '|')) out.push(...prints(earlier(n)));
-      if (out.length) break;
-    } else {
-      const same = (f: string): boolean => path.normalize(f) === path.normalize(file);
-      for (const m of earlier(n)) if ([...m.lexed.writes, ...(m.prog === 'tee' ? m.argv.slice(1) : [])].some(same)) out.push(...(PRINT.has(m.prog) ? prints([m]) : givenTo(m)));
-    }
+    if (file !== undefined || out.length) continue;
+    if (n.lexed.strings.length) out.push(...n.lexed.strings.map(unmarked));
+    // { sh; } <<< x
+    out.push(...n.among.fed);
+    if (n.among.piped) out.push(...prints(seen.printers));
+    // echo x > >(sh)
+    else if (n !== node && PRINT.has(n.prog)) out.push(...prints([n]));
   }
+  if (file !== undefined) for (const m of seen.writers.get(path.normalize(file)) ?? []) out.push(...(PRINT.has(m.prog) ? prints([m]) : givenTo(m)));
+  spend(out.length);
   return (node.scripts = [...new Set(out)]);
 }
 
@@ -117,36 +151,72 @@ function runsLoaded(node: Node): boolean {
     const argv = inner ? argvOf(inner).argv : own;
     const prog = programName(argv[0]);
     const args = argv.slice(1);
-    if (piped) return SHELLS.has(prog) ? readsScript(args) : INTERPRETER.test(prog) && args.every((a) => a.startsWith('-') && !/^-[a-zA-Z]*[cempr]/.test(a));
+    if (piped) return SHELLS.has(prog) ? shellRuns(prog, args).reads : INTERPRETER.test(prog) && args.every((a) => a.startsWith('-') && !/^-[a-zA-Z]*[cempr]/.test(a));
     if (/^(?:\$\(|`)/.test(argv[0] ?? '') || prog === 'eval') return true;
     // (its script, or what -c is given: other words are only words to it)
     const at = args.findIndex((a) => /^\s*(?:\$\(|`|<\()/.test(a));
     return (SHELLS.has(prog) || RUNNERS.has(prog) || INTERPRETER.test(prog)) && at >= 0 && args.slice(0, at).every((a) => /^[-+]/.test(a));
   };
+  // (a group's output goes on where the group ends: { curl x; } | sh)
+  node.among.pipedEnd ??= list.reduce((last, n, i) => (GROUP_ENDS.test(n.text) && list[i + 1]?.op === '|' ? i : last), -1);
   for (let k = node.at + 1; k < list.length; k++) {
-    // (a group's output goes on where the group ends: { curl x; } | sh)
+    spend(1);
     if (list[k].op === '|' && runs(list[k], true)) return true;
-    if (list[k].op !== '|' && !list.slice(k).some((n, i, rest) => /^(?:\}|\)|done|fi|esac)/.test(n.text) && rest[i + 1]?.op === '|')) break;
+    if (list[k].op !== '|' && node.among.pipedEnd < k) break;
   }
   return !!outer && (as === 'run' ? runsLoaded(outer) : runs(outer, false) || (PRINT.has(outer.prog) && runsLoaded(outer)));
 }
 
-/** The file a shell is told to run */
-function scriptOf(args: string[]): string {
-  let i = 0;
-  while (/^[-+]./.test(args[i] ?? '')) i += /^[-+][a-zA-Z]*[oO]$/.test(args[i]) ? 2 : 1;
-  return args[i] ?? '';
-}
+/** bash's options by name: with one - too, and no letters then */
+const BASH_NAMES = /^-(?:-|(?:rcfile|init-file|login|norc|noprofile|noediting|posix|restricted|verbose|debugger|dump-strings|dump-po-strings|pretty-print|protected|help|version)$)/;
 
-/** True for a shell that is given no script to run: it runs what it reads */
-function readsScript(args: string[]): boolean {
-  const file = scriptOf(args);
-  return ['', '-', '/dev/stdin'].includes(file) || args.slice(0, args.indexOf(file)).some((a) => /^-[a-zA-Z]*s/.test(a));
+/** A word that is nothing but a variable or a $(…): it may be empty, and then the next one stands in its place */
+const MAY_BE_NONE = /^(?:\$\w+|\$\{\w+\}|\$\(\w+\)|`\w+`)$/;
+/** The words by which a shell goes on reading what it is given */
+const INPUT = new Set(['', '/dev/stdin', '/dev/fd/0', '/proc/self/fd/0']);
+const isInput = (file: string): boolean => INPUT.has(file && path.normalize(file));
+
+/** What a shell is told to run: a text after -c, or a file. `reads`: neither, so it runs what it reads. `also`: what it is told where a word before it is empty */
+function shellRuns(prog: string, args: string[]): { text?: string; file: string; reads: boolean; also: string; later?: string } {
+  let told = false;
+  let stdin = false;
+  /** sh $x -c ls: options, or nothing, or the file */
+  let unsure = '';
+  let i = 0;
+  while (/^[-+$`]./.test(args[i] ?? '')) {
+    const a = option(args[i++]);
+    if (a === '--') break;
+    if (!/^[-+]/.test(a)) {
+      if (!MAY_BE_NONE.test(a)) {
+        i--;
+        break;
+      }
+      unsure ||= a;
+      continue;
+    }
+    if (prog === 'zsh' ? a.startsWith('--') : BASH_NAMES.test(a)) {
+      if (/^--?(?:rcfile|init-file|emulate)$/.test(a)) i++;
+      continue;
+    }
+    // (-o takes the next word, wherever it stands: -co errexit. zsh also takes what is left of its own: -oerrexit)
+    const o = a.search(/o/i);
+    if (o > 0) i += prog !== 'zsh' ? a.replace(/[^o]/gi, '').length : o === a.length - 1 ? 1 : 0;
+    const letters = prog === 'zsh' && o > 0 ? a.slice(0, o) : a;
+    if (a[0] === '-') told ||= letters.includes('c');
+    if (a[0] === '-') stdin ||= letters.includes('s');
+  }
+  if (args[i] === '-') i++;
+  const next = args[i] ?? '';
+  // (a -c further on, behind an option that this does not know, is asked for too)
+  const later = told ? -1 : args.findIndex((a) => /^-[a-zA-Z]*c/.test(option(a)));
+  const also = unsure ? next : '';
+  if (told) return { text: unsure || next, file: '', reads: false, also };
+  return { file: unsure || next, reads: stdin || isInput(next), also, later: later < 0 ? '' : (args[later + 1] ?? '') };
 }
 
 /** What a shell runs that is told no command: what it reads, or a file */
-function givenToRun(node: Node, args: string[], file: string): string[] {
-  if (!readsScript(args)) return mayRun(node, file);
+function givenToRun(node: Node, file: string, reads: boolean): string[] {
+  if (!reads) return mayRun(node, file);
   const given = givenTo(node);
   return given.length ? given : mayRun(node);
 }
@@ -155,7 +225,7 @@ function givenToRun(node: Node, args: string[], file: string): string[] {
 function readerOf(node: Node): string | null {
   const [name, ...args] = node.inner ? argvOf(node.inner).argv : node.argv;
   const prog = programName(name);
-  return SHELLS.has(prog) && !args.some((a) => /^-[a-zA-Z]*c/.test(a)) && readsScript(args) ? prog : null;
+  return SHELLS.has(prog) && shellRuns(prog, args).reads ? prog : null;
 }
 
 /** The most commands xargs is taken to run with -I, one for each line it reads */
@@ -166,47 +236,60 @@ function nestedCommands(node: Node, bodies: string[]): string[] {
   const argv = node.spread ?? node.argv;
   const prog = programName(argv[0]);
   const args = argv.slice(1);
-  // $(echo git) push
-  if (/^(?:\$\(|`)/.test(argv[0] ?? '')) return printedIn(node).map((t) => [t, joinWords(args, node.lexed)].join(' '));
+  // $x rm: rm, where $x is empty; $(echo git) push
+  // (( ($x rm) ): the brackets of groups are none of the word)
+  const raws = node.lexed.raw.slice(node.lexed.raw.length - node.argv.length).map((r, i) => (i || /^\(\([^]*\)\)$/.test(r) ? r : r.replace(/^[({]+/, '')));
+  const first = raws.findIndex((r) => !mayVanish(r, node.way));
+  const after = first > 0 ? [joinWords(node.argv.slice(first), node.lexed)] : [];
+  // … ${x}rm, and $x{rm,-rf}
+  if (/[$`]/.test((argv[0] ?? '').slice((argv[0] ?? '').lastIndexOf('/') + 1))) {
+    const alone = besides(node.spread ? argv[0] : (raws[0] ?? ''), node.way).replace(/^=(?=[\w/])/, '');
+    if (/^[\w./-]+$/.test(alone)) after.push([alone, node.spread ? joinWords(args.map((a) => besides(a, node.way))) : joinWords(args, node.lexed)].join(' '));
+  }
+  if (/^(?:\$\(|`)/.test(argv[0] ?? '')) return [...printedIn(node).map((t) => [t, joinWords(args, node.lexed)].join(' ')), ...after];
   // … | while read l; do $l; done
-  if (/^\$\{?[A-Za-z_]\w*\}?$/.test(argv[0] ?? '')) return mayRun(node);
-  // ${x}rm: rm, where there is no x
-  const alone = /\$[^/]*$/.test(argv[0] ?? '') ? argv[0].replace(/\$(?:\{[^{}]*\}|[A-Za-z_]\w*|[\d@*#?!$-])/g, '') : '';
-  if (/^[\w./-]+$/.test(alone)) return [[alone, joinWords(args, node.lexed)].join(' ')];
+  if (/^\$\{?[A-Za-z_]\w*\}?$/.test(argv[0] ?? '')) return [...mayRun(node), ...after];
+  if (after.length) return after;
   if (SHELLS.has(prog)) {
-    const c = args.findIndex((a) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(a));
-    if (c >= 0) {
-      const script = args.slice(c + 1).find((a) => !a.startsWith('-'));
-      return script !== undefined ? [script, ...(script.includes('$') ? mayRun(node) : [])] : [];
+    const { text, file, reads, also, later } = shellRuns(prog, args);
+    if (text === undefined) {
+      const files = [...givenToRun(node, file, reads), ...(also ? mayRun(node, also) : []), ...printedIn(node)];
+      if (later) (node.scripts ??= []).push(later);
+      return later ? [...files, later] : files;
     }
-    return [...givenToRun(node, args, scriptOf(args)), ...printedIn(node)];
+    const may = text.includes('$') ? mayRun(node) : [];
+    if (also) (node.scripts ??= []).push(also);
+    return [text, ...may, ...(also ? [also] : [])];
   }
-  if (prog === 'eval') return [args.join(' '), ...(args.some((a) => a.includes('$')) ? mayRun(node) : [])];
-  if (RUNNERS.has(prog)) return [...givenToRun(node, args, args[0] ?? ''), ...printedIn(node)];
-  if (prog === 'trap') return args.length > 1 && !args[0].startsWith('-') && args[0] ? [args[0]] : [];
-  if (prog === 'su') return args.flatMap((a, i) => (/^(?:-[a-zA-Z]*c|--command)$/.test(a) ? [args[i + 1] ?? ''] : a.startsWith('--command=') ? [a.slice(10)] : []));
-  if (prog === 'watch') {
-    let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += /^(?:-n|--interval)$/.test(args[i]) ? 2 : 1;
-    return args.length > i ? [args.slice(i).join(' ')] : [];
+  if (prog === 'alias') return args.filter((a) => /^[^=]+=./.test(a)).map((a) => a.slice(a.indexOf('=') + 1));
+  // (eval -- 'ls', trap -- 'ls' EXIT)
+  const [told = '', ...rest] = args[0] === '--' ? args.slice(1) : args;
+  if (prog === 'eval') return [[told, ...rest].join(' '), ...(args.some((a) => a.includes('$')) ? mayRun(node) : [])];
+  if (RUNNERS.has(prog)) return [...givenToRun(node, told, isInput(told)), ...printedIn(node)];
+  if (prog === 'trap') return rest.length && told && (args[0] === '--' || told[0] !== '-') ? [told] : [];
+  if (RUNS_TEXT.has(prog)) {
+    const texts = args.flatMap((a, i) => (/^(?:-[a-zA-Z]*c|--command)$/.test(a) ? [args[i + 1] ?? ''] : a.startsWith('--command=') ? [a.slice(10)] : []));
+    if (texts.length) return texts;
   }
-  if (prog === 'timeout' || prog === 'gtimeout') {
-    let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += args[i] === '-s' || args[i] === '-k' || args[i] === '--signal' || args[i] === '--kill-after' ? 2 : 1;
-    return args.length > i + 1 ? [joinWords(args.slice(i + 1), node.lexed)] : [];
+  if (prog === 'watch') return [args.slice(afterOptions(args, { short: 'nq', long: ['--interval', '--equexit'] })).join(' ')].filter(Boolean);
+  if (Object.hasOwn(RUNS_REST, prog)) {
+    const from = afterOptions(args, RUNS_REST[prog]) + RUNS_REST[prog].own;
+    const run = args.slice(from);
+    // (setarch i386 -R ls)
+    const own = prog === 'setarch' ? run.slice(afterOptions(run, {})) : run;
+    return own.length ? [joinWords(own, node.lexed)] : [];
   }
   if (prog === 'xargs') {
-    let i = 0;
-    while (i < args.length && args[i].startsWith('-')) i += XARGS_VALUE_FLAGS.has(args[i]) ? 2 : 1;
+    const i = afterOptions(args, XARGS_OPTIONS);
     const run = args.slice(i);
     if (!run.length) run.push('echo');
     // `echo ~ | xargs rm -rf`: the words it reads are its arguments, or stand where -I says
     const group = node.op === '|' && GROUP_ENDS.test(node.among.list[node.at - 1]?.text ?? '');
-    const read = [...givenTo(node), ...(group ? prints(earlier(node)) : []), ...bodies];
-    const at = args.slice(0, i).findIndex((a) => /^(?:-[IiJ]|--replace(?=$|=))/.test(a));
+    const read = [...givenTo(node), ...(group ? prints(node.among.seen.printers) : []), ...bodies];
+    const at = args.slice(0, i).findIndex((a) => /^(?:-[0prtx]*[IiJ]|--replace(?=$|=))/.test(a));
     // (one line may be one word to it: xargs -0 sh -c)
     if (at < 0) return [joinWords([...run, ...read.flatMap((t) => t.split(/\s+/)).filter(Boolean)]), ...(run.some((w) => SHELLS.has(programName(w))) ? read.flatMap((t) => t.split('\n')).filter(Boolean).slice(0, LINES_READ).map((l) => joinWords([...run, l.replace(/^(["'])(.*)\1$/, '$2')])) : [])];
-    const mark = /^(?:-[IiJ]|--replace=)(.+)$/.exec(args[at])?.[1] ?? (/^-[IJ]$/.test(args[at]) ? args[at + 1] : '{}');
+    const mark = /^(?:-[0prtx]*[IiJ]|--replace=)(.+)$/.exec(args[at])?.[1] ?? (/^-[0prtx]*[IJ]$/.test(args[at]) ? args[at + 1] : '{}');
     const lines = read.flatMap((t) => t.split('\n')).map((l) => l.trim()).filter(Boolean).slice(0, LINES_READ);
     return lines.length && mark ? lines.map((l) => joinWords(run.map((w) => w.split(mark).join(l)))) : [joinWords(run)];
   }
@@ -229,6 +312,8 @@ function nestedCommands(node: Node, bodies: string[]): string[] {
 export const MAX_DEPTH = 4;
 /** The most commands read in one line; what has more is not run at all (readsWhole) */
 const MAX_COMMANDS = 5000;
+/** The most work for one line, in signs, words and commands looked at: a script of a thousand lines takes a tenth of it */
+const MAX_STEPS = 2_000_000;
 
 /** sudo's options that take a value (the rest of the cluster or the next word); doas has -u and -C */
 const SUDO_VALUE_SHORT = 'ugpCDrtTUhR';
@@ -289,20 +374,35 @@ interface Node extends Simple {
   inner: string | null;
 }
 interface Among extends How {
+  /** The shells that read it so */
+  alike: Dialect[];
   list: Node[];
   outer: Node | null;
   as: 'words' | 'run';
+  seen: Seen;
+  /** One of the commands so far is given what another prints */
+  piped: boolean;
+  /** The texts that are given to a group in it: { sh; } <<< x */
+  fed: string[];
+  /** The last end of a group whose output goes on: { …; } | */
+  pipedEnd?: number;
 }
 /** How a text inside others is read */
 interface How {
   /** The shells that have to follow it to its end */
   must: Dialect[];
+  /** … and those that run it */
+  by: Dialect[];
+  /** Only a terminal tab reads it so, where a # starts no comment */
+  typed?: boolean;
   /** A shell runs it for certain: no text of another program, which may be prose */
   sure: boolean;
   /** It is a text that others print, and may be no script (mayRun) */
   printed?: boolean;
   /** It is only kept: what is too deep in it to be read, or too much, runs nowhere */
   kept?: boolean;
+  /** The line has other programs, but none that is seen to run it (mayStart): the same there is a question, no refusal */
+  put?: boolean;
 }
 
 /** Programs that make no command of what they read, and start no file: a script in a here-document beside them stays a text */
@@ -320,114 +420,195 @@ function runsTexts(line: Node[]): boolean {
   return !line.every((n) => !n.lexed.docs.length || (KEEPS.has(n.prog) && n.lexed.writes.length > 0 && n.lexed.writes.every((f) => NO_SCRIPT.test(f))));
 }
 
+/** They change or show a file they are given and run nothing of it; what timeout runs is a command of its own here */
+const ONLY_NAME = new Set([...KEEPS, '[[', ':', 'timeout', 'gtimeout', 'chmod', 'rm', 'stat', 'file', 'shellcheck', 'cut', 'uniq', 'cmp', 'less', 'open', 'code', 'prettier']);
+const PLAIN_NAME = /^[\w.+@%-]+$/;
+const nameOf = (file: string): string => path.basename(file).toLowerCase();
+
+/**
+ * Whether something in `line` is seen to run the here-document of `node`: a shell that reads it, or one that is told a
+ * file of that name or of a name that does not show. With another program it is, when that is given the file at all.
+ */
+function mayStart(node: Node, line: Node[]): boolean {
+  const { list } = node.among;
+  const pipe = [node];
+  while (list[node.at + pipe.length]?.op === '|') pipe.push(list[node.at + pipe.length]);
+  const own = pipe.map((n) => (n.inner ? argvOf(n.inner) : { argv: n.argv, lexed: n.lexed }));
+  if (own.some(({ argv }) => !KEEPS.has(programName(argv[0])) && !PASS_ON.has(programName(argv[0])))) return true;
+  // (python - <<EOF: nobody else gets to see it)
+  if (INTERPRETER.test(node.prog)) return false;
+  const files = own.flatMap(({ argv, lexed }) => [...lexed.writes, ...(programName(argv[0]) === 'tee' ? argv.slice(1).filter((a) => !a.startsWith('-')) : [])]).filter((f) => !NULL_DEVICES.has(f)).map(nameOf);
+  if (!files.every((f) => PLAIN_NAME.test(f))) return true;
+  spend(line.length);
+  return line.some((n) => {
+    if (pipe.includes(n)) return false;
+    const [name = '', ...args] = n.inner ? argvOf(n.inner).argv : (n.spread ?? n.argv);
+    const prog = programName(name);
+    if (!name || GROUP_ENDS.test(name) || name.startsWith('((')) return false;
+    if (!ONLY_NAME.has(prog) && !PLAIN_NAME.test(nameOf(name))) return true;
+    if (files.includes(nameOf(name))) return true;
+    if (SHELLS.has(prog) || RUNNERS.has(prog)) {
+      const { text, file, reads } = shellRuns(prog, args);
+      if (prog === 'eval' || text !== undefined) return args.some((a) => /[$`]/.test(a) || files.some((f) => a.toLowerCase().includes(f)));
+      const script = nameOf(file);
+      return reads || !PLAIN_NAME.test(script) || files.includes(script);
+    }
+    // (python x.py runs no shell's text)
+    if (ONLY_NAME.has(prog)) return INTERPRETER.test(prog) && files.some((f) => !NO_SCRIPT.test(f) && args.some((a) => a.toLowerCase().includes(f)));
+    return n.lexed.words.some((w) => files.some((f) => w.toLowerCase().includes(f))) || n.lexed.reads.some((r) => files.includes(nameOf(r)));
+  });
+}
+
 /** The shells that may run a line: zsh on a Mac (tools/shell.ts), bash or zsh on Linux and on another machine (machines/ssh.ts) */
 const RUN_BY: Dialect[] = ['zsh', 'bash'];
 /** … and a text that a program is given to run: sh is bash or a plain one */
-const RUNS_WITH: Record<string, Dialect[]> = { zsh: ['zsh'], bash: ['bash'], ksh: ['bash'], sh: ['bash'], dash: ['sh'], fish: [] };
+const RUNS_WITH: Record<string, Dialect[]> = { zsh: ['zsh'], bash: ['bash'], rbash: ['bash'], ksh: ['bash'], mksh: ['bash'], sh: ['bash'], dash: ['sh'], ash: ['sh'], fish: [], csh: [], tcsh: [] };
+const PLAIN_SHELLS = new Set(['sh', 'dash', 'ash']);
+/** On a Linux sh is often dash, to which these are what they are to no other: ((a)) runs a */
+const PLAIN_SH = /\$['[]|\(\(/;
 
 /** How the shells split a text: one way, but for one that they do not read alike. `ways`: whose readings are asked for, the first in any case */
-function readings(text: string, ways: Dialect[], numbered: number): { way: Dialect; read: Reading }[] {
-  const out: { way: Dialect; read: Reading; key: string }[] = [];
+function readings(text: string, ways: Dialect[], numbered: number): { way: Dialect; alike: Dialect[]; read: Reading }[] {
+  const out: { way: Dialect; alike: Dialect[]; read: Reading; key: string }[] = [];
   let taken = numbered;
   for (const way of ways) {
     const first = out[0]?.read;
-    if (first && !(way === 'tab' ? first.commented : way === 'sh' ? text.includes("$'") : first.odd)) continue;
+    if (first && !(way === 'tab' ? first.commented : way === 'sh' ? PLAIN_SH.test(text) : first.odd)) continue;
     const read = readCommands(text, way, taken);
     const key = JSON.stringify([read.closed, read.commands.map((c) => [c.op, unmarked(c.cmd), first ?? read.odd ? [substitutions(c.cmd, way).inner, lex(c.cmd, way).words] : []]), read.docs.map((d) => d.body)]);
-    if (out.some((o) => o.key === key)) continue;
-    out.push({ way, read, key });
+    const same = out.find((o) => o.key === key);
+    // (what is in a $(…) of it they may read otherwise)
+    same?.alike.push(way);
+    if (same) continue;
+    out.push({ way, alike: [way], read, key });
     taken += read.docs.length;
   }
   return out;
 }
 
-/** readLine for a text that is not asked for again */
-function readNew(line: string): Line {
+/** What stands open in a text, for whoever wrote it: the ' in line 3 (before: s here) has no end */
+function whatIsOpen(text: string, open: Opened | undefined): string {
+  if (!open) return 'a quote, a bracket or a here-document in this has no end';
+  const next = text.slice(open.at + open.sign.length, open.at + open.sign.length + 30).replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim();
+  return `the ${open.sign} in line ${text.slice(0, open.at).split('\n').length}${next ? ` (before: ${next})` : ''} ${open.sign === ')' ? 'closes nothing' : 'has no end'}`;
+}
+
+/** A line that takes more work than one may */
+const TOO_LONG: Line = { commands: [], all: [], unread: { why: 'many' }, typed: null, deep: true, parts: [] };
+const readNew = (line: string): Line => within(MAX_STEPS, () => readAll(line), TOO_LONG);
+
+function readAll(line: string): Line {
   const taken: HereDoc[] = [];
-  let unread: Unread | null = null;
-  const count: Partial<Record<Dialect | 'kept', number>> = {};
+  const out: Line = { commands: [], all: [], unread: null, typed: null, deep: false, parts: [] };
+  const refuse = (how: How, unread: Unread): void => {
+    const which = how.typed ? 'typed' : 'unread';
+    if (!out[which] || unread.why === 'many') out[which] = unread;
+  };
+  const stopped = (how: How): Unread['why'] | undefined => out[how.typed ? 'typed' : 'unread']?.why;
+  const tooMuch = (how: How): void => {
+    if (how.put) out.deep = true;
+    else if (!how.kept) refuse(how, { why: 'many' });
+  };
+  const count: Partial<Record<Dialect | 'kept' | 'put', number>> = {};
   const every: Node[] = [];
+  const seen: Seen = { printers: [], writers: new Map() };
+  const aliases = new Map<string, string>();
   /** The commands of a text, `depth` inside others, once for each way it is read */
-  const build = (text: string, depth: number, outer: Node | null, as: 'words' | 'run', ways: Dialect[], how: How): Among[] => {
-    const { must, sure } = how;
+  const build = (text: string, depth: number, outer: Node | null, as: 'words' | 'run', ways: Dialect[], asked: How): Among[] => {
     const all = readings(text, ways, taken.length);
     // (one that has no reading of its own reads it as the first does)
-    if (must.some((shell) => !(all.find((r) => r.way === shell) ?? all[0]).read.closed)) unread ??= 'open';
-    return all.map(({ way, read }, nth) => {
-      const among: Among = { ...how, list: [], outer, as };
+    const readBy = (shell: Dialect): (typeof all)[number] => all.find((r) => r.way === shell) ?? all[0];
+    const open = asked.must.map(readBy).find((r) => !r.read.closed);
+    if (open) refuse(asked, { why: 'open', open: whatIsOpen(text, open.read.open) });
+    return all.map(({ way, alike, read }, nth) => {
+      const how: How = way === 'tab' && !asked.kept ? { ...asked, typed: true, by: asked.by.length ? ['tab'] : [] } : { ...asked, by: asked.by.filter((d) => readBy(d).way === way) };
+      const { must, by: runBy, sure } = how;
+      const among: Among = { ...how, alike, list: [], outer, as, seen, piped: false, fed: read.commands.filter((c) => c.cmd.includes('<<<') && /^(?:\}|\)|done|fi|esac|<)|(?:^|\s)[^\s${}'"`]*\}\s*<<</.test(c.cmd)).flatMap((c) => lex(c.cmd, way).strings.map(unmarked)) };
       // (a here-document is in the line where the line itself has it)
       taken.push(...(outer || nth || every.length ? read.docs.map((d) => ({ ...d, at: -1 })) : read.docs));
       for (const p of read.commands) {
-        const of = how.kept ? 'kept' : way;
+        const of = how.kept ? 'kept' : how.put ? 'put' : way;
         count[of] = (count[of] ?? 0) + 1;
         if (count[of]! > MAX_COMMANDS) {
-          if (!how.kept) unread = 'many';
+          tooMuch(how);
           break;
         }
         const { argv, assigns, lexed, into, spread } = argvOf(p.cmd, way);
         const clean = p.cmd.includes('\ue000') ? (list: string[]) => list.map(unmarked) : (list: string[]) => list;
         const node: Node = {
           way, text: unmarked(p.cmd), op: p.op, argv: clean(argv), prog: programName(argv[0]), into: clean(into), assigns, runsLoaded: false, ...(spread ? { spread } : {}),
-          lexed: { ...lexed, words: clean(lexed.words), raw: clean(lexed.raw) }, at: among.list.length, among, inside: [], inner: sudoInner(argv, lexed),
+          lexed: { ...lexed, words: clean(lexed.words), raw: clean(lexed.raw) }, at: among.list.length, among, inside: [], inner: sudoInner(argv, lexed), ...(way === 'sh' && !depth && !outer && !line.includes("$'") ? { plainSh: true } : {}),
         };
         among.list.push(node);
+        among.piped ||= p.op === '|';
         every.push(node);
-        if (sure && lexed.spread === null) unread = 'many';
+        if (sure && lexed.spread === null) refuse(how, { why: 'many' });
         // (what is inside the commands of a line that no shell follows to its end is not asked for)
-        if (unread === 'open') continue;
-        if (sure && runsHidden(p.cmd, way)) unread ??= 'hidden';
-        const inside = substitutions(p.cmd, way).inner;
-        if (EVALUATES.has(node.prog) || p.cmd.includes('((')) {
-          const had = new Set(inside.map((x) => x.text));
-          for (const w of p.cmd.includes('((') ? [p.cmd] : lexed.words.filter((x) => /\[[^]*[$`]/.test(x))) for (const t of docCommands(w).runs) if (!had.has(t)) inside.push({ text: t, tick: true });
+        if (stopped(how) === 'open') continue;
+        if (sure && runBy.some((shell) => runsHidden(p.cmd, shell))) refuse(how, { why: 'hidden' });
+        const inside: { text: string; tick: boolean; twice?: boolean }[] = substitutions(p.cmd, way).inner;
+        const twice = [...readTwice(p.cmd, way), ...lexed.raw.filter((w) => w.startsWith('((')), ...(EVALUATES.has(node.prog) || assigns ? lexed.words.filter((w) => /[$`]/.test(w.slice(w.indexOf('[') + 1)) && w.includes('[')) : [])];
+        const had = new Set(twice.length ? inside.map((x) => x.text) : []);
+        for (const w of twice) for (const t of docCommands(w).runs) if (!had.has(t)) inside.push({ text: t, tick: true, twice: true });
+        // (what is in a $(…) was read with the line; the text of a `…` was not, and what is read twice may be prose)
+        for (const { text: t, tick, twice: prose } of depth < MAX_DEPTH ? inside : []) node.inside.push(...build(t, depth + 1, node, 'words', tick && way === 'zsh' ? ['zsh', 'bash', 'tab'] : alike, { ...how, must: tick && !prose ? must : [], ...(prose ? { sure: false } : {}) }));
+        if (PRINT.has(node.prog)) seen.printers.push(node);
+        for (const f of new Set([...lexed.writes, ...(node.prog === 'tee' ? argv.slice(1) : [])].map((x) => path.normalize(x)))) {
+          if (!seen.writers.has(f)) seen.writers.set(f, []);
+          seen.writers.get(f)!.push(node);
         }
-        // (what is in a $(…) was read with the line; the text of a `…` was not)
-        for (const { text: t, tick } of depth < MAX_DEPTH ? inside : []) node.inside.push(...build(t, depth + 1, node, 'words', tick && way === 'zsh' ? ['zsh', 'bash', 'tab'] : [way], { ...how, must: tick ? must : [] }));
         const given = nestedCommands(node, lexed.docs.map((n) => taken[n].body));
-        if (depth >= MAX_DEPTH && !how.kept && (inside.length || given.some((t) => !node.scripts?.includes(t)))) unread = 'many';
-        const by = sure && SHELLS.has(node.prog) ? RUNS_WITH[node.prog] : must;
-        for (const t of depth < MAX_DEPTH && unread !== 'many' ? new Set(given) : []) {
+        // (alias g=git, and g push on the next line; one for its own name is not asked for again: alias ls='ls -l')
+        if (node.prog === 'alias') for (const a of node.argv.slice(1)) aliases.set(a.split('=', 1)[0], a.slice(a.indexOf('=') + 1));
+        else if (aliases.has(node.argv[0]) && outer?.argv[0] !== node.argv[0]) given.push([aliases.get(node.argv[0])!, joinWords(node.argv.slice(1), node.lexed)].join(' '));
+        if (depth >= MAX_DEPTH && (inside.length || given.some((t) => !node.scripts?.includes(t)))) tooMuch(how);
+        const shell = sure && SHELLS.has(node.prog) ? RUNS_WITH[node.prog] : null;
+        for (const t of depth < MAX_DEPTH && stopped(how) !== 'many' ? new Set(given) : []) {
           const printed = !!node.scripts?.includes(t);
-          node.inside.push(...build(t, depth + 1, node, 'run', [...new Set<Dialect>(['zsh', 'bash', ...by])], printed ? { ...how, must: [], sure: false, printed } : { ...how, must: by }));
+          const as_: How = printed ? { ...how, must: [], by: [], sure: false, printed } : { ...how, must: shell ?? must, by: shell ?? asked.by };
+          node.inside.push(...build(t, depth + 1, node, 'run', [...new Set<Dialect>(['zsh', 'bash', ...as_.must, ...(PLAIN_SHELLS.has(node.prog) ? ['sh' as const] : [])])], as_));
         }
       }
       return among;
     });
   };
-  const top = build(line.replace(/[\ue000\ue001]/g, '\ufffd'), 0, null, 'run', ['zsh', 'bash', 'tab', 'sh'], { must: RUN_BY, sure: true });
+  const top = build(line.replace(/[\ue000\ue001]/g, '\ufffd'), 0, null, 'run', ['zsh', 'bash', 'tab', 'sh'], { must: RUN_BY, by: RUN_BY, sure: true });
+  out.parts = top.flatMap((a) => a.list);
 
   const runsDocs = taken.length > 0 && runsTexts(every);
+  const own = [...every];
   for (const node of every) if (LOADS.has(node.prog)) node.runsLoaded = runsLoaded(node);
 
-  const out: Line = { commands: [], all: [], unread: null, parts: top.flatMap((a) => a.list) };
-  const seen = new Set<number>();
+  const read = new Set<number>();
   const add = (among: Among, depth: number, sudo: number, alone: boolean): void => {
     for (const node of among.list) {
       out.all.push(node);
       if (alone) out.commands.push(node);
       for (const inner of node.inside) add(inner, depth + 1, sudo, alone);
       for (const n of node.lexed.docs) {
-        if (seen.has(n)) continue;
-        seen.add(n);
+        if (read.has(n)) continue;
+        read.add(n);
         const { body, literal } = taken[n];
         const puts = literal ? null : docCommands(body);
         const shell = readerOf(node);
         // (what is put into it runs whatever quotes stand around it)
         const puttings = /['"\\#]/.test(body) ? (puts?.runs ?? []) : [];
-        if (puts && !puts.closed) unread ??= 'open';
-        if (depth >= MAX_DEPTH && !among.kept && (runsDocs || puttings.length)) unread = 'many';
+        if (puts && !puts.closed) refuse(among, { why: 'open', open: 'a $( or ` in the text of a here-document has no end (<<\'EOF\' keeps a text as it is)' });
+        // (in a text that is read for itself, what stands beside it)
+        const put = among.put || !mayStart(node, own.includes(node) ? own : every);
+        if (depth >= MAX_DEPTH && puttings.length) tooMuch(among);
+        if (depth >= MAX_DEPTH && runsDocs) tooMuch({ ...among, put });
         // (one that is only kept is read as before there were rules for them: a # and a << in it are words)
-        if (!runsDocs) for (const a of build(body.replace(/<<+-?/g, ' '), depth + 1, null, 'run', ['tab'], { must: [], sure: false, kept: true })) add(a, depth + 1, sudo, alone);
+        if (!runsDocs) for (const a of build(body.replace(/<<+-?/g, ' '), depth + 1, null, 'run', ['tab'], { must: [], by: [], sure: false, kept: true })) add(a, depth + 1, sudo, alone);
         // (only of a shell is it known that it runs the text as it stands: what others are given may be prose)
-        if (depth < MAX_DEPTH) for (const t of runsDocs ? [body, ...puttings] : puttings) for (const a of build(t, depth + 1, null, 'run', ['zsh', 'bash'], { must: shell && among.sure ? RUNS_WITH[shell] : [], sure: !!shell && among.sure })) add(a, depth + 1, sudo, alone);
+        if (depth < MAX_DEPTH) for (const t of runsDocs ? [body, ...puttings] : puttings) for (const a of build(t, depth + 1, null, 'run', ['zsh', 'bash', ...(t === body ? [] : ['tab' as const]), ...(shell && PLAIN_SHELLS.has(shell) ? ['sh' as const] : [])], { must: shell && among.sure ? RUNS_WITH[shell] : [], by: shell && among.sure ? RUNS_WITH[shell] : [], sure: !!shell && among.sure, typed: among.typed, put: t === body ? put : among.put })) add(a, depth + 1, sudo, alone);
       }
       if (node.inner === null) continue;
-      if (sudo >= MAX_DEPTH) unread = 'many';
-      else for (const a of build(node.inner, 0, node, 'run', [node.way], { must: [], sure: among.sure })) add(a, 0, sudo + 1, false);
+      if (sudo >= MAX_DEPTH) tooMuch(among);
+      else for (const a of build(node.inner, 0, node, 'run', among.alike, { must: [], by: among.by, sure: among.sure, typed: among.typed, put: among.put })) add(a, 0, sudo + 1, false);
     }
   };
   for (const a of top) add(a, 0, 0, true);
-  out.unread = unread;
   return out;
 }
 
@@ -471,15 +652,17 @@ export const lineCommands = (command: string): string[] => readLine(command).all
  * otherwise. `tab`: it is typed into a terminal, where the keys and the past commands of an interactive zsh count too.
  */
 export function unreadReason(command: string, tab = false): string | null {
-  const { unread } = readLine(command);
-  if (unread === 'many') return `Not run: this holds more commands than Silo can check in one call (${MAX_COMMANDS}, ${MAX_DEPTH} inside each other, or ${MOST_WORDS} words out of one {a,b}), so the user's permission rules could not be held to it. Split it into several calls.`;
-  if (unread === 'open') return 'Not run: a quote, a bracket or a here-document in this has no end, so nobody can tell what a shell makes of it. Close it, or put a backslash before a lone \' " ` or ( that is only text. Long text goes into a file with write_file first.';
-  if (unread === 'hidden') return 'Not run: ${(e)…}, ${…@P} and a wildcard with (e…) or (+…) after it make the shell run a text that is not there to read. Write the commands themselves.';
+  const { unread: any, typed: there } = readLine(command);
+  const unread = any ?? (tab ? there : null);
+  if (unread?.why === 'many') return `Not run: this holds more commands than Silo can check in one call (${MAX_COMMANDS}, ${MAX_DEPTH} inside each other, or ${MOST_WORDS} words out of one {a,b}), so the user's permission rules could not be held to it. Do not put them so deep inside each other, or split it into several calls.`;
+  if (unread?.why === 'open') return `Not run: ${unread.open}, so nobody can tell what a shell makes of what follows. Close it, or put a backslash before a lone ' " \` or ( that is only text. Inside '…' a backslash does nothing: write '\\'' for an apostrophe there, or use double quotes. Long text goes into a file with write_file first.`;
+  if (unread?.why === 'hidden') return 'Not run: ${(e)…}, ${…@P}, a wildcard with (e…) or (+…) after it, functions[x]=…, commands=(…) and hash x=… make the shell run a text that is not there to read, or another command than the one it names. Write the commands themselves. If the brackets are part of a file\'s name, put the path in quotes.';
   if (!tab) return null;
   const line = trimmed(command);
   if (/[\x00-\x08\x0b-\x1f\x7f]/.test(line) || line.split('\n').some((l) => l.trim().includes('\t'))) return 'Not run: a terminal tab takes a control character or a tab in the middle of a line for a key, which changes what was typed before it. Leave it out, or use bash.';
   const typed = readCommands(line, 'tab');
   if (!typed.closed) return 'Not run: typed into a terminal tab, a quote or bracket in this has no end. There a # starts no comment, so an apostrophe after one opens a quote. Leave the comment out, or use bash.';
+  if (typed.commands.some((c) => lex(c.cmd, 'tab').nowhere)) return 'Not run: a < or > in this has no file after it, and a terminal tab then takes the next line for a new command. Write the file, or leave the sign out.';
   if (typed.recalls) return 'Not run: in a terminal tab a ! before a word or a quote, and a ^ at the start of a line, put an earlier command into this one. Put the text in single quotes, or use bash.';
   return null;
 }

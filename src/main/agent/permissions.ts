@@ -3,7 +3,7 @@
 
 import type { PermissionLists, PermissionMode, StoredRules } from '../../shared/types';
 import { siteCardLabels, type Site } from '../browser';
-import { commandWritesRuleFile, guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, SCAN_REASON, writesRuleFile } from '../permissions';
+import { guardCommand, guardWrite, isHomeScanRoot, isReadOnlyCall, programsOf, ruleFileReason, SCAN_REASON, writesRuleFile } from '../permissions';
 import { bashAllow, compileRules, mcpRuleMatches, pathAllow } from '../permissions';
 import type { McpToolRef } from '../mcp';
 import type { ApproveOptions } from '../tools';
@@ -133,9 +133,10 @@ export function decideApproval(name: string, detail: string, target: string | un
   }
   // A write to a file that holds permission rules (the user's settings.json, the app's config.json) asks in every
   // mode, Bypass and Auto included, and nothing covers it: the agent must not give itself a rule
-  if ((isEdit && target && writesRuleFile(target, cwd)) || (isCmd && commandWritesRuleFile(detail, cwd))) {
-    if (mode === 'plan') return refuse(PLAN_RULES_BLOCKED);
-    return { kind: 'ask', reason: RULE_FILE_REASON, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
+  const ruleFile = isCmd ? ruleFileReason(detail, cwd) : isEdit && target && writesRuleFile(target, cwd) ? RULE_FILE_REASON : null;
+  if (ruleFile) {
+    if (mode === 'plan') return refuse(ruleFile === RULE_FILE_REASON ? PLAN_RULES_BLOCKED : PLAN_CMD_BLOCKED);
+    return { kind: 'ask', reason: ruleFile, programs: isCmd ? programsOf(detail) : [], custom: true, firm: true };
   }
   if (mode === 'bypass') return allow;
   const ref = ctx.mcp();

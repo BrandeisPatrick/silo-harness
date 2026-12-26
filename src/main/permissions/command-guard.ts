@@ -6,24 +6,26 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, reallyInside, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, DEEP_REASON, expandHome, gitWords, insideCwd, lineFolders, MANY_REASON, pathArgsOutsideCwd, placements, Places, privacyReason, protectedWrite, reallyInside, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { isReadOnlyCommand } from './read-only';
 import { MAX_DEPTH, readLine, sudoInner } from './shell-line';
 import { trimmed } from './shell-quotes';
 import { type Lexed, NULL_DEVICES } from './shell-words';
 
-/** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
-export function commandWritesRuleFile(command: string, cwd: string): boolean {
+/** Why a shell command asks in every mode: it writes, moves or removes a file that holds permission rules (as far as its text shows), or names more files than were looked up */
+export function ruleFileReason(command: string, cwd: string): string | null {
   const raw = trimmed(command);
   const folders = lineFolders(raw, cwd);
+  const places = new Places();
   for (const { argv: own, spread, lexed, prog } of readLine(raw).all) {
     const argv = spread ?? own;
-    for (const p of writtenOrLinked(prog, argv.slice(1), lexed)) {
+    for (const p of new Set(writtenOrLinked(prog, argv.slice(1), lexed))) {
       if (!p || NULL_DEVICES.has(p)) continue;
-      if ((placements(p, folders) ?? []).some((abs) => writesRuleFile(abs, cwd))) return true;
+      if ((placements(p, folders) ?? []).some((abs) => writesRuleFile(abs, cwd, places))) return 'writes a protected file';
+      if (places.over) return MANY_REASON;
     }
   }
-  return false;
+  return null;
 }
 
 /** Programs whose last operand (or -t dir) is where they write: the destination, and the source's name inside it */
@@ -89,6 +91,25 @@ function writtenOperands(prog: string, args: string[], lexed: Lexed): string[] {
   return replacesLink(prog, args) ? out.filter((p) => args.includes(p)) : out;
 }
 
+/**
+ * $tmp and ${tmp}, for each variable that holds what mktemp made for this line and never anything else: a script may
+ * clean up after itself. Not when the line does more with the name than read it, or has a mktemp of its own.
+ */
+function madeTemp(raw: string): Set<string> {
+  const out = new Set<string>();
+  if (!raw.includes('mktemp')) return out;
+  const { all } = readLine(raw);
+  const texts = all.flatMap((c) => c.lexed.words);
+  const made = /^([A-Za-z_]\w*)=\$\(mktemp(?: [\w./@%+=:, -]*)?\)$/;
+  const names = new Set(texts.flatMap((w) => made.exec(w)?.[1] ?? []));
+  if (all.some((c) => ['eval', 'source', '.', 'alias'].includes(c.prog)) || texts.some((w) => /^mktemp\(|^PATH=/.test(w))) return out;
+  for (const name of names) {
+    const used = new RegExp(`(?<![\\w$]|\\$\\{)${name}(?!\\w)|\\$\\{${name}[^}\\w]`);
+    if (!texts.some((w) => !made.test(w) && used.test(w))) out.add(`$${name}`).add(`\${${name}}`);
+  }
+  return out;
+}
+
 /** The paths an argument may name: itself, and what follows `@` or `=` (curl -d @file, -F key=@file, --file=x). */
 function pathsIn(arg: string): string[] {
   const out = [arg];
@@ -113,14 +134,14 @@ const WRITE_PROGRAMS = new Set(['cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'rsync
 export function guardCommand(command: string, cwd: string): string | null {
   const raw = trimmed(command);
   if (!raw) return null;
-  return guardLine(raw, cwd, lineFolders(raw, cwd), 0);
+  return guardLine(raw, cwd, lineFolders(raw, cwd), 0, new Places());
 }
 
 /**
  * guardCommand for a line, with the folders the whole line may be in. A path the guard can place is checked at every
  * one of them ("inside" is always the session's folder); a write it cannot place counts as outside.
  */
-function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number): string | null {
+function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number, places: Places): string | null {
   if (readLine(raw).all.some((c) => c.runsLoaded)) return 'pipes a download into a shell';
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(raw)) return 'fork bomb';
 
@@ -129,6 +150,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
   let soft: string | null = null;
   // Where a walk with no folder named starts: it follows a `cd` earlier in the line (cd ~ && find . -name x)
   let walkCwd = cwd;
+  const temps = madeTemp(raw);
   for (const { text: simple, argv: own, spread, lexed, prog } of readLine(raw).commands) {
     // (rm -rf {~,x} deletes both)
     const argv = spread ?? own;
@@ -137,15 +159,16 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     const targets = args.filter((a) => !a.startsWith('-'));
     // a protected file written by a redirection, cp, mv, tee, sed -i, rm, dd of=, or linked to by ln, at every
     // folder the line may be in
-    for (const p of writtenOrLinked(prog, args, lexed)) {
+    for (const p of new Set(writtenOrLinked(prog, args, lexed))) {
       if (!p || NULL_DEVICES.has(p)) continue;
+      if (places.over) break;
       for (const at of [p, ...(placements(p, folders) ?? [])]) {
-        const why = protectedWrite(at, cwd);
+        const why = protectedWrite(at, cwd, places);
         if (why) return why;
       }
     }
     // redirections: > path, 2> path, &> path, >| path (not 2>&1, >&2, /dev/null)
-    if (pathArgsOutsideCwd(lexed.writes, cwd).length || writesOutside(lexed.writes, folders, cwd)) return 'writes outside the working directory';
+    if (pathArgsOutsideCwd(lexed.writes, cwd).length || writesOutside(lexed.writes, folders, cwd, undefined, places)) return 'writes outside the working directory';
     if (lexed.reads.some((t) => secretAt(t, folders))) return 'reads secrets';
     if (!prog) continue;
 
@@ -153,7 +176,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     // sudo rm -rf ~); alwaysAskReason still asks "uses sudo"
     if (prog === 'sudo' || prog === 'doas') {
       const inner = depth < MAX_DEPTH ? sudoInner(argv) : null;
-      return (inner && guardLine(inner, cwd, folders, depth + 1)) || 'uses sudo';
+      return (inner && guardLine(inner, cwd, folders, depth + 1, places)) || 'uses sudo';
     }
     if (prog === 'rm') {
       const recursive = flags.some((f) => /^-[a-zA-Z]*[rR]/.test(f) || f === '--recursive');
@@ -161,7 +184,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
       const outside = pathArgsOutsideCwd(targets, cwd);
       if (outside.length) return 'deletes outside the working directory';
       if (recursive && targets.some((t) => /^\.\.(\/|$)/.test(t) || t === '~')) return 'recursive delete of a broad path';
-      if (writesOutside(targets, folders, cwd, takesLink(prog, args))) return 'deletes outside the working directory';
+      if (writesOutside(targets.filter((t) => !temps.has(t)), folders, cwd, takesLink(prog, args), places)) return 'deletes outside the working directory';
     }
     if (prog === 'git') {
       const { sub, rest } = gitWords(argv);
@@ -177,7 +200,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     if (prog === 'crontab' && !(args.length === 1 && args[0] === '-l')) return 'system control';
     if (prog === 'kill' && flags.includes('-9') && targets.includes('-1')) return 'system control';
     if ((prog === 'chmod' || prog === 'chown' || prog === 'chgrp') && flags.some((f) => /^-[a-zA-Z]*R/.test(f) || f === '--recursive')) {
-      if (targets.some((t) => BROAD_TARGETS.has(t)) || pathArgsOutsideCwd(targets, cwd).length || writesOutside(targets.slice(1), folders, cwd)) return 'broad permission change';
+      if (targets.some((t) => BROAD_TARGETS.has(t)) || pathArgsOutsideCwd(targets, cwd).length || writesOutside(targets.slice(1), folders, cwd, undefined, places)) return 'broad permission change';
     }
     if (prog === 'osascript' || (prog === 'open' && (flags.includes('-a') || flags.includes('-b')))) return 'controls other apps';
     if (['ssh', 'scp', 'sftp', 'telnet'].includes(prog)) return 'remote access';
@@ -200,16 +223,19 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     if (prog === 'security' && targets.some((t) => /^(find|dump|export|delete|add)-/.test(t))) return 'reads or changes the keychain';
     if (prog === 'printenv' && !targets.length) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
-    if (!NO_READ_PROGRAMS.has(prog) && args.some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
+    if (!NO_READ_PROGRAMS.has(prog) && [...new Set(args)].some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
     if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
     if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
     if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
     // what it writes, relative paths too, at every folder the line may be in (rm said so above)
-    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, takesLink(prog, args))) return 'writes outside the working directory';
-    if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-') walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
+    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, takesLink(prog, args), places)) return 'writes outside the working directory';
+    // (no folder has a longer path)
+    if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-' && walkCwd.length < 4096) walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
     soft ??= privacyReason(prog, args) ?? (scansHome(prog, args, walkCwd) ? SCAN_REASON : null);
   }
-  return soft;
+  // (what a stronger reason above does not say: no shell of the line runs that text, but nobody has read it all)
+  if (readLine(raw).deep) return DEEP_REASON;
+  return places.over ? MANY_REASON : soft;
 }
 
 /** Why a file write should pause for the user, or null when the file is inside the working directory. */

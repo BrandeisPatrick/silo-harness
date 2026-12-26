@@ -47,7 +47,7 @@ Plugins from a Git link, Silo on your ChatGPT plan, and work that goes on withou
 - **Lines nobody can read.** A command that ends inside a quote, a bracket or a here-document, or that runs a text no one can see, runs in no mode ([details](docs/reference.md#permission-rules)).
 - **zsh's `=ls`.** `echo x >=ls` writes over the program itself, so it asks as any write outside the project does.
 - **A link out of the project asks.** A repository can bring a link that leads to a folder elsewhere on your Mac. An edit or a command that writes through it ran without a question in Accept edits, or where a rule covered it; it is now judged by where it lands.
-- **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them.
+- **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them. A command that names more than about 5,000 files to write or delete asks.
 - **Tools a skill needs.** A skill's `allowed-tools` count only after you agree to the list on a card; "Skills" takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
 
 ### For developers

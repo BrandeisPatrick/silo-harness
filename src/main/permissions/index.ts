@@ -2,7 +2,7 @@
 // paths with paths.ts and plain reads with read-only.ts and aws.ts), the permission rules (rules.ts), what always asks
 // in Auto mode (auto-rules.ts) and the shell sandbox with its profile (sandbox.ts, sandbox-profile.ts).
 export { actionDetails, actionKey, actionLine, allowedNote, alwaysAskReason, AUTO_NOTE_PREFIX, blockedReason, blockedResult, PAUSE_IN_A_ROW, PAUSE_TOTAL, UNAVAILABLE_REASON } from './auto-rules';
-export { commandWritesRuleFile, guardCommand, guardWrite } from './command-guard';
+export { guardCommand, guardWrite, ruleFileReason } from './command-guard';
 export { commandIn, isHomeScanRoot, isSecretPath, judgedCommand, protectedWrite, PROTECTED_REASONS, SCAN_REASON, setAppDataDir, shellStart, writesRuleFile } from './paths';
 export { isReadOnlyCall, isReadOnlyCommand } from './read-only';
 export { bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRule, EDIT_TOOLS, globSource, mcpRuleMatches, normalizeStoredRules, parseRule, pathAllow, realPath, ruleVerdict, storedLists } from './rules';

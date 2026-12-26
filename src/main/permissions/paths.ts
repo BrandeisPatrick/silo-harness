@@ -19,6 +19,25 @@ export function insideCwd(target: string, cwd: string): boolean {
   return abs === root || abs.startsWith(root + path.sep);
 }
 
+/** The most places of the disk that are looked up for one command; the guard asks about one that names more (MANY_REASON) */
+const MOST_PLACES = 5000;
+/** What a look at one command asks the disk, each place once */
+export class Places {
+  /** There were more, which nobody has looked at */
+  over = false;
+  private readonly had = new Map<string, string>();
+  /** The files that hold rules, as they are named and where they are */
+  readonly rules = ruleFiles().flatMap((f) => [f, realPlace(f)]);
+  real(p: string): string {
+    let real = this.had.get(p);
+    if (real !== undefined) return real;
+    if (this.had.size >= MOST_PLACES) this.over = true;
+    real = this.over ? p : realPlace(p);
+    this.had.set(p, real);
+    return real;
+  }
+}
+
 /** The same of where a path really is: a link in the project (a repository can bring one) may lead out of it */
 export const reallyInside = (abs: string, cwd: string): boolean => holds(realPlace(path.resolve(cwd)), realPlace(abs));
 
@@ -53,6 +72,8 @@ export function lineFolders(command: string, cwd: string): LineFolders {
     else out.dirs.push(d);
   };
   for (const { argv, prog } of readLine(command).all) {
+    // (nothing more can be said of it)
+    if (out.unknown && out.dirs.length >= MAX_FOLDERS) break;
     if (!CD_PROGRAMS.has(prog)) continue;
     const args = argv.slice(1);
     const dash = args.indexOf('--');
@@ -75,7 +96,7 @@ export function lineFolders(command: string, cwd: string): LineFolders {
 
 /** A path's brace alternatives (a{b,c} → ab, ac), or null past a bounded number */
 function braceVariants(p: string, limit = 32): string[] | null {
-  const m = /\{([^{}]*,[^{}]*)\}/.exec(p);
+  const m = /\{([^{},]*,[^{}]*)\}/.exec(p);
   if (!m) return [p];
   const out: string[] = [];
   for (const alt of m[1].split(',')) {
@@ -109,15 +130,15 @@ export function placements(p: string, folders: LineFolders): string[] | null {
  * True when a path written by the line may be outside the session's folder (not /tmp, not a null device), or cannot be
  * placed. A link counts as where it leads; one that the command takes for itself (`self`: rm link, mv link x) does not.
  */
-export function writesOutside(paths: string[], folders: LineFolders, cwd: string, self: (p: string) => boolean = () => false): boolean {
-  const root = realPlace(path.resolve(cwd));
-  return paths.some((p) => {
-    if (!p || NULL_DEVICES.has(p)) return false;
+export function writesOutside(paths: string[], folders: LineFolders, cwd: string, self: (p: string) => boolean = () => false, places = new Places()): boolean {
+  const root = places.real(path.resolve(cwd));
+  return [...new Set(paths)].some((p) => {
+    if (!p || NULL_DEVICES.has(p) || places.over) return false;
     const at = placements(p, folders);
     if (at === null) return true;
     return at.some((a) => {
       if (!insideCwd(a, cwd)) return !TMP_RE.test(a) && !NULL_DEVICES.has(a);
-      const real = self(p) && !p.endsWith('/') ? path.join(realPlace(path.dirname(a)), path.basename(a)) : realPlace(a);
+      const real = self(p) && !p.endsWith('/') ? path.join(places.real(path.dirname(a)), path.basename(a)) : places.real(a);
       return !holds(root, real) && !TMP_RE.test(real);
     });
   });
@@ -251,7 +272,8 @@ export function isSecretPath(p: string, cwd = '/'): boolean {
   if (SECRET_PATH_RE.test(e)) return true;
   const abs = path.resolve(cwd, e);
   const h = os.homedir();
-  if ([...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs))) return true;
+  if (holds(h, abs) && [...APP_DATA, ...SECRET_IN_HOME].some((d) => holds(path.join(h, d), abs))) return true;
+  if (path.basename(abs) !== 'settings.json') return false;
   for (const dir of [configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')]) if (abs === path.join(dir, 'settings.json')) return true;
   return false;
 }
@@ -422,17 +444,21 @@ export function ruleFiles(): string[] {
 }
 
 /** True when a write to `p` (from `cwd`) writes a file that holds permission rules, or moves or removes the folder it is in. Symlinks are followed. */
-export function writesRuleFile(p: string, cwd: string): boolean {
+export function writesRuleFile(p: string, cwd: string, places = new Places()): boolean {
   if (!p) return false;
   const abs = path.resolve(cwd, expandHome(p));
-  const real = realPlace(abs);
+  const real = places.real(abs);
   // The file itself, or the folder that holds it (moved or removed): not every folder above it, whose removal the
   // guard's own reasons (a critical folder, a broad path) already ask about
-  return ruleFiles().some((f) => [f, realPlace(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
+  return places.rules.some((t) => [abs, real].some((x) => x === t || x === path.dirname(t)));
 }
 
-/** The reasons no allow rule or "for this session" answer covers */
-export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory']);
+/** Why a line asks that puts a text away which was not read to its end */
+export const DEEP_REASON = 'writes a text too nested to check';
+/** … and one that names more files than were looked up */
+export const MANY_REASON = 'names too many files to check';
+/** The reasons no allow rule or "for this session" answer covers: a protected path, and what may hold one that nobody saw */
+export const PROTECTED_REASONS: ReadonlySet<string> = new Set(['writes a protected file', 'modifies the .git directory', DEEP_REASON, MANY_REASON]);
 
 /** True when the path's segments hold `name` (one or more segments, a/b) starting at some depth, in any case (APFS ignores case). */
 export function segmentsHold(segs: string[], name: string): boolean {
@@ -460,11 +486,11 @@ function protectedInProject(file: string, root: string): string | null {
  * .husky, .envrc, .gitmodules, .mcp.json. Anywhere: shell start-up files, git config, keys and credentials, launch
  * agents, the app's own data and the user's config folder (not its skills and instructions).
  */
-export function protectedWrite(abs: string, cwd: string): string | null {
+export function protectedWrite(abs: string, cwd: string, places = new Places()): string | null {
   const file = path.resolve(cwd, expandHome(abs));
   const root = path.resolve(cwd);
   // The files that hold permission rules, wherever the session works (even inside the config folder)
-  if (writesRuleFile(file, cwd)) return 'writes a protected file';
+  if (writesRuleFile(file, cwd, places)) return 'writes a protected file';
   const inProject = protectedInProject(file, root);
   if (inProject) return inProject;
   const h = os.homedir();

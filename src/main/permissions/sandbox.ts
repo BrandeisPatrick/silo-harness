@@ -93,7 +93,7 @@ async function tempFolders(): Promise<string[]> {
   const conf = await run('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR']);
   const t = conf.code === 0 ? conf.stdout.trim() : '';
   // …/<x>/<y>/T/ → …/<x>/<y>, only when it has that shape
-  if (t && /^\/(private\/)?var\/folders\/[^/]+\/[^/]+\/T\/?$/.test(t)) out.push(path.dirname(realish(t.replace(/\/+$/, ''))));
+  if (t && /^\/(private\/)?var\/folders\/[^/]+\/[^/]+\/T\/?$/.test(t)) out.push(path.dirname(realish(t.replace(/(?<!\/)\/+$/, ''))));
   const own = realish(os.tmpdir());
   if (!out.some((d) => own === d || own.startsWith(`${d}/`))) out.push(own);
   return out;
@@ -136,7 +136,7 @@ const SYSTEM_DIRS = new Set(['/System', '/Library', '/Applications', '/Users', '
  */
 export function sandboxableFolder(real: string, home: string = realish(os.homedir())): boolean {
   if (!path.isAbsolute(real)) return false;
-  const p = real.replace(/\/+$/, '') || '/';
+  const p = real.replace(/(?<!\/)\/+$/, '') || '/';
   return p !== '/' && !holds(p, home) && !SYSTEM_DIRS.has(p) && embeddable(p);
 }
 

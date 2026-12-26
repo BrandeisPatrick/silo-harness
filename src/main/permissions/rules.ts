@@ -29,7 +29,7 @@ export type BashStrength = 'broad' | 'program' | 'pattern' | 'strong' | 'exact';
 type BashSpec =
   | { type: 'any' }
   | { type: 'exact'; text: string; first: string }
-  | { type: 'pattern'; re: RegExp; bare: string | null; strong: boolean; program: string | null; firstWild: boolean; first?: string };
+  | { type: 'pattern'; pieces: string[] | null; bare: string | null; strong: boolean; program: string | null; firstWild: boolean; first?: string };
 
 interface PathPattern {
   anchor: 'abs' | 'home' | 'cwd';
@@ -61,6 +61,19 @@ const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** A literal piece of a Bash rule as a command is matched: quotes taken out as the command's words are, spaces collapsed */
 const literal = (s: string): string => s.replace(/\s+/g, ' ').replace(/["']/g, '');
 
+/** Whether a text is these pieces in this order, with anything between them. (A pattern of .* would try every way) */
+function inOrder(pieces: string[], text: string): boolean {
+  const last = pieces[pieces.length - 1];
+  if (!text.startsWith(pieces[0])) return false;
+  let at = pieces[0].length;
+  for (const p of pieces.slice(1, -1)) {
+    const next = text.indexOf(p, at);
+    if (next < 0) return false;
+    at = next + p.length;
+  }
+  return text.length - last.length >= at && text.endsWith(last);
+}
+
 function parseBash(spec: string): BashSpec | string {
   let s = spec.trim();
   if (!s) return 'an empty command; write Bash for every command';
@@ -79,12 +92,12 @@ function parseBash(spec: string): BashSpec | string {
   const lead = tokens.findIndex((t) => t.includes('*'));
   const firstWild = lead === 0;
   const parts = norm(s).split('*');
-  const re = new RegExp(`^${parts.map((p) => escapeRegex(literal(p))).join('.*')}$`, 's');
+  const pieces = parts.map(literal);
   // A trailing ` *` that is the only wildcard also matches the bare command: Bash(ls *) matches `ls`
   const stars = (s.match(/\*/g) ?? []).length;
   const bare = stars === 1 && norm(s).endsWith(' *') ? literal(norm(s).slice(0, -2)) : null;
   const program = tokens.length === 2 && tokens[1] === '*' && !tokens[0].includes('*') ? literal(tokens[0]) : null;
-  return { type: 'pattern', re, bare, strong: lead >= 2, program, firstWild, first: firstWild ? undefined : literal(tokens[0]) };
+  return { type: 'pattern', pieces, bare, strong: lead >= 2, program, firstWild, first: firstWild ? undefined : literal(tokens[0]) };
 }
 
 /** A gitignore-style glob as a regular expression over a path relative to its anchor. */
@@ -126,7 +139,7 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   else if (s.startsWith('~')) return 'only ~/ is understood, not ~user';
   else if (s.startsWith('/')) [anchor, rest] = ['cwd', s.slice(1)];
   else [anchor, rest] = ['cwd', s.startsWith('./') ? s.slice(2) : s];
-  rest = rest.replace(/\/+$/, '').replace(/\/{2,}/g, '/');
+  rest = rest.replace(/(?<!\/)\/+$/, '').replace(/\/{2,}/g, '/');
   if (rest.split('/').some((seg) => seg === '..' || seg === '.')) return 'no . or .. segments; use // or ~/ for a path outside the project';
   const src = globSource(rest);
   if (src === null) return 'an unclosed [ in the pattern';
@@ -278,7 +291,7 @@ export function compileRules(stored: StoredRules | undefined, global?: Permissio
   };
   for (const list of RULE_LISTS) add(list, lists[list], 'project');
   // Old names the grammar cannot hold: a program or server rule as before
-  for (const p of lists.programs ?? []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', re: /^(?!)$/, bare: null, strong: false, program: p, firstWild: false } });
+  for (const p of lists.programs ?? []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', pieces: null, bare: null, strong: false, program: p, firstWild: false } });
   for (const m of lists.mcp ?? []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
   out.reasons = lists.reasons;
   if (global) for (const list of RULE_LISTS) add(list, strings((global as Record<string, unknown>)[list]), 'global');
@@ -322,7 +335,7 @@ function bashSpecMatches(spec: BashSpec, { ways, program }: Matched, deny: boole
   const texts = [...ways, ...(spec.first !== program && same(spec.first) ? ways.map((w) => [spec.first!, ...w.slice(1)]) : [])].map((w) => w.join(' '));
   if (spec.type === 'exact') return texts.includes(spec.text);
   if (spec.program !== null && (program === spec.program || same(spec.program))) return true;
-  return texts.some((t) => spec.re.test(t) || (spec.bare !== null && t === spec.bare));
+  return texts.some((t) => (spec.pieces !== null && inOrder(spec.pieces, t)) || (spec.bare !== null && t === spec.bare));
 }
 
 function strengthOf(rule: Rule & { kind: 'bash' }): BashStrength {
@@ -385,7 +398,8 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
   const reads: string[] = [];
   for (const simple of simples) {
     const m = matchTexts(simple, false);
-    if (!m.program) continue;
+    // (arithmetic runs nothing when no text in the line could be put into it as a command)
+    if (!m.program || simple.plainSh || (m.program.startsWith('((') && !/`|\$\(/.test(raw))) continue;
     if (m.program === 'cd') reads.push(simple.text);
     let best: BashStrength | null = null;
     for (const r of allows) {

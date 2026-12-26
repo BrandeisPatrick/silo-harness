@@ -353,7 +353,7 @@ const err = (t, list) => parse(t, list).error;
   for (const [what, command] of [['too many commands', `${'true;'.repeat(5000)}touch ${made}`], ['commands too deep inside others', deep], ['too many sudo', `${'sudo '.repeat(6)}touch ${made}`], ['a quote with no end', `touch ${made}; echo "a`], ['a here-document with no end', `touch ${made}; cat <<EOF`], ['a text that a pattern hides', `echo *(e:'touch ${made}':)`]]) {
     for (const hook of [false, true]) {
       r = await run('bash', { deny: ['Bash(touch:*)'] }, hook, [], { command });
-      check(`agent: ${what}: not run in Bypass${hook ? ", nor by a hook's allow" : ''}, and the model is told why`, !fs.existsSync(made) && /^Not run: .*(Split it into several calls|with write_file first|Write the commands themselves)\.$/.test(r.toolMsg) && r.cards.length === 0, r.toolMsg);
+      check(`agent: ${what}: not run in Bypass${hook ? ", nor by a hook's allow" : ''}, and the model is told why`, !fs.existsSync(made) && /^Not run: .*(or split it into several calls|with write_file first|put the path in quotes)\.$/.test(r.toolMsg) && r.cards.length === 0, r.toolMsg);
     }
   }
   r = await run('bash', { deny: ['Bash(touch:*)'] }, false, [], { command: `${'true;'.repeat(4999)}touch ${made}` });
