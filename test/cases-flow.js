@@ -122,7 +122,7 @@ Say what was done.
     ['sign has one word', /no\.md:3: sign: write approve, or take the line out/],
     ['only a flow is signed', /none\.md:2: sign: only a flow has a step that a person signs\./],
     ['this one is not', /unsigned\.md:3: The flow "letter" has no step that a person signs\./],
-    ['an answer nobody asks for, in its own line', /name\.md:4: "claim" does not ask for "clam"\./],
+    ['an answer nobody asks for, in its own line', /name\.md:4: The flow "claim" does not ask for "clam"\./],
   ]) check(what, line.test(r.out), r.out);
 
   a.end();

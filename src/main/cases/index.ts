@@ -3,7 +3,8 @@
 // copy and a process of its own (../case-try.ts), where nothing acts outside (outside.ts) and grade.ts says whether it
 // passed. results.ts keeps what came of it; terminal.ts and report.ts show it.
 export { agreed, type CaseFile, loadCases, ownCases, readCase, withAgreed } from './files';
-export { duration, grade, type MadeCall } from './grade';
+export { duration, grade, type MadeCall, sameName } from './grade';
+export { fitsFlow } from './here';
 export { OUTCOME, type TryJob, type TryOptions, USUAL_SECONDS } from './job';
 export { nothingOutside, type Outside } from './outside';
 export { below, parseCase, scriptOf } from './parse';

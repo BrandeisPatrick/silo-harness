@@ -1,10 +1,13 @@
 // What the files of a plugin name that is not there, for the one who makes it (check.ts): a script of a hook, a file of
-// a server, a setting it never asks for, a tool nobody knows, an agent of a flow, the provider of a model. Installed,
+// a server, a setting it never asks for, a tool nobody knows, an agent of a flow, the provider of a model, a step that a
+// case expects something of. Installed,
 // each of these fails without a word, or only at the moment it is needed.
 
 import fs from 'node:fs';
 import path from 'node:path';
+import type { FlowInfo } from '../../shared/flows';
 import { builtInToolNames } from '../agent';
+import { fitsFlow, parseCase, sameName } from '../cases';
 import { hooksOfPlugin, settingsLayer } from '../config';
 import { allSteps, didYouMean, parseFlow } from '../flows';
 import { matcherMatches, TOOL_EVENTS, toolMatchNames } from '../hooks';
@@ -72,7 +75,7 @@ export function checkNames(o: Names): void {
   settingsNamed(o);
   toolsNamed(o, p);
   for (const b of hooks) matchersOf(o, b);
-  agentsNamed(o, p);
+  casesHeld(o, agentsNamed(o, p));
 }
 
 type Hooks = ReturnType<typeof hooksOfPlugin>[number] & { from: string };
@@ -230,7 +233,8 @@ function matchersOf(o: Names, b: Hooks): void {
 
 // ---------- Agents and models ----------
 
-function agentsNamed(o: Names, p: Parameters<typeof agentsOfPlugin>[0]): void {
+/** … and the names an agent can be called by here */
+function agentsNamed(o: Names, p: Parameters<typeof agentsOfPlugin>[0]): string[] {
   const mine = settingsLayer.yours('providers');
   const who = [o.pkg.name, ...o.bases.map((b) => b.name)].join(' or ');
   const provider = (file: string, model: string) => {
@@ -263,5 +267,28 @@ function agentsNamed(o: Names, p: Parameters<typeof agentsOfPlugin>[0]): void {
   const { agentModels } = json(o.pkg.settings);
   for (const name of Object.keys(isRecord(agentModels) ? agentModels : {})) {
     if (!names.some((n) => n.toLowerCase() === name.toLowerCase())) o.say(false, 'settings.json', lineOf(read(o.pkg.settings!), JSON.stringify(name)), `agentModels: "${plain(name)}" is no agent of ${who}, so it counts only for those who have one of that name.${didYouMean(name, names)}`);
+  }  return names;
+}
+
+// ---------- Cases ----------
+
+/** Its cases against its flows, as `silo cases` looks at them where it is installed (docs/cases.md) */
+function casesHeld(o: Names, agents: readonly string[]): void {
+  const who = [o.pkg.name, ...o.bases.map((b) => b.name)].join(' or ');
+  const flowsOf = (plugin: string, files: InstalledPlugin['pkg']['flows']): { plugin: string; info: FlowInfo }[] => files.map(({ file }) => ({ plugin, info: parseFlow(read(file), { file, source: 'plugin' }) }));
+  const flows = [...flowsOf(o.pkg.name, o.pkg.flows), ...o.bases.flatMap((b) => flowsOf(b.name, b.pkg.flows))];
+  const gone = (rel: string, text: string, key: 'flow' | 'agent', name: string, there: readonly string[]): void => o.say(o.all, rel, lineOf(text, name, lineOf(text, `${key}:`)), `${key}: "${plain(name)}" is no ${key} of ${who}, so the case runs only for those who have one of that name.${didYouMean(name, there)}`);
+  for (const { file } of o.pkg.cases) {
+    const text = read(file);
+    const rel = path.relative(o.dir, file);
+    const c = parseCase(text, { file, source: 'plugin' });
+    // (said above)
+    if (c.problems.length) continue;
+    if (c.agent && !agents.some((a) => a.toLowerCase() === c.agent!.toLowerCase())) gone(rel, text, 'agent', c.agent, agents);
+    if (!c.flow) continue;
+    const flow = flows.find((f) => sameName(f.info.name, c.flow!) || c.flow!.toLowerCase() === `${f.plugin}:${f.info.name}`.toLowerCase())?.info;
+    if (!flow) gone(rel, text, 'flow', c.flow, flows.map((f) => f.info.name));
+    // (a flow that cannot start is said where it is)
+    else if (flow.problems.every((x) => x.warning)) for (const x of fitsFlow(flow, c).wrong) o.say(true, rel, x.line, x.text);
   }
 }
