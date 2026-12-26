@@ -43,13 +43,20 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
   function showJump(v: boolean): void {
     jumpBtn.hidden = !v;
   }
-  jumpBtn.onclick = () => scrollToBottom(true);
+  jumpBtn.onclick = () => {
+    scrollToBottom(true);
+    // The button is gone, and what comes next is a message
+    byId('input').focus();
+  };
 
   messagesEl.addEventListener(
     'scroll',
     () => {
-      stick = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 64;
+      const below = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+      stick = below < 64;
       if (stick) showJump(false);
+      // The way back down, with nothing new there too
+      else if (below > messagesEl.clientHeight) showJump(true);
     },
     { passive: true },
   );

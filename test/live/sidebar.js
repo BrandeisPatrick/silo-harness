@@ -269,6 +269,24 @@ function seed(profile) {
     at = await find('quokka src');
     check('… and in a call that was folded away: its line and its row open', at.seen && at.words.join() === 'quokka src', at);
     await app.waitFor(`!CSS.highlights.has('found-text')`, 8000, 'the mark to go');
+
+    // ---- the way back down in a long conversation, with nothing new in it ----
+    const jump = () => app.evaluate(`!document.querySelector('#jump-latest').hidden`);
+    const scrolled = async (screens) => {
+      await app.evaluate(`(() => { const m = document.querySelector('#messages'); m.scrollTop = m.scrollHeight - m.clientHeight * ${1 + screens}; })()`);
+      await sleep(400);
+    };
+    check('"Jump to latest" is there where a result opened', await jump());
+    await scrolled(0);
+    check('… not at the end', await until(async () => !(await jump()), 3000));
+    await scrolled(0.5);
+    check('… nor less than a screen above it', !(await jump()));
+    await scrolled(1.5);
+    check('… and from more than a screen on', await until(jump, 3000));
+    await app.press('#jump-latest');
+    await app.settle();
+    const there = await app.evaluate(`(() => { const m = document.querySelector('#messages'); return { left: m.scrollHeight - m.scrollTop - m.clientHeight, focus: document.activeElement.id }; })()`);
+    check('… it leads to the end, goes, and leaves the focus in the chat bar', there.left < 2 && !(await jump()) && there.focus === 'input', there);
     await app.fill('#session-search', 'flaky');
     await app.waitFor(`document.querySelector('.search-result[data-id="y-1"]')`, 5000, 'a title match');
     await app.click('.search-result[data-id="y-1"]');
