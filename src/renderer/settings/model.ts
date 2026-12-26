@@ -9,6 +9,7 @@ import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
 import type { NetworkStatus, ReachResult } from '../../shared/network';
 import type { PartSource } from '../../shared/parts';
+import type { PluginFacts } from '../../shared/plugins';
 import type { IconName } from '../icons.js';
 import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
@@ -483,4 +484,20 @@ export function relativeDays(ms: number, now = Date.now()): string {
   const v = Math.max(1, Math.round(a / (unit[1] as number)));
   const words = `${v} ${unit[0]}${v === 1 ? '' : 's'}`;
   return diff >= 0 ? `in ${words}` : `${words} ago`;
+}
+
+// ---------- Settings → Plugins ----------
+
+/** What an installed plugin still needs of the user, for its row: "5 settings wait for your yes", "Your token is empty" */
+export function waitsFor(p: Pick<PluginFacts, 'sets' | 'settings'>): string[] {
+  const asks = p.sets.filter((s) => s.asks && !s.agreed);
+  const yes = new Set(asks.map((s) => s.key)).size;
+  const empty = p.settings.filter((s) => !s.set && (s.value ?? s.default ?? '') === '');
+  // (one it can do without counts when something waits for it, as a key does that a provider of its asks for)
+  const must = empty.filter((s) => s.required || (s.secret && p.sets.some((x) => x.after.includes(`your setting "${s.title}"`))));
+  const its = must.length ? must : asks.some((s) => s.waits) ? empty : [];
+  return [
+    ...(yes ? [yes === 1 ? '1 setting waits for your yes' : `${yes} settings wait for your yes`] : []),
+    ...(its.length === 1 ? [`${its[0].title} is empty`] : its.length ? [`${its.length} of its own settings are empty`] : []),
+  ];
 }

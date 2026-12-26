@@ -101,6 +101,12 @@ const { check, done } = require('./support/check.js');
 
   // --- The one line of a row ----------------------------------------------------------
   check('the first sentence of a description', m.firstSentence('Reviews code. Use it after an edit.') === 'Reviews code.' && m.firstSentence(' Uses v1.2\nof it ') === 'Uses v1.2 of it' && m.firstSentence('') === '');
+  const plug = (sets, settings = []) => m.waitsFor({ sets: sets.map((x) => ({ after: '1', ...x })), settings }).join(' · ');
+  const token = { title: 'Your token', secret: true, required: false };
+  check('a plugin that is all set waits for nothing, nor for a key nothing asks for', plug([], [token]) === '' && plug([{ key: 'theme' }, { key: 'model', asks: 'x', agreed: true }], [{ ...token, set: true }]) === '');
+  check('… each setting counts once, and the empty key its provider asks for', plug([{ key: 'permissions.allow', asks: 'x' }, { key: 'permissions.allow', asks: 'x' }, { key: 'providers.acme', asks: 'x', after: 'type: openai\napiKey: your setting "Your token"' }], [token]) === '2 settings wait for your yes · Your token is empty');
+  check('… and the one a setting waits for', plug([{ key: 'env.URL', asks: 'x', waits: true }], [{ title: 'Gateway', required: false }]) === '1 setting waits for your yes · Gateway is empty');
+  check('… one alone, one it cannot do without, and several', plug([{ key: 'model', asks: 'x' }], [{ title: 'Region', required: false }]) === '1 setting waits for your yes' && plug([], [{ ...token, required: true }]) === 'Your token is empty' && plug([], [{ title: 'A', required: true }, { title: 'B', required: true }, { title: 'C', required: true, default: 1 }]) === '2 of its own settings are empty');
 
   // --- settings.json state chip -------------------------------------------------------
   const f = (o) => ({ scope: 'project', path: '/p', exists: true, applied: false, trusted: false, keys: [], invalid: [], ...o });

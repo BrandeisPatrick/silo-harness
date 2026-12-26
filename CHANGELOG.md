@@ -8,6 +8,7 @@
 - **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).
 - **One pattern for what you add.** Agents, skills, flows, mods, servers and plugins are lists of the same kind: by whose they are, a line and a switch each, a click opens the editor, and New has Import and Open folder ([details](docs/customize.md#agents-skills-flows-mods-servers-plugins)).
 - **Skills and flows in Settings.** Write, change, copy and import them there; a flow can be turned off ([details](docs/flows.md#in-settings)).
+- **A plugin says what it waits for.** Its row names the settings that need your yes and the token that is empty ([details](docs/plugins.md#installing-one)).
 - **Write an agent in Settings.** New agent, Edit and Copy are one form, saved as the same Markdown file; Try it opens a session that runs as the agent. Explore, Plan and General come with the app ([details](docs/agents.md#settings--agents)).
 - **Flows.** Several agents work together after a file you can read and change: checks that send work back, limits, and a person who signs ([details](docs/flows.md)).
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).

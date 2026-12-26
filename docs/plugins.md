@@ -4,11 +4,13 @@ A plugin is a Git repository (or a folder) that brings skills, commands, custom 
 
 ## Installing one
 
-1. Settings → Plugins (or `/plugins`). Paste its Git link and press **Look inside**.
+1. Settings → Plugins (or `/plugins`) → **New** → **Import…**. Paste its Git link and press **Look inside**.
 2. Read what it holds. Every hook and MCP server is shown with the exact command or address, and the variables of your environment it reads or sends. So is each setting it brings, with what holds now and what it would be. Tick those you want of the ones that ask ([which](#what-needs-your-yes)).
 3. **Install**. What goes in is the copy you were shown, even if the repository changes meanwhile.
 
 Nothing of a plugin runs before you press Install. From then on its hooks and servers run as you, outside the shell sandbox and with no second question, so install only from people you trust. Its mods stay off until you turn each one on ([mods.md](mods.md#permissions)).
+
+A plugin that is not set up yet says so on its row, with a dot: "2 settings wait for your yes · Your token is empty". A click on its name opens it, with those settings in it.
 
 | Link | |
 | --- | --- |
@@ -16,7 +18,7 @@ Nothing of a plugin runs before you press Install. From then on its hooks and se
 | `owner/repo#v1.2` | At a branch, a tag or a whole commit |
 | `https://github.com/owner/repo/tree/main/plugins/fmt` | One folder of it (GitLab's links too) |
 | `git@github.com:owner/repo.git` | Over SSH |
-| `/Users/you/work/my-plugin`, `~/my-plugin` | A folder on this Mac. It is copied: press the refresh button after an edit. |
+| `/Users/you/work/my-plugin`, `~/my-plugin` | A folder on this Mac. It is copied: press **Look for a newer one** after an edit. |
 
 Only `https` and SSH links are fetched, with your own `git`. A private repository needs an SSH key without a prompt, or a sign-in helper in your `~/.gitconfig` (`gh auth setup-git` adds one for GitHub). A link with a password in it is refused.
 
