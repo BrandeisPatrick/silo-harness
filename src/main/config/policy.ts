@@ -24,6 +24,8 @@ export type { HookWhat, McpWhat, UseKind } from './policy-lists';
 export interface PolicyQuestions {
   /** A run of the agent, of whatever kind */
   run: void;
+  /** A request to a model, whatever it is for: a copy that must not start a run asks for no title and no commit message either */
+  call: void;
   mode: PermissionMode;
   /** A model service, by its address */
   provider: string;
@@ -221,10 +223,15 @@ interface Now {
   blind: boolean;
 }
 
-/** Why a copy of this version starts no run, or null */
+/** Why a copy of version `v` cannot work under these files, or null; the end of a sentence */
+function unfit(p: Policy, v = ownVersion()): string | null {
+  if (p.unkept) return `this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask ${WHO}.`;
+  return tooOld(p, v);
+}
+
 function tooOld(p: Policy, v: string): string | null {
   if (!p.minimum || (valid(v) && gte(v, p.minimum))) return null;
-  return `No run can start: your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${v || 'of an unknown version'}. Update the app.`;
+  return `your organisation asks for Silo Harness ${p.minimum} or newer, and this is ${v || 'of an unknown version'}. Update the app.`;
 }
 
 let last: Now | null = null;
@@ -238,10 +245,8 @@ function now(): Now {
     last = { read, policy: last?.policy ?? null, files: last?.files ?? [], stop, blind: !last || last.blind };
   } else {
     const p = readPolicy(read.files);
-    const stop = p.unkept
-      ? `No run can start: this copy of Silo Harness cannot keep a rule of your organisation (${p.unkept}). Update the app; if it is the newest, ask ${WHO}.`
-      : tooOld(p, ownVersion());
-    last = { read, policy: p, files: read.files, stop, blind: false };
+    const no = unfit(p);
+    last = { read, policy: p, files: read.files, stop: no && `No run can start: ${no}`, blind: false };
   }
   return last;
 }
@@ -286,6 +291,7 @@ function named(kind: UseKind, thing: string | HookWhat): string {
 /** Where in the managed file the answer to a question is from: the key, and the entry of a list that refuses */
 function keyOf<A extends PolicyAction>(p: Policy, action: A, about: PolicyQuestions[A]): string {
   if (action === 'mode') return 'policy.allowedModes';
+  if (action === 'call') return 'policy.minimumVersion';
   if (action === 'rule') return 'policy.managedRulesOnly';
   if (action === 'sandbox') return 'policy.sandboxRequired';
   if (action === 'hook' || (action === 'hookTarget' && p.flags.managedHooksOnly)) return 'policy.managedHooksOnly';
@@ -310,6 +316,7 @@ type Answers = { [A in PolicyAction]: (p: Policy, about: PolicyQuestions[A]) => 
 
 const ANSWERS: Answers = {
   run: () => null,
+  call: (p) => unfit(p)?.replace(/^./, (c) => c.toUpperCase()) ?? null,
   mode: (p, mode) => (!p.modes || p.modes.includes(mode) ? null : `Your organisation does not allow ${MODE_NAMES[mode] ?? mode} mode. It allows ${list(p.modes.map((m) => MODE_NAMES[m]))}.`),
   provider: (p, url) => useWhy(p, 'provider', url),
   model: (p, id) => useWhy(p, 'model', id),
@@ -400,7 +407,8 @@ export const policy = {
   /** Why a copy of version `v` (this one's by itself) would start no run, or null */
   tooOld: (v = ownVersion()): string | null => {
     const p = now().policy;
-    return p && tooOld(p, v);
+    const no = p && tooOld(p, v);
+    return no && `No run can start: ${no}`;
   },
 
   /** Where the managed settings are looked for; '' on a system that has no place for them */

@@ -7,7 +7,7 @@ import type { AppConfig } from '../../shared/types';
 
 /** Why this service may not be asked, or not for this model, or not with a key from this command; null when it may */
 export function notAllowed(baseURL: string, model?: string, keyCommand?: string): string | null {
-  return (baseURL ? policy.why('provider', baseURL) : null) ?? (model ? policy.why('model', model) : null) ?? (keyCommand ? policy.why('keyCommand', { command: keyCommand, baseURL }) : null);
+  return policy.why('call') ?? (baseURL ? policy.why('provider', baseURL) : null) ?? (model ? policy.why('model', model) : null) ?? (keyCommand ? policy.why('keyCommand', { command: keyCommand, baseURL }) : null);
 }
 
 /**

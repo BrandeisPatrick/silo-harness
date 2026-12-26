@@ -74,6 +74,33 @@ const failed = async (fn) => {
   sent = await say('hello');
   check('with the file gone it runs', sent.ok && !errors().length && good.state.requests.length > 0, errors());
 
+  // ---------- A copy that is too old ----------
+  {
+    org.write({ policy: { minimumVersion: '99.0.0' } });
+    good.state.requests.length = bad.state.requests.length = 0;
+    const c = app.config();
+    const on = providers.resolveProvider({ ...c, provider: 'good' });
+    const jobs = {
+      'the test of a service': async () => {
+        const t = await providers.testProvider(on);
+        if (!t.ok) throw new Error(t.error);
+      },
+      'its list of models': () => providers.listModels({ ...on, models: [] }),
+      'a title': () => dist('agent/titles.js').generateTitle({ ...c, provider: 'good' }, 'A title for: hello'),
+      'a commit message': () => dist('agent/commit-message.js').writeCommitMessage({ ...c, provider: 'good' }, 'one change'),
+      voice: () => providers.transcribe({ ...c, voice: { provider: 'good' } }, new Uint8Array(50)),
+      'a mod’s call': () => completeOnce({ ...c, provider: 'good' }, [{ role: 'user', content: 'x' }], 10, new AbortController().signal, () => {}),
+      'Ollama': () => ollamaComplete({ baseURL: at(bad), model: 'fine', messages: [], options: {} }),
+      'a client that is there already': () => providers.clientFor({ ...on, error: undefined, refused: undefined }),
+    };
+    for (const [what, job] of Object.entries(jobs)) {
+      const e = await failed(job);
+      check(`too old a copy: ${what} asks no model`, /asks for Silo Harness 99\.0\.0 or newer/.test(e), e);
+    }
+    check('… and no server was asked', !good.state.requests.length && !bad.state.requests.length);
+    org.clear();
+  }
+
   // ---------- Modes ----------
   app = open(cfg({ permissionMode: 'bypass' }));
   await say('first');

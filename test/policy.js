@@ -60,6 +60,7 @@ for (const [what, p] of [['a lock it does not know', { allowedMode: ['ask'] }], 
 set({ minimumVersion: version });
 check('this very version is new enough', why('run') === null);
 set({ minimumVersion: '99.0.0' });
+check('… and so is a request to a model, whatever it is for', why('call') === `Your organisation asks for Silo Harness 99.0.0 or newer, and this is ${version}. Update the app.`, why('call'));
 check('an older one is not', why('run') === `No run can start: your organisation asks for Silo Harness 99.0.0 or newer, and this is ${version}. Update the app.`, why('run'));
 
 // ---------- Lists ----------

@@ -82,6 +82,8 @@ function tryList(kind: UseKind): Pick<PolicyLockCheck, 'tries' | 'note'> {
   const put = (thing: string | HookWhat, should: PolicyTry['should']) => tried(nameOf(thing), should, DOORS[kind](thing));
   const allowed = (l.allow ?? []).map((e) => sampleOf(kind, e));
   if (l.shut) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')], note: 'An entry cannot be read, so nothing is allowed.' };
+  // (a copy that is too old asks nobody)
+  if ((kind === 'provider' || kind === 'model') && policy.why('call')) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
   const denied = (thing: string | HookWhat) => l.deny.some((e) => covers(kind, e, thing, true));
   // (turned off as a whole, none of them is allowed)
   if ((kind === 'plugin' && policy.why('feature', 'plugins')) || (kind === 'hook' && policy.why('hook'))) return { tries: [put(allowed[0] ?? UNLISTED[kind], 'refused')] };
