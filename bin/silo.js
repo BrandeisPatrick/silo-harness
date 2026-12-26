@@ -270,6 +270,8 @@ Keys: KEYS, env.<NAME>, workingDirectory. Providers are changed with "silo provi
   plugin disable <name>
   plugin remove <name>
   plugin new <folder> [--needs <git>]             write a plugin to start from, on top of another one
+  plugin new <folder> --from <project>            write one of what a project has: flows, agents, skills, commands, cases,
+                                                  the scripts they run and its settings, with the paths in them put right
   plugin check <folder>                           what is wrong with it, with file and line; exits 1 when it would not install or work as written
   plugin sign <folder> --key-file <file> [--new-key]  sign its files with your private key, so that a user sees whose they are
 
@@ -1582,7 +1584,7 @@ function openPlugins() {
 
 async function pluginCmd(sub, args, flags) {
   if (!sub) fail('plugin needs a command: list, install, update, diff, rollback, agree, set, enable, disable, remove, new, check or sign (see: silo plugin --help)', 2);
-  const { checkPlugin, checkText, differenceText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
+  const { checkPlugin, checkText, differenceText, fromProject, fromText, listText, needOf, newPlugin, settingLines, setText, signPlugin } = load('plugins/index.js');
   const { shellWord, siloCommand } = load('platform/index.js');
   const { svc, aside } = openPlugins();
   const [name, extra] = args;
@@ -1601,8 +1603,17 @@ async function pluginCmd(sub, args, flags) {
       only(1, 'one folder');
       const dir = path.resolve(name);
       const need = flags.needs ? await needOf(svc, linkOf(flags.needs)) : undefined;
-      const made = newPlugin(dir, need);
-      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  ${siloCommand(`plugin check ${shellWord(name)}`)}\n         ${siloCommand(`plugin install ${shellWord(linkOf(name) === name ? dir : name)}`)}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
+      const project = flags.from === undefined ? undefined : path.resolve(flags.from);
+      const from = project && fromProject(project);
+      const made = newPlugin(dir, need, from);
+      const install = siloCommand(`plugin install ${shellWord(linkOf(name) === name ? dir : name)}`);
+      const check = siloCommand(`plugin check ${shellWord(name)}`);
+      if (from) {
+        const found = await checkPlugin(svc, dir);
+        const took = from.files.map(({ file, why, put }) => ({ file, ...(why ? { why } : {}), ...(put ? { put } : {}) }));
+        return emit(`${made.name} is in ${dir}. It took:\n${fromText(from, project)}\n\n${check} says:\n\n${checkText(found)}\n\nTry it:  ${install}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}), took, left: from.left, look: from.look, check: { ok: !found.findings.some((f) => f.wrong), findings: found.findings } });
+      }
+      return emit(`${made.name} is in ${dir}:\n${made.files.map((f) => `  ${f}`).join('\n')}\n\nTry it:  ${check}\n         ${install}`, { name: made.name, dir, files: made.files, ...(need ? { needs: need } : {}) });
     }
     if (sub === 'check') {
       only(1, 'one folder');

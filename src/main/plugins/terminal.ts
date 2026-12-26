@@ -5,6 +5,7 @@ import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginInste
 import { isPermissionMode, modeWords } from '../permissions';
 import { siloCommand, tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
+import type { BroughtFile, FromProject } from './from-project';
 import { notSet } from './review';
 
 const PART_WORDS: Record<PluginPart['kind'], [one: string, many: string]> = { hook: ['hook', 'hooks'], server: ['MCP server', 'MCP servers'], skill: ['skill', 'skills'], command: ['command', 'commands'], agent: ['agent', 'agents'], flow: ['flow', 'flows'], case: ['case', 'cases'], mod: ['mod', 'mods'] };
@@ -181,4 +182,29 @@ export function checkText(c: PluginCheck): string {
   const look = c.findings.filter((f) => !f.wrong);
   const end = !c.facts ? 'It would not install.' : wrong.length ? `It would install, but ${wrong.length === 1 ? 'one thing in it does' : `${wrong.length} things in it do`} not work as written.` : `${[c.name, c.version].filter(Boolean).join(' ')} would install: ${partsLine(c.facts)}.`;
   return [...wrong.map(findingText), ...(look.length ? [...(wrong.length ? [''] : []), 'Worth a look:', ...look.map((f) => `  ${findingText(f)}`)] : []), ...(c.findings.length ? [''] : []), end].join('\n');
+}
+
+/** So many files of one folder stand as one line */
+const MANY = 8;
+
+/** What a new plugin took of a project, a line each: its path in the plugin, and why it is there */
+function tookLines(files: readonly BroughtFile[]): string[] {
+  const folders = new Map<string, BroughtFile[]>();
+  for (const f of files) {
+    // (a case or a flow is a line of its own; what comes along with one may be a whole folder)
+    const dir = /^(?:cases|skills)\/.+\//.test(f.file) && !f.file.endsWith('/SKILL.md') ? f.file.slice(0, f.file.lastIndexOf('/') + 1) : f.file;
+    folders.set(dir, [...(folders.get(dir) ?? []), f]);
+  }
+  const rows = [...folders].flatMap(([dir, of]) => (of.length > MANY ? [[dir, `${of.length} files${of[0].why ? `, ${of[0].why}` : ''}`]] : of.map((f) => [f.file, [f.why, f.put ? `${f.put} ${f.put === 1 ? 'line' : 'lines'} put right` : ''].filter(Boolean).join(', ')])));
+  const wide = Math.min(48, Math.max(...rows.map(([file]) => file.length)));
+  return rows.map(([file, why]) => `  ${file.padEnd(wide)}  ${why}`.trimEnd());
+}
+
+/** … and what stayed there, with the reason, and what to look at before it is given away */
+export function fromText(from: FromProject, project: string): string {
+  return [
+    ...tookLines(from.files),
+    ...(from.left.length ? ['', `Left behind in ${tilde(project)}:`, ...from.left.map((l) => `  ${l.what}: ${l.why}.`)] : []),
+    ...(from.look.length ? ['', 'Before you give it away:', ...from.look.map((l) => `  ${l}`)] : []),
+  ].join('\n');
 }

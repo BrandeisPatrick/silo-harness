@@ -53,7 +53,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
 | `silo plugin set <name> key=value` | a setting it asks for; a secret only from an environment variable, `--set-env token=MY_TOKEN` |
 | `silo plugin enable`, `disable`, `remove <name>` | as in Settings |
-| `silo plugin new <folder>`, `check <folder>`, `sign <folder>` | for [making one](#making-one) |
+| `silo plugin new <folder> [--from <project>]`, `check <folder>`, `sign <folder>` | for [making one](#making-one) |
 
 ### A table of many machines
 
@@ -120,10 +120,17 @@ When `.installed.json` cannot be read, after an edit by hand for example, no plu
 
 ```bash
 silo plugin new my-setup      # a folder that installs, with a sentence in each file on what goes there
+silo plugin new my-setup --from ~/work/purchasing    # … made of what a project already has
 silo plugin check my-setup    # what is wrong with it, with file and line
 ```
 
-`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a file of its own by a path that leads there only in the project it was made in, the folder of a case that does not come with it, a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model, a model its provider does not list. A limit in dollars counts only models with a [price](configure.md#prices), and a plugin cannot set one: for its own models `check` asks for a limit in tokens beside it. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
+`new --needs owner/repo` starts on top of another plugin.
+
+`new --from <project>` is for a setup that grew in a project. It takes the project's flows, agents, skills and commands; its cases with their files, and the file or folder a case gives a flow as an answer; the scripts that these run, with the files beside a script that it uses; and of the project's settings.json what a plugin may set, hooks included. In all of them a path to such a script is written with `${CLAUDE_PLUGIN_ROOT}`. The project stays as it is.
+
+It ends with a list of what it took, what it left behind and why, and what `check` says. A file does not go along when its name or a line of it looks like a key, or when it names somebody's folder (`/Users/anna/…`); the project's own place is taken out of the paths. Instructions and servers stay behind too, and so does a file that is only named, such as a rule book: put it into the plugin when it is the same for everybody. It cannot look into a Word file or a picture, and it does not know a customer's name when it sees one, so read the list, and the cases, before you give the plugin away.
+
+`check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a file of its own by a path that leads there only in the project it was made in, the folder of a case that does not come with it, a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model, a model its provider does not list. A limit in dollars counts only models with a [price](configure.md#prices), and a plugin cannot set one: for its own models `check` asks for a limit in tokens beside it. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 

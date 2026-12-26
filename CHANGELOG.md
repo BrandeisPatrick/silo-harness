@@ -80,6 +80,7 @@
 - **What changed in a document.** The Diff pane compares the text of a Word, Excel or PowerPoint file, and Revert brings the file back ([details](docs/reference.md#undoing-changes)).
 - **Two skills for reports and numbers.** `/source-report` writes a report with a numbered list of its sources, and `/check-spreadsheet` looks for what is wrong in a workbook ([details](docs/skills.md#writing-a-good-skill)).
 - **Who may sign in a flow.** An organisation, you or the flow can name the accounts: `flows.signers`, or `person: finance director (mriedel)`. Anybody else sees the page without Approve, and who has to sign. `other than: Finance signs` wants another account than that step had, and where one account signs as two people, the page and the record say so ([details](docs/flows.md#who-may-sign)).
+- **A plugin made of a project.** `silo plugin new my-setup --from ~/work/purchasing` takes its flows, agents, skills, commands, cases with their files, the scripts they run and its settings, writes the paths so that they lead there from any project, and lists what it took and what it left behind: nothing that looks like a key, nothing that names a folder of your Mac ([details](docs/plugins.md#making-one)).
 
 ### Improved
 
