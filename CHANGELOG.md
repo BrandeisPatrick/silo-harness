@@ -118,6 +118,7 @@
 
 ### Fixed
 
+- **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
 - **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
 - **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).
 - **`refused` of `silo run --json` has everything that was refused,** with by whom and why: a deny rule, your organisation and its list of websites, a hook, Plan mode, a flow's step. It had only what nobody was there to allow, and the text called the others failed, or ok ([details](docs/reference.md#silo-run)).

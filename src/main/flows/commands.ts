@@ -55,7 +55,7 @@ export function flowCommand(flows: Flows): Command {
     if (!r.consent) return { error: r.error };
     // The user reads what it runs, and agrees by sending the line that is put into the composer
     return {
-      card: [`**"${f.info.name}" came with ${cameWith(f)}. This is what it runs:**`, '', ...r.consent.runs.map((l) => `- ${l.trim().replace(/^- /, '')}`), '', `The file: \`${f.info.file}\`. To agree, send the line that is in the message box now. You are asked again when the file changes.`].join('\n'),
+      card: [`**"${f.info.name}" ${cameWith(f)}. This is what it runs:**`, '', ...r.consent.runs.map((l) => `- ${l.trim().replace(/^- /, '')}`), '', `The file: \`${f.info.file}\`. To agree, send the line that is in the message box now. You are asked again when the file changes.`].join('\n'),
       insert: `/flow ${f.info.name}${typed(answers)} agreed:${r.consent.hash.slice(0, 16)}`,
     };
   }

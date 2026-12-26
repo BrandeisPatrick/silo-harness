@@ -131,7 +131,7 @@ suite(async ({ state, script, settings }) => {
   check('Settings lists both, each by a name of its own', same(all.filter(([n]) => /claim/.test(n)), [['claim', 'plugin', 'the one of claims-kit, which your organisation requires, instead of yours'], ['yours:claim', 'user', undefined]]), all);
   const slash = (args) => t.rpc('commands.run', 'flow', args);
   const first = await slash('claim');
-  check('/flow claim shows what it runs, whose it is first', /came with the plugin claims-kit/.test(first.card) && /- claim: the one of claims-kit, which your organisation requires, instead of yours/.test(first.card), first);
+  check('/flow claim shows what it runs, whose it is first', first.card.startsWith('**"claim" came with the plugin claims-kit. This is what it runs:**') && /- claim: the one of claims-kit, which your organisation requires, instead of yours/.test(first.card), first);
   t.script.Draft = gives('The letter');
   const started = await slash('yours:claim');
   check('… and yours is started by its mark', /Started the flow "yours:claim"/.test(started.notice), started);
