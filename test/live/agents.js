@@ -118,6 +118,12 @@ const js = (v) => JSON.stringify(v);
     check('… and in the list', /Reviews a change\./.test(await ev(`${row('code-reviewer')}.innerText`)));
     fs.writeFileSync(path.join(project, '.claude/agents/code-reviewer.md'), was);
 
+    // (a picker closes when the page under it scrolls, and that is told with the next frame, of which a hidden window has few)
+    const pick = async (id) => {
+      await ev(`new Promise((then) => { document.querySelector('${id}').scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(then)); })`);
+      await app.click(id);
+    };
+
     // A new one, for the project
     await app.click('#agents-new');
     await ev(`[...document.querySelectorAll('#sp-sec-agents [role="menuitem"]')].find((b) => /^New agent/.test(b.innerText)).click()`);
@@ -130,7 +136,7 @@ const js = (v) => JSON.stringify(v);
     await type('text', 'You write one line.');
     await ev(`(() => { const s = document.querySelector('#agent-form-which'); s.value = 'read'; s.dispatchEvent(new Event('change', { bubbles: true })); const m = document.querySelector('#agent-form-mode'); m.value = 'plan'; m.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await ev(`[...${form}.querySelectorAll('.segmented label')].find((l) => /This project/.test(l.innerText)).click()`);
-    await app.click('#agent-form-model');
+    await pick('#agent-form-model');
     await app.waitFor(`[...document.querySelectorAll('.sp-picker-item')].some((i) => /^haiku/.test(i.innerText)) && !/Asking/.test(document.querySelector('.sp-picker-pop').innerText)`, 8000, 'the models');
     check('its model: that of the session, a family, or one by its id without a provider', js(await ev(`[...document.querySelectorAll('.sp-picker-item')].slice(0, 3).map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`)) === js(['Same as the session In use', 'haiku The newest one', 'opus The newest one']), await ev(`[...document.querySelectorAll('.sp-picker-item')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`));
     await ev(`[...document.querySelectorAll('.sp-picker-item')].find((i) => /^haiku/.test(i.innerText)).click()`);
@@ -156,12 +162,7 @@ const js = (v) => JSON.stringify(v);
     await ev(`${row('code-reviewer')}.querySelector('.sp-open').click()`);
     const picker = '#agent-project-code-reviewer-model';
     await app.waitFor(`document.querySelector('${picker}')`, 5000, 'its form');
-    // (a picker closes when the page under it scrolls: that is told with the next frame)
-    const pick = async () => {
-      await ev(`new Promise((then) => { document.querySelector('${picker}').scrollIntoView({ block: 'center' }); requestAnimationFrame(() => requestAnimationFrame(then)); })`);
-      await app.click(picker);
-    };
-    await pick();
+    await pick(picker);
     const items = () => ev(`[...document.querySelectorAll('.sp-picker-item')].map((i) => i.innerText.replace(/\\s+/g, ' ').trim())`);
     await app.waitFor(`[...document.querySelectorAll('.sp-picker-item')].some((i) => /claude-haiku-4-5/.test(i.innerText)) && !/Asking/.test(document.querySelector('.sp-picker-pop').innerText)`, 8000, 'the lists');
     const choices = await items();
@@ -174,7 +175,7 @@ const js = (v) => JSON.stringify(v);
     await ev(`${row('docs-writer')}.querySelector('input[type=checkbox]').click()`);
     await app.waitFor(`oc.getConfig().then((c) => (c.agentsOff ?? []).join() === 'docs-writer')`, 5000, 'the switch');
     check('turned off', await ev(`${row('docs-writer')}.classList.contains('sp-off')`));
-    await pick();
+    await pick(picker);
     await ev(`document.querySelector('.sp-picker-item').click()`);
     await app.waitFor(`oc.getConfig().then((c) => !Object.keys(c.agentModels ?? {}).length)`, 5000, 'the way back');
     check('its file again: nothing stored', (await model('code-reviewer')) === 'haiku');
