@@ -67,6 +67,15 @@ Also shared, because they are the Mac's: your shell's start-up files and what th
 
 What you send to a model goes to the provider the space uses. Give each space its own key, and the provider's bill is apart too.
 
+## What a customer cost
+
+```sh
+silo space cost --month 2026-11
+silo space cost acme --json
+```
+
+A line for each space, for the month you bill; without `--month` it is this one, and `--json` is for a program. The dollars and tokens are those of the space's [usage totals](records.md#usage), an estimate from the prices known when each call was made; calls without a price are named. The runs are those in its [audit log](records.md#the-audit-log), without sub-sessions; `–` when there is no log of that month. A space that was removed is not in it: print it before.
+
 ## Removing one
 
 ```sh
@@ -90,5 +99,6 @@ The receipt says what was removed and when, as JSON a person can read. It also s
 | --- | --- |
 | `silo space list` | Every space; `*` marks the one you are in |
 | `silo space show [<name>]` | What one holds |
+| `silo space cost [<name>] [--month 2026-12]` | What each came to in a month (this one without `--month`): runs, model calls, tokens and dollars, to bill by |
 | `silo space new <name> [--colour C] [--git "Name <address>"] [--mine skills,agents,instructions,mcp]` | Makes one |
 | `silo space remove <name> [--receipt <file>] [--yes]` | Removes one; `--yes` without asking |

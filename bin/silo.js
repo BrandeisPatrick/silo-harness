@@ -267,7 +267,7 @@ commands its hooks and servers run, and then ask; with nobody to ask (a script) 
   --yes           install without asking
 
 The app sees a change at once when it is open.`,
-  space: `Usage: silo space <new|list|show|remove> ...
+  space: `Usage: silo space <new|list|show|cost|remove> ...
 
 A space is a closed place for one customer: its own window, sessions, memory, keys, sign-ins, approvals and settings, in a
 folder of its own. Nothing of yours is read in it unless you say so.
@@ -275,12 +275,14 @@ folder of its own. Nothing of yours is read in it unless you say so.
   silo space new <name> [--colour <colour>] [--git "<name> <address>"] [--mine <what>]
   silo space list
   silo space show [<name>]
+  silo space cost [<name>] [--month 2026-12]
   silo space remove <name> [--receipt <file>] [--yes]
 
   --colour <colour>   the dot beside its name: COLOURS
   --git "Ada <ada@acme.example>"
                       whose name commits made in the space carry (default: what git is set to)
   --mine <what>       which of your own it also reads, with commas: SHARES
+  --month <month>     what the spaces came to in that month (default: this one): dollars, tokens and runs, to bill by
   --receipt <file>    write down what was removed, and when, as JSON
   --yes               remove without asking
 
@@ -363,7 +365,7 @@ const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv', 'removed']);
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
-const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
+const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'month', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
@@ -1639,10 +1641,27 @@ function auditCmd(words, flags) {
 
 const USAGE_BY = ['day', 'project', 'model', 'purpose'];
 
+const count = (n) => Math.round(n).toLocaleString('en-US');
+/** Dollars, and the calls that had no price */
+const costOf = (g) => [g.calls > g.unpriced ? load('providers/index.js').formatUsd(g.usd) : '', g.unpriced ? `${g.unpriced === g.calls ? 'no price' : `+ ${count(g.unpriced)} without a price`}` : ''].filter(Boolean).join(' ');
+/** The columns of what calls came to */
+const SUMS = [
+  { title: 'CALLS', get: (g) => count(g.calls) },
+  { title: 'INPUT', get: (g) => count(g.input) },
+  { title: 'CACHED', get: (g) => count(g.cacheRead) },
+  { title: 'CACHE WRITE', get: (g) => count(g.cacheWrite) },
+  { title: 'OUTPUT', get: (g) => count(g.output) },
+  { title: 'COST', get: costOf },
+];
+/** Says which usage files could not be read; the numbers are printed all the same, and are too small */
+function tellUnread(files) {
+  if (files.length) process.exitCode = 1;
+  if (!JSON_OUT) for (const f of files) process.stderr.write(`silo: ${f} cannot be read, so its calls are not in these numbers. Repair it, or move it away.\n`);
+}
+
 function usageCmd(words, flags) {
   onlyFlags('usage', words, flags, USAGE_FLAGS);
   const { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageCsv, usageDir, usageSince } = load('records/index.js');
-  const { formatUsd } = load('providers/index.js');
   const since = usageSince(flags.since ?? '30d');
   if (!since) fail(`--since: expected the last days, such as 30d, or a day such as 2026-12-01; got "${flags.since}"`, 2);
   const all = flags.csv || JSON_OUT;
@@ -1653,18 +1672,14 @@ function usageCmd(words, flags) {
   const keys = USAGE_BY.filter((k) => by.includes(k)).flatMap((k) => (k === 'project' ? ['project', 'code'] : [k]));
   const dir = usageDir(path.dirname(configJsonFile()));
   const rows = readUsage(dir, since);
-  // (the numbers are printed all the same, and are too small)
   const unread = unreadUsage(dir, since).map((n) => path.join(dir, n));
-  if (unread.length) process.exitCode = 1;
-  if (!JSON_OUT) for (const f of unread) process.stderr.write(`silo: ${f} cannot be read, so its calls are not in these numbers. Repair it, or move it away.\n`);
+  tellUnread(unread);
   const groups = usageBy(rows, keys);
   const total = noUsage();
   for (const r of rows) addUsage(total, r);
   if (flags.csv && !JSON_OUT) return void process.stdout.write(`${usageCsv(groups, keys)}\n`);
   const home = os.homedir();
   const folder = (p) => (p === home || p.startsWith(`${home}/`) ? `~${p.slice(home.length)}` : p);
-  const count = (n) => Math.round(n).toLocaleString('en-US');
-  const cost = (g) => [g.calls > g.unpriced ? formatUsd(g.usd) : '', g.unpriced ? `${g.unpriced === g.calls ? 'no price' : `+ ${count(g.unpriced)} without a price`}` : ''].filter(Boolean).join(' ');
   const line = (g) => ({ ...g, ...(g.project === undefined ? {} : { project: folder(g.project) }) });
   const shown = [...groups.map(line), { ...total, [keys[0]]: 'all' }];
   emit(
@@ -1672,12 +1687,7 @@ function usageCmd(words, flags) {
       ? `No model calls counted since ${since}.`
       : `Since ${since}\n\n${table(shown, [
           ...keys.filter((k) => k !== 'code' || groups.some((g) => g.code)).map((k) => ({ title: k === 'code' ? 'COST CODE' : k.toUpperCase(), get: (g) => g[k] ?? '' })),
-          { title: 'CALLS', get: (g) => count(g.calls) },
-          { title: 'INPUT', get: (g) => count(g.input) },
-          { title: 'CACHED', get: (g) => count(g.cacheRead) },
-          { title: 'CACHE WRITE', get: (g) => count(g.cacheWrite) },
-          { title: 'OUTPUT', get: (g) => count(g.output) },
-          { title: 'COST', get: cost },
+          ...SUMS,
         ])}`,
     { since, groups, total, ...(unread.length ? { unread } : {}) },
   );
@@ -1827,14 +1837,38 @@ async function spaceRemove(name, flags) {
   emit(`Removed "${space}". Its folder is in ${done.movedTo}.${done.auditLog ? ` Its audit log is in ${done.auditLog.movedTo}, since your organisation keeps it.` : ''}${receipt ? ` The receipt: ${receipt.file}` : ''}`, { removed: done, ...(receipt ? { receipt: receipt.file } : {}) });
 }
 
+/** What each space came to in a month, for a person who bills their customers */
+function spaceCost(name, flags) {
+  const { findSpace, listSpaces, spaceDataDir } = load('platform/index.js');
+  const { addUsage, monthCost, monthOf, noUsage } = load('records/index.js');
+  const month = monthOf(flags.month);
+  if (!month) fail(`--month: expected a month such as 2026-12, got "${flags.month}"`, 2);
+  const names = name === undefined ? listSpaces().map((s) => s.name) : [findSpace(name).name];
+  const costs = names.map((n) => ({ name: n, ...monthCost(spaceDataDir(n), month) }));
+  tellUnread(costs.flatMap((c) => c.unread));
+  const total = { ...noUsage(), runs: null };
+  for (const c of costs) {
+    addUsage(total, c);
+    if (c.runs !== null) total.runs = (total.runs ?? 0) + c.runs;
+  }
+  const spaces = costs.map(({ unread, ...c }) => ({ ...c, ...(unread.length ? { unread } : {}) }));
+  const shown = [...costs, ...(costs.length > 1 ? [{ name: 'all', ...total }] : [])];
+  // (no audit log of that month: how many runs there were is not known)
+  const runs = (c) => (c.runs === null ? '–' : count(c.runs));
+  emit(names.length ? `${month}\n\n${table(shown, [{ title: 'SPACE', get: (c) => c.name }, { title: 'RUNS', get: runs }, ...SUMS])}` : NO_SPACES, { month, spaces, total });
+}
+
+const NO_SPACES = 'There are no spaces yet. Make one: silo space new <name>';
+
 function spaceCmd(sub, rest, flags) {
   const { createSpace, currentSpace, findSpace, listSpaces, SPACE_COLOURS, SPACE_SHARES, spaceFolder } = load('platform/index.js');
   if (rest.length > 1) fail(`space ${sub} takes one name`, 2);
+  if (flags.month !== undefined && sub !== 'cost') fail(`space ${sub ?? 'list'} does not take --month (see: silo space --help)`, 2);
   if (!sub || sub === 'list') {
     const all = listSpaces();
     const here = currentSpace()?.name;
     const wide = Math.max(0, ...all.map((s) => s.name.length));
-    return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide)}  ${s.colour}`).join('\n') : 'There are no spaces yet. Make one: silo space new <name>', { spaces: all, here: here ?? null });
+    return emit(all.length ? all.map((s) => `${s.name === here ? '*' : ' '} ${s.name.padEnd(wide)}  ${s.colour}`).join('\n') : NO_SPACES, { spaces: all, here: here ?? null });
   }
   if (sub === 'new') {
     const colour = flags.colour ?? flags.color ?? 'grey';
@@ -1851,6 +1885,7 @@ function spaceCmd(sub, rest, flags) {
     const contents = load('spaces/index.js').spaceContents(findSpace(name).name);
     return emit([`${contents.space.name} (${contents.space.colour})`, ...contentsLines(contents)].join('\n'), contents);
   }
+  if (sub === 'cost') return spaceCost(rest[0], flags);
   if (sub === 'remove') return spaceRemove(rest[0], flags);
   fail(`unknown command "space ${sub}" (see: silo space --help)`, 2);
 }

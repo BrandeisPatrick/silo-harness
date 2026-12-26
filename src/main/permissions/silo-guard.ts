@@ -77,8 +77,9 @@ export function siloReaches(c: Simple, others: string[]): boolean {
     // (the audit log of a space that was removed)
     if (args.some((a) => a === '--removed' || a.startsWith('--removed='))) return true;
     if (args.some(open) && args.some((a) => others.includes(a.toLowerCase()))) return true;
-    const pos = args.filter((a, i) => !a.startsWith('-') && !['--space', '--receipt', '--removed'].includes(args[i - 1]));
-    // (the names of the spaces alone say nothing of what is in them)
+    const pos = args.filter((a, i) => !a.startsWith('-') && !['--space', '--receipt', '--removed', '--month'].includes(args[i - 1]));
+    // (the names of the spaces alone say nothing of what is in them; what they cost does)
+    if (/^spaces?$/.test(pos[0] ?? '') && pos[1] === 'cost' && !pos[2]) return true;
     if (/^spaces?$/.test(pos[0] ?? '') && !['new', 'list', undefined].includes(pos[1]) && pos.slice(2).some(foreign)) return true;
   }
   return words.some((w) => saysSpace(w, others));

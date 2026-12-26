@@ -9,6 +9,7 @@ export { type CommandAudit, watchCommand } from './command';
 export { csvRow } from './csv';
 export { KEPT, keepLog, type KeptLog, keptLog, keptLogs, LOG_KEPT } from './kept-logs';
 export { mostRuns } from './retention';
+export { monthCost, monthOf } from './space-cost';
 export { firstDay, usageTotals } from './usage';
 export { addUsage, noUsage, readUsage, unreadUsage, usageBy, usageDir } from './usage-file';
 export { usageCsv, usageSince } from './usage-print';
