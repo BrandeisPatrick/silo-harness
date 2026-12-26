@@ -9,10 +9,10 @@ const SUBSCRIPT = 2000;
 const REDIRECT = /&>>?[|!]?|<<<|<<-?|<>|<&|<|>>?&?[|!]?/y;
 /** A pattern for numbers in zsh */
 export const NUMBERS = /<\d*-\d*>/y;
-/** x= and x[1]+=, at the start of a word */
-const SETS = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
+/** x= and x[1]+=, at the start of a word; to zsh 1= too, for what is $1 */
+const SETS = /^(?:[A-Za-z_][A-Za-z0-9_]*|\d+)(?:\[[^\]]*\])?\+?=/;
 /** … when a list of its own can follow: x=(a b), not x=y=(a b) */
-export const LIST = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=$/;
+export const LIST = /^(?:[A-Za-z_][A-Za-z0-9_]*|\d+)(?:\[[^\]]*\])?\+?=$/;
 /** Words after which another command starts */
 const LEADING = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', 'time', 'coproc']);
 /** Words that end a group of commands; after one of them these and `then`, `do` … are the shell's own again: { a; } then */

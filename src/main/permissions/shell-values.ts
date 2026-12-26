@@ -38,7 +38,7 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
   const raw = simple.lexed.raw.slice();
   const sets: { name: string; src: string[]; adds: boolean }[] = [];
   const set = (written: string) => {
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?(\+?)=/.exec(written);
+    const m = /^([A-Za-z_][A-Za-z0-9_]*|\d+)(?:\[[^\]]*\])?(\+?)=/.exec(written);
     if (m) sets.push({ name: m[1], src: listed(written.slice(m[0].length)), adds: m[2] === '+' });
   };
   // A subshell or a group: (S=x; cat $S)
@@ -104,7 +104,7 @@ function lineValues(line: string): LineValues {
   let plain = true;
   const used = new Set<string>();
   parts.forEach((p, k) => {
-    for (const m of p.text.matchAll(/\$\{?[^A-Za-z_\s]?([A-Za-z_][A-Za-z0-9_]*)/g)) used.add(m[1]);
+    for (const m of p.text.matchAll(/\$\{?[^A-Za-z_\s\d]?([A-Za-z_][A-Za-z0-9_]*|\d+)/g)) used.add(m[1]);
     if (p.op !== '&&') plain = ['', ';', '\n'].includes(p.op);
     const { sets, only } = setIn.get(p) ?? setBy(p);
     const next = parts[k + 1]?.op;

@@ -308,12 +308,20 @@ everyday('a line with a pattern in it is read twice, and what the first reading 
 each('… nor does a rule see it there', ["[[ $b =~ ^(main|master)$ ]] && exit 1\nls | $x a\necho \"git push next\""], (l) => !denied('Bash(git push:*)', l));
 // (zsh runs it: the line end is one more letter of the word)
 each('a pattern goes on over the end of a line', ['X=a(\nb) git push', 'X=a(\n[[ a == b ]]) git push; ls', 'echo "$(X=a(\nb) git push)"', 'X=a(\nb) Y=c(\nd) git push', 'X+=a(\nb)c git push', 'X=a(b|\nc) git push', 'eval "X=a(\nb) git push"'], (l) => denied('Bash(git push:*)', l));
+// (zsh sets its own $1 with 1=a, as any other variable)
+each('a number before a = is a variable', ['1=a git push', '1=a X=b git push', '10+=a git push', '1=(a b) git push', '1=git; $1 push', '${1:-git} push', 'if 1=a git push; then ls; fi'], (l) => denied('Bash(git push:*)', l) && P.guardCommand(l, cwd) === 'pushes to a remote');
+each('a sign of the shell behind something empty is one', ['sh -c "$x(git push)"', 'eval "a;$x$y(git push)"', 'eval "$(true)(git push)"', 'eval "$x{ git push; }"', 'eval "$x! git push"', 'eval "echo \\$$x(git push)"', 'eval "f($x) { git push; }; f"', 'echo "$x(git push)" | sh', 'sh <<E\n$x(git push)\nE', 'trap "$x(git push)" EXIT'], (l) => denied('Bash(git push:*)', l) && unread(l) === null);
+each('two signs belong together over a \\ at the end of a line', ['echo $\\\n(git push)', 'cat =\\\n(git push)', 'cat <\\\n(git push)', 'echo "$\\\n(git push)"', '(\\\n(git push) )', 'f(\\\n) { git push; }; f', 'echo a >\\\n\\\n(git push)', "echo $\\\n'\\'' ; git push #'", "cat <\\\n<'E'\n'\nE\ngit push #'", 'sh -c "echo \\$\\\n(git push)"'], (l) => denied('Bash(git push:*)', l));
+everyday('… and every other such line is read as before', ['cd a && \\\n  npm test', 'a &&\\\n(b)', 'ls |\\\n  wc -l', 'echo a >\\\n b', 'grep -E "a|\\\n(b)" c', 'awk \'{ print $\\\n(NF) }\' a']);
 // (function without a name runs what follows it at once)
 each('a function without a name', ['function >/dev/null git push;', 'function 2>&1 git push', 'function f >/dev/null git push; f', 'echo "$(function >a git push)"'], (l) => denied('Bash(git push:*)', l) && P.guardCommand(l, cwd) === 'pushes to a remote');
 {
   const push = ['git push$x', 'git push"$@"', 'git push``', 'git push$(true)', 'git "push$x"', 'git ${x}push', 'git pu$x"sh"', 'git $x push', 'git "$@" push', 'git -C a push$x origin', '{ git push$x; }', '(git push$x)', 'eval \'git push$x\'', 'f() { git push"$@"; }; f', 'env A=1 git push$x', 'X=1; git push$X', 'git {push$x,}'];
   each('a word with something empty behind it is that word to a rule', push, (l) => denied('Bash(git push:*)', l));
   each('… and to the guard', push, (l) => P.guardCommand(l, cwd) === 'pushes to a remote' && P.actsOutward(l, cwd) === 'pushes to a remote');
+  // (a name goes on over a \\ at the end of a line: there is no push$x and an a here)
+  each('… over two lines too', ['git push$x\\\na', '{,} git$x push'], (l) => denied('Bash(git push:*)', l));
+  each('… and with nothing beside it', ['{,} h"$@"', '{,} git$x', '{,} $x'], (l) => unread(l) === null && P.guardCommand(l, cwd) === null);
   check('… whatever the program', [['npm publish$x', 'publishes a package'], ['npm $x publish', 'publishes a package'], ['gh pr merge$x 1', 'publishes or merges on GitHub'], ['kubectl delete$x pod a', 'cloud or infrastructure change'], ['git reset --hard$x', 'destructive git (reset --hard)'], ['git branch -D$x a', 'deletes a branch'], ['docker system prune$x', 'cloud or infrastructure change'], ['defaults write$x a b', 'changes macOS settings']].every(([l, why]) => P.guardCommand(l, cwd) === why));
   check('… and to what acts elsewhere', P.actsOutward('docker push$x a', cwd) === 'publishes an image' && P.actsOutward('docker ps$x', cwd) === null);
   check('… nor does it sign for a person', ['silo run --resume a --approve$x', 'silo run --resume a --appr$x"ove"'].every((l) => P.signsForPerson(l)));

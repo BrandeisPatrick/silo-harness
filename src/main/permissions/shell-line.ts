@@ -10,7 +10,7 @@ import { DocUse, noScript, PASS_ON, type Placed, PRINT, type Use } from './doc-u
 import { type HereDoc, readCommands, type Reading } from './shell-commands';
 import { Functions } from './shell-functions';
 import { type Dialect, LEAD, type Opened, spend, trimmed, within } from './shell-quotes';
-import { afterOptions, argvOf, ASSIGNMENT, besides, docCommands, lex, type Lexed, mayVanish, MOST_WORDS, NULL_DEVICES, option, programName, readTwice, runsHidden, SHELLS, substitutions, unmarked, type Variable, variablesIn } from './shell-words';
+import { afterOptions, argvOf, ASSIGNMENT, besides, docCommands, lex, type Lexed, mayVanish, MOST_WORDS, NULL_DEVICES, option, programName, readTwice, runsHidden, SHELLS, signsBare, substitutions, unmarked, type Variable, variablesIn } from './shell-words';
 
 /** One command of a line */
 export interface Simple {
@@ -80,9 +80,8 @@ const RUNS_TEXT = new Set(['su', 'emulate', 'flock', 'script']);
 
 /** A word list back into a command line; as they were written, when they are the last ones of a command */
 function joinWords(w: string[], of?: Lexed): string {
-  const all = of?.words ?? [];
-  const from = all.length - w.length;
-  if (from >= 0 && w.every((x, i) => x === all[from + i])) return of!.raw.slice(from).join(' ');
+  const from = of ? of.words.length - w.length : -1;
+  if (of && from >= 0 && w.every((x, i) => x === of.words[from + i])) return of.raw.slice(from).join(' ');
   return w.map((x) => (/^(?:[\w@%+=:,./~-]+|\$\w+|\$\{\w+\})$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`)).join(' ');
 }
 
@@ -512,17 +511,21 @@ const runsPlain = (prog: string): boolean => PLAIN_SHELLS.has(prog) || RUNS_TEXT
 /** On a Linux sh is often dash, to which these are what they are to no other: ((a)) runs a */
 const PLAIN_SH = /\$['[]|\(\(/;
 
+/** Two signs of the shell on two lines, which it reads as one: $\⏎(cmd). Not all do so everywhere, so both ways count */
+const APART = /(?<=[$<>=(&|;[\]])(?:\\\n)+(?=[^\w\s])/g;
+
 /** How the shells split a text: one way, but for one that they do not read alike. `ways`: whose readings are asked for, the first in any case. `sure`: a shell runs it */
 function readings(text: string, ways: Dialect[], numbered: number, sure: boolean): { way: Dialect; alike: Dialect[]; read: Reading; joined: boolean }[] {
   const out: { way: Dialect; alike: Dialect[]; read: Reading; joined: boolean; key: string }[] = [];
   let taken = numbered;
-  const todo = ways.map((way) => ({ way, joined: false }));
-  for (const { way, joined } of todo) {
+  const whole = text.replace(APART, '');
+  const todo = [text, ...(whole === text ? [] : [whole])].flatMap((from) => ways.map((way) => ({ way, joined: false, from })));
+  for (const { way, joined, from } of todo) {
     const first = out[0]?.read;
-    if (first && !joined && !(way === 'tab' ? first.commented : way === 'sh' ? PLAIN_SH.test(text) : first.odd)) continue;
-    const read = readCommands(text, way, taken, joined);
+    if (first && !joined && (from === text || !['zsh', 'bash'].includes(way)) && !(way === 'tab' ? first.commented : way === 'sh' ? PLAIN_SH.test(text) : first.odd)) continue;
+    const read = readCommands(from, way, taken, joined);
     // (the | in *.(js|map), a line end in the same place: what follows may be a command or the rest of this one, and is read as both)
-    if (read.patterns && sure && !joined) todo.push({ way, joined: true });
+    if (read.patterns && sure && !joined) todo.push({ way, joined: true, from });
     const key = JSON.stringify([read.closed, read.commands.map((c) => [c.op, unmarked(c.cmd), first ?? read.odd ? [substitutions(c.cmd, way).inner, lex(c.cmd, way).words] : []]), read.docs.map((d) => d.body)]);
     const same = out.find((o) => o.key === key);
     // (what is in a $(…) of it they may read otherwise)
@@ -623,6 +626,9 @@ export function readAll(line: string): Line {
         const called = functions.runs(node, node.lexed.raw.slice(node.lexed.raw.length - node.argv.length + 1));
         if (called.length) node.scripts = [...(node.scripts ?? []), ...called];
         given.push(...called);
+        const bared = given.filter((t) => !node.rejoined?.includes(t) && signsBare(t) !== t).map(signsBare);
+        if (bared.length) node.scripts = [...(node.scripts ?? []), ...bared];
+        given.push(...bared);
         if (depth >= MAX_DEPTH && (inside.length || given.some((t) => !node.scripts?.includes(t) && !node.rejoined?.includes(t)))) tooMuch(how);
         const shell = sure && SHELLS.has(node.prog) ? RUNS_WITH[node.prog] : null;
         for (const t of stopped(how) !== 'many' ? new Set(given) : []) {
@@ -682,14 +688,16 @@ export function readAll(line: string): Line {
         const shell = use === 'commands' ? readerOf(node) : null;
         // (what is put into it runs whatever quotes stand around it, also where the whole is a script)
         const puttings = use !== 'commands' || /['"\\#]/.test(body) ? (puts?.runs ?? []) : [];
-        const runs = [...(use === 'commands' ? [body] : use === 'code' ? [...body.matchAll(SHELL_LINE)].map((m) => m[1]) : []), ...puttings];
+        const bare = literal || use !== 'commands' ? body : signsBare(body);
+        const runs = [...(use === 'commands' ? new Set([body, bare]) : use === 'code' ? [...body.matchAll(SHELL_LINE)].map((m) => m[1]) : []), ...puttings];
         if (puts && !puts.closed) refuse(among, { why: 'open', open: 'a $( or ` in the text of a here-document has no end (<<\'EOF\' keeps a text as it is)' });
         // (in a text that is read for itself, what stands beside it)
         const put = among.put || (use === 'commands' && !mayStart(node, own.includes(node) ? own : every));
         if (depth >= MAX_DEPTH && puttings.length) tooMuch(among);
         if (depth >= MAX_DEPTH && runs.length) tooMuch({ ...among, put });
         // (only of a shell is it known that it runs the text as it stands: what others are given may be prose)
-        if (depth < MAX_DEPTH) for (const t of runs) for (const a of build(t, depth + 1, null, 'run', ['zsh', 'bash', ...(puttings.includes(t) ? ['tab' as const] : []), ...(shell && PLAIN_SHELLS.has(shell) ? ['sh' as const] : [])], { must: shell && among.sure ? RUNS_WITH[shell] : [], by: shell && among.sure ? RUNS_WITH[shell] : [], sure: !!shell && among.sure, typed: among.typed, plain: among.plain || !shell || PLAIN_SHELLS.has(shell), put: t === body ? put : among.put })) add(a, depth + 1, sudo, alone);
+        const known = (text: string) => (shell && among.sure && (text === body || text !== bare) ? { must: RUNS_WITH[shell], by: RUNS_WITH[shell], sure: true } : { must: [], by: [], sure: false });
+        if (depth < MAX_DEPTH) for (const t of runs) for (const a of build(t, depth + 1, null, 'run', ['zsh', 'bash', ...(puttings.includes(t) ? ['tab' as const] : []), ...(shell && PLAIN_SHELLS.has(shell) ? ['sh' as const] : [])], { ...known(t),  typed: among.typed, plain: among.plain || !shell || PLAIN_SHELLS.has(shell), put: t === body || t === bare ? put : among.put })) add(a, depth + 1, sudo, alone);
       }
       if (node.inner === null) continue;
       if (sudo >= MAX_DEPTH) tooMuch(among);

@@ -221,9 +221,24 @@ export function mayVanish(raw: string, dialect: Dialect): boolean {
 
 /** A word without what the shell puts into it: ${x}rm and $(true)rm are rm where that is nothing */
 export function besides(written: string, dialect: Dialect): string {
-  const raw = dialect === 'bash' || dialect === 'sh' ? written : written.replace(INDEXED, NOT_INDEXED);
+  const whole = written.replace(/\\\n/g, '');
+  const raw = dialect === 'bash' || dialect === 'sh' ? whole : whole.replace(INDEXED, NOT_INDEXED);
   const r = new ShellReader(raw, dialect);
   return r.pieces(0, raw.length, 'code').map((p) => (['name', 'param', 'command', 'tick'].includes(p.kind) ? '' : p.kind === 'double' ? besides(raw.slice(p.from, p.to).replace(/["']/g, ''), dialect) : r.value(p))).join('');
+}
+
+/** Something that may come to nothing, right before a sign that starts a group (or in the brackets of f()) */
+const BEFORE_SIGN = /(?:\$(?:\w+|\{\w+(?::?-)?\}|[@*]|\([^()]*\))|`[^`]*`)(?=[({!])|(?<=\()\$(?:\w+|\{\w+\}|[@*])(?=\))/g;
+/** sh -c "$x(rm y)": a text for a shell as it is where that is empty; without it no shell would take the bracket for one */
+export function signsBare(text: string): string {
+  let out = text;
+  // ($x$y(rm z): one after another)
+  for (let n = 0; n < 4; n++) {
+    const next = out.replace(BEFORE_SIGN, '');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
 }
 
 /** A variable that the shell puts in, wherever in a text: not in single quotes, not after a backslash. `word`: what stands in for an empty one, or is added or set (`op`) */
@@ -241,7 +256,7 @@ export function variablesIn(text: string): Variable[] {
   if (!text.includes('$')) return out;
   new ShellReader(text).walk((p, place) => {
     if (p.kind !== 'name' && p.kind !== 'param') return true;
-    const m = /^([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?(:?[-=+])?([^]*)$/.exec(text.slice(p.from, p.to));
+    const m = /^([A-Za-z_][A-Za-z0-9_]*|\d+)(\[[^\]]*\])?(:?[-=+])?([^]*)$/.exec(text.slice(p.from, p.to));
     // (${S%x}, ${S/a/b} and the like: what comes out is not worked out)
     if (!m || (!m[3] && m[4])) return true;
     out.push({ name: m[1], start: p.at, end: p.end, quoted: place !== 'code' && place !== 'brace', ...(m[3] ? { op: m[3], word: m[4] } : {}) });
@@ -505,7 +520,8 @@ function wrapperOf(word: string): Valued | null {
 export const isWrapper = (word: string): boolean => wrapperOf(word) !== null;
 /** Words that start a command without being its program */
 export const LEADERS = new Set(['!', '{', '(', 'do', 'then', 'else', 'elif', 'if', 'while', 'until', 'coproc']);
-export const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=/;
+/** x=, x[1]+= and zsh's 1= */
+export const ASSIGNMENT = /^(?:[A-Za-z_][A-Za-z0-9_]*|\d+)(\[[^\]]*\])?\+?=/;
 
 /** env's options that say where its program runs (-C dir) and that hold its words in one (-S "cat a.txt"): the option and its value, in one word or two */
 const ENV_OPTION = /^(?:-[iv0]*([CS])|--(chdir|split-string)(?==|$))=?([\s\S]*)$/;
