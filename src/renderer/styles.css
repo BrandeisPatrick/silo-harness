@@ -2298,6 +2298,9 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
 .folder-row-btn { flex: none; gap: 4px; }
 .folder-row-btn.busy { opacity: 0.6; cursor: progress; }
 .folder-row-chev { display: inline-flex; color: var(--text-400); }
+/* The first start's one line for who knows another agent */
+.coming-from { margin-top: 18px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-400); }
+.coming-from:hover { color: var(--text-100); text-decoration: underline; text-underline-offset: 2px; }
 .folder-row-tree { flex: none; gap: 5px; }
 .folder-row-tree[hidden] { display: none; }
 .folder-row-tree[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text-100); }

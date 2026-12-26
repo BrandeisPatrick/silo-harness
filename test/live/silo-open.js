@@ -101,5 +101,5 @@ const root = path.join(__dirname, '..', '..');
     await sleep(500);
     fs.rmSync(home, { recursive: true, force: true });
   }
-  done();
+  process.exit(done() ? 1 : 0);
 })();

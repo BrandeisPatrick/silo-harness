@@ -662,7 +662,7 @@ bars/             header.ts (the mode and model chips and their menus, applyConf
                   provider-view.ts, status-line.ts (run state, the status line, the spinners' one timer, compaction status,
                   /compact), connection.ts (the Ollama check and banner, the folder picker, the recent-projects row), setup.ts
                   (the setup strip and its actions, "Start Ollama", "Get Ollama"), run-error.ts (the buttons and details of the error that ended a run),
-                  update-line.ts,
+                  update-line.ts, coming-from.ts (the first start's line for who knows another agent),
                   space-mark.ts (the space's name and dot, File → New space…), sidebar-room.ts (the sidebar, and when it
                   steps aside for the side pane or the details)
 flows/            the Flow tab: flow-panel.ts (what is on screen and why: a run, a flow before it runs, the list, or the

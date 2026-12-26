@@ -1568,8 +1568,9 @@ setupNextStep({
 });
 
 // [feature:updates]
-import { setupSpaceMark, setupUpdateLine } from './bars/index.js';
+import { setupComingFrom, setupSpaceMark, setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
+setupComingFrom($('coming-from'));
 const newSpace = setupSpaceMark({ cleanError, hideBrowser: () => oc.browser.setVisible(false), afterClose: () => syncBrowserView() });
 
 // [feature:history]

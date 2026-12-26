@@ -31,6 +31,8 @@
    ollama pull qwen3:8b
    ```
 
+You know Claude Code or Codex? [What works here as there](docs/coming-from.md): your files, rules, commands and keys.
+
 The app picks the change up while it runs. Other providers (OpenAI, Anthropic, Portkey, Groq, DeepSeek, Together, LM Studio, any OpenAI-compatible service) are in [configure.md](docs/configure.md); a coding agent can do the setup for you from that page. Under the chat bar, the model pill switches the model of that session and the pill after it sets its reasoning effort where the model takes one; other sessions keep theirs.
 
 ## Why

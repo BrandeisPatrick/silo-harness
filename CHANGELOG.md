@@ -4,6 +4,7 @@
 
 ### New
 
+- **Coming from Claude Code or Codex.** One page says what of your files, rules, commands and keys works here, what does it instead, and what is different on purpose; the first start links to it ([details](docs/coming-from.md)).
 - **What Claude Code's settings forbid is forbidden here.** The deny and ask rules of `.claude/settings.json`, `settings.local.json` and `~/.claude/settings.json` hold; allow rules, hooks and variables are shown and copied when you say so; `~/.claude/CLAUDE.md` is read ([details](docs/reference.md#claude-codes-files)).
 - **"Always allow npm test", not all of npm.** A card offers what the command does: the sub-command, the script or the package; exactly the command where its words do not say, and nothing wider for `python -c`. What you saved before holds as it did ([details](docs/reference.md#what-a-card-offers)).
 - **A flow step that only looks like a setting is a mistake.** `- a person signs` without its colon is named by its line, with what it was meant as, and so is `$ARGUMENTS`; under a flow's text in Settings a line says who does each step ([details](docs/flows.md#the-file)).
