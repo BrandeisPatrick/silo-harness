@@ -10,7 +10,7 @@
 - **Flows.** Several agents work together after a file you can read and change: checks that send work back, limits, and a person who signs ([details](docs/flows.md)).
 - **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
 - **The record of a flow.** `silo flow record` writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
-- **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake ([details](docs/cases.md)).
+- **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake. They run in a copy: nothing they do changes the project or reaches anybody, and the result says what was switched off ([details](docs/cases.md)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
 - **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.
@@ -171,6 +171,7 @@
 - **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)). A card for a message to a session elsewhere names its folder.
 - **Repositories from strangers.** Opening a folder no longer starts programs its git config names, such as a file monitor or a content filter, and the agent's `git status` asks before one runs ([details](docs/reference.md#programs-a-repository-names)).
 - **Reads that were more.** Some commands that write or start something passed for plain reads, such as `sort --outp=x`, `git remote -v update` and `go list -toolexec`. They no longer do.
+- **A link to a file that is not there yet.** Your rules now judge it as the file it leads to, like any other link: a deny rule for that place missed it, and an allow rule for the project alone covered it ([details](docs/reference.md#permission-rules)).
 - **Links to keys.** A link in a project that leads to a key or credentials now asks as the file itself does, also when `grep -R` or `cp -RL` follows it through a folder ([details](docs/access.md#files)), and an `AGENTS.md` that is one is not read.
 - **The plugin you looked at.** When two plugins of a marketplace were opened one after the other, Install could put in the other one. It installs the one on screen, or says so.
 - **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
