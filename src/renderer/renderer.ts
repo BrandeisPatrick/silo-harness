@@ -32,7 +32,7 @@ import { rememberMcpNames } from './mcp/index.js';
 import { createComposerView } from './composer/index.js';
 import { createPanels, mockRulesSource } from './settings/index.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
-import { createSidebar, type SidebarView } from './sessions/index.js';
+import { createSidebar, nextOf, type SidebarView } from './sessions/index.js';
 import type { SetupChecks } from './bars/index.js';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
@@ -1008,6 +1008,7 @@ document.addEventListener('keydown', (e) => {
     terminalPane.clearActive();
   } else {
     const id = actionOfKeys(e);
+    if (id === 'next-waiting' && !dialogOpen() && !nextWaiting()) flashStatus('Nothing else waits for you', 'info');
     if (!id || deeds[id].can?.() === false) return;
     e.preventDefault();
     deeds[id].run();
@@ -1015,11 +1016,13 @@ document.addEventListener('keydown', (e) => {
 });
 
 const onSession = (): boolean => !dialogOpen() && !pageOpen();
+const nextWaiting = () => (dialogOpen() || !sidebarView ? undefined : nextOf(sidebarView.wanting().waiting, pageOpen() ? '' : currentSessionId()));
 const hasTurns = (): boolean => onSession() && !running() && !!messagesEl.querySelector(':scope > .msg.user[data-turn]');
 /** What each action of the window does and when it can (always, unless it says), for its key and for the command palette (widgets/actions.ts has the list) */
 const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
   palette: { run: () => palette.toggle() },
   'new-session': { run: () => void newSession() },
+  'next-waiting': { can: () => Boolean(nextWaiting()), run: () => void sidebarView!.openRow(nextWaiting()!.id) },
   compose: { can: () => !dialogOpen(), run: () => (closeMenu(), pagesView?.close(), inputEl.focus()) },
   search: { run: focusSearch },
   rename: { can: () => !pageOpen(), run: () => startTitleEdit() },
@@ -1254,6 +1257,8 @@ const palette = createPalette({
   sessions: () => sessions(),
   currentId: () => (pageOpen() ? '' : currentSessionId()),
   openSession: (id) => void openFromPage(id),
+  wanting: () => sidebarView?.wanting() ?? { waiting: [], failed: [] },
+  openRow: (id) => void sidebarView?.openRow(id),
   openSettings: (section) => openSettings(section),
   tools: pane.tools,
   openTool: (tab) => showPaneTab(tab as PaneTab),

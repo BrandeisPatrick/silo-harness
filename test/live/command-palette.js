@@ -1,12 +1,12 @@
 // Live check of the command palette (⌘K) in the real window: it opens over any place but a dialog, finds the window's
 // actions with their keys, sessions, the pages of Settings, a mod's pane and command, a skill, and does what Enter or a
 // click chooses; Esc gives the focus back; what stands in the chat bar stays there behind a command; ⌘K in a terminal
-// still clears it, and ⌘L goes to the chat bar.
+// still clears it, and ⌘L goes to the chat bar. What waits for the user or failed is on top with its mark, and ⌘J goes there.
 // Run: npm run build && node test/live/command-palette.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep } = require('./rig.js');
+const { launch, checker, sleep, match } = require('./rig.js');
 
 const q = JSON.stringify;
 
@@ -113,6 +113,41 @@ const q = JSON.stringify;
     await app.waitFor(`document.querySelector('.shell').classList.contains('page-open')`, 5000, 'the page');
     await app.key('l', { meta: true });
     await app.waitFor(`document.activeElement?.id === 'input'`, 5000, 'the chat bar');
+
+    // ---- What waits, and what failed ----
+    const here = await session();
+    const { replies } = app.mock.state;
+    app.mock.state.delayMs = 900;
+    replies.push({ content: '', toolCalls: [{ id: 'w1', name: 'bash', args: { command: 'touch a.txt' } }], when: match.userSays('[waits]') });
+    // (the app asks once more without a stream)
+    for (const nonStream of [false, true]) replies.push({ nonStream, status: 400, error: 'No such model.', when: match.userSays('[fails]') });
+    for (const text of ['Tidy the shelves [waits]', 'Pack the boxes [fails]']) {
+      await app.click('#new-session-btn');
+      await app.waitFor(`document.querySelector('.shell').classList.contains('page-open') === false && !document.querySelector('#messages .msg')`, 5000, 'a new session');
+      await app.send(text);
+      await sleep(300);
+      await app.click('#new-session-btn');
+      await sleep(300);
+    }
+    await app.waitFor(`document.querySelector('.session-item .status-dot.attention') && document.querySelector('.session-item .trail-meta.failed')`, 15_000, 'both marks in the side bar');
+    app.mock.state.delayMs = 0;
+    await open();
+    p = await see();
+    check('what waits stands first, then what failed, each with its mark', /^Waits for you/.test(p.notes[0]) && /^Failed/.test(p.notes[1]) && (await ev(`document.querySelectorAll('.palette-row')[0].querySelector('.status-dot.attention') !== null && document.querySelectorAll('.palette-row')[1].querySelector('.palette-icon.failed svg') !== null`)), p);
+    await app.screenshotThemes(path.join(shots, '4-waits'));
+    check('"wait" and "failed" find them', (await find('wait')).notes[0].startsWith('Waits for you') && (await find('failed')).notes[0].startsWith('Failed'));
+    await app.key('Escape');
+    await closed();
+    await app.key('j', { meta: true });
+    await app.waitFor(`Boolean(document.querySelector('.approval:not(.decided)'))`, 5000, 'the card of the one that waits');
+    check('⌘J goes to the next that waits', /shelves/.test(await ev(`document.querySelector('.session-item.active').innerText`)));
+    await app.key('j', { meta: true });
+    await sleep(200);
+    check('… and says so when there is no other', /Nothing else waits/.test(await ev(`document.querySelector('#status-flash').innerText`)));
+    await app.key('Escape');
+    await app.waitIdle(10_000);
+    await ev(`document.querySelector('.session-item[data-id=${q(here).replace(/"/g, '\\"')}]').click()`);
+    await app.waitFor(`document.querySelector('.session-item.active')?.dataset.id === ${q(here)}`, 5000, 'the session before');
 
     // ---- What a mod adds, a skill, and what stood in the chat bar ----
     await app.fill('#input', 'for the summer sale');

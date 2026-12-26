@@ -5,7 +5,7 @@
 import type { IconName } from '../icons.js';
 
 export type ActionId =
-  | 'palette' | 'new-session' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'rewind' | 'voice'
+  | 'palette' | 'new-session' | 'next-waiting' | 'compose' | 'search' | 'rename' | 'fork' | 'copy-reply' | 'stop' | 'rewind' | 'voice'
   | 'sidebar' | 'browser' | 'diff' | 'terminal' | 'new-terminal' | 'flow' | 'mods-rail'
   | 'model' | 'mode' | 'folder' | 'settings' | 'customize' | 'cases' | 'scheduled' | 'new-task' | 'dreaming' | 'new-space' | 'shortcuts';
 
@@ -25,6 +25,7 @@ export interface Action {
 export const ACTIONS: Action[] = [
   { id: 'palette', label: 'Command palette', keys: ['⌘', 'K'] },
   { id: 'new-session', label: 'New session', keys: ['⌘', 'N'], icon: 'plus', also: 'chat conversation' },
+  { id: 'next-waiting', label: 'Next session that waits for you', keys: ['⌘', 'J'], icon: 'arrow-right', also: 'waiting approval card jump go' },
   { id: 'compose', label: 'Write a message', keys: ['⌘', 'L'], icon: 'pencil', also: 'chat bar composer focus prompt' },
   { id: 'search', label: 'Search sessions', keys: ['⌘', 'F'], icon: 'search', also: 'find history' },
   { id: 'rename', label: 'Rename session', keys: ['F2'], icon: 'pencil', also: 'title name' },

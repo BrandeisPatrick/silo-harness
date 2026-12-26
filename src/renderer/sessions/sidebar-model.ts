@@ -252,6 +252,27 @@ export function listed(m: SessionMeta, currentId: string, status?: SessionStatus
   return Boolean(m.dream?.waiting || st?.attention);
 }
 
+/** What wants the user, in the order of the list, folded away or not: the sessions and runs that wait, the one on screen too, and those out of sight whose run ended in an error */
+export function wanting(metas: SideMeta[], currentId: string, status: (id: string) => SessionStatus | undefined = () => undefined, now?: number): { waiting: SideMeta[]; failed: SideMeta[] } {
+  const out: { waiting: SideMeta[]; failed: SideMeta[] } = { waiting: [], failed: [] };
+  const visit = (n: TreeNode): void => {
+    const m = n.meta;
+    const st = status(m.id) ?? m.status;
+    if (st?.attention) out.waiting.push(m);
+    else if (m.id !== currentId && st?.unread && (st.failed !== undefined || m.run?.state === 'failed')) out.failed.push(m);
+    n.children.forEach(visit);
+  };
+  for (const g of groupFamilies(buildTree(metas.filter((m) => !m || listed(m, currentId, status(m.id)))), now, (m) => waitsUnseen(m, currentId, status(m.id)))) g.families.forEach(visit);
+  return out;
+}
+
+/** The one after the session on screen, round the list; none when it is the only one */
+export function nextOf(waiting: SideMeta[], currentId: string): SideMeta | undefined {
+  const here = (m: SideMeta): boolean => m.id === currentId || Boolean(m.run && (m.run.starter === currentId || m.run.steps.includes(currentId)));
+  const at = waiting.findIndex(here);
+  return [...waiting.slice(at + 1), ...waiting.slice(0, Math.max(0, at))].find((m) => !here(m));
+}
+
 /** The rows on screen, top to bottom: group labels and the sessions of expanded groups and parents. */
 export function visibleRows(metas: SideMeta[], o: VisibleOptions): Row[] {
   const now = o.now ?? Date.now();

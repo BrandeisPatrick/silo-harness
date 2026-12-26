@@ -113,6 +113,22 @@ const { check, done } = require('./support/check.js');
   check('no group when nothing waits', !shapeOf(rows).includes('[Waiting for you]'));
   check('groupOf knows the group', groupOf(list, 's2', N, (m) => m.id === 's1') === 'Waiting for you' && groupOf(list, 'solo', N, (m) => m.id === 's1') === 'Today');
 
+
+  // ---------- What wants the user, for ⌘K and ⌘J ----------
+  {
+    const st = { s1: { running: true, attention: 'question' }, f1a: { attention: 'approval' }, solo: { unread: true, failed: 'No key' }, orphan: { failed: 'seen already' }, f2: { unread: true } };
+    const w = (current = '') => { const { waiting, failed } = M.wanting(list, current, (id) => st[id], N); return `${waiting.map((m) => m.id)}|${failed.map((m) => m.id)}`; };
+    check('what waits, folded away or not, in the order of the list; what failed out of sight', w() === 'f1a,s1|solo', w());
+    check('… the one on screen too, which has failed in front of the user', w('s1') === 's1,f1a|solo' || w('s1') === 'f1a,s1|solo', w('s1'));
+    check('… and what failed is no news on screen', w('solo') === 'f1a,s1|', w('solo'));
+    const { waiting } = M.wanting(list, '', (id) => st[id], N);
+    const next = (from, all = waiting) => M.nextOf(all, from)?.id;
+    check('the next one goes round, from any place', next('solo') === 'f1a' && next('f1a') === 's1' && next('s1') === 'f1a' && next('') === 'f1a');
+    check('… and there is none beside the only one', next('s1', waiting.filter((m) => m.id === 's1')) === undefined && next('solo', []) === undefined);
+    const run = { ...meta('run:r'), run: { id: 'r', name: 'claim', state: 'waiting', starter: 'solo', steps: ['w1'] } };
+    check('… a run that this session started is in front of the user', next('solo', [run]) === undefined && next('w1', [run]) === undefined && next('q', [run]) === 'run:r');
+  }
+
   // ---------- Indicator priority ----------
   const m0 = meta('m', { origin: 'fork', forkedFrom: 'p' });
   const ind = (st, o) => indicatorFor(m0, st, o)?.kind ?? null;

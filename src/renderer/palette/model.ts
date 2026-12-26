@@ -9,6 +9,8 @@ export interface PaletteEntry {
   /** Other words it is found by; not shown */
   also?: string;
   icon?: IconName;
+  /** In place of the icon: it waits for the user, or it ended in an error */
+  mark?: 'waiting' | 'failed';
   keys?: string[];
   run(): void;
 }
