@@ -77,7 +77,12 @@ export function defaultConfig(): AppConfig {
 }
 
 /** Trust and approval records: they record what a person agreed to, so a bundle cannot carry them. */
-const CONSENT_FIELDS = ['settingsTrusted', 'settingsApproved', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup', 'flowsTrusted', 'overPlugins'];
+const CONSENT_FIELDS = ['settingsTrusted', 'settingsApproved', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup', 'flowsTrusted', 'casesTrusted', 'overPlugins'];
+
+/** What was agreed to, by project folder and name: a hash each */
+function agreedHashes(raw: unknown): Record<string, Record<string, string>> | undefined {
+  return isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, Record<string, string>] => isRecord(e[1]) && Object.values(e[1]).every((h) => typeof h === 'string'))) : undefined;
+}
 
 /** settingsApproved as stored, anything that is not such a record dropped */
 function approvedFiles(raw: Record<string, unknown>): NonNullable<AppConfig['settingsApproved']> {
@@ -351,7 +356,8 @@ export function readStoredConfig(file: string): AppConfig {
       allowRules: normalizeAllowRules(raw.allowRules),
       skillTools: isRecord(raw.skillTools) ? Object.fromEntries(Object.entries(raw.skillTools).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((r) => typeof r === 'string'))) : undefined,
       worktreeSetup: isRecord(raw.worktreeSetup) ? Object.fromEntries(Object.entries(raw.worktreeSetup).filter((e): e is [string, string] => typeof e[1] === 'string')) : undefined,
-      flowsTrusted: isRecord(raw.flowsTrusted) ? Object.fromEntries(Object.entries(raw.flowsTrusted).filter((e): e is [string, Record<string, string>] => isRecord(e[1]) && Object.values(e[1]).every((h) => typeof h === 'string'))) : undefined,
+      flowsTrusted: agreedHashes(raw.flowsTrusted),
+      casesTrusted: agreedHashes(raw.casesTrusted),
       overPlugins: Array.isArray(raw.overPlugins) ? raw.overPlugins.filter((p): p is string => typeof p === 'string') : undefined,
       recentDirs: Array.isArray(raw.recentDirs) ? raw.recentDirs.filter((d): d is string => typeof d === 'string') : [],
       mcpServers: { ...d.mcpServers, ...(isRecord(raw.mcpServers) ? raw.mcpServers : {}) },

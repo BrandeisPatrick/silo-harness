@@ -28,6 +28,7 @@ import path from 'node:path';
 import type { AppConfig, FileRules, PermissionMode } from '../../shared/types';
 import type { ProjectChanges, SettingsFileInfo, SettingsInfo } from '../../shared/settings-info';
 import { expandEnvRefs, isRecord, keychainName, keychainProblem, networkEnv, noteSettingsEnv, secretValue, settingsEnv, useNetwork, withEnv } from '../platform';
+import { type CopyOf, rulesAsIn } from './as-in';
 import { letShorter, type Managed, readManagedSettings, withManaged, withoutManaged } from './managed';
 import { policy } from './policy';
 import { changedAny, isYours, type Placed, placePlugins, pluginLayer, takeOut } from './plugin-settings';
@@ -99,6 +100,8 @@ export class SettingsLayer {
   private readonly others = new Map<string, { from: AppConfig; stamp: string; cfg: AppConfig }>();
   /** What an organisation's files set, as of the last recompute (which fields are theirs is known then too) */
   private managed: Managed | null = null;
+  /** This process works in a copy of a project */
+  private copy: CopyOf | null = null;
   /** The last mode that was asked for and is not one they allow: a session that may have worked in it is told */
   private dropped: PermissionMode | null = null;
 
@@ -198,9 +201,20 @@ export class SettingsLayer {
     return cfg;
   }
 
+  /** From here on this process works in a copy of a project (../case-try.ts): an organisation's rules that name the project hold there too */
+  workIn(copy: CopyOf): void {
+    this.copy = copy;
+    this.managed = null;
+  }
+
+  private theirs(applyEnv?: (entries: [string, string][]) => void): Managed {
+    const m = readManagedSettings(applyEnv);
+    return this.copy && m.rules ? { ...m, rules: rulesAsIn(m.rules, this.copy) } : m;
+  }
+
   /** `cfg` with what an organisation holds put back, whatever changed it: every config the app or a session gets went through here */
   hold(cfg: AppConfig): AppConfig {
-    const out = withManaged(cfg, (this.managed ??= readManagedSettings()));
+    const out = withManaged(cfg, (this.managed ??= this.theirs()));
     if (out.permissionMode !== cfg.permissionMode) this.dropped = cfg.permissionMode;
     return out;
   }
@@ -314,7 +328,7 @@ export class SettingsLayer {
       files.push(project.info);
     }
     // Last, so that nothing said before it counts
-    const managed = (this.managed = letShorter(readManagedSettings(applyEnvOf('managed')), this.userValues));
+    const managed = (this.managed = letShorter(this.theirs(applyEnvOf('managed')), this.userValues));
     if (policy.why('mode', cfg.permissionMode)) this.dropped = cfg.permissionMode;
     cfg = withManaged(cfg, managed, true);
     for (const p of managed.values.keys()) this.ownedBy[p] = 'managed';

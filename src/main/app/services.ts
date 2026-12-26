@@ -109,6 +109,8 @@ export interface FlowsService {
   onRest(cb: (run: FlowRun) => void): () => void;
   /** The runs that are not over, those that wait for a person among them, and the session each was started from */
   unfinished(): { id: string; sessionId?: string }[];
+  /** The newest run this session started, or the one it does a step of: the flow as it was, and what it was given. null: none */
+  startedFrom(sessionId: string): { flow: FlowInfo; answers: Record<string, string> } | null;
   /** Removes what is kept of runs that were over before `time`, the app's and those of `silo run --flow`; how many */
   expire(time: number): number;
 }

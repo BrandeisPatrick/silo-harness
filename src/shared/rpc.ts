@@ -31,6 +31,7 @@ import type { VoiceRpc } from './voice';
 import type { GoalRpc } from './goal';
 import type { PluginsEvents, PluginsRpc } from './plugins';
 import type { DraftsEvents, DraftsRpc } from './drafts';
+import type { CasesEvents, CasesRpc } from './cases';
 import type { FlowsEvents, FlowsRpc } from './flows';
 import type { NetworkEvents, NetworkRpc } from './network';
 import type { SpacesEvents, SpacesRpc } from './spaces';
@@ -71,5 +72,5 @@ export interface CoreEvents {
   'sessions:show': string;
 }
 
-export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & RecordsRpc & NetworkRpc & SpacesRpc & PartsRpc & ToolsListRpc & InstructionsRpc & AgentsRpc;
-export type RpcEvents = CoreEvents & DraftsEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & NetworkEvents & SpacesEvents & PartsEvents;
+export type RpcMethods = CoreRpc & DraftsRpc & CommitRpc & FoldersRpc & MachinesRpc & VoiceRpc & ModsRpc & ContextRpc & HistoryRpc & ImagesRpc & SchedulesRpc & PowerRpc & SubagentsRpc & RemoteRpc & SettingsRpc & DreamingRpc & ProvidersRpc & HooksRpc & BrowserRpc & ChatCardsRpc & AutoModeRpc & UpdatesRpc & WorktreesRpc & GoalRpc & PluginsRpc & FlowsRpc & CasesRpc & RecordsRpc & NetworkRpc & SpacesRpc & PartsRpc & ToolsListRpc & InstructionsRpc & AgentsRpc;
+export type RpcEvents = CoreEvents & DraftsEvents & ModsEvents & SchedulesEvents & PowerEvents & RemoteEvents & SettingsEvents & DreamingEvents & HooksEvents & BrowserEvents & ChatCardsEvents & UpdatesEvents & AutoModeEvents & PluginsEvents & FlowsEvents & CasesEvents & NetworkEvents & SpacesEvents & PartsEvents;

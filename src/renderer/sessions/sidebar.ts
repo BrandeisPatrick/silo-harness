@@ -22,6 +22,8 @@ export interface SidebarDeps {
   status(id: string): SessionStatus;
   open(id: string): Promise<unknown>;
   fork(id: string): Promise<unknown>;
+  /** "Save as a case…": the form that makes an example of what was asked */
+  saveCase(id: string): Promise<unknown>;
   remove(id: string): Promise<unknown>;
   /** Renames; shows its own error next to `anchor`; true when it worked */
   rename(id: string, title: string, anchor: HTMLElement): Promise<boolean>;
@@ -463,6 +465,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     ];
     const more: MenuSection = { items: [] };
     if (has.export || 'export' in mocks) more.items.push({ label: 'Export…', icon: 'file-export', description: 'Markdown', onSelect: () => void exportSession(meta) });
+    if (meta.messageCount && !meta.parentId && meta.origin !== 'dream') more.items.push({ label: 'Save as a case…', icon: 'list-checks', onSelect: () => void d.saveCase(m.id).catch((err) => d.showError(rowFor(m.id) ?? list, d.cleanError(err))) });
     if ((has.merge || mocks.merge) && parent && !meta.mergedInto) {
       const short = parent.title.length > 28 ? `${parent.title.slice(0, 27)}…` : parent.title;
       more.items.push({ label: `Merge into "${short}"`, icon: 'git-merge', disabled: busy || statusOf(parent.id).running, onSelect: () => void mergeSession(meta, parent) });

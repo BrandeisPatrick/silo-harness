@@ -23,7 +23,7 @@ Each space is a folder, and its window is a process of its own that reads only t
 | In `~/.silo-harness/spaces/<name>/` | What |
 | --- | --- |
 | `space.json` | The space itself, below |
-| `settings.json`, `SILOHARNESS.md`, `skills/`, `agents/`, `prompts/`, `mods/`, `plugins/`, `flows/` | As in `~/.silo-harness`, for this space only |
+| `settings.json`, `SILOHARNESS.md`, `skills/`, `agents/`, `prompts/`, `mods/`, `plugins/`, `flows/`, `cases/` | As in `~/.silo-harness`, for this space only |
 | `data/` | Sessions, history, the browser's profile (cookies, sign-ins), MCP and ChatGPT sign-ins, learned approvals, trusted projects, dreams, scheduled tasks |
 | `Silo/` | The folder a session starts in when you chose none |
 | `tmp/` | Long command output, removed after a day |

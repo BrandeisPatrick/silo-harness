@@ -34,7 +34,7 @@ silo audit --from 7d
 | A [space](spaces.md#removing-one) removed | In the log outside every space: its name, and the SHA-256 of the receipt when one was written. |
 | What went for its [age](#how-long-things-are-kept) | How many sessions, runs and days of this log. |
 
-Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
+Each line also has the time, your account's name on this Mac, Silo's version, and whether it came from the app, `silo run`, `silo cases`, `silo acp` or the `silo` command. The same change can have two lines, when the `silo` command makes it while the app is open.
 
 **What is not in it:** prompts, answers, file contents, search words, session names. Keys and tokens in a command are hidden where Silo recognises them, so do not write a password into a command.
 
@@ -57,7 +57,7 @@ Each line also has the time, your account's name on this Mac, Silo's version, an
 | `silo audit --csv > audit.csv` | For a spreadsheet. |
 | `silo audit --json` | For a program. |
 
-**In a script:** `silo run` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
+**In a script:** `silo run`, `silo cases` and `silo acp` write the same lines. `silo run --audit run.jsonl` also puts this run's into a file of its own, for a CI job to keep; the [GitHub Action](github-action.md) has it as the output `audit`.
 
 **Turn it off** in your own `settings.json`: `"audit": { "off": true }`. A project's file cannot, and you cannot where [your organisation](enterprise.md) keeps it on: then a full reset leaves it too.
 
@@ -73,12 +73,12 @@ Nothing goes by itself unless you say so, but for the trash, which keeps a delet
 |---|---|---|
 | `sessionsDays` | Sessions nothing was written in, with their sub-sessions, to the trash. They come back from Settings → History | Kept |
 | `trashDays` | What is in the trash, for good; `0` deletes at once. The same setting as `historyTrashDays`, over which it goes | 30 days |
-| `runsDays` | Runs of `silo run`, conversations of `silo acp`, and runs of flows that are over, for good. With it the days decide, not the number | The newest 50 and 200, and all of the app's flows |
+| `runsDays` | Runs of `silo run`, conversations of `silo acp`, results of [`silo cases`](cases.md#what-is-kept), and runs of flows that are over, for good. With it the days decide, not the number | The newest 50, 200 and 300, and all of the app's flows |
 | `auditDays` | Days of the audit log | Kept |
 
 A session stays, however old, while it runs or is on screen, while a scheduled task goes on in it, while a dream in it has proposals for you, and while a flow that waits for somebody needs it. A run of a flow that is not over stays too. The usage totals stay: they are numbers.
 
-It is done shortly after the app opens and once a day; `silo run` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
+It is done shortly after the app opens and once a day; `silo run`, `silo cases` and `silo acp` do it as they start, for runs and the log only. The audit log gets a line with how much went, and one more when days of its own go; when that one cannot be written, those days stay. A project's file may not set any of it. [Your organisation's](enterprise.md#what-to-set) number is the most for sessions, trash and runs, and the only one for the audit log.
 
 ## Usage
 
@@ -89,7 +89,7 @@ silo usage --since 30d --by project
 silo usage --since 2026-12-01 --csv > december.csv
 ```
 
-- **What counts:** every call the agent makes, its safety checks, titles, summaries, goals and commit messages, and mods' calls, in the app, in `silo run` and in an editor's panel. Not counted: the provider test in Settings, and calls whose provider reports no tokens.
+- **What counts:** every call the agent makes, its safety checks, titles, summaries, goals and commit messages, and mods' calls, in the app, in `silo run`, in `silo cases` and in an editor's panel. Not counted: the provider test in Settings, and calls whose provider reports no tokens.
 - **When:** as each call is made, with the [price](configure.md#prices) known then. Deleting a session or changing a price later does not change it, and calls made before this existed are not in it.
 - **Without a price:** those calls are counted and named, and are not in the dollars. That is every call on a ChatGPT plan, and a model you have set no price for.
 - **By what:** `--by project`, `model`, `day`, `purpose` (`turn`, `check`, `title`, `compaction` …) or several with commas. A session in a git worktree counts for its project. `--csv` without `--by` has them all.

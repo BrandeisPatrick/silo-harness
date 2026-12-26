@@ -36,6 +36,7 @@ import { MOD_SCHEME, MOD_SCHEME_PRIVILEGES, setupMods } from './mods/setup';
 import { setupSchedules } from './schedules/setup';
 import { setupSubagents } from './subagents/setup';
 import { setupFlows } from './flows/setup';
+import { setupCases } from './cases/setup';
 import { setupRemote } from './remote/setup';
 import { setupPower } from './schedules/setup';
 import { setupDreaming } from './dreaming/setup';
@@ -369,6 +370,13 @@ app.whenReady().then(() => {
       if (w && !w.isFocused() && a.config().notifications && Notification.isSupported()) tellUser(a, sessionId, title, body);
     },
     reveal: (file) => shell.showItemInFolder(file),
+  });
+  setupCases(a, {
+    version: app.getVersion(),
+    notify: (title, body) => {
+      const w = a.window();
+      if (w && !w.isFocused() && a.config().notifications && Notification.isSupported()) tellUser(a, undefined, title, body);
+    },
   });
   setupCommit(a);
   setupFolders(a);

@@ -10,8 +10,8 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, unpricedNote } from './agent';
-import type { SubagentsService } from './app';
-import { normalizeConfig, policy, readStoredConfig, settingsLayer } from './config';
+import type { AppHost, SubagentsService } from './app';
+import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
 import { commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, writeRecord } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
@@ -47,6 +47,17 @@ export class SiloRunError extends Error {
 
 const refusedBy = (why: string): SiloRunError => new SiloRunError(why, false, true);
 
+/** For a run in a copy of a project that keeps nothing beside the user's own runs (a try of a case: case-try.ts) */
+export interface RunHost {
+  /** The folder its conversations go into, which is there */
+  keep: string;
+  of: CopyOf;
+  /** The app is built, and nothing is connected yet */
+  ready(app: AppHost): void;
+  /** Its MCP servers are there or not, and the work begins. Throws an Error when it must not. */
+  begin(app: AppHost): void;
+}
+
 const isDir = (p: string): boolean => fs.statSync(p, { throwIfNoEntry: false })?.isDirectory() === true;
 const plural = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
@@ -59,13 +70,15 @@ function checkedRules(list: 'allow' | 'deny', texts: string[] = []): string[] {
 }
 
 /** The config the app would use in this folder (config.json with the settings files over it), with what the run asks for */
-function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
+export function runConfig(o: Omit<SiloRunOptions, 'prompt'>, of?: CopyOf): AppConfig {
   const closed = policy.why('run') ?? policy.why('mode', o.mode) ?? (o.allow?.length ? policy.why('rule') : null);
   if (closed) throw refusedBy(closed);
   const allow = checkedRules('allow', o.allow);
   const deny = checkedRules('deny', o.deny);
+  if (of) settingsLayer.workIn(of);
   // settings.json may name the folder the app opens in; the run works in its own, with that folder's project settings
-  const layered = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: o.cwd });
+  const stored = readStoredConfig(path.join(o.dataDir, 'config.json'));
+  const layered = settingsLayer.load({ ...(of ? agreedInCopy(stored, of) : stored), workingDirectory: o.cwd });
   let cfg = settingsLayer.recompute({ ...layered, workingDirectory: o.cwd });
   if (o.provider) cfg = { ...cfg, provider: o.provider };
   if (o.model) cfg = withModel(cfg, cfg.provider, o.model);
@@ -74,7 +87,7 @@ function runConfig(o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
   if (provider.refused) throw refusedBy(provider.refused);
   if (provider.error) throw new SiloRunError(`${provider.error} "silo doctor" shows what is set up.`);
   if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
-  const rules = cfg.permissions ?? {};
+  const rules = of ? rulesAsIn(cfg.permissions ?? {}, of) : (cfg.permissions ?? {});
   return normalizeConfig({
     ...cfg,
     permissionMode: o.mode,
@@ -107,9 +120,9 @@ function asSet(cfg: AppConfig, o: Omit<SiloRunOptions, 'prompt'>): AppConfig {
 }
 
 /** The config, and the parts of the app that look at the machine once */
-async function readyConfig(o: Omit<SiloRunOptions, 'prompt'>): Promise<AppConfig> {
+async function readyConfig(o: Omit<SiloRunOptions, 'prompt'>, of?: CopyOf): Promise<AppConfig> {
   useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
-  const cfg = runConfig(o);
+  const cfg = runConfig(o, of);
   if (o.sandbox && o.mode !== 'auto' && o.mode !== 'plan') throw new SiloRunError('--sandbox works with --mode auto and --mode plan; the other modes run no command they do not already allow.', true);
   if (sandboxSettings(cfg.sandbox).enabled && (o.mode === 'auto' || o.mode === 'plan') && (await probeSandbox()) === null) {
     // Asked for on the command line, a run without it would not be what was asked for
@@ -215,7 +228,7 @@ function otherFolders(given: string[] = [], cwd: string): string[] {
 /** Where this ends up (a log, a comment) others may read it: no key the run used is in it */
 const shown = <T extends object>(v: T): T => JSON.parse(hideKnown(JSON.stringify(v), 16)) as T;
 
-export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloRunResult> {
+export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => void = () => {}, signal?: AbortSignal, host?: RunHost): Promise<SiloRunResult> {
   const onEvent = (ev: SiloRunEvent) => tell(shown(ev));
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
@@ -240,7 +253,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   } catch (err) {
     throw new SiloRunError(`--schema: ${errorMessage(err)}`, true);
   }
-  let cfg = await readyConfig(o);
+  let cfg = await readyConfig(o, host?.of);
   const before = o.resume ? findRun(o) : undefined;
   // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one; what it
   // asked for at the start holds too, since the file may be gone, renamed or another one by now
@@ -248,8 +261,8 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const file = o.agent !== undefined ? agentGiven(cwd, cfg, o.agent) : was ? findAgent(loadAgents(cwd), was.name) : undefined;
   const mode = modeAs([was, file], o.mode);
   if (mode === 'plan' && o.mode !== 'plan') notInPlan(`the agent "${(was ?? file)!.name}" is in Plan mode by its file${was?.mode === 'plan' || file?.mode === 'plan' ? '' : ' and what your organisation allows'}, which`);
-  const run = before ?? newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS));
-  const sessionsDir = path.join(runsDir(o.dataDir), run);
+  const run = before ?? (host ? path.basename(host.keep) : newRun(o.dataDir, mostRuns(cfg, KEEP_RUNS)));
+  const sessionsDir = host?.keep ?? path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
 
   const refused: RefusedAction[] = [];
@@ -262,8 +275,9 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r, ...below(sid) });
   };
   if (o.secrets === false) keepSecretsFromCommands();
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: refuse, audit: { source: 'silo run', run, copy: o.audit } });
-  tidyRecords(app);
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, mcp: o.mcp, unattended: refuse, of: host?.of, audit: { source: host ? 'silo cases' : 'silo run', run, project: host?.of.dir, copy: o.audit } });
+  if (host) host.ready(app);
+  else tidyRecords(app);
   cfg = app.config();
 
   const earlier = o.resume ? mainSession(app.store) : undefined;
@@ -415,6 +429,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
       for (const text of ended ? [] : serverNotices(app)) onEvent({ type: 'notice', text });
     }
     if (!ended) {
+      host?.begin(app);
       end = await part(o.prompt, o.piped ? { blocks: pipedBlock(o.piped, run) } : {});
       goal = session.goal;
       for (let i = 0; i < ASK_AGAIN && answer && !answer.given() && !ended && end?.reason === 'done' && !end.hook && accepted && (!goal || goal.state === 'met'); i++) {
@@ -535,7 +550,7 @@ export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.tes
  * A flow from its start, or from where a run of one stands, to its end or to where a person is needed. As with runSilo,
  * nobody is there to answer: what asks is refused, and the step says what it could not do.
  */
-export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => void = () => {}, signal?: AbortSignal): Promise<SiloFlowResult> {
+export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => void = () => {}, signal?: AbortSignal, host?: RunHost): Promise<SiloFlowResult> {
   const onEvent = (ev: SiloFlowEvent) => tell(shown(ev));
   // (looked at before a project's env block is in force)
   const who = commandUser();
@@ -544,14 +559,14 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   const cwd = fs.realpathSync(o.cwd);
   // Known before the work is done, not after it
   if (o.record !== undefined && (!o.record || isDir(o.record) || !isDir(path.dirname(o.record)))) throw new SiloRunError(`--record: ${!o.record ? 'name a file' : isDir(o.record) ? `${o.record} is a folder; name a file in it` : `there is no folder ${path.dirname(o.record)}`}.`, true);
-  const root = commandRuns(o.dataDir);
+  const root = host?.keep ?? commandRuns(o.dataDir);
   const off = policy.why('run') ?? policy.why('feature', 'flows');
   if (off) throw refusedBy(off);
   // Who goes on with a run and names no mode goes on in the one it is in, or in the nearest that is allowed
   const was = o.mode || !o.resume ? undefined : modeOfRun(root, o.resume, cwd);
   const mode = o.mode ?? (was ? policy.mode(was) : 'ask');
   o = { ...o, cwd, mode };
-  const cfg = await readyConfig({ ...o, mode });
+  const cfg = await readyConfig({ ...o, mode }, host?.of);
   let unlock = () => {};
   let dir = '';
   let app: ReturnType<typeof headlessApp> | undefined;
@@ -570,7 +585,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       sessionsDir: path.join(dir, 'sessions'),
       config: cfg,
       mcp: o.mcp,
-      audit: { source: 'silo run', run, copy: o.audit },
+      of: host?.of,
+      audit: { source: host ? 'silo cases' : 'silo run', run, project: host?.of.dir, copy: o.audit },
       unattended: (id, r) => {
         const step = app?.store.get(id)?.flow?.step;
         if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
@@ -578,7 +594,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       },
     });
     const flows = setupFlows(app, { root, who: () => who });
-    tidyRecords(app);
+    if (host) host.ready(app);
+    else tidyRecords(app);
     let start: Parameters<typeof drive>[0]['start'];
     if (!o.resume) {
       const file = flowNamed(app, flows, cwd, o.flow ?? '');
@@ -607,6 +624,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     }
     if (signal?.aborted) onStop();
     if (ended) throw new SiloRunError('Stopped before it began.');
+    host?.begin(app);
     const provider = resolveProvider(cfg);
     const about = { run, folder: cwd, provider: provider.label, model: provider.model, mode };
     const name = start?.file.info.name ?? flows.runs.nameOf(run);

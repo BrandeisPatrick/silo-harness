@@ -13,6 +13,7 @@ where you change it.
 | Limits | When a request stops and asks you to go on ([reference.md](reference.md#a-spending-limit)) |
 | Agents | Workers with instructions and tools of their own ([agents.md](agents.md)) |
 | Flows | Several agents, one after another, from a file ([flows.md](flows.md)) |
+| Cases | Your own examples, and whether the agent gets them right ([cases.md](cases.md)) |
 | Skills and commands | Know-how for certain tasks, and your `/commands` ([skills.md](skills.md)) |
 | Hooks | Your commands, run before and after the agent acts ([hooks.md](hooks.md)) |
 | MCP servers | Tools from other programs and services ([mcp.md](mcp.md)) |

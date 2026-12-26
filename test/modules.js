@@ -18,7 +18,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done } = require('./support/check.js');
 
 // The order of the modules (§2): each may value-import only the modules on lines above its own
-const MAIN_ORDER = [['platform'], ['machines', 'office'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods', 'parts'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'editors', 'flows', 'spaces', 'records'], ['plugins']];
+const MAIN_ORDER = [['platform'], ['machines', 'office'], ['permissions'], ['tools'], ['hooks', 'workspace', 'mcp', 'outputs', 'browser'], ['config'], ['sessions'], ['providers', 'web'], ['agent'], ['remote', 'mods', 'parts'], ['app'], ['history', 'subagents', 'dreaming', 'schedules', 'editors', 'flows', 'spaces', 'records', 'cases'], ['plugins']];
 /** Above the kit, below renderer.ts */
 const RENDERER_ORDER = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript', 'bars', 'flows', 'side-pane', 'sessions', 'mods', 'settings', 'pages'];
 /** The renderer modules moved into their folders so far: checks 3, 4 and 6 hold for these (each R-stage adds its module) */
@@ -27,7 +27,7 @@ const RENDERER_MOVED = ['widgets', 'composer', 'mcp', 'tool-calls', 'transcript'
 const KIT = ['dom.ts', 'icons.ts', 'highlight.ts', 'markdown.ts', 'rpc.ts', 'bus.ts', 'home.ts', 'xterm-globals.d.ts'];
 const ENTRY = ['renderer.ts', 'artifact-viewer.ts'];
 /** src/main's entries: the app, one run without the window (silo run), an editor's panel (silo acp), and what the last two share */
-const MAIN_ENTRY = ['index.ts', 'run.ts', 'acp.ts', 'headless.ts'];
+const MAIN_ENTRY = ['index.ts', 'run.ts', 'acp.ts', 'headless.ts', 'cases-run.ts', 'case-try.ts'];
 /** The entry's first imports, run before anything reads config or a data folder */
 const LAUNCH_SIDE_EFFECT = ['config/space-at-launch.ts', 'config/carry-over.ts', 'config/reset-at-launch.ts'];
 /** One-line re-exports left at src/main's top level while a stage is half done; empty when the migration ends */

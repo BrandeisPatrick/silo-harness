@@ -78,6 +78,36 @@ To keep a record of what the agent did, and which rule or mode allowed each call
           path: ${{ steps.silo.outputs.audit }}
 ```
 
+### Cases on each pull request
+
+[Cases](cases.md) are your own examples with what a good answer has. They need no action: the job installs the command and runs them.
+
+```yaml
+name: Silo cases
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: npm install -g https://github.com/BrandeisPatrick/silo-harness/releases/download/v0.24.0/silo-cli-0.24.0.tgz
+      - run: silo cases --yes --no-secrets --report cases.html
+        env:
+          SILO_HARNESS_CONFIG_DIR: ${{ github.workspace }}/ci/silo
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: silo-cases
+          path: cases.html
+```
+
+`ci/silo/settings.json` names the model, as for [`silo run` in CI](configure.md#silo-run-in-ci). The job fails when a case does, and also when one could not run. `--yes` agrees to the scripts and flows in the checkout, a stranger's too, so run this only for people who may push to the repository.
+
 ## What keeps it safe
 
 A pull request is text from someone else, and it can try to talk the agent into things.

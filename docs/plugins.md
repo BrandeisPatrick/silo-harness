@@ -88,7 +88,7 @@ silo plugin new my-setup      # a folder that installs, with a sentence in each 
 silo plugin check my-setup    # what is wrong with it, with file and line
 ```
 
-`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
+`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 
@@ -98,6 +98,7 @@ skills/tidy/SKILL.md           skills
 commands/explain.md            commands
 agents/checker.md              custom agents
 flows/weekly.md                flows (this app only; each shows what it runs before its first start)
+cases/claim-1042.md            cases (this app only): examples that show it works, for silo cases (cases.md)
 hooks/hooks.json               hooks: { "hooks": { "PostToolUse": [ … ] } }
 .mcp.json                      MCP servers: { "mcpServers": { … } }
 mods/count/mod.json            mods (this app only)
@@ -131,7 +132,7 @@ A `plugin.json` at the top whose `$schema` is `https://agent-plugins.org/schemas
 
 ## A whole setup in one plugin
 
-What a team lead sets up for the team, or an engineer for a customer, fits in one folder in Git: which models, which rules, what the agent is told, the agents, skills, flows, hooks and servers. Everybody installs it with one link, and what each person changes stays theirs. For one customer among several, install it in a [space](spaces.md): `silo --space acme plugin install …`.
+What a team lead sets up for the team, or an engineer for a customer, fits in one folder in Git: which models, which rules, what the agent is told, the agents, skills, flows, hooks and servers, and the [cases](cases.md) that show it works. Everybody installs it with one link, and what each person changes stays theirs. For one customer among several, install it in a [space](spaces.md): `silo --space acme plugin install …`.
 
 [`docs/examples/acme-setup`](examples/acme-setup) is a complete one:
 

@@ -122,8 +122,7 @@ const CHANGES = [
   let quiet = 0;
   let asked = 0;
   /** One command in copies of a repository: by itself, then as the agent's */
-  const compare = async (key, word, master, line) => {
-    const holder = path.join(tmp, 'at', String(++n));
+  const compare = async (key, word, master, line, holder) => {
     const at = (name) => (fs.cpSync(master, path.join(holder, name, 'r'), { recursive: true, verbatimSymlinks: true }), path.join(holder, name, 'r'));
     const log = path.join(holder, 'ran');
     await shell(at('a'), line, { RAN: log });
@@ -152,7 +151,12 @@ const CHANGES = [
     const left = /^(a filter |an alias of|the (filter|monitor) of)/.test(key) ? ['git status', 'git diff', 'git show', 'git add -A', 'git commit -am x', 'git checkout -f side', 'git st'] : [...READS, ...CHANGES];
     const wrong = [];
     const next = async () => {
-      for (let line = left.shift(); line; line = left.shift()) wrong.push(await compare(key, word, master, line));
+      for (let line = left.shift(); line; line = left.shift()) {
+        const holder = path.join(tmp, 'at', String(++n));
+        wrong.push(await compare(key, word, master, line, holder));
+        // (two copies of 1 MB for each of more than a thousand commands: together they fill a disk)
+        fs.rm(holder, { recursive: true, force: true, maxRetries: 3 }, () => {});
+      }
     };
     await Promise.all(Array.from({ length: 8 }, next));
     check(`${key}: nothing starts that is not on a card`, !wrong.some(Boolean), wrong.filter(Boolean));

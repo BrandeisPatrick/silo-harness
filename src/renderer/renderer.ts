@@ -42,7 +42,7 @@ import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type E
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './pages/index.js';
 import { createModsHost } from './mods/index.js';
 import { createSettingsPage, landingFor, setupProjectNotice } from './settings/index.js';
-import { createCustomizePage, createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
+import { createCasesPage, createCustomizePage, createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
 import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
@@ -1392,6 +1392,15 @@ const customizePage = createCustomizePage({
     showPaneTab(opens.tab);
   },
 });
+const casesPage = createCasesPage({
+  openPage,
+  openSession: openFromPage,
+  confirm: confirmAction,
+  showError: showInlineError,
+  cleanError,
+  hideBrowser: () => setBrowserVisible(false),
+  afterClose: syncBrowserView,
+});
 pagesView = createPages({
   shell,
   main: document.querySelector<HTMLElement>('.chat-col')!,
@@ -1406,7 +1415,7 @@ pagesView = createPages({
     }
     renderSessionList();
   },
-  render: (route, root, host) => (route.page === 'customize' ? customizePage.render(route, root) : route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
+  render: (route, root, host) => (route.page === 'customize' ? customizePage.render(route, root) : route.page === 'cases' ? casesPage.render(route, root) : route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
 });
 
 /** Opens a page in the main column (Customize, Scheduled tasks, a task, Dreaming, a project) */
@@ -1507,6 +1516,7 @@ sidebarView = createSidebar({
     return r ? navOf(r) : null;
   },
   fork: forkSession,
+  saveCase: (id) => casesPage.save(id),
   remove: deleteSession,
   rename: renameSession,
   refresh: refreshSessions,

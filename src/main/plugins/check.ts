@@ -37,7 +37,7 @@ const FIELDS = ['$schema', 'name', 'displayName', 'version', 'description', 'aut
 const OPTION_FIELDS = ['type', 'title', 'description', 'required', 'default', 'options', 'multiple', 'sensitive', 'min', 'max'];
 const NEED_FIELDS = ['name', 'version', 'marketplace', 'source'];
 /** What this app reads at the top of a plugin, and what is there for people */
-const NAMES = ['.claude-plugin', '.codex-plugin', '.cursor-plugin', 'plugin.json', 'skills', 'commands', 'agents', 'flows', 'hooks', '.mcp.json', 'mcp.json', 'hooks.json', 'mods', 'SKILL.md', 'INSTRUCTIONS.md', 'settings.json', 'prompts'];
+const NAMES = ['.claude-plugin', '.codex-plugin', '.cursor-plugin', 'plugin.json', 'skills', 'commands', 'agents', 'flows', 'cases', 'hooks', '.mcp.json', 'mcp.json', 'hooks.json', 'mods', 'SKILL.md', 'INSTRUCTIONS.md', 'settings.json', 'prompts'];
 const OTHER_NAMES = ['.lsp.json', 'output-styles', 'monitors', 'themes', 'workflows', 'bin', 'docs', 'tests', 'test', 'examples', 'assets', 'package.json', 'package-lock.json', 'node_modules'];
 const FOR_PEOPLE = /^(?:readme|license|licence|notice|changelog|contributing|security|code_of_conduct|authors)(?:\.\w+)?$/i;
 
@@ -105,7 +105,7 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
   }
   unknownFiles(dir, (file, text) => add(false, file, undefined, text));
   if (/agent-plugins\.org/.test(textOf(dir, 'plugin.json')) && manifest === 'plugin.json') {
-    for (const f of ['settings.json', 'INSTRUCTIONS.md', 'flows', 'prompts']) if (fs.existsSync(path.join(dir, f))) add(false, f, undefined, 'Not read: a plugin.json in the open format has no place for it. Use .claude-plugin/plugin.json.');
+    for (const f of ['settings.json', 'INSTRUCTIONS.md', 'flows', 'cases', 'prompts']) if (fs.existsSync(path.join(dir, f))) add(false, f, undefined, 'Not read: a plugin.json in the open format has no place for it. Use .claude-plugin/plugin.json.');
   }
 
   // What each user is asked about, and what goes against the plugins it builds on
@@ -136,8 +136,8 @@ export async function checkPlugin(svc: Plugins, dir: string): Promise<PluginChec
 
 /** Where a problem of the review is: its file, its line, and the rest of what it says */
 function placeOf(text: string, manifest: string, linesOf: (file: string) => JsonLines, dir: string): [file: string, line: number | undefined, text: string] {
-  const flow = /^(flows\/.*?), line (\d+): (.*)$/s.exec(text);
-  if (flow) return [flow[1], Number(flow[2]), flow[3]];
+  const own = /^((?:flows|cases)\/.*?), line (\d+): (.*)$/s.exec(text);
+  if (own) return [own[1], Number(own[2]), own[3]];
   if (text.startsWith('INSTRUCTIONS.md is ')) return ['INSTRUCTIONS.md', textOf(dir, 'INSTRUCTIONS.md').slice(0, INSTRUCTIONS_BUDGET).split('\n').length, text];
   const setting = /^settings\.json: (\S+): /.exec(text);
   if (setting) return ['settings.json', linesOf('settings.json').lineOf(setting[1]), text.slice('settings.json: '.length)];

@@ -32,6 +32,8 @@ const fmCases = [
   ['plain value over indented lines', '---\ndescription: starts here\n  and goes on\n---\n', { description: 'starts here and goes on' }],
   ['booleans, numbers, null', '---\na: true\nb: False\nc: 12\nd: ~\ne: yes\n---\n', { a: true, b: false, c: 12, d: null, e: 'yes' }],
   ['inline list and - list', '---\nt: [a, "b, c"]\nu:\n  - x\n  - y\n---\n', { t: ['a', 'b, c'], u: ['x', 'y'] }],
+  ['a # in quotes is text, in a list too', '---\na: ["item #4", b] # a note\nb:\n  - "x # y" # a note\n---\n', { a: ['item #4', 'b'], b: ['x # y'] }],
+  ["an apostrophe in a word of a list opens no quotes", "---\na: [the customer's own, refund] # it's a note\n---\n", { a: ["the customer's own", 'refund'] }],
   ['nested map', '---\nmetadata:\n  version: 1.0\n  author: me\n---\n', { metadata: { version: 1, author: 'me' } }],
   ['comments', '---\n# top\nname: a # trailing\nurl: http://x#y\n---\n', { name: 'a', url: 'http://x#y' }],
   ['CRLF and BOM', '\uFEFF---\r\nname: a\r\ndescription: b\r\n---\r\nbody\r\n', { name: 'a', description: 'b' }, 'body\n'],
@@ -43,6 +45,8 @@ for (const [label, src, data, body] of fmCases) {
 }
 const junk = parseFrontmatter('---\nname: a\nthis is not yaml\ndescription: b\n---\nx');
 check('frontmatter: junk line reported with its file line, the rest still read', junk.error && junk.error.line === 3 && junk.data.description === 'b', JSON.stringify(junk));
+const unclosed = parseFrontmatter('---\nname: a\ndescription: "b\n---\nx');
+check('frontmatter: a quote that is not closed is reported in its own line', unclosed.error && unclosed.error.line === 3, JSON.stringify(unclosed));
 const open = parseFrontmatter('---\nname: a\nno end');
 check('frontmatter: no closing --- is an error', open.error && open.present);
 check('frontmatter: none', !parseFrontmatter('# Title\ntext').present);

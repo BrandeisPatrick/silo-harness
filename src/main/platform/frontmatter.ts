@@ -67,7 +67,7 @@ export function editFrontmatter(raw: string, set: Record<string, string | null>,
 }
 
 /** A text as a YAML value: bare when no reader could take it for anything else, a block for several lines, else in quotes */
-function yamlText(v: string): string {
+export function yamlText(v: string): string {
   if (v.includes('\n') && /^\S/.test(v) && /\S$/.test(v) && !/[\t\r]/.test(v)) return `|-\n${v.split('\n').map((l) => (l.trim() ? `  ${l}` : '')).join('\n')}`;
   const bare = /^[\p{L}\p{N}]/u.test(v) && !/:(\s|$)|\s#|[\t\r\n]|\s$/.test(v) && !/^([\d.:_-]+|true|false|yes|no|on|off|null|y|n)$/i.test(v);
   return bare ? v : JSON.stringify(v);
@@ -106,7 +106,7 @@ export function parseYamlSubset(lines: string[], firstLine = 1): { data: Record<
     const more = lines.slice(i + 1, last);
     if (more.some((l) => l.trim() && indentOf(l).includes('\t'))) fail(i + 1, 'tabs are not allowed for indentation');
     try {
-      data[key] = readValue(rest, more, (k, msg) => fail(i + 1 + k, msg));
+      data[key] = readValue(rest, more, (k, msg) => fail(i + k, msg));
     } catch {
       fail(i, 'could not read the value');
     }
@@ -155,7 +155,7 @@ function readValue(rest: string, more: string[], fail: (k: number, msg: string) 
     return q.value;
   }
   if (rest.startsWith('[')) {
-    const all = [rest, ...more.map((l) => l.trim())].join(' ').replace(/\s+#.*$/, '');
+    const all = withoutNote([rest, ...more.map((l) => l.trim())].join(' '));
     if (!all.endsWith(']')) {
       fail(0, 'a [list] has no closing ]');
       return all;
@@ -166,6 +166,18 @@ function readValue(rest: string, more: string[], fail: (k: number, msg: string) 
   const parts = [stripComment(rest), ...more.filter((l) => l.trim()).map((l) => stripComment(l.trim()))].filter(Boolean);
   if (parts.length === 1) return plain(parts[0]);
   return parts.join(' ');
+}
+
+/** A [list] without the `# …` after it; one in quotes belongs to the text */
+function withoutNote(s: string): string {
+  let quote = '';
+  for (let i = 0; i < s.length; i++) {
+    if (quote) quote = s[i] === quote ? '' : quote;
+    // (an apostrophe within a word is no quote)
+    else if (/["']/.test(s[i]) && /[[,]\s*$/.test(s.slice(0, i))) quote = s[i];
+    else if (s[i] === '#' && /\s/.test(s[i - 1] ?? '')) return s.slice(0, i).trimEnd();
+  }
+  return s;
 }
 
 function stripComment(s: string): string {
@@ -240,7 +252,7 @@ function splitFlow(s: string): string[] {
     if (q) {
       cur += c;
       if (c === q) q = '';
-    } else if (c === '"' || c === "'") {
+    } else if ((c === '"' || c === "'") && !cur.trim()) {
       q = c;
       cur += c;
     } else if (c === ',') {
