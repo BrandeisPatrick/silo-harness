@@ -66,6 +66,15 @@ export function openOffice(zip: Zip, ext: string): { kind: OfficeKind; main: str
   throw new OfficeError(DAMAGED);
 }
 
+/** A document's lines, a sheet's rows or a PDF's pages, and which of them a reading showed (`to` 0: none) */
+export interface Shown {
+  /** The sheet's; '' when the file is one piece */
+  name: string;
+  from: number;
+  to: number;
+  of: number;
+}
+
 /** Title and author, as the file has them of itself */
 export function properties(zip: Zip): { title: string; author: string } {
   const core = related(zip, relsOf(zip, ''), 'core-properties');

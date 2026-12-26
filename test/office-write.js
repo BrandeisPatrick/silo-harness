@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { check, done, same } = require('./support/check.js');
+const { pdf } = require('./support/pdf.js');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
 const { readFile } = dist('tools/fs.js');
 const { writeDocument, editDocument, documentTools } = dist('tools/documents.js');
@@ -372,10 +373,56 @@ code <b>
   for (const [lock, file, how, app] of [['~$ntract.docx', 'contract.docx', change, 'Word'], ['.~lock.contract.docx#', 'contract.docx', change, 'LibreOffice'], ['~$contracts.xlsx', 'contracts.xlsx', cell, 'Excel'], ['~$contract.docx', 'contract.docx', (f) => write({ path: f, content: 'x' }), 'Word']]) {
     await copy(file.endsWith('x') && app === 'Excel' ? 'openpyxl.xlsx' : 'pandoc.docx', file);
     const [card, said] = await open(lock, file, how);
-    check(`7: ${lock} beside it: the card and the answer say that ${file} is open in ${app}`, card === `Open in ${app}: saving it there would undo this change.` && said.includes(`The file is open in ${app}. Tell the user`), { card, said });
+    check(`7: ${lock} beside it: the card and the answer say that ${file} is open in ${app}`, card.endsWith(`Open in ${app}: saving it there would undo this change.`) && said.includes(`The file is open in ${app}. Tell the user`), { card, said });
   }
   await copy('pandoc.docx', 'contract.docx');
   check('7: … not when it is another one that is', same((await open('~$tract.docx', 'contract.docx', change))[0], ''));
+
+  // A document is replaced only by an agent that has read all of it
+  await write({ path: 'b.xlsx', sheets: [{ name: 'Sales', rows: [['a', 1]] }, { name: 'Rates', rows: [['b', 2]] }, { name: 'Archive', rows: [['c', 3], ['d', 4]] }] });
+  const book = zipOf('b.xlsx');
+  book.set('xl/workbook.xml', book.text('xl/workbook.xml').replace('name="Archive"', 'name="Archive" state="hidden"'));
+  fs.writeFileSync(at('b.xlsx'), book.bytes());
+  const sheets = [{ name: 'New', rows: [['x', 1]] }];
+  out = await write({ path: 'b.xlsx', sheets });
+  check('7: a workbook that changed since is not replaced', /changed on disk since you read it/.test(out) && !asked.length, out);
+  await read('b.xlsx', { sheet: 'Sales' });
+  out = await write({ path: 'b.xlsx', sheets });
+  check('7: … nor one of which one sheet was read: it says which are left, and the ways on', /^Error: Not written: this replaces the whole workbook .*b\.xlsx, and you have not read "Rates", "Archive"\. Read the rest first, change it with edit_document, or write to another name\.$/.test(out) && !asked.length && zipOf('b.xlsx').has('xl/worksheets/sheet2.xml'), out);
+  await read('b.xlsx', { sheet: 'Rates' });
+  await read('b.xlsx', { sheet: 'Archive', range: 'A1:C1' });
+  check('7: … nor with a part of a sheet', /not read row 2 of "Archive"\./.test(await write({ path: 'b.xlsx', sheets })), out);
+  await read('b.xlsx', { sheet: 'Archive' });
+  answer = async () => ({ ok: false, message: 'No.' });
+  out = await write({ path: 'b.xlsx', sheets });
+  check('7: … once all was read the card says what goes', out === 'No.' && note() === 'Replaces the file: 3 sheets, one hidden.' && asked[0].detail.endsWith('\nReplaces the file: 3 sheets, one hidden.'), asked);
+  answer = async () => ({ ok: true });
+  await edit({ path: 'b.xlsx', cells: [{ cell: 'A300', value: 'x' }] });
+  out = await write({ path: 'b.xlsx', sheets });
+  check('7: … and the answer too, also after a change of its own', /^Wrote .*\nReplaced the file that was there: 3 sheets, one hidden\.$/.test(out), out);
+  out = await write({ path: 'b.xlsx', sheets });
+  check('7: … what it wrote itself it has seen', /^Wrote .*\nReplaced the file that was there: 1 sheet\.$/.test(out) && note() === 'Replaces the file: 1 sheet.', { out, asked });
+
+  const long = Array.from({ length: 900 }, (_, i) => `Line ${i} of a contract that goes on for a good many pages, and then some.`).join('\n\n');
+  await write({ path: 'long.docx', content: long });
+  fs.copyFileSync(at('long.docx'), at('long2.docx'));
+  await read('long2.docx', { offset: 400 });
+  check('7: a document read from the middle on is not replaced', /you have read only a part of its \d+ lines/.test(await write({ path: 'long2.docx', content: 'x' })));
+  let said = await read('long2.docx');
+  const next = Number(/continue with offset=(\d+)/.exec(said)?.[1]);
+  out = await write({ path: 'long2.docx', content: 'x' });
+  check('7: … nor one of which the first lines were read', next > 1 && out.includes(`you have read only the first ${next - 1} of its `), out);
+  await edit({ path: 'long2.docx', edits: [{ old_text: 'Line 1 of a contract', new_text: '' }], track: false });
+  check('7: … nor after a change of it', /you have read only a part of its/.test(await write({ path: 'long2.docx', content: 'x' })));
+  for (let from = 1; from; from = Number(/continue with offset=(\d+)/.exec(said)?.[1])) said = await read('long2.docx', { offset: from });
+  out = await write({ path: 'long2.docx', content: 'x' });
+  check('7: … read to its end it is', /^Wrote .*\nReplaced the file that was there: 1[34],\d\d\d words\.$/.test(out), out.slice(-80));
+  const seen = Zip.read(fs.readFileSync(path.join(FIXTURES, 'pandoc.docx')));
+  if (seen.names().some((x) => /media/.test(x))) {
+    fs.copyFileSync(path.join(FIXTURES, 'pandoc.docx'), at('picture.docx'));
+    await read('picture.docx', { image: 1 });
+    check('7: a look at a picture of it is no reading', /you have read only a part of its/.test(await write({ path: 'picture.docx', content: 'x' })), out);
+  }
 
   // The permission rules see them as writes
   const D = (name, mode, target, more = {}) => decideApproval(name, `${target}\n(x)`, target, {}, { mode, cwd: tmp, rules: undefined, global: undefined, mcp: () => undefined, allowed: { mcp: () => false, reason: () => false, program: () => false }, ...more }).kind;
@@ -391,6 +438,13 @@ code <b>
   check('8: with it, the app prints a page that has no script and fetches nothing', out.startsWith(`Created ${at('report.pdf')} (PDF, `) && /default-src 'none'/.test(page.html) && page.html.includes('<img src="data:image/png;base64,') && page.html.includes('<h2>Numbers &amp; &quot;signs&quot; &lt;here&gt;</h2>') && page.html.includes('<h3 class="page">End</h3>') && page.html.includes('<th style="text-align:right">Units</th>'), page?.html);
   out = await write({ path: 'html.pdf', content: 'a <script>alert(1)</script> <img src=x onerror=alert(1)> [x](javascript:alert(1)) <https://e.example/"onload="x>' });
   check('8: HTML in the text is text', !/<script|<img|javascript:|"onload/.test(page.html.replace(/^[^]*<body>/, '')), page.html.replace(/^[^]*<body>/, ''));
+
+  fs.writeFileSync(at('three.pdf'), pdf([['One'], ['Two'], ['Three']]));
+  await read('three.pdf', { pages: '1-2' });
+  out = await write({ path: 'three.pdf', content: 'x' });
+  check('8: one of which two pages were read is not replaced', /you have read only the first 2 of its 3 pages\. Read the rest first, or write to another name\.$/.test(out) && !asked.length, out);
+  await read('three.pdf', { pages: '3' });
+  check('8: … once the third was, it is', /^Wrote /.test(await write({ path: 'three.pdf', content: 'x' })) && /^Replaces the file: .*KB\.$/.test(note()), asked);
 
   // ---- 9. Another program opens them ----
   if (spawnSync('soffice', ['--version']).status !== 0) console.log('     (no LibreOffice here: section 9 is left out)');

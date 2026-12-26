@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { isHomeScanRoot, leadsToSecret } from '../permissions';
 import { type Disk, diskOf, filesThere, machine, quoted } from '../machines';
 import { allCrlf, asCrlf, BOM, encodeText, localPart, WORKTREES_DIR } from '../platform';
-import { isOffice, isOfficePath } from '../office';
+import { isOffice, isOfficePath, type Shown } from '../office';
 import type { Tool, ToolContext } from './types';
 import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
@@ -79,6 +79,8 @@ interface Seen extends Stamp {
   lines: number;
   /** It was shown as something else than what is in the file: a notebook's cells */
   asCells?: boolean;
+  /** A document: which of its lines, rows or pages, from the first on */
+  shown?: Shown[];
 }
 /** What the model is sent of one result (MODEL_RESULT_CHARS in sessions/model-view.ts); a longer read counts up to there */
 export const SHOWN_CHARS = 30_000;
@@ -94,7 +96,7 @@ async function stat(file: string): Promise<Stamp | null> {
 }
 
 /** Records what a session saw of a file (read_file, and the agent's own writes and edits): `lines` of it, from the first on. */
-export async function remember(sessionId: string, file: string, lines: number, asCells = false): Promise<void> {
+export async function remember(sessionId: string, file: string, lines: number, asCells = false, shown?: Shown[]): Promise<void> {
   const st = await stat(file);
   if (!st) return;
   let files = seen.get(sessionId);
@@ -103,11 +105,37 @@ export async function remember(sessionId: string, file: string, lines: number, a
   seen.set(sessionId, files);
   if (seen.size > MAX_SESSIONS) seen.delete(seen.keys().next().value as string);
   files.delete(file);
-  files.set(file, { ...st, lines, ...(asCells ? { asCells } : {}) });
+  files.set(file, { ...st, lines, ...(asCells ? { asCells } : {}), ...(shown ? { shown } : {}) });
   if (files.size > MAX_FILES) files.delete(files.keys().next().value as string);
 }
 
 const seenOf = (sessionId: string, file: string): Seen | undefined => seen.get(sessionId)?.get(file);
+/** Records what read_file showed of a document, on from what it showed of the same one before */
+async function rememberShown(sessionId: string, file: string, shown: Shown[]): Promise<void> {
+  const was = seenOf(sessionId, file);
+  const before = was && same(was, await stat(file)) ? was : undefined;
+  const all = new Map((before?.shown ?? []).map((s) => [s.name, s]));
+  for (const s of shown) {
+    const to = all.get(s.name)?.to ?? 0;
+    all.set(s.name, { ...s, from: 1, to: s.from <= to + 1 ? Math.max(to, s.to) : to });
+  }
+  return remember(sessionId, file, before?.lines === Infinity ? Infinity : 0, false, [...all.values()]);
+}
+
+/** After an edit_document: what was all read still is, whatever the change added; of the rest the count has to start again */
+export function rememberChanged(sessionId: string, file: string): Promise<void> {
+  const was = seenOf(sessionId, file);
+  return remember(sessionId, file, was?.lines ?? 0, false, was?.shown?.map((s) => ({ ...s, to: s.to >= s.of ? Infinity : 0 })));
+}
+
+/** What a session has not read of a document. `all`: what there is to read (a PDF's pages are known from reading it) */
+export function unreadOf(sessionId: string, file: string, all?: Shown[]): Shown[] {
+  const was = seenOf(sessionId, file);
+  if (was?.lines === Infinity) return [];
+  const to = new Map(was?.shown?.map((s) => [s.name, s.to]));
+  return (all ?? was?.shown ?? []).map((s) => ({ ...s, to: to.get(s.name) ?? 0 })).filter((s) => s.to < s.of);
+}
+
 const same = (a: Stamp | null | undefined, b: Stamp | null | undefined): boolean => Boolean(a && b && a.mtimeMs === b.mtimeMs && a.size === b.size);
 
 /** The user's message carried the whole file (an @-mention): the session has seen it. */
@@ -141,8 +169,8 @@ async function overwriteError(sessionId: string, file: string): Promise<string |
 }
 
 /**
- * Why write_document and edit_document may not change the file there: the session never read it, or it changed since. How
- * much of it was read is not asked: its text is not the file's own, and the user can take the change back.
+ * Why write_document and edit_document may not change the file there: the session never read it, or it changed since. (How
+ * much of it was read is another question, which only one that replaces it asks: unreadOf)
  */
 export async function unseenError(sessionId: string, file: string, done: 'written' | 'changed'): Promise<string | null> {
   const { disk, at } = diskOf(file);
@@ -168,13 +196,14 @@ async function kindOf({ disk, file }: Place): Promise<'text' | 'pdf' | 'office' 
 }
 
 /** A PDF's text; one of another machine is fetched for it */
-async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSignal): Promise<string> {
+async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSignal): ReturnType<typeof readPdf> {
   if (!disk.host) return readPdf(file, pages, signal);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-pdf-'));
   try {
     const copy = path.join(dir, path.basename(file));
     fs.writeFileSync(copy, await disk.read(file));
-    return (await readPdf(copy, pages, signal)).replaceAll(copy, file);
+    const { text, shown } = await readPdf(copy, pages, signal);
+    return { text: text.replaceAll(copy, file), shown };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -204,21 +233,26 @@ export const readFile: Tool = {
     if (refused) return { content: refused };
     const kind = await kindOf(place);
     if (kind === 'pdf') {
-      const content = await pdfText(place, args.pages, ctx.signal);
-      // (write_document may replace it now)
-      await remember(ctx.sessionId, key, 0);
-      return { content };
+      const { text, shown } = await pdfText(place, args.pages, ctx.signal);
+      // (write_document may replace it, once all of it was read)
+      await rememberShown(ctx.sessionId, key, shown);
+      return { content: text };
     }
     if (kind === 'office') {
       const bytes = await disk.read(file);
-      const result = args.image ? await officeImage(file, bytes, Number(args.image), ctx) : { content: await officeText(file, bytes, args, ctx.signal) };
-      // (for edit_document, which finds what this showed)
-      await remember(ctx.sessionId, key, 0);
-      return result;
+      if (args.image) {
+        const picture = await officeImage(file, bytes, Number(args.image), ctx);
+        await rememberShown(ctx.sessionId, key, []);
+        return picture;
+      }
+      const { text, shown } = await officeText(file, bytes, args, ctx.signal);
+      // (for edit_document, which finds what this showed, and for write_document)
+      await rememberShown(ctx.sessionId, key, shown);
+      return { content: text };
     }
     if (kind !== 'text') throw new Error(`${file} is ${kind.other} (${formatBytes((await disk.stat(file))?.size ?? 0)}), not text.${/image/.test(kind.other) && !disk.host ? ' show_image shows it to the user.' : ''}`);
     const table = isCsvPath(file);
-    if (table && wantsCells(args)) return { content: await officeText(file, await disk.read(file), args, ctx.signal) };
+    if (table && wantsCells(args)) return { content: (await officeText(file, await disk.read(file), args, ctx.signal)).text };
     const raw = table ? tableOf(await disk.read(file)) : (await disk.read(file)).toString('utf8');
     const view = isNotebookPath(file) ? notebookView(raw) : null;
     const data = view ? view.text : raw;

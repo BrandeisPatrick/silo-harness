@@ -10,7 +10,7 @@ import { extensionOf, isOfficePath, type OfficeAnswer, type OfficeAsk } from '..
 import type { Disk } from '../machines';
 import { compileRules, deniedByRule, ruleVerdict } from '../permissions';
 import { localPart, projectFolder } from '../platform';
-import { approveRead, placeOf, remember, unseenError } from './fs';
+import { approveRead, placeOf, remember, rememberChanged, unreadOf, unseenError } from './fs';
 import { askOffice } from './office-files';
 import { formatBytes, type Tool, type ToolContext, truncate } from './types';
 
@@ -97,6 +97,26 @@ async function openIn(disk: Disk, file: string): Promise<string> {
   return '';
 }
 
+const count = (n: number, one: string): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
+
+/**
+ * What a document that is about to be replaced holds, in a few words for the card ("3 sheets, one hidden"); '' when there
+ * is none. An error when the agent has not read all of it: what it does not know of would be gone with it.
+ */
+async function replaced(ctx: ToolContext, disk: Disk, file: string): Promise<string> {
+  const now = await disk.stat(file);
+  if (now?.kind !== 'file' || now.size === 0) return '';
+  const key = disk.full(file);
+  const ext = extensionOf(file).slice(1);
+  const about: OfficeAnswer = ext === 'pdf' ? {} : await askOffice(file, { do: 'about', ext }, [await disk.read(file)], ctx.signal);
+  const left = unreadOf(ctx.sessionId, key, about.shown);
+  if (!left.length) return about.text || formatBytes(now.size);
+  const instead = ext === 'pdf' ? 'Read the rest first, or write to another name.' : 'Read the rest first, change it with edit_document, or write to another name.';
+  if (ext !== 'xlsx') throw new Error(`Not written: this replaces all of ${file}, and you have read only ${left[0].to ? `the first ${left[0].to}` : 'a part'} of its ${count(left[0].of, ext === 'pdf' ? 'page' : 'line')}. ${instead}`);
+  const sheets = left.slice(0, 20).map((s) => (s.to ? `${s.to + 1 === s.of ? `row ${s.of}` : `rows ${s.to + 1}-${s.of}`} of "${s.name}"` : `"${s.name}"`));
+  throw new Error(`Not written: this replaces the whole workbook ${file}, and you have not read ${sheets.join(', ')}${left.length > 20 ? ` and ${left.length - 20} more sheets` : ''}. ${instead}`);
+}
+
 const openWarning = (app: string): string => (app ? `Open in ${app}: saving it there would undo this change.` : '');
 const tellOpen = (app: string): string => (app ? `The file is open in ${app}. Tell the user to close it there without saving and to open it again, or this change is lost.` : '');
 
@@ -104,7 +124,7 @@ const CELL = 'a number, true, null (empty), "=SUM(B2:B9)", a date as "2026-03-04
 
 export const writeDocument: Tool = {
   name: 'write_document',
-  description: 'Make a Word document (.docx) or a PDF from Markdown, or an Excel workbook (.xlsx) from rows; also from a template of the user. Replaces a file only if you have read it.',
+  description: 'Make a Word document (.docx) or a PDF from Markdown, or an Excel workbook (.xlsx) from rows; also from a template of the user. Replaces a file only if you have read all of it.',
   parameters: {
     type: 'object',
     properties: {
@@ -146,6 +166,7 @@ export const writeDocument: Tool = {
     if (args.template && some(args.sheets)) throw new Error('Not written: with a template, fill its sheets with values and cells instead of sheets.');
     const unseen = await unseenError(ctx.sessionId, key, 'written');
     if (unseen) throw new Error(unseen);
+    const old = await replaced(ctx, disk, file);
 
     // The template and the pictures
     let template: { file: string; bytes: Buffer } | null = null;
@@ -172,7 +193,10 @@ export const writeDocument: Tool = {
 
     const app = await openIn(disk, file);
     const what = { docx: 'Word document', xlsx: 'Excel workbook', pdf: 'PDF' }[ext];
-    const approval = await ctx.approve('write_document', `${file}\n(${what}, ${formatBytes(data.length)}${template ? `, from ${template.file}` : ''})`, file, { note: openWarning(app) });
+    // (the window shows the first two lines and the note)
+    const replaces = old && `Replaces the file: ${old}.`;
+    const detail = [file, `(${what}, ${formatBytes(data.length)}${template ? `, from ${template.file}` : ''})`, replaces].filter(Boolean).join('\n');
+    const approval = await ctx.approve('write_document', detail, file, { note: [replaces, openWarning(app)].filter(Boolean).join(' ') });
     if (!approval.ok) return { content: approval.message };
     // The file changed, or someone made one there, while the card waited
     const changed = await unseenError(ctx.sessionId, key, 'written');
@@ -180,8 +204,9 @@ export const writeDocument: Tool = {
     const existed = Boolean(await disk.stat(file));
     await ctx.beforeChange(key, data);
     await disk.write(file, data);
-    await remember(ctx.sessionId, key, 0);
+    await remember(ctx.sessionId, key, Infinity);
     const notes = [
+      old ? `Replaced the file that was there: ${old}.` : '',
       made.open?.length ? `No value was given for ${made.open.map((n) => `{{${n}}}`).join(', ')}; that is still in the text.` : '',
       ext === 'xlsx' && JSON.stringify([args.sheets ?? '', args.cells ?? '', args.values ?? '']).includes('"=') ? 'Its formulas have no results until Excel opens the file.' : '',
       tellOpen(app),
@@ -248,7 +273,7 @@ export const editDocument: Tool = {
     if (changed) throw new Error(changed);
     await ctx.beforeChange(key, made.bytes!);
     await disk.write(file, made.bytes!);
-    await remember(ctx.sessionId, key, 0);
+    await rememberChanged(ctx.sessionId, key);
     const how = word ? ` (${places} ${places === 1 ? 'place' : 'places'}${track ? `, as tracked changes by ${track.author}, to accept or reject in Word` : ''})` : '. Formulas have no results until Excel opens the file and works them out.';
     return { content: [`Edited ${file}${how}`, ...(made.notes ?? []), tellOpen(app)].filter(Boolean).join('\n') };
   },
