@@ -157,6 +157,18 @@ macOS has dictation of its own, which needs no service: System Settings → Keyb
 | --- | --- |
 | `/<skill> [text]` | Run a skill; `/skills` lists them, and Settings → Skills turns each on or off ([the skill format](skills.md)) |
 | `/plugins` | Settings → Plugins: install, update or remove one ([plugins](#plugins)) |
+| `/clear` `/new` | Start a new session; the one before stays in the list |
+| `/resume [words]` | Find a session in the sidebar's search |
+| `/model [name]` | Set this session's model by its name or a part of it; alone, the menu |
+| `/plan [task]` | Plan mode, and the task when you give one |
+| `/rewind` | Go back to a message you sent ([undoing changes](#undoing-changes)) |
+| `/diff` | The Diff pane |
+| `/commit [message]` | The commit form |
+| `/init` | A skill that comes with the app: the agent writes the project's `AGENTS.md`, or improves the file there is |
+| `/context` | What fills the context |
+| `/status` | This session's model, mode, folder and context |
+| `/config` `/permissions` `/memory` `/agents` `/hooks` `/usage` | A page of Settings: all of it, Permissions, Instructions, Agents, Hooks, Usage |
+| `/help` | Every command |
 | `/compact [focus]` | Compact the conversation now; the focus says what the brief must keep |
 | `/mcp` | MCP servers: each one's status and the action it needs (Sign in, Retry, Trust) |
 | `/spawn <task>` | Start a sub-session on that task |
@@ -177,7 +189,9 @@ macOS has dictation of its own, which needs no service: System Settings → Keyb
 | `/report` | Where the whole session's time went, numbers only, safe to share ([latency.md](latency.md#report)) |
 | `/cost` | The session's tokens and estimated cost (see Cost) |
 | `/effort [level]` | Show or set this session's reasoning effort (`low` … `max`, `default`) |
-| a mod's commands | Listed in the menu with the mod's name |
+| a mod's commands | Listed in the menu, before all others |
+
+A command, a skill or a mod of yours with the name of one that opens something in the window (`/clear`, `/model`, `/diff` …) wins over it. A `/word` that nothing knows is not sent to the model: it stays in the chat bar with the nearest name, and `↵` again sends it as it is; `silo run "/word"` says the same and ends with exit 2. A path (`/etc/hosts`) is text, and so is a word with a space before it. The commands you may know from Claude Code or Codex are in [coming-from.md](coming-from.md).
 
 A message starting with `#` is added to the project's instructions file after a confirmation (and recorded in the session's history log, where a dream sees it).
 

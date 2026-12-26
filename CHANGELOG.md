@@ -4,6 +4,7 @@
 
 ### New
 
+- **The commands you know.** `/clear`, `/model`, `/resume`, `/rewind`, `/diff`, `/plan`, `/commit`, `/init` and the rest do here what they do in Claude Code and Codex; a `/word` nothing knows stays in the chat bar instead of going to the model ([details](docs/coming-from.md)).
 - **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
 - **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).
 - **One pattern for what you add.** Agents, skills, flows, mods, servers and plugins are lists of the same kind: by whose they are, a line and a switch each, a click opens the editor, and New has Import and Open folder ([details](docs/customize.md#agents-skills-flows-mods-servers-plugins)).

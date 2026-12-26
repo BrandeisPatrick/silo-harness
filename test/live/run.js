@@ -95,6 +95,7 @@ const SCRIPTS = [
   { name: 'dreaming' },
   { name: 'pages' },
   { name: 'command-palette' },
+  { name: 'slash-commands' },
   { name: 'customize' },
   { name: 'settings-forms' },
   { name: 'hooks', shots: 'env', packaged: true },

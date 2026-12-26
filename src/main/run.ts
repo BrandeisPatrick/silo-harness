@@ -19,7 +19,7 @@ import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, s
 import { agentSession, hideKnown, scrub, siloCommand, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
-import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, withFolder } from './workspace';
+import { type AgentFile, agentsOn, findAgent, insteadOf, loadAgents, loadSkills, unknownCommand, withFolder } from './workspace';
 import { callSource, errorLine, errorMessage, inTerminal, providerNames, resolveProvider, useChatGptFile, withModel } from './providers';
 import { clip, type Session, SessionStore, type Turn } from './sessions';
 import { agentNamed } from './subagents/setup';
@@ -271,6 +271,10 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     throw new SiloRunError(`--schema: ${errorMessage(err)}`, true);
   }
   let cfg = await readyConfig(o, host?.of);
+  // A slip of the keys is not sent to the model; with a space before it, it is text
+  const unknown = unknownCommand(o.prompt, loadSkills(cwd, o.appRoot), [], cfg.skillsOff);
+  if (unknown) throw new SiloRunError(`${unknown} Put a space before it to send it as text.`, true);
+  o = { ...o, prompt: o.prompt.trim() };
   const before = o.resume ? findRun(o) : undefined;
   // The agent it runs as, or ran as before. Its file may ask for a tighter mode than --mode, never for a looser one; what it
   // asked for at the start holds too, since the file may be gone, renamed or another one by now

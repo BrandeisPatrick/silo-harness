@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
 import { leadsToSecret } from '../permissions';
-import { decodeText, parseFrontmatter, type FmValue } from '../platform';
+import { decodeText, didYouMean, parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
 import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
 import { allowedTools, skillPaths } from './skill-rules';
@@ -332,6 +332,21 @@ export function expandSlashCommand(text: string, skills: Skill[]): { content: st
   const { files, total } = supportingFiles(skill);
   const where = total ? `${folderLines(skill, files, total).join('\n')}\n\n` : '';
   return { content: `${text.trim()}\n\n<skill name="${skill.name}">\n${where}${body}\n</skill>`, skill };
+}
+
+/**
+ * What to say of a message that begins with a /word nothing knows, so that a slip of the keys does not go to the model
+ * as text; '' for any other message. A word with a second "/" in it is a path, and with a space before it, text.
+ * `names`: the commands there are beside the skills. `off`: AppConfig.skillsOff.
+ */
+export function unknownCommand(text: string, skills: Skill[], names: readonly string[], off?: unknown): string {
+  const word = SLASH_RE.exec(text)?.[1];
+  if (!word || names.includes(word.toLowerCase())) return '';
+  const skill = findSkill(skills, word);
+  if (skill && isSkillOff(skill.name, off)) return `/${skill.name} is turned off in Settings → Skills.`;
+  if (skill?.userInvocable) return '';
+  const known = [...names, ...skillsOn(skills, off).filter((s) => s.userInvocable).map((s) => s.name)];
+  return `No command /${word}.${didYouMean(`/${word}`, known.map((n) => `/${n}`))}`;
 }
 
 /** About 2% of a context window of `contextTokens`, in characters (4 per token) */

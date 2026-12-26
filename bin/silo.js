@@ -1280,7 +1280,7 @@ async function runCmd(words, flags) {
   const dim = process.stderr.isTTY && !process.env.NO_COLOR ? (s) => `\x1b[2m${s}\x1b[22m` : (s) => s;
   const say = (text) => void (flags.quiet || process.stderr.write(`silo: ${text}\n`));
   const note = (text) => void process.stderr.write(`${dim(text)}\n`);
-  const typed = words.join(' ').trim() || (flags.goal ?? '').trim();
+  const typed = words.join(' ').trimEnd() || (flags.goal ?? '').trim();
   const piped = flow ? '' : await readPiped(!typed && !flags.check, say);
   if (!flow && !typed && !flags.check && !piped.trim()) fail('run needs something to do: silo run "<what to do>" (see: silo run --help)', 2);
 

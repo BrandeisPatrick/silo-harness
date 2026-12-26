@@ -46,6 +46,8 @@ export interface CoreRpc {
   'commands.list': () => CommandInfo[];
   /** `session`: the one it was typed in (unset: the one on screen) */
   'commands.run': (name: string, args: string, session?: string) => CommandResult;
+  /** What to say of a message that begins with a /word nothing knows, else ''. `names`: the commands the window has itself */
+  'commands.unknown': (text: string, names: string[]) => string;
   'sessions.live': (id: string) => LiveState;
   /** A session's transcript without bringing it on screen (sessions.switch does both) */
   'sessions.transcript': (id: string) => TranscriptItem[];

@@ -36,6 +36,8 @@ export interface CommitForm {
   /** Looks at the repository again */
   refresh(): Promise<void>;
   isOpen(): boolean;
+  /** Opens it, with this message when there is one, once `ready` has brought the pane on screen. False: there is nothing to commit. */
+  start(message: string, ready: () => void): Promise<boolean>;
   close(): void;
   /** Another session: nothing of this one stays */
   reset(): void;
@@ -225,11 +227,12 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     if (!typed && info.suggests && chosen().length && !info.unfinished) void suggest();
   }
 
-  function show(): void {
+  function show(message = ''): void {
     if (!info?.files.length) return;
     open = true;
     bar.hidden = true;
-    typed = false;
+    typed = !!message;
+    messageEl.value = message;
     begin();
     el.hidden = false;
     o.onOpen(true);
@@ -323,7 +326,7 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     const waiting = !n && !!next?.github && next.ahead > 0 && !!next.branch && next.branch !== next.main;
     button.hidden = !n && !waiting;
     button.innerHTML = waiting ? `${icon('git-pull-request', 14)}<span>Open pull request</span>` : `<span>Commit…</span>`;
-    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(session, next!.root)) : show;
+    button.onclick = waiting ? () => (say('Opening the pull request…'), void openPullRequest(session, next!.root)) : () => show();
     if (!open || busy) return;
     if (n) draw();
     else close();
@@ -385,6 +388,15 @@ export function createCommitForm(o: CommitFormOptions): CommitForm {
     bar,
     refresh,
     isOpen: () => open,
+    async start(message, ready) {
+      const mine = shown;
+      await refresh();
+      if (mine !== shown || !info?.files.length) return false;
+      ready();
+      if (!open) show(message);
+      else messageEl.focus();
+      return true;
+    },
     close: () => close(),
     reset() {
       shown++;

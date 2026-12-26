@@ -50,7 +50,7 @@ import { appNotice, unframe } from './transcript/index.js';
 import { sessionProvider } from './bars/index.js';
 import { type ActionId, actionOfKeys, createShortcutsSheet } from './widgets/index.js';
 import { createPalette } from './palette/index.js';
-import { createSlashMenu } from './composer/index.js';
+import { createCommandRuns, createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
@@ -929,7 +929,6 @@ const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentio
   addSystemMessage,
   running,
   compacting,
-  compactNow,
   statusState,
   setStatus,
   dialogOpen,
@@ -943,10 +942,10 @@ const { drafts, sending, updateSendButton, sendPlain, registeredCommands, mentio
   hideSlashMenu: () => hideSlashMenu(),
   updateSlashMenu: () => updateSlashMenu(),
   moveSlashSelection: (delta) => moveSlashSelection(delta),
-  acceptSlashSelection: () => acceptSlashSelection(),
+  acceptSlashSelection: (enter) => acceptSlashSelection(enter),
   titleEditing: () => titleEditing(),
   startTitleEdit: () => startTitleEdit(),
-  addMcpCard: () => addMcpCard(),
+  commandRuns: () => commandRuns,
   syncBrowserView: () => syncBrowserView(),
 });
 
@@ -1198,6 +1197,7 @@ const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection
   closeMentions: () => mentionPicker.close(),
   autosize,
 });
+const commandRuns = createCommandRuns({ act: deeds, header, statusLine, openSettings, showPaneTab: (tab) => showPaneTab(tab), commit: (message, ready) => changesPane.commit(message, ready), addMcpCard: () => addMcpCard(), listSkills: () => oc.skills.list(), slashItems, config: () => config });
 
 // ---------- Side pane: one strip of page tabs and tool tabs (Diff, Terminal, the mods' panes) ----------
 

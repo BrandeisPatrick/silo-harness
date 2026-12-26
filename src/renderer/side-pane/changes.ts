@@ -5,7 +5,7 @@ import type { ChangeDiff, ChangeEntry, ChangePart, ChangesApi } from '../../shar
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { lineDiff, numberRows, renderDiff, statHtml, type DiffRow } from '../widgets/index.js';
 import { icon, type IconName } from '../icons.js';
-import { type CommitSource, createCommitForm } from './commit-form.js';
+import { type CommitForm, type CommitSource, createCommitForm } from './commit-form.js';
 import { createDiffComments } from './diff-comments.js';
 import { createDiffUndo } from './diff-undo.js';
 
@@ -68,6 +68,8 @@ export interface ChangesPane {
   /** Session switched: forget the selection and reload */
   reset(): void;
   count(): number;
+  /** Opens the commit form (CommitForm.start) */
+  commit: CommitForm['start'];
 }
 
 const STATUS_WORD: Record<ChangeEntry['status'], string> = { added: 'Added', modified: 'Modified', deleted: 'Deleted' };
@@ -470,6 +472,7 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       void refresh();
     },
     count: () => total,
+    commit: commit.start,
   };
 }
 
