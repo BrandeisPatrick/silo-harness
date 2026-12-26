@@ -6,7 +6,7 @@ import { policy } from '../config';
 import { approvalDetail, type McpTools } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { OUTPUT_BUDGET, truncate, truncateMiddle, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, NOT_READ_WHOLE, readsWhole, ruleVerdict } from '../permissions';
+import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict, unreadReason } from '../permissions';
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
@@ -97,7 +97,7 @@ export function shareable(host: ToolRunHost, name: string, args: unknown, tools:
   const command = judgedCommand(name, args, cwd);
   if (command === null || !command.trim()) return false;
   try {
-    return isReadOnlyCommand(command.trim()) && guardCommand(command.trim(), localPart(cwd)) === null;
+    return isReadOnlyCommand(command) && guardCommand(command, localPart(cwd)) === null;
   } catch {
     return false;
   }
@@ -216,11 +216,12 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // beats neither.
   const scfg = host.sessionConfig();
   const line = judgedCommand(name, args, localPart(ctx.cwd));
-  if (line && !readsWhole(line)) {
+  const unread = line && unreadReason(line, name === 'terminal_run');
+  if (unread) {
     // (no rule and no guard has seen all of it: a hook's allow and Bypass count for nothing here either)
-    unrun(NOT_READ_WHOLE, { ok: false, by: 'rule', rule: 'too many commands to check' }, 'refused');
-    await denied({ ok: false, message: NOT_READ_WHOLE, by: 'rule' });
-    return end({ content: NOT_READ_WHOLE }, 'blocked');
+    unrun(unread, { ok: false, by: 'rule', rule: 'not read to its end' }, 'refused');
+    await denied({ ok: false, message: unread, by: 'rule' });
+    return end({ content: unread }, 'blocked');
   }
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, localPart(ctx.cwd), name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {

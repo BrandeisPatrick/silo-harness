@@ -3,7 +3,7 @@
 // Kept has to be plain from the line. Whatever is not known here counts as run: the guard reads it, the audit log tells it.
 
 import path from 'node:path';
-import { argvOf, NULL_DEVICES } from './shell-words';
+import { argvOf, bare, NULL_DEVICES, programName } from './shell-words';
 
 /** `kept`: only words. `code`: another language runs or loads it. `commands`: a shell does, or nobody can tell */
 export type Use = 'kept' | 'code' | 'commands';
@@ -45,10 +45,9 @@ const HIDES = /^[({\s]*(?:(?:do|then|else|elif|if|while|until|!)\s+)*(?:[\w.-]+\
 const NAMED_ELSEWHERE = /\$(?:_\b|\{(?:_\}|[!(]))/;
 /** The end of a group or a loop, which may read for it: done < list */
 const GROUP_ENDS = /^(?:\}|\)|done|fi|esac)/;
-const unquoted = (text: string): string => text.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
 /** Messages: the words of git commit -m, gh pr create --body */
 const writesMessage = (argv: string[]): boolean => {
-  const prog = path.basename(argv[0] ?? '');
+  const prog = programName(argv[0]);
   if (prog === 'gh') return ['pr', 'issue', 'release', 'gist', 'discussion'].includes(argv[1] ?? '');
   return prog === 'git' && ['commit', 'tag', 'notes'].includes(argv[1] ?? '');
 };
@@ -70,7 +69,7 @@ export class DocUse {
     private all: Placed[],
     line: string,
   ) {
-    this.hides = NAMED_ELSEWHERE.test(line) || all.some((c) => HIDES.test(unquoted(c.text)));
+    this.hides = NAMED_ELSEWHERE.test(line) || all.some((c) => HIDES.test(bare(c.text)));
     this.loops = /(?:^|[\s;|&({])(?:while|until|for|repeat|select)\s|[^&>]&(?![&>])/.test(line);
   }
 
@@ -123,7 +122,7 @@ export class DocUse {
   /** What a program makes of what it reads. `kept`: it gives it on, or files it away */
   private reads(by: Placed, deep = 0): Use {
     const argv = by.inner ? argvOf(by.inner).argv : by.argv;
-    const prog = path.basename(argv[0] ?? '');
+    const prog = programName(argv[0]);
     if (PASS_ON.has(prog) || writesMessage(argv)) return 'kept';
     if (prog === 'read') return this.inVariables(argv.slice(1).filter((a) => !a.startsWith('-')), by, deep);
     if (prog === 'kubectl' && argv.includes('exec')) return 'commands';
@@ -171,5 +170,5 @@ export class DocUse {
 /** The files a command that gives its input on puts it into */
 function written(by: Placed): string[] {
   const argv = by.inner ? argvOf(by.inner).argv : by.argv;
-  return [...by.writes, ...(path.basename(argv[0] ?? '') === 'tee' ? argv.slice(1).filter((a) => !a.startsWith('-')) : [])].filter((f) => !NULL_DEVICES.has(f));
+  return [...by.writes, ...(programName(argv[0]) === 'tee' ? argv.slice(1).filter((a) => !a.startsWith('-')) : [])].filter((f) => !NULL_DEVICES.has(f));
 }

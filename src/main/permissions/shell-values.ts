@@ -5,7 +5,7 @@
 
 import os from 'node:os';
 import { kept, type Line, printedText, readLine, readNew, type Simple } from './shell-line';
-import { ASSIGNMENT, LEADERS, lex, WRAPPERS } from './shell-words';
+import { ASSIGNMENT, LEADERS, lex, type Variable, variablesIn, WRAPPERS } from './shell-words';
 
 /** What a line may put into one variable */
 interface LineValue {
@@ -74,7 +74,7 @@ function setBy(simple: Simple): { sets: { name: string; src: string[]; adds: boo
     for (const name of names) if (NAME.test(name ?? '')) sets.push({ name, src, adds: false });
   }
   // ${S:=x} sets it too
-  for (const m of simple.text.matchAll(/\$\{([A-Za-z_][A-Za-z0-9_]*):?=([^{}]*)\}/g)) sets.push({ name: m[1], src: [m[2]], adds: false });
+  if (/\$\{\w+:?=/.test(simple.text)) for (const v of variablesIn(simple.text)) if (v.op?.endsWith('=')) sets.push({ name: v.name, src: [v.word!], adds: false });
   return { sets, only: only && !led && !grouped };
 }
 
@@ -121,44 +121,6 @@ const ROUNDS = 8;
 /** The longest command that values are put into */
 const LONGEST = 20_000;
 
-/** The $NAME, ${NAME}, ${NAME[1]} or ${NAME:-word} at `i`, or null; `word`: what stands in for it when it is empty */
-function variableAt(s: string, i: number): { name: string; end: number; word?: string } | null {
-  const plain = /^\$([A-Za-z_][A-Za-z0-9_]*)/.exec(s.slice(i, i + 80));
-  if (plain) return { name: plain[1], end: i + plain[0].length };
-  const open = /^\$\{([A-Za-z_][A-Za-z0-9_]*)(\[[^\]]*\])?(:?[-=+])?/.exec(s.slice(i, i + 120));
-  if (!open) return null;
-  let depth = 1;
-  let j = i + open[0].length;
-  for (; j < s.length; j++) {
-    if (s[j] === '}' && --depth === 0) break;
-    if (s[j] === '{') depth++;
-  }
-  const inner = s.slice(i + open[0].length, j);
-  // (${S%x}, ${S/a/b} and the like: what comes out is not worked out)
-  if (!open[3] && inner) return null;
-  return { name: open[1], end: j + 1, ...(open[3] ? { word: inner } : {}) };
-}
-
-/** Calls `at` for each variable the shell puts a value in for: not in single quotes, not after a backslash */
-function eachVariable(text: string, at: (v: { name: string; start: number; end: number; quoted: boolean; word?: string }) => void): void {
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '\\') i++;
-    else if (c === '"') quoted = !quoted;
-    else if (c === "'" && !quoted) {
-      const end = text.indexOf("'", i + 1);
-      if (end < 0) return;
-      i = end;
-    } else if (c === '$') {
-      const v = variableAt(text, i);
-      if (!v) continue;
-      at({ ...v, start: i, quoted });
-      i = v.end - 1;
-    }
-  }
-}
-
 /** What stands where the shell puts a value in: outside quotes bash makes several words of one with spaces in it, zsh one: both */
 function formsOf(v: LineValue): { src: string; value: string }[] {
   return (v.forms ??= [...v.src].flatMap((src) => {
@@ -176,17 +138,11 @@ interface Budget {
 
 /** `text` with one more of its variables put in, once for each value; null when it has none the line sets. `room`: how many ways it may make */
 function putIn(text: string, line: LineValues, room: number, budget: Budget): string[] | null {
-  let name = '';
-  let word: string | undefined;
-  const at: { start: number; end: number; quoted: boolean }[] = [];
-  eachVariable(text, (v) => {
-    if (!name && (line.has(v.name) || v.word !== undefined)) {
-      name = v.name;
-      word = v.word;
-    }
-    if (v.name === name) at.push(v);
-  });
-  if (!name) return null;
+  const all: Variable[] = variablesIn(text);
+  const first = all.find((v) => line.has(v.name) || v.word !== undefined);
+  if (!first) return null;
+  const { name, word } = first;
+  const at = all.filter((v) => v.name === name && v.start >= first.start);
   const set = line.get(name);
   const unknown = { src: NOT_SHOWN, value: NOT_SHOWN };
   let values = [...(set ? formsOf(set) : []), ...(word === undefined ? [] : formsOf({ src: new Set([word]), sure: true })), ...(set?.sure ? [] : [unknown])];

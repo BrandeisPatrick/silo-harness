@@ -143,7 +143,9 @@
 ### Security
 
 - **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
-- **An apostrophe hid the commands after it.** A quote in a comment or a here-document (`don't`) no longer keeps Silo from reading the lines below it: a deny rule or the guard missed `rm -rf ~` there. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).
+- **Commands read as the shell reads them.** Quotes, comments, line ends and `<<EOF` texts no longer hide a command from the guard, your deny and ask rules, hooks and Plan mode: `cd app && \` with the command on the next line, `echo \>& cmd`, `$'it\'s'`, `# don't`. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).
+- **Lines nobody can read.** A command that ends inside a quote, a bracket or a here-document, or that runs a text no one can see, runs in no mode ([details](docs/reference.md#permission-rules)).
+- **zsh's `=ls`.** `echo x >=ls` writes over the program itself, so it asks as any write outside the project does.
 - **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them.
 - **A `Read` rule holds from the folder above too.** `grep`, `glob` and a folder's listing leave out the files a `Read` rule closes or asks about, and say how many; an `@`-file, an `@import` and the Browser pane follow the rule as well ([details](docs/reference.md#permission-rules)).
 - **A flow's file from elsewhere is not your own.** `silo run --flow <path>` shows what it runs and needs `--yes`, unless the file lies in your own flows folder ([details](docs/flows.md#without-the-window)).

@@ -152,6 +152,9 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   ];
   const untold = ran.filter((command) => !targetOf('bash', { command }).includes('deleted-it') || targetOf('bash', { command }).includes('left out'));
   check('a script on the lines below a shell or an interpreter is what ran, and is told', !untold.length, untold.map((command) => targetOf('bash', { command })));
+  // The text ends where the shell ends it, however its name is written; where zsh and bash differ, all of it is told
+  const after = ["cat > n <<$'E'\nx\nE\ntouch deleted-it\n$E\n", 'cat > n <<EOF\nE\\\nOF\ntouch deleted-it\nEOF', 'cat > n <<"E\\\\F"\n"\nE\\F\ntouch deleted-it', 'cat > n <<"a\\"b"\nx\na"b\ntouch deleted-it', 'cat > n <<E\r\nx\r\nE\r\ntouch deleted-it', 'cat > n <<E\u00a0F\nx\nE\u00a0F\ntouch deleted-it\nE', 'cat > n <<`x y`\nx\n`x y`\ntouch deleted-it', 'cat > a\\ #b <<E\nx\nE\ntouch deleted-it', 'cat > n <<$"E"\nx\nE\ntouch deleted-it\n$E\n'].filter((command) => !targetOf('bash', { command }).includes('deleted-it'));
+  check('… and so is what comes after a here-document, however its end is written', !after.length, after.map((command) => targetOf('bash', { command })));
   // … and what any other program may do with a text it is given: left out is only what the line shows to be stored
   const given = (head, after = '') => `${head} <<'EOF'\ntouch deleted-it\nEOF${after}`;
   const more = [

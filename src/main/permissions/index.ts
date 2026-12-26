@@ -1,5 +1,5 @@
-// What a command or a write may do: the shell guard (command-guard.ts, which reads a command with shell-words.ts, the
-// line's own variables with shell-values.ts, its paths with paths.ts and the links below them with links.ts; the ways into
+// What a command or a write may do: the shell guard (command-guard.ts, which reads a command with the one reader of shell
+// text in shell-quotes.ts, shell-commands.ts, shell-words.ts and shell-line.ts, the line's own variables with shell-values.ts, its paths with paths.ts and the links below them with links.ts; the ways into
 // another space with space-guard.ts and silo-guard.ts, plain reads with read-only.ts and aws.ts, and what a repository
 // makes of one with repo-programs.ts), the permission rules (rules.ts; read-rules.ts for the many paths of a search), what always asks in Auto mode (auto-rules.ts), what
 // acts outside the folder (outward.ts), the shell sandbox with its profile (sandbox.ts, sandbox-profile.ts) and the permission modes in order (modes.ts).
@@ -17,5 +17,5 @@ export { holdsSpaces } from './space-guard';
 export { BLOCK_KIND_WORDS, brokenProfile, deniedPorts, detectBlock, outputLines, probeSandbox, profileFor, realish, SANDBOX_EXEC, sandboxableFolder, sandboxEnv, sandboxHostNow, sandboxSettings, sandboxWord, siteBlock, skipsSandbox } from './sandbox';
 export { escapeRegex, type Profile, sandboxArgs } from './sandbox-profile';
 export { oneLook } from './disk';
-export { hereTexts, NOT_READ_WHOLE, programsOf, readsWhole, splitCommands } from './shell-line';
-export { commandArgv, words } from './shell-words';
+export { allSimpleCommands, hereTexts, programsOf, readsWhole, splitCommands, unreadReason } from './shell-line';
+export { commandArgv, words, writtenAlone } from './shell-words';

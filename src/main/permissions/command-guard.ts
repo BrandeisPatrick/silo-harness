@@ -13,6 +13,8 @@ import { givenWords, namingWords } from './only-text';
 import { isReadOnlyCommand } from './read-only';
 import { codeOf, MAX_DEPTH, readLine, type Simple, sudoInner } from './shell-line';
 import { isLoose, spelledLine } from './shell-values';
+import { ShellReader } from './shell-commands';
+import { trimmed } from './shell-quotes';
 import { type Lexed, NULL_DEVICES } from './shell-words';
 import { signsForPerson } from './silo-guard';
 import { reachesOtherSpace } from './space-guard';
@@ -22,7 +24,7 @@ const namedArgs = (c: Simple): string[] => namingWords(c).args;
 
 /** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
 export function commandWritesRuleFile(command: string, cwd: string): boolean {
-  const raw = command.trim();
+  const raw = trimmed(command);
   const folders = lineFolders(raw, cwd);
   const { distinct, loose } = spelledLine(raw);
   for (const c of distinct) {
@@ -111,7 +113,7 @@ const WRITE_PROGRAMS = new Set(['cp', 'mv', 'rm', 'mkdir', 'touch', 'ln', 'rsync
  * Looks at every simple command, those inside substitutions, sh -c and eval strings and xargs / find -exec too.
  */
 export function guardCommand(command: string, cwd: string, more: readonly string[] = []): string | null {
-  const raw = command.trim();
+  const raw = trimmed(command);
   if (!raw) return null;
   // What is the user's alone comes first, whatever else the line does
   return oneLook(() => (signsForPerson(raw) ? SIGN_REASON : reachesOtherSpace(raw, cwd) ? SPACE_REASON : guardLine(raw, cwd, more, lineFolders(raw, cwd), 0)));
@@ -122,10 +124,12 @@ const SECRET_VARIABLE = /^[A-Z][A-Z0-9_]*_(?:KEY|TOKEN|SECRET|PASSWORD)$/;
 
 /** True when the shell puts such a variable's value into the words of `simple` */
 function printsSecret(simple: string): boolean {
-  // Single quotes hold text as it is, unless they stand inside double ones
-  const text = simple.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (q) => (q[0] === '"' ? q : ''));
-  for (const m of text.matchAll(/(?<!\\)\$\{?[!#]?([A-Za-z_][A-Za-z0-9_]*)/g)) if (SECRET_VARIABLE.test(m[1])) return true;
-  return false;
+  let found = false;
+  new ShellReader(simple).walk((p) => {
+    if (p.kind === 'name' || p.kind === 'param') found ||= SECRET_VARIABLE.test(/^[!#]?([A-Za-z_][A-Za-z0-9_]*)/.exec(simple.slice(p.from, p.to))?.[1] ?? '');
+    return true;
+  });
+  return found;
 }
 
 /**
@@ -133,8 +137,7 @@ function printsSecret(simple: string): boolean {
  * one of them ("inside" is always the session's folder and its other ones, `more`); a write it cannot place counts as outside.
  */
 function guardLine(raw: string, cwd: string, more: readonly string[], folders: LineFolders, depth: number): string | null {
-  if (/\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(sh|bash|zsh|ksh|dash|python3?|node|perl|ruby)\b/.test(raw)) return 'pipes a download into a shell';
-  if (/\b(sh|bash|zsh)\s+-c\s+["']?\$\(\s*(curl|wget)\b/.test(raw)) return 'pipes a download into a shell';
+  if (readLine(raw).all.some((c) => c.runsLoaded)) return 'pipes a download into a shell';
   if (/:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/.test(raw)) return 'fork bomb';
 
   // A program in the line itself (python3 - <<EOF) that names such a file
@@ -154,7 +157,8 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     const put = (ways.get(s.text) ?? []).flatMap((w) => w.commands);
     return [...put.map((w) => [w, false] as const), [s, put.length > 0] as const];
   })) {
-    const key = `${again} ${walkCwd} ${simple.text}`;
+    // (zsh and bash may take other words out of the same text)
+    const key = `${again} ${walkCwd} ${simple.text}\0${simple.argv.join(' ')}`;
     if (judged.has(key)) continue;
     judged.add(key);
     const { argv, prog, lexed } = simple;

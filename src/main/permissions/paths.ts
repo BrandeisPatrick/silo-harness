@@ -5,7 +5,9 @@ import { configDir, forASecond, homes, inOtherSpace, localPart, OLD_PROJECT_DIR_
 import { entriesOf, lookedUp, namedIn, onceEach } from './disk';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { spelledLine } from './shell-values';
-import { NULL_DEVICES, splitParts } from './shell-words';
+import { readCommands } from './shell-commands';
+import { trimmed } from './shell-quotes';
+import { NULL_DEVICES } from './shell-words';
 
 export function expandHome(p: string): string {
   return p.replace(/^(?:~|\$\{?HOME\}?)(?=$|\/)/, () => os.homedir());
@@ -166,8 +168,8 @@ export const filesNamed = (abs: string): string[] => (WILD.test(abs) ? lookedUp(
 
 /** What makes a pattern of a name, zsh's groups too: s(p|q)aces */
 const WILD = /[*?[(]/;
-/** Its parts: any text, any one character, one of a set ([a-z], [[:alpha:]], []x]), one of a group */
-const PATTERN = /(\*+|\?|\[[!^]?\]?(?:\[[:.=][^\]]*[:.=]\]|[^\]])*\]|\([^()]*\)?)/;
+/** Its parts: any text, any one character, one of a set ([a-z], [[:alpha:]], []x]), one of a group. After a set that is too long to look for its end, any text */
+const PATTERN = /(\*+|\?|\[[!^]?\]?(?:\[[:.=][^\]]{0,99}[:.=]\]|[^\]]){0,999}\]|\[[^]{999,}|\([^()]*\)?)/;
 
 function matching(abs: string): string[] {
   // (*(N) and *(.om[1]) are zsh's, and only choose among them; a D in it takes the hidden ones too)
@@ -190,7 +192,7 @@ function matching(abs: string): string[] {
       continue;
     }
     // (a set of characters counts as any one of them)
-    const re = wild ? new RegExp(`^${seg.split(PATTERN).map((t, n) => (n % 2 ? (/^[*(]/.test(t) ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
+    const re = wild ? new RegExp(`^${seg.split(PATTERN).map((t, n) => (n % 2 ? (/^[*(]/.test(t) || t.length > 999 ? '.*' : '.') : escapeRegex(t))).join('')}$`, 's') : null;
     const named = (d: string): fs.Dirent[] => (re ? entriesOf(d).filter((e) => re.test(e.name) && (e.name[0] !== '.' || seg[0] === '.' || dots)) : [namedIn(d).get(seg) ?? []].flat());
     // Of the many files below a folder, only those that may be a secret (packages bring a *.pem for their tests)
     const counts = (d: string, e: fs.Dirent): boolean => !deep || !last || e.isSymbolicLink() || (!d.includes('/node_modules') && isSecretPath(path.join(d, e.name)));
@@ -243,9 +245,10 @@ function plainCdTarget(simple: string): string | null {
  * command may run in the folder the line started in, when a cd failed). The shell runs the rest in the last folder.
  */
 export function leadingCd(command: string): { dirs: string[]; rest: string } | null {
-  const raw = command.trim();
+  const raw = trimmed(command);
   if (!/^(?:cd|pushd)[ \t]/.test(raw)) return null;
-  const parts = splitParts(raw);
+  const { commands: parts, closed } = readCommands(raw);
+  if (!closed) return null;
   const dirs: string[] = [];
   let k = 0;
   while (k < parts.length && (k === 0 || parts[k].op === '&&')) {
@@ -256,7 +259,7 @@ export function leadingCd(command: string): { dirs: string[]; rest: string } | n
   }
   if (!dirs.length || k >= parts.length || parts[k].op !== '&&') return null;
   if (parts.slice(k + 1).some((p) => p.op !== '&&' && p.op !== '|')) return null;
-  const rest = raw.slice(parts[k].at).trim();
+  const rest = trimmed(raw.slice(parts[k].at));
   return rest ? { dirs, rest } : null;
 }
 
@@ -273,7 +276,7 @@ export function shellStart(folder: unknown, cwd: string): string {
  */
 export function commandIn(command: string, start: string, cwd: string): string {
   if (path.resolve(start) === path.resolve(cwd)) return command;
-  return `cd '${start.replace(/'/g, `'\\''`)}' && ${command.trim()}`;
+  return `cd '${start.replace(/'/g, `'\\''`)}' && ${trimmed(command)}`;
 }
 
 /** The command line the rules judge for a bash or terminal_run call's arguments (bash's path folded in by commandIn), or null without a command. */
