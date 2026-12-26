@@ -78,6 +78,20 @@ export function spentText(run: FlowRun): string {
   return [usd === undefined ? '' : `$${usd.toFixed(2)}`, `${tokens.toLocaleString('en-US')} tokens`, `${Math.max(minutes < 1 ? 0 : 1, Math.round(minutes))} min`].filter(Boolean).join(', ');
 }
 
+/** How runs that were started at once stand: "6 runs wait for a signature", "6 runs: 4 wait for a signature, 2 are done" */
+export function manyText(runs: FlowRun[]): string {
+  const word = (r: FlowRun, one: boolean): string => {
+    if (r.state === 'waiting') return r.signoff ? `${one ? 'waits' : 'wait'} for a signature` : `${one ? 'waits' : 'wait'} for the user`;
+    if (r.state === 'stuck') return `${one ? 'needs' : 'need'} a decision`;
+    if (r.state === 'failed') return 'ended in an error';
+    return `${one ? 'is' : 'are'} ${r.state === 'running' ? 'at work' : STATE[r.state]}`;
+  };
+  const count = new Map<string, FlowRun[]>();
+  for (const r of runs) count.set(word(r, false), [...(count.get(word(r, false)) ?? []), r]);
+  const parts = [...count].map(([many, of]) => ({ n: of.length, text: of.length === 1 ? word(of[0], true) : many }));
+  return parts.length === 1 ? `${runs.length} runs ${parts[0].text}` : `${runs.length} runs: ${parts.map((p) => `${p.n} ${p.text}`).join(', ')}`;
+}
+
 /** How a run stands, in a sentence or two */
 export function standingText(run: FlowRun): string {
   const title = titleOf({ name: run.flow.name, about: run.about });

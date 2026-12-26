@@ -1,7 +1,7 @@
 // How a run stands, worked out from its journal and nothing else: replay() for the runner, runOf() for the window.
 // Pure, and the only place that knows what a line of the journal means.
 
-import type { FlowInfo, FlowLater, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowBatch, FlowInfo, FlowLater, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { aboutOf } from './about';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
@@ -96,6 +96,7 @@ export interface RunState {
   verdict?: { step: string; why: AskWhy; approve: boolean; by?: string; note?: string; entries?: number[] };
   /** The agent of the session it was started from is still to hear how it went */
   tell?: boolean;
+  batch?: FlowBatch;
   over?: 'done' | 'stopped';
 }
 
@@ -134,6 +135,7 @@ export function replay(entries: readonly Entry[]): RunState | null {
     ...(first.base ? { base: first.base } : {}),
     baseAt: first.at,
     ...(first.tell ? { tell: true } : {}),
+    ...(first.batch ? { batch: first.batch } : {}),
     startedAt: first.at,
     at: 0,
     steps,
@@ -477,6 +479,7 @@ export function runOf(state: RunState): FlowRun {
     ...(later ? { later } : {}),
     ...(through.length ? { through } : {}),
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
+    ...(state.batch ? { batch: state.batch } : {}),
     cwd: state.cwd,
     ...(state.mode ? { mode: state.mode } : {}),
     ...(state.worktree ? { worktree: state.worktree } : {}),
@@ -509,6 +512,7 @@ export function summaryOf(state: RunState): FlowRunSummary {
     ...(at ? { at } : {}),
     ...(later ? { later } : {}),
     ...(through ? { through } : {}),
+    ...(state.batch ? { batch: state.batch } : {}),
   };
 }
 

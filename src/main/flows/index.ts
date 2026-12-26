@@ -12,4 +12,7 @@ export { countRuns, type FlowRunsKept, type RecordsWritten, runsIn, writeRecords
 export { outcomesOf, type StepOutcome, waitsAt } from './outcomes';
 export { CHANGED, changedOf } from './signature';
 export { toldFiles } from './material';
-export { commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, toAgree } from './unattended';
+export { FlowError, lockRun } from './lock';
+export { MOST_AT_ONCE } from './runs';
+export { inApp } from './taken';
+export { commandUser, drive, findCommandRun, flowNamed, KEEP_FLOW_RUNS, modeOfRun, newCommandRun, nextStep, toAgree } from './unattended';

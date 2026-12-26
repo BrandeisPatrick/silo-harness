@@ -298,6 +298,9 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
       case 'mode':
         happened(e, `From here on its steps worked in the permission mode ${modeWords(e.mode).name}.`);
         break;
+      case 'taken':
+        happened(e, `It was a run of the command line until here, and went on in the app${e.by ? `, ${e.by} said so` : ''}.`);
+        break;
       case 'stop':
         happened(e, 'It was stopped.');
         break;

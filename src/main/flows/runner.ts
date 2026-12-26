@@ -18,7 +18,7 @@ import type { Others } from './meanwhile';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
 import { patience, triesAgainAt } from './patience';
-import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
+import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, toldOf, whatChanged, whatElseChanged, whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
 import { doneBy, type Ending, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
@@ -411,7 +411,7 @@ export class Runner {
   /** Every file that changed, of what a person is asked to sign now */
   changed(): FlowFileChange[] | null {
     const { ask } = this.state;
-    return (ask && changedOf(this.dir, ask.hash)?.map(({ sum: _, ...f }) => f)) ?? null;
+    return (ask && toldOf(this.dir, ask.hash)) ?? null;
   }
 
   /**

@@ -1,7 +1,7 @@
 // What the window, /flow, the agent's tools, a schedule and the command line use: the files, consent to a project's,
 // and the runs. One way to start a flow, whoever asks.
 
-import type { FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { FlowBatch, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App, FlowsService } from '../app';
 import { isSkillOff } from '../workspace';
@@ -12,7 +12,7 @@ import { limitsFor } from './limits';
 import { askModels, type Held, heldLimits } from './models';
 import { didYouMean, mayStart } from './parse';
 import type { LeaveOut, Signature } from './runner';
-import { answersFor, mistakesOf, type Runs, type Started } from './runs';
+import { answersFor, mistakesOf, type Runs, type Started, type StartedEach } from './runs';
 
 export interface FlowStart {
   name: string;
@@ -27,6 +27,7 @@ export interface FlowStart {
   agreed?: string;
   tell?: boolean;
   id?: string;
+  batch?: FlowBatch;
 }
 
 /** So many letters of a hash say which one it is */
@@ -113,6 +114,12 @@ export class Flows implements FlowsService {
   }
 
   async startFile(f: FlowFile, input: Omit<FlowStart, 'name'>): Promise<Started> {
+    const r = await this.startEach(f, input, [input.answers ?? {}]);
+    return r.ok ? { ok: true, runId: r.runs[0], notes: r.notes, ...(r.unheld ? { unheld: r.unheld } : {}) } : r;
+  }
+
+  /** A run for each of these answers (Runs.startEach) */
+  async startEach(f: FlowFile, input: Omit<FlowStart, 'name' | 'answers'>, each: Record<string, unknown>[]): Promise<StartedEach> {
     const { cwd } = input;
     const mode = input.mode ?? this.runs.modeFor(input.sessionId, cwd);
     if (mayStart(f.info) && !agreed(this.app, cwd, f)) {
@@ -124,18 +131,19 @@ export class Flows implements FlowsService {
     const title = this.app.store.get(input.sessionId ?? '')?.title;
     const from = input.from ?? (title ? `the session "${title}"${input.tell ? ', by its agent' : ''}` : undefined);
     const { unheld } = await this.limits(cwd, f.info, input.sessionId);
-    const r = await this.runs.start({
+    const start = {
       flow: f.info,
       raw: f.raw,
       cwd,
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
       mode,
       ...(from ? { from } : {}),
-      answers: input.answers,
       limits: this.app.configIn(cwd).flows?.limits,
       ...(input.tell ? { tell: true } : {}),
       ...(input.id ? { id: input.id } : {}),
-    });
+      ...(input.batch ? { batch: input.batch } : {}),
+    };
+    const r = await this.runs.startEach(start, each);
     return r.ok && unheld ? { ...r, unheld } : r;
   }
 

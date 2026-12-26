@@ -12,7 +12,7 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
-import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
+import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, inApp, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
@@ -554,7 +554,7 @@ function inFolder(cwd: string, file: string): string {
 // ---------- A flow (docs/flows.md) ----------
 
 /** Whether --resume names the run of a flow */
-export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.test(run) && fs.existsSync(path.join(commandRuns(dataDir), run, 'journal.jsonl'));
+export const isFlowRun = (dataDir: string, run: string): boolean => RUN_NAME.test(run) && (fs.existsSync(path.join(commandRuns(dataDir), run, 'journal.jsonl')) || inApp(dataDir, run));
 
 /**
  * A flow from its start, or from where a run of one stands, to its end or to where a person is needed. As with runSilo,
@@ -591,7 +591,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
     },
   });
   try {
-    const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root, mostRuns(cfg, Math.max(KEEP_FLOW_RUNS, o.beside ?? 0)));
+    const run = o.resume ? findCommandRun(root, o.resume, cwd, (id) => !host && inApp(o.dataDir, id)) : newCommandRun(root, mostRuns(cfg, Math.max(KEEP_FLOW_RUNS, o.batch?.of ?? 0)));
     dir = path.join(root, run);
     unlock = lockRun(dir);
     if (o.secrets === false) keepSecretsFromCommands();
@@ -618,7 +618,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       if (no) throw refusedBy(no);
       const ask = o.agree ? '' : await toAgree(app, flows, cwd, file, mode);
       if (ask) throw new SiloRunError(ask, true);
-      start = { file, answers: o.answers ?? {} };
+      start = { file, answers: o.answers ?? {}, ...(o.batch ? { batch: o.batch } : {}) };
     }
 
     let ended: 'stopped' | 'timeout' | undefined;

@@ -182,6 +182,9 @@ export function changedOf(dir: string, hash: string): Listed[] | undefined {
   return kept?.hash === hash ? kept.files : undefined;
 }
 
+/** The same as the window lists it */
+export const toldOf = (dir: string, hash: string): FlowFileChange[] | undefined => changedOf(dir, hash)?.map(({ sum: _, ...f }) => f);
+
 /** What is not as a person was shown it, by name; undefined: what that was is not known any more */
 function moved(was: Listed[] | undefined, is: Listed[]): string[] | undefined {
   if (!was) return undefined;

@@ -4,14 +4,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FlowRun } from '../../shared/flows';
+import type { FlowBatch, FlowRun } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
-import { agentSession, isOurs, shellWord, siloCommand } from '../platform';
+import { agentSession, shellWord, siloCommand } from '../platform';
 import { problemLines, standingText } from './describe';
 import { agreed, cameWith, type FlowFile, flowAt } from './files';
 import { newRunId, readJournal, runIds } from './journal';
 import { limitsTyped } from './limits';
+import { FlowError } from './lock';
 import { lastResult } from './material';
 import { heldLimits } from './models';
 import { startedBy } from './elsewhere';
@@ -21,13 +22,6 @@ import type { Flows } from './service';
 import { answersFor } from './runs';
 import { localUser } from './signature';
 import { replay, runOf } from './state';
-
-/** Asked for in a way that does not do (`usage`), or it cannot start as Silo is set up */
-export class FlowError extends Error {
-  constructor(message: string, readonly usage = true) {
-    super(message);
-  }
-}
 
 /** How many runs of flows are kept */
 export const KEEP_FLOW_RUNS = 50;
@@ -41,11 +35,12 @@ export function newCommandRun(root: string, most = KEEP_FLOW_RUNS): string {
   return id;
 }
 
-/** The run a name stands for; `last`: the newest of this folder that is not over */
-export function findCommandRun(root: string, name: string, cwd: string): string {
+/** The run a name stands for; `last`: the newest of this folder that is not over. `taken`: whether the app has that one now */
+export function findCommandRun(root: string, name: string, cwd: string, taken: (run: string) => boolean = () => false): string {
   const state = (id: string) => replay(readJournal(path.join(root, id)));
   const found = name === 'last' ? runIds(root).find((id) => ((s) => s !== null && s.over === undefined && s.cwd === cwd)(state(id))) : runIds(root).find((id) => id === name);
   const s = found && state(found);
+  if (!s && taken(name)) throw new FlowError(`The run ${name} is in the app: answer it and go on with it there.`);
   if (!found || !s) throw new FlowError(name === 'last' ? `No run of a flow in ${cwd} waits to go on.` : `There is no run ${name} of a flow to go on with. (One the app started goes on in the app.)`);
   if (s.over) throw new FlowError(`The run ${found} of "${s.flow.name}" is over (${s.over}). Start the flow again.`);
   if (s.cwd !== cwd) throw new FlowError(`The run ${found} works in ${s.cwd}. Go on with it there, or give that folder with --cwd.`);
@@ -58,40 +53,6 @@ export function modeOfRun(root: string, name: string, cwd: string): PermissionMo
     return replay(readJournal(path.join(root, findCommandRun(root, name, cwd))))?.mode;
   } catch {
     return undefined;
-  }
-}
-
-/** The locks this process holds: one with its number that is not among them is of an earlier process that had it */
-const held = new Set<string>();
-
-/** Whether a command has this run: two at once would do its steps twice */
-export function lockRun(dir: string): () => void {
-  const file = path.join(dir, 'lock');
-  for (let i = 0; i < 3; i++) {
-    try {
-      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
-      held.add(file);
-      return () => {
-        held.delete(file);
-        fs.rmSync(file, { force: true });
-      };
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-      const pid = Number(fs.readFileSync(file, 'utf8'));
-      if (pid === process.pid ? held.has(file) : isOurs(pid)) throw new FlowError(`Another command (process ${pid}) works on this run already.`, false);
-      // (it was killed, and another program may have its number by now: its lock stands for nothing)
-      fs.rmSync(file, { force: true });
-    }
-  }
-  throw new FlowError('Another command works on this run already.', false);
-}
-
-/** Whether a command works on this run now */
-export function workedOn(dir: string): boolean {
-  try {
-    return isOurs(Number(fs.readFileSync(path.join(dir, 'lock'), 'utf8')));
-  } catch {
-    return false;
   }
 }
 
@@ -132,7 +93,7 @@ export interface Drive {
   /** The run's name (newCommandRun, findCommandRun) */
   id: string;
   cwd: string;
-  start?: { file: FlowFile; answers: Record<string, string> };
+  start?: { file: FlowFile; answers: Record<string, string>; batch?: FlowBatch };
   /** What a person has to sign is approved as it comes, and the run goes on: a case that says so (docs/cases.md) */
   signs?: boolean;
   resume?: { sign?: { approve: boolean; note?: string; leaveOut?: string[] }; limits?: string; end?: boolean };
@@ -200,12 +161,12 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
   ];
   try {
     if (d.start) {
-      const { file, answers } = d.start;
+      const { file, answers, batch } = d.start;
       if (!mayStart(file.info)) throw new FlowError(`${file.info.file} has mistakes:\n${problemLines(file.info).map((l) => `  ${l}`).join('\n')}`);
       const said = answersFor(file.info, answers);
       if ('error' in said) throw new FlowError(`${said.error}${said.missing ? ` Answer with ${said.missing.map((a) => `--answer ${a.name}="…"`).join(' ')}` : ''}`);
       runs.open(null);
-      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run' });
+      const r = await flows.startFile(file, { cwd: d.cwd, answers, agreed: file.hash, id, mode: d.mode, from: 'silo run', ...(batch ? { batch } : {}) });
       if (!r.ok) throw new FlowError(r.error, false);
       if (r.unheld) d.warn(r.unheld);
       for (const n of r.notes) d.notice(n);

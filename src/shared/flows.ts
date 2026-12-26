@@ -197,6 +197,13 @@ export interface FlowFiles {
   others?: FlowOthers[];
 }
 
+/** Started at once with others, one for each file or each line of a list: which of how many, from 1. `id` is the same for all of them */
+export interface FlowBatch {
+  id: string;
+  nr: number;
+  of: number;
+}
+
 /** The provider does not answer, and the run tries again by itself */
 export interface FlowLater {
   /** When, in ms */
@@ -244,6 +251,9 @@ export interface FlowRun {
   through?: string[];
   /** state running, and nothing is at work: it waits for the provider */
   later?: FlowLater;
+  batch?: FlowBatch;
+  /** A run of `silo run --flow` that waits for a person. Whoever answers it here makes it a run of the app; until then its steps name no sessions */
+  command?: true;
   /** The session it was started from (a schedule's run has one of its own); none: from a script */
   sessionId?: string;
   cwd: string;
@@ -285,6 +295,9 @@ export interface FlowRunSummary {
   later?: FlowLater;
   /** So much of it was let through (FlowStepRun.through) */
   through?: number;
+  batch?: FlowBatch;
+  /** As FlowRun.command */
+  command?: true;
 }
 
 /** What the flow file of a project or a plugin runs, for the user to agree to: before its first start, and after each change of it */
@@ -313,6 +326,8 @@ export interface FlowsRpc {
    * user sees what it runs first, and the same call with that hash as `agreed` starts it.
    */
   'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
+  /** The same for several at once: a run for each of these answers (1 to 200). `missed`: not all of them could be written down, and why */
+  'flows.startEach': (sessionId: string, name: string, each: Record<string, string>[], agreed?: string) => { ok: true; runs: string[]; missed?: string } | { ok: false; error: string; consent?: FlowConsent };
   /** What is at work stops, and goes on where it was with flows.resume */
   'flows.pause': (runId: string) => { ok: boolean; error?: string };
   /** What the run was started with, to start the flow once more; null: it is not there any more */

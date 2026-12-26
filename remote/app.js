@@ -334,7 +334,8 @@
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
     ended: /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/,
     checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
-    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)\] ([\s\S]*)$/,
+    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)(?: and \d+ more)?\] ([\s\S]*)$/,
+    many: /^(\d+ runs[^\n]*)\.\n/,
     stands: /^"([^\n]*?)" (?:waits for a signature on "([^\n]*?)" \(|(is done|waits for you|paused|stuck|ended in an error|stopped)\b)/,
     goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
@@ -359,7 +360,7 @@
       if ((m = FRAME.goal.exec(raw))) return { text: m[2].trim(), note: m[1] };
     } else if (origin === 'flow') {
       const st = (m = FRAME.flow.exec(raw)) && FRAME.stands.exec(m[3]);
-      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : undefined, sender: st ? st[1] : m[1], run: m[2] };
+      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : (FRAME.many.exec(m[3]) || [])[1], sender: st ? st[1] : m[1], run: m[2] };
     }
     return { text: raw };
   }

@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { FlowAsk, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
+import type { FlowAsk, FlowBatch, FlowConsent, FlowFileChange, FlowInfo, FlowLimits, FlowRun, FlowRunSummary } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { App } from '../app';
 import { policy, subagentLimits } from '../config';
@@ -15,10 +15,12 @@ import { aboutOf } from './about';
 import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
+import { FlowError } from './lock';
 import { allSteps, mayStart } from './parse';
 import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
-import { keepBase, localUser } from './signature';
-import { replay, runOf, summaryOf } from './state';
+import { keepBase, localUser, toldOf } from './signature';
+import { replay, runOf, type RunState, summaryOf } from './state';
+import { CommandRuns } from './taken';
 import { noModelFor, specOf } from './models';
 import { modelOfSpec, prepareStep } from './step';
 
@@ -44,10 +46,26 @@ export interface StartInput {
   tell?: boolean;
   /** The run's name, for who made its folder already */
   id?: string;
+  /** It is one of several, each in a process or an app of its own (`silo run --each`) */
+  batch?: FlowBatch;
 }
 
 /** `unheld`: its limit in dollars cannot hold, and why */
-export type Started = { ok: true; runId: string; notes: string[]; unheld?: string } | { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
+export type Started = { ok: true; runId: string; notes: string[]; unheld?: string } | NotStarted;
+/** Several at once; `missed`: how many could not be written down, and why */
+export type StartedEach = { ok: true; runs: string[]; notes: string[]; unheld?: string; missed?: string } | NotStarted;
+type NotStarted = { ok: false; error: string; asks?: FlowAsk[]; consent?: FlowConsent };
+
+/** One of several that were started at once. `rest`: it does not go on by itself */
+export interface Together {
+  state: RunState;
+  run: FlowRun;
+  rest: boolean;
+  told(): void;
+}
+
+/** So many runs are started at once at most: more is a list that somebody did not mean */
+export const MOST_AT_ONCE = 200;
 
 export interface RunsOptions {
   now?: () => number;
@@ -82,6 +100,24 @@ export function answersFor(flow: FlowInfo, given: Record<string, unknown> = {}):
   return missing.length ? { error: `"${flow.name}" needs an answer to: ${missing.map((a) => `${a.question} (${a.name}${a.example ? `: ${a.example}` : ''})`).join('; ')}.`, missing } : { answers };
 }
 
+/** The same for several runs at once: what is wrong says with which of them */
+export function answersForEach(flow: FlowInfo, each: Record<string, unknown>[]): { each: Record<string, string>[] } | { error: string; missing?: FlowAsk[] } {
+  if (!each.length || each.length > MOST_AT_ONCE) return { error: each.length ? `That is ${each.length} runs, and ${MOST_AT_ONCE} at once is the most.` : 'There is nothing to start.' };
+  const all: Record<string, string>[] = [];
+  const seen = new Map<string, number>();
+  for (const [i, given] of each.entries()) {
+    const said = answersFor(flow, given);
+    if ('error' in said) return each.length === 1 ? said : { error: `Number ${i + 1} of ${each.length}: ${said.error}` };
+    // (the same claim twice is a slip of whoever wrote the list, and would be paid twice)
+    const key = JSON.stringify(said.answers);
+    const twin = seen.get(key);
+    if (twin !== undefined) return { error: `Number ${twin} and number ${i + 1} are the same: ${Object.values(said.answers).join(', ') || 'neither has an answer'}. Leave one of them out.` };
+    seen.set(key, i + 1);
+    all.push(said.answers);
+  }
+  return { each: all };
+}
+
 /** What is wrong with the file itself, its first mistake; '': it can start */
 export function mistakesOf(flow: FlowInfo): string {
   if (mayStart(flow)) return '';
@@ -99,6 +135,8 @@ export class Runs {
   /** How each run last came to rest, so that each rest is told once */
   private readonly rests = new Map<string, string>();
   private readonly host: RunnerHost;
+  /** Those of commands, which the app lists while they wait and takes over when they are answered; null: this is not the app's own folder */
+  private readonly commands: CommandRuns | null;
   /** Not opened yet, or the app ends */
   private closed = true;
   private ended = false;
@@ -110,6 +148,7 @@ export class Runs {
     opts: RunsOptions = {},
   ) {
     this.root = opts.root ?? runsFolder(app.userData);
+    this.commands = this.root === runsFolder(app.userData) ? new CommandRuns(app) : null;
     const places = () => opts.places ?? Math.max(1, subagentLimits(app.config()).maxTotal - FREE);
     this.host = {
       app,
@@ -161,6 +200,11 @@ export class Runs {
 
   folderOf(id: string): string {
     return path.join(this.root, id);
+  }
+
+  /** The same for one that may still be a command's */
+  whereIs(id: string): string {
+    return (runIds(this.root).includes(id) ? null : this.commands?.folderOf(id)) ?? this.folderOf(id);
   }
 
   // ---------- The app opens and closes ----------
@@ -223,7 +267,7 @@ export class Runs {
         if (one) out.push(one);
       }
     }
-    if (sessionId === undefined) return out;
+    if (sessionId === undefined) return [...(this.commands?.list() ?? []), ...out].sort((a, b) => (a.id < b.id ? 1 : -1));
     const worksIn = this.app.store.get(sessionId)?.flow?.run;
     return out.filter((r) => r.sessionId === sessionId || r.id === worksIn);
   }
@@ -259,15 +303,29 @@ export class Runs {
   peek(id: string): FlowRun | null {
     const going = this.going.get(id);
     if (going) return going.run();
-    if (!runIds(this.root).includes(id)) return null;
+    if (!runIds(this.root).includes(id)) return this.commands?.run(id) ?? null;
     const state = replay(readJournal(this.folderOf(id)));
     return state && runOf(state);
   }
 
+  /** Changes when a run of a command begins to wait for somebody, or no longer does */
+  commandStamp(): string {
+    return this.commands?.stamp() ?? '';
+  }
+
+  /** The runs that were started at once with this one, in their order */
+  together(batch: string): Together[] {
+    return runIds(this.root).reverse().flatMap((id) => {
+      const going = this.going.get(id);
+      const state = going?.now ?? (this.past.get(id)?.batch?.id === batch ? replay(readJournal(this.folderOf(id))) : null);
+      if (state?.batch?.id !== batch) return [];
+      return [{ state, run: going?.run() ?? runOf(state), rest: !going || going.rest() !== null, told: () => going?.told() }];
+    });
+  }
+
   /** The flow of a run as it was, and the answers it began with */
   begunWith(id: string): { flow: FlowInfo; answers: Record<string, string> } | null {
-    if (!runIds(this.root).includes(id)) return null;
-    const first = readJournal(this.folderOf(id)).find((f) => f.t === 'start');
+    const first = readJournal(this.whereIs(id)).find((f) => f.t === 'start');
     return first?.t === 'start' ? { flow: first.flow, answers: first.answers } : null;
   }
 
@@ -328,43 +386,63 @@ export class Runs {
   }
 
   /** The same for those who ask the user only about what can start: the answers looked at too */
-  async whyNotNow(flow: FlowInfo, cwd: string, sessionId: string | undefined, answers: Record<string, unknown>): Promise<string | null> {
+  async whyNotNow(flow: FlowInfo, cwd: string, sessionId: string | undefined, each: Record<string, unknown>[]): Promise<string | null> {
     const looked = await this.whyNot(flow, cwd, this.modeFor(sessionId, cwd), sessionId);
     if ('error' in looked) return looked.error;
-    const said = answersFor(flow, answers);
+    const said = answersForEach(flow, each);
     return 'error' in said ? said.error : null;
   }
 
   async start(input: StartInput): Promise<Started> {
+    const r = await this.startEach(input, [input.answers ?? {}]);
+    return r.ok ? { ok: true, runId: r.runs[0], notes: r.notes } : r;
+  }
+
+  /** A run for each of these answers, all of them looked at before the first one starts. They work as places are free, the first ones first. */
+  async startEach(input: StartInput, each: Record<string, unknown>[]): Promise<StartedEach> {
     this.awake();
     const { flow, cwd, sessionId } = input;
     // (as it is when they start it: what they switch to while it is looked at is for the next one)
     const mode = policy.mode(input.mode ?? this.modeFor(sessionId, cwd));
     const looked = await this.whyNot(flow, cwd, mode, sessionId);
     if ('error' in looked) return no(looked.error);
-    const said = answersFor(flow, input.answers);
+    const said = answersForEach(flow, each);
     if ('error' in said) return { ...no(said.error), ...(said.missing ? { asks: said.missing } : {}) };
+    // (what the project's files are now, for all of them: they begin at once)
     const marked = flow.copy ? undefined : await markProject(cwd, [this.app.userData]);
     if (this.closed) return no('The app is closing.');
-    const id = input.id ?? newRunId(this.host.now());
-    const by = this.host.who();
-    try {
-      const journal = Journal.create(this.root, id, input.raw);
-      const base = marked && keepBase(this.folderOf(id), marked);
-      const entry = journal.add(
-        { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers: said.answers, limits: limitsFor(flow.limits, input.limits), ...(by ? { by } : {}), ...(input.from ? { from: input.from } : {}), mode, ...(base ? { base } : {}), ...(input.tell ? { tell: true } : {}) },
-        this.host.now(),
-        0,
-      );
-      journal.close();
-      const run = new Runner(this.host, replay([entry])!);
-      this.going.set(id, run);
-      this.host.changed(run);
-      run.pump();
-    } catch (err) {
-      return no(`The run could not be written down, so it did not start: ${message(err)}`);
+    const now = this.host.now();
+    const batch = newRunId(now);
+    const runs: string[] = [];
+    for (const [i, answers] of said.each.entries()) {
+      // (names sort by age, and these by their order)
+      const id = input.id ?? newRunId(now + i);
+      const of = each.length > 1 ? { id: batch, nr: i + 1, of: each.length } : input.batch;
+      try {
+        this.begin(id, input, mode, answers, marked, of);
+        runs.push(id);
+      } catch (err) {
+        if (!i) return no(`The run could not be written down, so it did not start: ${message(err)}`);
+        return { ok: true, runs, notes: looked.notes, missed: `Only ${i} of ${each.length} runs could be written down, so the others did not start: ${message(err)}` };
+      }
     }
-    return { ok: true, runId: id, notes: looked.notes };
+    return { ok: true, runs, notes: looked.notes };
+  }
+
+  private begin(id: string, { flow, raw, cwd, sessionId, limits, from, tell }: StartInput, mode: PermissionMode, answers: Record<string, string>, marked: Awaited<ReturnType<typeof markProject>> | undefined, batch?: FlowBatch): void {
+    const by = this.host.who();
+    const journal = Journal.create(this.root, id, raw);
+    const base = marked && keepBase(this.folderOf(id), marked);
+    const entry = journal.add(
+      { t: 'start', id, flow, cwd, ...(sessionId ? { sessionId } : {}), answers, limits: limitsFor(flow.limits, limits), ...(by ? { by } : {}), ...(from ? { from } : {}), mode, ...(base ? { base } : {}), ...(tell ? { tell: true } : {}), ...(batch ? { batch } : {}) },
+      this.host.now(),
+      0,
+    );
+    journal.close();
+    const run = new Runner(this.host, replay([entry])!);
+    this.going.set(id, run);
+    this.host.changed(run);
+    run.pump();
   }
 
   // ---------- What a person does ----------
@@ -376,12 +454,34 @@ export class Runs {
 
   private gone = (id: string): { ok: false; error: string } => no(runIds(this.root).includes(id) ? 'This run is over.' : 'There is no such run.');
 
+  /** Whoever answers a run of a command makes it one of the app. null: it is, or there is none of that name; else why it cannot be */
+  private take(id: string, asked?: { step: string; hash: string }): Answer | null {
+    this.awake();
+    if (this.closed || this.going.has(id) || !this.commands || this.commands.folderOf(id) === null) return null;
+    // (an answer to something else leaves it where it is)
+    const now = this.commands.run(id)?.signoff;
+    if (asked && now && (now.step !== asked.step || now.hash !== asked.hash)) return no('This is not what waits for a signature now. Look at it again.');
+    try {
+      this.commands.take(id, this.root, this.host.now(), this.host.who());
+    } catch (err) {
+      return no(err instanceof FlowError ? err.message : `The run could not be taken over from the command line: ${message(err)}`);
+    }
+    const run = new Runner(this.host, replay(readJournal(this.folderOf(id)))!);
+    this.going.set(id, run);
+    // (it came to rest on the command line, and was told there)
+    const rest = run.rest();
+    if (rest !== null) this.rests.set(id, rest);
+    this.host.changed(run);
+    this.app.push('sessions:changed', this.app.runtime.list(true));
+    return null;
+  }
+
   pause(id: string): Answer {
     return this.find(id)?.hold() ?? this.gone(id);
   }
 
   stop(id: string): Answer {
-    return this.find(id)?.stop() ?? this.gone(id);
+    return this.take(id) ?? this.find(id)?.stop() ?? this.gone(id);
   }
 
   resume(id: string, limits?: FlowLimits): Answer {
@@ -410,17 +510,19 @@ export class Runs {
 
   /** Every changed file of what waits for a signature in this run (FlowsRpc['flows.changed']) */
   changed(id: string): FlowFileChange[] | null {
-    return this.find(id)?.changed() ?? null;
+    const dir = this.going.has(id) ? null : (this.commands?.folderOf(id) ?? null);
+    const asked = dir && this.commands!.run(id)?.signoff;
+    return dir && asked ? (toldOf(dir, asked.hash) ?? null) : (this.find(id)?.changed() ?? null);
   }
 
   async sign(id: string, answer: Signature): Promise<Answer> {
     const closed = notNow();
-    return closed ? no(closed) : ((await this.find(id)?.sign(answer)) ?? this.gone(id));
+    return closed ? no(closed) : (this.take(id, answer) ?? (await this.find(id)?.sign(answer)) ?? this.gone(id));
   }
 
   /** Files git ignores that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
   async leaveOut(id: string, answer: LeaveOut): Promise<Answer> {
     const closed = notNow();
-    return closed ? no(closed) : ((await this.find(id)?.leaveOut(answer)) ?? this.gone(id));
+    return closed ? no(closed) : (this.take(id, answer) ?? (await this.find(id)?.leaveOut(answer)) ?? this.gone(id));
   }
 }

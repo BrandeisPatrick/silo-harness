@@ -6,9 +6,9 @@ import path from 'node:path';
 import type { FlowRunSummary } from '../../shared/flows';
 import { readJournal, runIds, runsFolder } from './journal';
 import { commandRuns } from './kept';
+import { workedOn } from './lock';
 import { readRecord, recordAs } from './record-file';
 import { type RunState, replay, summaryOf } from './state';
-import { workedOn } from './unattended';
 
 interface Kept {
   dir: string;

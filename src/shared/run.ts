@@ -1,5 +1,5 @@
 import type { RunEndReason } from './events';
-import type { FlowFiles, FlowLimits, FlowRun } from './flows';
+import type { FlowBatch, FlowFiles, FlowLimits, FlowRun } from './flows';
 import type { PermissionMode } from './permissions';
 import type { DecidedBy } from './records';
 
@@ -130,8 +130,8 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
   limits?: string;
   /** Writes the record of the run here when it ends or rests: JSON for a name that ends in .json, else Markdown */
   record?: string;
-  /** It is one of so many that one command started: none of them goes to make room for the next */
-  beside?: number;
+  /** It is one of several that one command started: none of them goes to make room for the next */
+  batch?: FlowBatch;
 }
 
 export type SiloFlowEvent =
@@ -180,7 +180,7 @@ export interface SiloFlowResult {
 }
 
 /** `silo run --flow --each`: a run for each file, or for each line of a list (docs/flows.md). `record` is a folder, with a file for each. */
-export interface SiloEachOptions extends Omit<SiloFlowOptions, 'resume' | 'sign' | 'end' | 'limits' | 'beside'> {
+export interface SiloEachOptions extends Omit<SiloFlowOptions, 'resume' | 'sign' | 'end' | 'limits' | 'batch'> {
   /** "contract=contracts/*.docx", "claim=@claims.txt" (a line for each run) or "claims.csv" (its first line names what the flow asks for) */
   each: string;
   /** So many at once */

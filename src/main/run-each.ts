@@ -2,9 +2,11 @@
 // list, a few at a time. Each is a run like any other (run.ts), with its own journal, limits, signature and record; what
 // is said of them together is said here.
 
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SiloEachEvent, SiloEachOptions, SiloEachResult, SiloFlowResult } from '../shared/types';
+import { MOST_AT_ONCE } from './flows';
 import { csvRows, csvText } from './office';
 import { runFlow, SiloRunError } from './run';
 import { globToRegExp } from './tools';
@@ -12,8 +14,6 @@ import { globToRegExp } from './tools';
 /** So many at once, when nobody says */
 const USUAL_PARALLEL = 3;
 export const MOST_EACH_PARALLEL = 16;
-/** More than this is a pattern that caught too much, more often than it is meant */
-export const MOST_EACH = 200;
 
 type Answers = Record<string, string>;
 
@@ -88,7 +88,7 @@ export function startsOf(each: string, cwd: string): { starts: Answers[]; twice:
     else return seen.add(key);
     return false;
   });
-  if (starts.length > MOST_EACH) throw wrong(`that is ${starts.length.toLocaleString('en-US')} runs, and ${MOST_EACH} at once is the most.`);
+  if (starts.length > MOST_AT_ONCE) throw wrong(`that is ${starts.length.toLocaleString('en-US')} runs, and ${MOST_AT_ONCE} at once is the most.`);
   return { starts, twice };
 }
 
@@ -130,7 +130,7 @@ export async function runEach(o: SiloEachOptions, tell: (ev: SiloEachEvent) => v
     let run: string | undefined;
     const of = { nr: i, about: labelOf(starts[i]) };
     runs[i] = await runFlow(
-      { ...how, answers: { ...answers, ...starts[i] }, beside: starts.length, ...(records[i] ? { record: records[i] } : {}) },
+      { ...how, answers: { ...answers, ...starts[i] }, ...(starts.length > 1 ? { batch: { id: batch, nr: i + 1, of: starts.length } } : {}), ...(records[i] ? { record: records[i] } : {}) },
       (ev) => {
         if (ev.type === 'start') {
           ({ run } = ev);
@@ -146,6 +146,7 @@ export async function runEach(o: SiloEachOptions, tell: (ev: SiloEachEvent) => v
       signal,
     );
   };
+  const batch = randomBytes(6).toString('hex');
   let next = 0;
   const work = async (first?: () => void): Promise<void> => {
     while (next < starts.length && !signal?.aborted) {

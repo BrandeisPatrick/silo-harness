@@ -31,9 +31,11 @@ const CHECKS = /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S
 const GOAL = /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/;
 
 /** What the agent that started a flow hears of the run (src/main/flows/tell.ts). A step's own message says "step", not "run". */
-const FLOW = /^\[Flow "([^\n]*?)", run ([\w-]+)\] ([\s\S]*)$/;
+const FLOW = /^\[Flow "([^\n]*?)", run ([\w-]+)(?: and \d+ more)?\] ([\s\S]*)$/;
 /** How it stands (src/main/flows/describe.ts standingText): its name and what it was started with, then this */
 const STANDS = /^"([^\n]*?)" (?:waits for a signature on "([^\n]*?)" \(|(is done|waits for you|paused|stuck|ended in an error|stopped)\b)/;
+/** … of several that were started at once: "6 runs wait for a signature" */
+const MANY = /^(\d+ runs[^\n]*)\.\n/;
 const STANDS_WORDS: Record<string, string> = { paused: 'is paused', stuck: 'is stuck', stopped: 'was stopped' };
 
 /** The first line of a command's end: the tab, the command, its exit code and how long it took */
@@ -77,7 +79,7 @@ export function unframe(origin: MessageOrigin | undefined, text: string): Unfram
   } else if (origin === 'flow') {
     const flow = FLOW.exec(raw);
     const stands = flow && STANDS.exec(flow[3]);
-    if (flow) return { text: flow[3].trim(), note: stands ? (stands[2] ? `waits for you: ${stands[2]}` : (STANDS_WORDS[stands[3]] ?? stands[3])) : undefined, sender: stands?.[1] ?? flow[1], run: flow[2] };
+    if (flow) return { text: flow[3].trim(), note: stands ? (stands[2] ? `waits for you: ${stands[2]}` : (STANDS_WORDS[stands[3]] ?? stands[3])) : MANY.exec(flow[3])?.[1], sender: stands?.[1] ?? flow[1], run: flow[2] };
   }
   return { text: raw };
 }

@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowInfo, FlowLimits, FlowOthers } from '../../shared/flows';
+import type { FlowBatch, FlowInfo, FlowLimits, FlowOthers } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
 import type { Base, Shown } from './signature';
@@ -35,8 +35,8 @@ export interface UnitId {
 }
 
 export type Fact =
-  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went */
-  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true }
+  /** `by`: the user account it was started in, `from` where. `mode`: the permission mode of whoever started it. `base`: what the project's files were, so that a signature names only what the run changed. `tell`: an agent started it, and hears once how it went. `batch`: others were started with it */
+  | { t: 'start'; id: string; flow: FlowInfo; cwd: string; sessionId?: string; answers: Record<string, string>; limits: FlowLimits; by?: string; from?: string; mode?: PermissionMode; base?: Base; tell?: true; batch?: FlowBatch }
   /** copy: the worktree the run works in */
   | { t: 'copy'; path: string; branch: string; cwd: string; base: Base }
   /** The run came to this step */
@@ -74,6 +74,8 @@ export type Fact =
   | { t: 'resume'; limits?: FlowLimits; by?: string }
   /** From here on its steps work in another permission mode: the user said so */
   | { t: 'mode'; mode: PermissionMode }
+  /** It was a run of `silo run --flow`, and somebody answered it in the app: it is the app's from here on (taken.ts) */
+  | { t: 'taken'; by?: string }
   /** The agent that started it has heard */
   | { t: 'told' }
   | { t: 'stop' }
@@ -110,7 +112,7 @@ export interface GoBack {
 export type Entry = Fact & { at: number; ms: number };
 
 const RUN_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/;
-const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'told', 'stop', 'end'] satisfies Fact['t'][]);
+const FACTS = new Set<string>(['start', 'copy', 'open', 'skip', 'begin', 'wait', 'spent', 'done', 'fail', 'later', 'cut', 'again', 'accept', 'go', 'ask', 'signed', 'refused', 'acted', 'held', 'pause', 'resume', 'mode', 'taken', 'told', 'stop', 'end'] satisfies Fact['t'][]);
 /** Written often, and nothing is lost with the last one of them: they do not wait for the disk. (But the end of a wait does: a command that had its yes may have run) */
 const LIGHT = new Set<Fact['t']>(['spent', 'wait']);
 
