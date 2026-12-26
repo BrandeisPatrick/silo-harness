@@ -15,4 +15,4 @@ export { bash, bashThere, COMMAND_OUTPUT, keepSecretsFromCommands, runShell, san
 export { updateTasks } from './tasks';
 export { terminalTools } from './terminal';
 export { type CommandEnd, TerminalManager } from './terminal-manager';
-export { type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, formatBytes, type SandboxPlan, type Tool, type ToolContext, type ToolResult, toSpec, truncate, truncateMiddle } from './types';
+export { type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, formatBytes, type OneCard, type SandboxPlan, type Tool, type ToolContext, type ToolResult, toSpec, truncate, truncateMiddle } from './types';

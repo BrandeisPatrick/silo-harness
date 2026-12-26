@@ -99,6 +99,7 @@ agent/         agent.ts (Agent: one run loop bound to one session for its life: 
                skill-use.ts (the skills a run is using: the tools they ask for that the user agreed to, the notes that offer
                a skill with a file it is for),
                schedule.ts (which calls of one reply run together: read-only ones, the rest alone, results in call order),
+               together.ts (one card for several calls of a reply, and its answer for those still to come),
                turn-guards.ts (what the model is told when a reply went wrong in a way it can mend, and how often), titles.ts (session titles),
                spending.ts (what a request may cost: which runs belong to one request, and when it reached the limit; its
                calls are summed in providers/cost.ts),
@@ -595,11 +596,12 @@ widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confir
                   shortcuts.ts (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
                   icon-only tools, icon-only pages; pure, test/strip-fit.js)
 composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
-                  voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret)
+                  voice.ts (the microphone button: records, mixes down to WAV, writes the text at the caret), drop-files.ts
 mcp/              the MCP panel (mcp.ts) and MCP naming (mcp-model, mcp-labels, mcp-args, mcp-calls)
 tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.ts, tool-activity.ts) and paths (paths.ts);
                   tool-groups.ts (the runs that fold into one line: settleRun, updateGroup, refoldAll; the rows still running);
-                  approvals.ts (the approval card and the question card, and which one waits), questions.ts, answers.ts (the
+                  approvals.ts (the approval card and the question card, and which one waits; approval-list.ts: one about several
+                  things), questions.ts, answers.ts (the
                   answers in the conversation), tasks.ts, artifacts.ts
 transcript/       transcript.ts (following new content, user and system bubbles, the streaming reply and the thinking block,
                   the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), turn-changes.ts
@@ -630,8 +632,11 @@ side-pane/        side-pane.ts (the pane's one strip: page tabs, and Diff, Termi
                   (Diff), diff-comments.ts (the comments on its lines; diff-comments-model.ts: where one sits after the file
                   changed, and the message they make), diff-undo.ts (Undo on one change; diff-undo-model.ts: its lines),
                   commit-form.ts (Commit: app/commit.ts does it)
-sessions/         sidebar.ts (+ sidebar-model.ts), sessions-view.ts (the session list and statuses, the session on screen
-                  (showSession), new/delete/fork, title editing)
+sessions/         sidebar.ts (+ sidebar-model.ts; the rows' elements in sidebar-rows.ts), run-rows.ts and sidebar-runs.ts (a run
+                  of a flow as one row, its steps under it), work-rows.ts and sidebar-work.ts (a sub-session's line of work,
+                  written in place from its events; `sessions.work` gives what was before), child-cards.ts (the cards its
+                  sub-sessions wait for, over the chat bar), sessions-view.ts (the session list and statuses, the session on
+                  screen (showSession), new/delete/fork, title editing)
 mods/             mods-host.ts (the seats, injected styles, the bridge, the cards), ask-frames.ts (hooks and tool calls handed to
                   a mod's views), logic.ts (its pure parts), model.ts (the mod
                   and look model Settings → Mods and Appearance show)

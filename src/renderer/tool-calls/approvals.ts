@@ -13,18 +13,32 @@ import { icon } from '../icons.js';
 import { closeMenu, isMenuOpen, menuAnchoredTo, openMenu } from '../widgets/index.js';
 import { createQuestionCard, unfinishedAnswers } from './questions.js';
 import { savedRule } from './saved-rule.js';
+import { approvalList } from './approval-list.js';
 import { agentApproval, browserApproval, browserDecision } from './tool-labels.js';
 import { argsListHtml, argsObject } from '../mcp/index.js';
 import { documentLines, isEdit, isWrite, mcpParts } from './labels.js';
 import { displayPath, linkPath } from './paths.js';
 import { approvalTitle, editStartLine, fileLines, type ToolCard } from './tool-card.js';
 
-export interface ApprovalsDeps {
+/** What a card needs of the window, wherever it is shown */
+export interface CardDeps {
   input: HTMLTextAreaElement;
   api: Pick<SiloHarnessApi, 'respondApproval' | 'respondQuestion' | 'getConfig'>;
   /** Where an answer's mode switch is kept (the window's config) */
   setConfig(next: AppConfig): void;
   currentMode(): PermissionMode;
+  applyConfigToUi(): void;
+  announceMode(before: PermissionMode): void;
+  /** A project rule was saved: Settings → Permissions shows it */
+  refreshRules(): Promise<unknown>;
+  dialogOpen(): boolean;
+  /** Nothing typed and nothing attached: ↓ moves onto the card */
+  composerEmpty(): boolean;
+  systemMessage(text: string, kind: 'error'): void;
+  cleanError(err: unknown): string;
+}
+
+export interface ApprovalsDeps extends CardDeps {
   /** The row of the call the card belongs to, when it is still running */
   lastCard(): ToolCard | null;
   /** The row of a call by its id (calls that run together each get their own card on their own row) */
@@ -37,18 +51,11 @@ export interface ApprovalsDeps {
   settleRun(anchor: Element): void;
   /** A card came up, or the last one left (null): the status line and the turn's clock follow */
   onWaiting(card: 'approval' | 'question' | null): void;
-  applyConfigToUi(): void;
-  announceMode(before: PermissionMode): void;
-  /** A project rule was saved: Settings → Permissions shows it */
-  refreshRules(): Promise<unknown>;
-  dialogOpen(): boolean;
-  /** Nothing typed and nothing attached: ↓ moves onto the card */
-  composerEmpty(): boolean;
-  systemMessage(text: string, kind: 'error'): void;
-  cleanError(err: unknown): string;
+  /** The cards of other sessions than the one on screen, beside its own (`ownCard`: one of those waits) */
+  aside?: { ownCard(): boolean };
 }
 
-export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError }: ApprovalsDeps) {
+export function createApprovals({ input: inputEl, api, setConfig, currentMode, lastCard, cardFor, addNode, endAssistant, finishThinking, scrollToBottom, settleRun, onWaiting, applyConfigToUi, announceMode, refreshRules, dialogOpen, composerEmpty, systemMessage, cleanError, aside }: ApprovalsDeps) {
   /** The approval card waiting for an answer, if any */
   let pendingApproval: {
     id: string;
@@ -75,20 +82,22 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
    * What a key may do to a waiting card. Only a card the user can see is answered: behind a page or a dialog it takes no
    * key, and one scrolled out of view is shown first. ⌘↵ and Esc work with the chat bar focused, whatever is typed in it;
    * ↓ (in an empty one) and Tab move the focus from there onto the card, and every other key needs the focus on the
-   * card. In any other text field all keys are that field's.
+   * card. In any other text field all keys are that field's, and on another card that card's. The chat bar answers no card
+   * from aside: ↓ and Tab only move onto one, when the session on screen has none.
    */
   function cardKey(e: KeyboardEvent, el: HTMLElement): 'yes' | 'esc' | 'move' | 'show' | 'on-card' | null {
     if (e.isComposing || e.altKey || dialogOpen()) return null;
     const t = e.target as HTMLElement;
     const inCard = el.contains(t);
     const inBar = t === inputEl;
-    if (!inCard && !inBar && isTextField(t)) return null;
+    if (!inCard && !inBar && (isTextField(t) || t.closest?.('.prompt-card'))) return null;
     const plain = !e.metaKey && !e.ctrlKey;
     let key: 'yes' | 'esc' | 'move' | null = null;
     if (e.key === 'Enter' && !plain && !e.shiftKey) key = 'yes';
     else if (e.key === 'Escape' && plain && !(inBar && composerListOpen())) key = 'esc';
     else if (!inCard && plain && !e.shiftKey && !(inBar && composerListOpen()) && ((e.key === 'Tab' && inBar) || (e.key === 'ArrowDown' && (inBar ? composerEmpty() : t === document.body)))) key = 'move';
     if (!key) return inCard && plain ? 'on-card' : null;
+    if (aside && !inCard && (key !== 'move' || aside.ownCard())) return null;
     const place = cardPlace(el);
     if (place === 'hidden') return null;
     if (place === 'scrolled') {
@@ -171,10 +180,13 @@ export function createApprovals({ input: inputEl, api, setConfig, currentMode, l
     } else if (agent) {
       subject = agent.subject;
       prose = true;
-      const pre = document.createElement('pre');
-      pre.className = 'args prose';
-      pre.textContent = ev.detail;
-      body.appendChild(pre);
+      if (Array.isArray(ev.list) && ev.list.length) body.append(...approvalList(ev.list));
+      else {
+        const pre = document.createElement('pre');
+        pre.className = 'args prose';
+        pre.textContent = ev.detail;
+        body.appendChild(pre);
+      }
     } else if (mcp) {
       // The arguments, pretty-printed by the main process, in the same mono block as a command.
       subject = `${mcp.tool} · ${mcp.server}`;

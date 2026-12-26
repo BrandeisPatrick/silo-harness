@@ -36,6 +36,7 @@
 - **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
 - **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
 - **Agents at work in the sidebar.** A flow is one row with its state, and a sub-session's row says what it does, its time and cost, and then what came of it ([details](docs/reference.md#sessions)).
+- **Sub-sessions ask in one place.** Several starts in one reply are one card, and a card a sub-session waits for shows in the session above too ([details](docs/reference.md#sessions)).
 - **See agents work together.** The new Flow tab draws a session's sub-sessions and running flows live, step by step, and is where you sign ([details](docs/reference.md#flow-tab)).
 - **A spending limit.** Say what one request may cost, in dollars or tokens, its sub-sessions included, and the agent stops there and asks; `silo run` takes `--max-usd` and `--max-tokens` ([details](docs/reference.md#a-spending-limit)).
 - **Behind a company's proxy.** Silo takes your proxy, certificate authority and client certificate from macOS or a `network` block, and `offline` keeps it off the public internet ([details](docs/configure.md#the-network)).

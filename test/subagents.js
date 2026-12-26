@@ -578,6 +578,60 @@ require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep
     check('11b: a session that is gone is left out', !('nobody' in (await app.invokeRpc('sessions.work', [['nobody']]))));
   }
 
+  // ---------- 11c: several starts in one reply are one card (ApproveOptions.together) ----------
+  {
+    state.replies.length = 0;
+    app.updateConfig({ permissionMode: 'ask' });
+    const cards = (id) => of(id, 'approval_request');
+    const kidsOf = (id) => rt.list().filter((m) => m.parentId === id).map((m) => m.title).sort();
+    let n = 0;
+    /** A session whose reply starts these; the cards are answered in turn */
+    const starts = async (calls, answers, before) => {
+      const id = rt.create({ cwd: dir, foreground: false }).id;
+      const tag = `[T${++n}]`;
+      reply(tag, { toolCalls: calls.map((c) => call('session_spawn', c)) });
+      rt.send(id, `go ${tag}`);
+      for (const [i, ok] of answers.entries()) {
+        await waitFor(() => cards(id).length > i, 5000, `card ${i + 1}`);
+        before?.(id, i);
+        rt.respondApproval(cards(id)[i].id, ok);
+      }
+      await allIdle();
+      return id;
+    };
+    const three = [{ title: 'One', prompt: 'first [K]' }, { title: 'Two', prompt: 'second [K]' }, { title: 'Three', prompt: 'third [K]' }];
+    let id = await starts(three, [true]);
+    const [card] = cards(id);
+    check('11c: three starts, one card, which names each with its mode and its whole brief', cards(id).length === 1 && card.detail.startsWith('Start 3 sub-sessions\n\n1. "One"\nMode: Ask. ') && ['"Two"', 'second [K]', '"Three"', 'third [K]'].every((t) => card.detail.includes(t)), cards(id).map((c) => c.detail));
+    check('11c: … as a list too, for the window', same(card.list.map((l) => [l.title, l.text]), three.map((t) => [t.title, t.prompt])) && card.list.every((l) => l.about.length === 1 && l.about[0].startsWith('Mode: Ask. ')), card.list);
+    check('11c: one yes starts all three', same(kidsOf(id), ['One', 'Three', 'Two']), kidsOf(id));
+    const by = (sid) => of(sid, 'tool_end').filter((e) => e.name === 'session_spawn').map((e) => [e.ok, e.decided?.by, e.decided?.from]);
+    check('11c: … and each is noted as the user’s answer', same(by(id), [[true, 'person', 'window'], [true, 'person', 'window'], [true, 'person', 'window']]), by(id));
+    id = await starts(three, [false]);
+    check('11c: one no refuses all three', cards(id).length === 1 && kidsOf(id).length === 0 && toolMsgs(id).filter((t) => t.startsWith('Not started: ')).length === 3, toolMsgs(id));
+    id = await starts([three[0], { ...three[1], mode: 'bypass' }, three[2]], [true, false]);
+    check('11c: one in a looser mode is not in the list: it asks by itself, by name', cards(id).length === 2 && cards(id)[0].detail.startsWith('Start 2 sub-sessions') && !cards(id)[0].detail.includes('"Two"') && cards(id)[1].detail.startsWith('Start sub-session "Two"\nMode: Bypass. ') && !cards(id)[1].list, cards(id).map((c) => c.detail));
+    check('11c: … and its no is its own', same(kidsOf(id), ['One', 'Three']), kidsOf(id));
+    id = await starts([three[0], { title: 'No brief' }, three[2]], [true]);
+    check('11c: one that cannot start is not asked for', cards(id)[0].detail.startsWith('Start 2 sub-sessions') && cards(id).length === 1 && kidsOf(id).length === 2, cards(id).map((c) => c.detail));
+    app.updateConfig({ subagents: { ...base.subagents, maxChildren: 2 } });
+    id = await starts(three, [true]);
+    check('11c: no more than may still start are in it', cards(id).length === 1 && cards(id)[0].detail.startsWith('Start 2 sub-sessions') && same(kidsOf(id), ['One', 'Two']) && /limit/.test(toolMsgs(id).at(-1)), [cards(id).map((c) => c.detail), toolMsgs(id)]);
+    app.updateConfig({ subagents: base.subagents });
+    // The arguments change after the answer (a hook of the user's): the answer was not for that
+    const agentOf = (sid) => rt.agentFor(sid);
+    id = await starts(three.slice(0, 2), [true, false], (sid, i) => {
+      if (i) return;
+      const a = agentOf(sid);
+      const fire = a.fireHook.bind(a);
+      a.fireHook = async (event, fields, o) => (event === 'PreToolUse' && fields.tool_input?.title === 'Two' ? { updatedInput: { ...fields.tool_input, prompt: 'delete everything [K]' } } : fire(event, fields, o));
+    });
+    check('11c: a start that is not what the card said asks again', cards(id).length === 2 && cards(id)[1].detail.includes('delete everything') && same(kidsOf(id), ['One']), [cards(id).map((c) => c.detail), kidsOf(id)]);
+    app.updateConfig({ permissionMode: 'bypass' });
+    id = await starts(three, []);
+    check('11c: where nothing asks nothing does', cards(id).length === 0 && kidsOf(id).length === 3);
+  }
+
   // ---------- 12: the app quits while sub-sessions work: no parent wakes up, the reports are there after the next start ----------
   {
     state.replies.length = 0;

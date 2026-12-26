@@ -128,6 +128,7 @@ const { check, done } = require('./support/check.js');
 
   // ---------- Approval cards ----------
   const spawn = agentApproval('session_spawn', 'Start sub-session "Load-test the limiter"\n\nLoad-test the new rate limiter');
+  check('session_spawn card for several starts of one reply', agentApproval('session_spawn', 'Start 3 sub-sessions\n\n1. "One"').title === 'Start 3 sub-sessions?' && agentApproval('session_spawn', 'Start 3 sub-sessions\n\n1. "One"').subject === 'start 3 sub-sessions');
   check('session_spawn card: the same with an agent and a worktree', agentApproval('session_spawn', 'Start sub-session "Load-test the limiter"\nAgent: reviewer\nModel: m\nIn a git worktree of its own\n\nLoad-test').title === spawn.title);
   check('session_spawn card', spawn.title === 'Start the sub-session “Load-test the limiter”?' && spawn.subject === 'start sub-session “Load-test the limiter”', spawn);
   const send = agentApproval('session_send', `Send to session "Fix the tests" (${SUB}):\n\nhello`);

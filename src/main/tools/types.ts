@@ -1,4 +1,4 @@
-import type { AppConfig, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
+import type { AppConfig, ApprovalItem, ArtifactInfo, BlockKind, PermissionMode, PlanInfo, QuestionAnswer, SandboxMark, TaskItem, UserQuestion } from '../../shared/types';
 import type { ArtifactInput } from '../outputs';
 import type { RepoProgram } from '../permissions';
 import type { BrowserController } from '../browser';
@@ -9,6 +9,13 @@ import type { App } from '../app';
 import type { GroupId } from './groups';
 import type OpenAI from 'openai';
 import { GROUP_OF } from './groups';
+
+/** One card for several calls (ApproveOptions.together): what it says, and the detail each other call asks with, by its id */
+export interface OneCard {
+  detail: string;
+  list: ApprovalItem[];
+  calls: Record<string, string>;
+}
 
 /** Options for ToolContext.approve. */
 export interface ApproveOptions {
@@ -33,6 +40,11 @@ export interface ApproveOptions {
    * a sub-session in a mode no looser than the run's, whose own calls are each decided. An ask rule for the tool still refuses it.
    */
   unattendedRuns?: boolean;
+  /**
+   * With custom: the card asks for other calls of the reply too, which would ask the same way (ToolContext.others). A
+   * person's answer on it holds for each of them that then asks with exactly the detail given here.
+   */
+  together?: OneCard;
   /**
    * With custom: what the card's "for this session" answer allows (e.g. `session_send:<target id>`). The card then
    * offers `sessionLabel` next to Allow once, and a later call with the same key runs without asking for the rest of
@@ -140,6 +152,8 @@ export interface ToolContext {
   setTasks(tasks: TaskItem[]): void;
   /** ask_user: show the questions and wait for the answers, one per question (null: the user skipped them) */
   askUser?(questions: UserQuestion[]): Promise<QuestionAnswer[] | null>;
+  /** The calls of the same tool that come after this one in the reply, with their arguments as the model wrote them */
+  others?(): { id: string; args: unknown }[];
 }
 
 export interface ToolResult {

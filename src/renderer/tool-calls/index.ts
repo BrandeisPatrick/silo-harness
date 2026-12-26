@@ -2,7 +2,7 @@
 // shows and the file contents it remembers (paths.ts), the words of the agent's own tools (tool-labels.ts) and of a
 // folded run (tool-activity.ts), the runs that fold into one line (tool-groups.ts), the approval and question cards
 // (approvals.ts, questions.ts), what was answered (answers.ts), a rule that was saved (saved-rule.ts), and the task list and artifact cards tools produce (tasks.ts, artifacts.ts).
-export { createApprovals } from './approvals.js';
+export { type CardDeps, createApprovals } from './approvals.js';
 export { type ArtifactAction, type ArtifactCard, createArtifactCard } from './artifacts.js';
 export { asArgs, inputProgressText, resetFileCache, statusVerb, toolLabel } from './labels.js';
 export { absolutePath, displayPath, forgetFile, setToolCwd } from './paths.js';

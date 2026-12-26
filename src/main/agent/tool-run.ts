@@ -10,6 +10,7 @@ import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
 import { byHook, type Decisions } from './decided';
+import type { Together } from './together';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { INTERRUPTED, plainReason, TIMED_OUT } from './approval-keys';
@@ -36,6 +37,7 @@ export interface ToolRunHost extends DecisionHost {
   session: Session;
   sandboxBy: Map<string, 'check' | 'user'>;
   readonly decisions: Decisions;
+  readonly together: Together;
   shownArgs: Map<string, Record<string, unknown>>;
   lane: Promise<void>;
   readonly getConfig: () => AppConfig;
@@ -261,6 +263,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
     let said: 'yes' | 'no' | undefined;
     const timedCtx: ToolContext = {
       ...ctx,
+      others: () => host.together.after(call.id),
       approve: async (toolName, detail, target, approveOpts) => {
         const askedAt = Date.now();
         try {

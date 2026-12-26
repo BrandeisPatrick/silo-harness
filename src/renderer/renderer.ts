@@ -23,7 +23,7 @@ import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-ca
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
-import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
+import { attachmentLabel, createAttachmentTray, dataUrlToBlob, setupDropFiles } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
 import { createGoalStrip, createQueueList, createVoiceInput } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
@@ -55,11 +55,11 @@ import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
 import { createTurnChanges, createTurnFold } from './transcript/index.js';
-import { createApprovals } from './tool-calls/index.js';
+import { type CardDeps, createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
-import { createSessionsView } from './sessions/index.js';
+import { createChildCards, createSessionsView } from './sessions/index.js';
 import { createStatusLine } from './bars/index.js';
 import { createHeader } from './bars/index.js';
 import { createEffortPill } from './bars/index.js';
@@ -337,13 +337,24 @@ const chatCards = createChatCards({
 });
 
 // Approval and question cards (approvals.ts)
-const approvals = createApprovals({
+const cardDeps: CardDeps = {
   input: inputEl,
   api: oc,
   setConfig: (next) => {
     config = next;
   },
   currentMode: () => currentMode(),
+  applyConfigToUi: () => applyConfigToUi(),
+  announceMode: (before) => announceMode(before),
+  // Set up under the Permissions heading below, long before a card is answered
+  refreshRules: () => rulesPanel.refresh(),
+  dialogOpen,
+  composerEmpty,
+  systemMessage: addSystemMessage,
+  cleanError,
+};
+const approvals = createApprovals({
+  ...cardDeps,
   lastCard: toolGroups.lastCard,
   cardFor: toolGroups.cardFor,
   addNode,
@@ -356,14 +367,6 @@ const approvals = createApprovals({
     turnFold.setWaiting(card !== null);
     updateSendButton();
   },
-  applyConfigToUi: () => applyConfigToUi(),
-  announceMode: (before) => announceMode(before),
-  // Set up under the Permissions heading below, long before a card is answered
-  refreshRules: () => rulesPanel.refresh(),
-  dialogOpen,
-  composerEmpty,
-  systemMessage: addSystemMessage,
-  cleanError,
 });
 const { addApprovalCard, addQuestionCard } = approvals;
 
@@ -1195,6 +1198,14 @@ const sessionsView = createSessionsView({
   showError: showInlineError,
   cleanError,
 });
+const childCards = createChildCards({
+  host: $('child-cards'),
+  cards: cardDeps,
+  currentId: () => currentSessionId(),
+  status: (id) => sessionsView.statusOf(id),
+  ownCard: approvals.waiting,
+  show: (id) => sessionsView.switchSession(id),
+});
 const { statusOf, startTitleEdit, renameSession, refreshSessions, onSessionChanged, showSession, switchSession, newSession, deleteSession, forkSession } = sessionsView;
 /** The session on screen, the session list and whether the title is being edited: read through these */
 const currentSessionId = sessionsView.currentId;
@@ -1508,6 +1519,8 @@ sidebarView = createSidebar({
   },
   fork: forkSession,
   remove: deleteSession,
+  removeAll: sessionsView.deleteSessions,
+  showRun: pane.showRun,
   rename: renameSession,
   refresh: refreshSessions,
   openSettings,
@@ -1519,10 +1532,8 @@ sidebarView = createSidebar({
   expand: () => {
     if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
   },
-  removeAll: sessionsView.deleteSessions,
-  showRun: pane.showRun,
 });
-Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug });
+Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug, childCards: childCards.debug });
 
 // [feature:tasks]
 
@@ -1617,7 +1628,6 @@ void mcpPanel.refresh();
 
 // ---------- Drop files: images are attached, other files insert their paths ----------
 
-const composerEl = $('composer');
 function insertAtCursor(text: string): void {
   mentionPicker.close();
   const start = inputEl.selectionStart ?? inputEl.value.length;
@@ -1631,42 +1641,15 @@ function insertAtCursor(text: string): void {
   autosize();
   updateSendButton();
 }
-document.addEventListener('dragover', (e) => {
-  if (!e.dataTransfer?.types.includes('Files')) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'copy';
-  composerEl.classList.add('dragging');
-});
-document.addEventListener('dragleave', (e) => {
-  if (e.relatedTarget === null) composerEl.classList.remove('dragging');
-});
-document.addEventListener('drop', (e) => {
-  composerEl.classList.remove('dragging');
-  // The chat bar is not on screen under a page
-  if (pageOpen()) {
-    if (e.dataTransfer?.files?.length) e.preventDefault();
-    return;
-  }
-  const files = e.dataTransfer?.files;
-  if (!files?.length) return;
-  e.preventDefault();
-  const images = [...files].filter((f) => imageType(f) !== '');
-  if (images.length) {
-    void attachImages(images.map((f) => ({ blob: f, name: f.name || 'Image' })));
+setupDropFiles({
+  bar: $('composer'),
+  pathOf: (f) => oc.pathForFile(f),
+  covered: pageOpen,
+  attachImages,
+  insert: insertAtCursor,
+  focus: () => {
     if (!dialogOpen()) inputEl.focus();
-  }
-  const paths = [...files]
-    .filter((f) => imageType(f) === '')
-    .map((f) => {
-      try {
-        return oc.pathForFile(f);
-      } catch {
-        return '';
-      }
-    })
-    .filter(Boolean)
-    .map((p) => (/\s/.test(p) ? `"${p}"` : p));
-  if (paths.length) insertAtCursor(paths.join(' ') + ' ');
+  },
 });
 
 // ---------- Filling the composer ----------

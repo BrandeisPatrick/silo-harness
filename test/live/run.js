@@ -126,6 +126,7 @@ const SCRIPTS = [
   { name: 'mcp-servers', shots: 'none', packaged: true },
   { name: 'plugins' },
   { name: 'agents' },
+  { name: 'agents-at-work' },
   { name: 'goal' },
   { name: 'worktrees' },
   { name: 'command-ends' },
