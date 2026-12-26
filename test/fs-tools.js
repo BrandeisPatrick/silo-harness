@@ -186,7 +186,7 @@ const { check, done } = require('./support/check.js');
   check('grep at its time cap (grep): returns what it found, and says to narrow', Date.now() - started < 5000 && /^sub\/pipe:1:NEEDLE in the pipe$/m.test(out) && out.endsWith('\n…(the search stopped after 1.5 s; narrow the pattern or path)'), out);
   // A stand-in for ripgrep that prints a match, then hangs
   const fake = path.join(slow, 'fake-rg.sh');
-  fs.writeFileSync(fake, '#!/bin/sh\necho "src/b.txt:3:NEEDLE from rg"\nexec sleep 20\n', { mode: 0o755 });
+  fs.writeFileSync(fake, `#!/bin/sh\nprintf '%s\\0%s\\n' '${slow}/src/b.txt' '3:NEEDLE from rg'\nexec sleep 20\n`, { mode: 0o755 });
   setRipgrep(fake);
   started = Date.now();
   out = (await grep.run({ pattern: 'NEEDLE', path: 'src' }, { ...ctx, cwd: slow })).content;
