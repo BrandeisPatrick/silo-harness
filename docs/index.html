@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Silo Harness: the self-improving agent harness</title>
-<meta name="description" content="The self-improving agent harness: an open-source Mac app in the style of Claude Code. Dreaming reads your past sessions and proposes skills, memory and mods for you to keep, and the agent builds a mod when you ask.">
+<meta name="description" content="The self-improving agent harness: an open-source Mac app in the style of Claude Code. Write down how your agents work together and where a person signs, hand the whole setup to a team or a customer, and keep what past sessions taught.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Silo Harness">
-<meta property="og:description" content="The self-improving agent harness, for macOS and in the style of Claude Code. Dreaming proposes skills, memory and mods from your past sessions, and the agent builds mods on request.">
+<meta property="og:description" content="The self-improving agent harness, for macOS and in the style of Claude Code. Agents that work together the way you write it down, setups you hand to a team or a customer, and sessions that make the next one better.">
 <meta property="og:url" content="https://brandeispatrick.github.io/silo-harness/">
 <meta property="og:image" content="https://brandeispatrick.github.io/silo-harness/social-preview.png">
 <meta property="og:image:width" content="1280">
@@ -52,7 +52,7 @@
     <h1 id="title">Silo Harness</h1>
     <p class="lede">The self-improving agent harness.</p>
     <p class="kin">For your Mac, in the style of Claude Code.</p>
-    <p class="intro">Dreaming reads your past sessions and proposes skills, memory and mods, and you keep what helps. Ask the agent for a mod and it builds one.</p>
+    <p class="intro">Write down how your agents work together and where a person signs. Hand the whole setup to a team or a customer. And let each session make the next one better.</p>
     <div class="actions">
       <a class="button primary" href="https://github.com/BrandeisPatrick/silo-harness/releases/latest">Download for macOS</a>
       <a class="button quiet" href="https://github.com/BrandeisPatrick/silo-harness">View on GitHub</a>
@@ -62,12 +62,64 @@
 
   <div class="window"><div class="frame">
     <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
-    <img data-src="screenshots/hero.png" data-src-dark="screenshots/hero-dark.png" width="1280" height="800" decoding="async" alt="The Silo Harness window: the sidebar with today's sessions, a conversation about adding rate limiting to ~/code/atlas-api with its tool activity folded into one line and a task list, and the rail with the environment, the context in use and the tasks.">
+    <img data-src="screenshots/flow-window.png" data-src-dark="screenshots/flow-window-dark.png" width="1280" height="800" decoding="async" alt="The Silo Harness window: in the sidebar a session with the flow &quot;claim&quot; under it and its five agents, in the middle the conversation that started it, and on the right the Flow tab, where the review sent the letter back once and now reads it again.">
     <noscript><picture>
-      <source media="(prefers-color-scheme: dark)" srcset="screenshots/hero-dark.png" width="1280" height="800" data-dark>
-      <img src="screenshots/hero.png" width="1280" height="800" decoding="async" alt="The Silo Harness window: the sidebar with today's sessions, a conversation about adding rate limiting to ~/code/atlas-api with its tool activity folded into one line and a task list, and the rail with the environment, the context in use and the tasks.">
+      <source media="(prefers-color-scheme: dark)" srcset="screenshots/flow-window-dark.png" width="1280" height="800" data-dark>
+      <img src="screenshots/flow-window.png" width="1280" height="800" decoding="async" alt="The Silo Harness window: in the sidebar a session with the flow &quot;claim&quot; under it and its five agents, in the middle the conversation that started it, and on the right the Flow tab, where the review sent the letter back once and now reads it again.">
     </picture></noscript>
   </div></div>
+
+  <section class="flows" aria-labelledby="flows">
+    <h2 id="flows">Agents that work together, your way</h2>
+    <p class="sub">A flow is a text file: who does what, who checks it, and where a person signs. Code decides what comes next, never a model.</p>
+    <div class="pair">
+      <div class="code">
+        <div class="code-head"><span>claim.md</span><button type="button" class="copy" data-copy="code-flow" hidden>Copy</button></div>
+        <pre id="code-flow"><code>---
+name: claim
+description: Checks a claim, and writes the letter to sign.
+limits: $2, 30 min
+asks:
+  number: Which claim?
+---
+## Check
+### Cover
+Which clause of policy.md covers claim {number},
+and up to what amount?
+
+### Receipts
+Do the receipts in claims/{number}.md add up?
+
+## Letter
+- gets: Check
+- may: change files
+Write the decision to letters/{number}.md.
+
+## Review
+- gets: Letter
+- if not approved: back to Letter, at most 3 times
+Is every amount right, and does each one name its clause?
+
+## Sign
+- gets: Letter
+- person: claims lead
+May this letter go out?</code></pre>
+      </div>
+      <div class="pair-pic">
+        <img data-src="screenshots/flow.png" data-src-dark="screenshots/flow-dark.png" width="560" height="850" decoding="async" loading="lazy" alt="The Flow tab with a run of claim.md: Cover and Receipts done side by side, Letter, Review with a line back to Letter marked 1/3, and Sign, open: the letter, the one changed file, and the buttons Approve and Send back.">
+        <noscript><picture>
+          <source media="(prefers-color-scheme: dark)" srcset="screenshots/flow-dark.png" width="560" height="850" data-dark>
+          <img src="screenshots/flow.png" width="560" height="850" decoding="async" loading="lazy" alt="The Flow tab with a run of claim.md: Cover and Receipts done side by side, Letter, Review with a line back to Letter marked 1/3, and Sign, open: the letter, the one changed file, and the buttons Approve and Send back.">
+        </picture></noscript>
+      </div>
+    </div>
+    <ul class="also" aria-labelledby="flows">
+      <li><h3>Checks that send work back</h3><p>What a check finds goes back, as a numbered list, to the agent that did the work. After the last round, you decide.</p></li>
+      <li><h3>A signature on what you saw</h3><p>The run waits for you, for days if need be. If a file changes before you sign, you are shown it again.</p></li>
+      <li><h3>Limits it stops at</h3><p>Dollars, minutes or tokens. At the first one it reaches, the run stops and asks you.</p></li>
+    </ul>
+    <p class="after">Ask the agent for one, or write it yourself: <a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/flows.md">how flows work</a>.</p>
+  </section>
 
   <section class="better" aria-labelledby="better">
     <h2 id="better">It gets better the more you use it</h2>
@@ -86,12 +138,12 @@
           <h3>Dreaming</h3>
           <p>Once a day at a time you set, or when you ask, Silo Harness reads a project's recent sessions and proposes skills, mods and memory (lines for the project's instructions file). Each proposal quotes your own words and links the sessions it came from.</p>
           <ul class="points">
-            <li>Approve, Auto or Plan mode, and anything applied can be reverted.</li>
+            <li>Approve, Auto or Plan mode, and anything applied can be undone.</li>
             <li>The daily dream is off until you turn it on.</li>
             <li>A dream sends parts of past conversations to the model you configured.</li>
           </ul>
         </div>
-        <div class="card-pic"><div class="card-frame bleed" style="--w: 920px; --x: 196px; --y: 40px; --w-sm: 700px; --x-sm: 150px; --y-sm: 30px">
+        <div class="card-pic"><div class="card-frame bleed" style="--w: 920px; --x: 144px; --y: 40px; --w-sm: 700px; --x-sm: 112px; --y-sm: 30px">
           <img data-src="screenshots/dreaming.png" data-src-dark="screenshots/dreaming-dark.png" width="1020" height="752" decoding="async" loading="lazy" alt="Settings, Dreaming: a dream of atlas-api waiting with three suggestions; the first, a release skill, quotes two past requests, links the sessions they came from and has Dismiss and Apply.">
           <noscript><picture>
             <source media="(prefers-color-scheme: dark)" srcset="screenshots/dreaming-dark.png" width="1020" height="752" data-dark>
@@ -115,6 +167,96 @@
           <noscript><picture>
             <source media="(prefers-color-scheme: dark)" srcset="screenshots/mods-dark.png" width="786" height="1000" data-dark>
             <img src="screenshots/mods.png" width="786" height="1000" decoding="async" loading="lazy" alt="The rail with the Environment, Context and Tasks mods, beside the Scheduled tab listing three scheduled tasks with their rhythm and a Run now button.">
+          </picture></noscript>
+        </div></div>
+      </article>
+
+      <article class="card wide">
+        <div class="card-text">
+          <h3>Customize</h3>
+          <p>Every part of Silo in one list: the model, the instructions, tools, permissions, limits, agents, flows, skills, hooks and the window itself. Each row says what holds now and whose word that is.</p>
+          <ul class="points">
+            <li>For you, or for one project and everyone who works in it.</li>
+            <li>A project can make your rules stricter, never looser.</li>
+            <li><kbd>⌘K</kbd> finds any of it by name.</li>
+          </ul>
+        </div>
+        <div class="card-pic"><div class="card-frame bleed" style="--w: 1000px; --x: 310px; --y: 132px; --w-sm: 800px; --x-sm: 251px; --y-sm: 104px">
+          <img data-src="screenshots/customize.png" data-src-dark="screenshots/customize-dark.png" width="1180" height="900" decoding="async" loading="lazy" alt="The Customize page: a list of the parts of the agent and what you can add to it, with what holds now and whether it is built in, yours or of this project.">
+          <noscript><picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screenshots/customize-dark.png" width="1180" height="900" data-dark>
+            <img src="screenshots/customize.png" width="1180" height="900" decoding="async" loading="lazy" alt="The Customize page: a list of the parts of the agent and what you can add to it, with what holds now and whether it is built in, yours or of this project.">
+          </picture></noscript>
+        </div></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="features" aria-labelledby="work">
+    <h2 id="work">Set it up for a team or a customer</h2>
+    <p class="sub">For consultants, forward-deployed engineers, and whoever looks after the tools of a company.</p>
+    <div class="cards">
+      <article class="card">
+        <div class="card-text">
+          <h3>A closed space for each customer</h3>
+          <p>A window of its own, with its own sessions, memory, keys, sign-ins and settings. In a meeting, only that customer is on screen.</p>
+        </div>
+        <div class="card-pic two">
+          <div class="card-frame back" style="--w: 640px; --x: 0px; --y: 0px; --w-sm: 460px">
+            <img data-src="screenshots/space-globex.png" data-src-dark="screenshots/space-globex-dark.png" width="960" height="600" decoding="async" loading="lazy" alt="A window with an orange dot and the name globex in its title bar, and only the sessions of that customer.">
+            <noscript><picture>
+              <source media="(prefers-color-scheme: dark)" srcset="screenshots/space-globex-dark.png" width="960" height="600" data-dark>
+              <img src="screenshots/space-globex.png" width="960" height="600" decoding="async" loading="lazy" alt="A window with an orange dot and the name globex in its title bar, and only the sessions of that customer.">
+            </picture></noscript>
+          </div>
+          <div class="card-frame bleed" style="--w: 640px; --x: 0px; --y: 0px; --w-sm: 460px">
+            <img data-src="screenshots/space-acme.png" data-src-dark="screenshots/space-acme-dark.png" width="960" height="600" decoding="async" loading="lazy" alt="In front of it a window with a blue dot and the name acme, and the sessions of that one.">
+            <noscript><picture>
+              <source media="(prefers-color-scheme: dark)" srcset="screenshots/space-acme-dark.png" width="960" height="600" data-dark>
+              <img src="screenshots/space-acme.png" width="960" height="600" decoding="async" loading="lazy" alt="In front of it a window with a blue dot and the name acme, and the sessions of that one.">
+            </picture></noscript>
+          </div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="card-text">
+          <h3>The whole setup in one link</h3>
+          <p>Models, rules, instructions, agents, flows, skills and servers from one Git repository. Everybody reads what it would change before they say yes, and what they change themselves stays theirs.</p>
+        </div>
+        <div class="card-pic"><div class="card-frame bleed" style="--w: 600px; --x: 0px; --y: 0px; --w-sm: 480px">
+          <img data-src="screenshots/setup.png" data-src-dark="screenshots/setup-dark.png" width="752" height="730" decoding="async" loading="lazy" alt="What the plugin Acme brings, before it is installed: its hook, server, skill, agent and flow, and each setting it would change with a box to allow it.">
+          <noscript><picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screenshots/setup-dark.png" width="752" height="730" data-dark>
+            <img src="screenshots/setup.png" width="752" height="730" decoding="async" loading="lazy" alt="What the plugin Acme brings, before it is installed: its hook, server, skill, agent and flow, and each setting it would change with a box to allow it.">
+          </picture></noscript>
+        </div></div>
+      </article>
+
+      <article class="card">
+        <div class="card-text">
+          <h3>Shown on your own examples</h3>
+          <p>Keep real cases with what a good answer has, and run them after every change. You see which still come out right, and why one does not.</p>
+        </div>
+        <div class="card-pic"><div class="card-frame bleed" style="--w: 676px; --x: 190px; --y: 116px; --w-sm: 600px; --x-sm: 170px; --y-sm: 100px">
+          <img data-src="screenshots/cases.png" data-src-dark="screenshots/cases-dark.png" width="900" height="769" decoding="async" loading="lazy" alt="The Cases page: three of four cases passed every try, and the one above the limit is open, with the try that said pay where it should say refer.">
+          <noscript><picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screenshots/cases-dark.png" width="900" height="769" data-dark>
+            <img src="screenshots/cases.png" width="900" height="769" decoding="async" loading="lazy" alt="The Cases page: three of four cases passed every try, and the one above the limit is open, with the try that said pay where it should say refer.">
+          </picture></noscript>
+        </div></div>
+      </article>
+
+      <article class="card">
+        <div class="card-text">
+          <h3>Your organisation has the last word</h3>
+          <p>One file on each Mac sets the models, modes and limits, and what is off, and nobody at the keyboard can change it. An audit log keeps what the agent did.</p>
+        </div>
+        <div class="card-pic"><div class="card-frame bleed" style="--w: 676px; --x: 190px; --y: 142px; --w-sm: 600px; --x-sm: 170px; --y-sm: 126px">
+          <img data-src="screenshots/organisation.png" data-src-dark="screenshots/organisation-dark.png" width="900" height="900" decoding="async" loading="lazy" alt="Customize on a Mac with an organisation&#x27;s settings: under the model, the tools and the permission modes a lock and the words Limited, Organisation, with what is allowed.">
+          <noscript><picture>
+            <source media="(prefers-color-scheme: dark)" srcset="screenshots/organisation-dark.png" width="900" height="900" data-dark>
+            <img src="screenshots/organisation.png" width="900" height="900" decoding="async" loading="lazy" alt="Customize on a Mac with an organisation&#x27;s settings: under the model, the tools and the permission modes a lock and the words Limited, Organisation, with what is allowed.">
           </picture></noscript>
         </div></div>
       </article>
@@ -181,11 +323,14 @@
     <h2 class="also-title" id="also">Also</h2>
     <ul class="also" aria-labelledby="also">
       <li><h3>Local first</h3><p>Runs on <code>qwen3:8b</code> through Ollama, and nothing leaves your Mac. Built for small context windows: compaction, a context breakdown and a tool set sized to the model.</p></li>
-      <li><h3>Nothing is lost</h3><p>An append-only history log survives crashes, rewinds and compactions. Deleted sessions go to a trash for 30 days.</p></li>
-      <li><h3>Images in replies</h3><p>The model shows a screenshot or a chart inline, and tool rows carry thumbnails.</p></li>
+      <li><h3>Word, Excel and PDF</h3><p>The agent reads them and writes them. In a Word file its changes are tracked, for you to accept or reject.</p></li>
+      <li><h3>A browser it can use</h3><p>Tabs beside the chat, with your sign-ins. A purchase or a new account always waits for you.</p></li>
+      <li><h3>Other machines</h3><p>A session can work on a server or a build box, over your own <code>ssh</code>.</p></li>
+      <li><h3>Editors, scripts and pull requests</h3><p>The same agent in Zed and the JetBrains IDEs, as <code>silo run</code>, and as a GitHub Action.</p></li>
       <li><h3>Remote control</h3><p>Follow a session and answer its approval cards from your phone. Off until you turn it on.</p></li>
-      <li><h3>Settings</h3><p>One control per row, applied as you change it, and searchable.</p></li>
-      <li><h3>Standard extensions</h3><p>MCP servers, skills (<code>SKILL.md</code>), project instructions (<code>AGENTS.md</code>, <code>CLAUDE.md</code>) and <code>settings.json</code>.</p></li>
+      <li><h3>Images in replies</h3><p>The model shows a screenshot or a chart inline, and tool rows carry thumbnails.</p></li>
+      <li><h3>Nothing is lost</h3><p>An append-only history log survives crashes, rewinds and compactions. Deleted sessions go to a trash for 30 days.</p></li>
+      <li><h3>Standard extensions</h3><p>MCP servers, skills (<code>SKILL.md</code>), project instructions (<code>AGENTS.md</code>, <code>CLAUDE.md</code>), <code>settings.json</code>, and Claude Code's plugins.</p></li>
     </ul>
   </section>
 
@@ -197,23 +342,16 @@
         <p>From the <a href="https://github.com/BrandeisPatrick/silo-harness/releases/latest">latest release</a>. It isn't notarized yet: on first launch, open it once, then allow it in System Settings → Privacy &amp; Security → Open Anyway.</p>
       </li>
       <li>
-        <h3>Give it a local model</h3>
+        <h3>Give it a model</h3>
+        <p><strong>Your ChatGPT plan:</strong> press Sign in on the welcome screen. No API key; it counts toward the plan you have.</p>
+        <p><strong>A hosted model:</strong> press Add a key, choose the service and paste its key. OpenAI, Anthropic, OpenRouter, Groq, or any OpenAI-compatible service, a gateway of your own included.</p>
+        <p><strong>Fully local,</strong> with no account and nothing leaving your Mac:</p>
         <div class="code">
           <div class="code-head"><span>Terminal</span><button type="button" class="copy" data-copy="code-model" hidden>Copy</button></div>
           <pre id="code-model"><code>brew install ollama &amp;&amp; ollama serve &amp;
 ollama pull qwen3:8b</code></pre>
         </div>
-        <p>Or a hosted one: Settings → Models → Add provider takes any OpenAI-compatible endpoint, such as Anthropic's or Portkey's, with your key.</p>
-      </li>
-      <li>
-        <h3>Or any other service, set up by your coding agent</h3>
-        <p>Silo Harness works with any OpenAI-compatible service: OpenRouter, Portkey, OpenAI, Anthropic, Groq, LM Studio or a gateway of your own. It is all in one file, and the app has a command for it, so a coding agent such as Claude Code can do the setup for you:</p>
-        <div class="code">
-          <div class="code-head"><span>Terminal</span><button type="button" class="copy" data-copy="code-provider" hidden>Copy</button></div>
-          <pre id="code-provider"><code>silo provider add openrouter --type openrouter --model anthropic/claude-sonnet-4.5 --use
-silo provider test</code></pre>
-        </div>
-        <p>The command is in the app at <code>Silo Harness.app/Contents/Resources/bin/silo</code>. See <a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/configure.md">how to configure it</a>.</p>
+        <p>All of it is in one file, and the app has a command for it, so a coding agent can do the setup for you: <a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/configure.md">how to configure it</a>.</p>
       </li>
       <li>
         <h3>Or run it from source</h3>
@@ -228,7 +366,7 @@ npm install &amp;&amp; npm start</code></pre>
 
   <section class="mod" aria-labelledby="mod">
     <h2 id="mod">Make it yours</h2>
-    <p>A mod is a folder of web files. This one counts the words the assistant writes, in two files.</p>
+    <p>Panels, looks and tools for the app are mods: folders of web files. This one counts the words the assistant writes, in two files.</p>
     <div class="code">
       <div class="code-head"><span>mod.json</span><button type="button" class="copy" data-copy="code-json" hidden>Copy</button></div>
       <pre id="code-json"><code>{ "protocol": 1, "id": "word-count", "name": "Word count", "version": "0.1.0",
@@ -257,6 +395,12 @@ npm install &amp;&amp; npm start</code></pre>
   <section class="more" aria-labelledby="more">
     <h2 id="more">Read more</h2>
     <ul class="links">
+      <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/flows.md">Flows</a></li>
+      <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/spaces.md">Spaces</a></li>
+      <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/plugins.md#a-whole-setup-in-one-plugin">A setup in one plugin</a></li>
+      <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/cases.md">Cases</a></li>
+      <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/enterprise.md">For an organisation</a></li>
+      <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/customize.md">Customize</a></li>
       <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/mods.md">The mod protocol</a></li>
       <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/reference.md">Reference</a></li>
       <li><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/CHANGELOG.md">Changelog</a></li>
