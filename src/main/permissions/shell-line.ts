@@ -734,7 +734,7 @@ const BROKEN: Line = { commands: [], all: [], unread: { why: 'broken' }, typed: 
 /** What the model reads of a line that could not be judged, whatever went wrong in here (a mistake of Silo's own) */
 export const NOT_READ = "Not run: Silo could not read this line, so the user's permission rules could not be applied to it. Write it more simply, or as several commands.";
 /** … and what the records name in a rule's place */
-export const UNREAD_RULE = 'not read to its end';
+export const UNREAD_RULE = 'against lines Silo cannot read';
 
 const lineOf = kept((line: string): Line => {
   try {
