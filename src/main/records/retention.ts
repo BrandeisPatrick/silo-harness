@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { AppConfig } from '../../shared/types';
 import type { App, AuditService, FlowsService, HistoryService } from '../app';
-import { auditDir, dayFiles, endOf } from './audit-file';
+import { auditDir, dayFiles, endOf, readLog } from './audit-file';
 import { keptLogs } from './kept-logs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -52,13 +52,16 @@ function removeFolders(root: string, name: RegExp, before: number): number {
 
 /**
  * The log's days older than that. The newest stays whatever its age: the next line carries the hash of its last one. Where
- * the log is cut is written into it first: without that line it would look as if somebody had taken them.
+ * the log is cut is written into it first: without that line it would look as if somebody had taken them. So are the gaps
+ * that a check still finds in them (or a line of an earlier cut tells of): afterwards none would.
  */
 function removeDays(app: App, before: number): number {
   const dir = auditDir(app.userData);
   const first = new Date(before).toISOString().slice(0, 10);
   const old = dayFiles(dir).slice(0, -1).filter((f) => f.slice(0, 10) < first);
-  if (!old.length || !app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', count: { days: old.length }, cut: endOf(dir, old) })) return 0;
+  if (!old.length) return 0;
+  const gaps = readLog(dir, () => {}).filter((b) => old.includes(b.file)).length;
+  if (!app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', count: { days: old.length, ...(gaps ? { gaps } : {}) }, cut: endOf(dir, old) })) return 0;
   for (const f of old) fs.rmSync(path.join(dir, f), { force: true });
   return old.length;
 }
@@ -69,7 +72,8 @@ function removeKept(app: App, before: number): number {
   let gone = 0;
   for (const { space, folder, days } of keptLogs(app.userData)) {
     if ((dayFiles(folder).at(-1) ?? '') >= first) continue;
-    if (!app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', target: space, folder: path.basename(folder), count: { days } })) continue;
+    const gaps = readLog(folder, () => {}).length;
+    if (!app.service<AuditService>('audit')?.noteNow({ event: 'retention', by: 'settings', target: space, folder: path.basename(folder), count: { days, ...(gaps ? { gaps } : {}) } })) continue;
     fs.rmSync(folder, { recursive: true, force: true });
     gone += days;
   }

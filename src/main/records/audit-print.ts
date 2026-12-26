@@ -63,7 +63,8 @@ function decided(l: AuditLine): string {
 }
 
 const counted = (count: Record<string, number> | undefined): string => {
-  const words: Record<string, string> = { modelCalls: 'model calls', toolCalls: 'tool calls', blocked: 'refused', trash: 'from the trash', days: 'days of this log' };
+  const words: Record<string, string> = { modelCalls: 'model calls', toolCalls: 'tool calls', blocked: 'refused', trash: 'from the trash', days: 'days of this log', gaps: 'gaps that were in them' };
+  if (count?.gaps === 1) words.gaps = 'gap that was in them';
   return Object.entries(count ?? {}).flatMap(([k, n]) => (n ? [k === 'usd' ? `$${n.toFixed(n < 0.01 ? 4 : 2)}` : `${n} ${words[k] ?? k}`] : [])).join(', ');
 };
 const changed = (l: AuditLine): string => (l.was !== undefined || l.value !== undefined ? (l.change === 'changed' ? `${l.was ?? 'not set'} → ${l.value ?? 'not set'}` : `${l.change} ${l.value ?? l.was}`) : (l.change ?? ''));
