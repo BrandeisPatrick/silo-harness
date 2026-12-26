@@ -211,10 +211,12 @@ const js = (v) => JSON.stringify(v);
     check('… and Tab reaches each', (await ev('document.activeElement.dataset.step')) === 'Audit tax rates');
     check('a focused step has a ring', await ev(`getComputedStyle(document.activeElement).outlineStyle !== 'none'`));
     const ax = (await app.cdp('Accessibility.getFullAXTree')).nodes.filter((n) => !n.ignored).map((n) => `${n.role?.value}: ${n.name?.value ?? ''}`);
-    check('a screen reader finds a list with each step and its state in words', ax.includes('list: Steps of audit-and-fix') && ax.includes('list: Look, side by side') && ax.some((x) => /^button: Tests, not approved, 1 of 48 failed, npm test, no model, 30s, goes back to Fix/.test(x)), ax.filter((x) => /Steps of|side by side|Tests/.test(x)));
+    check('a screen reader finds a list with each step and its state in words', ax.includes('list: Steps of audit-and-fix') && ax.includes('list: Look, side by side') && ax.some((x) => /^button: Tests, not approved, 1 of 48 failed, Command, npm test, 30s, goes back to Fix/.test(x)), ax.filter((x) => /Steps of|side by side|Tests/.test(x)));
 
     // A step with several sessions
     await clickStep('Fix');
+    const cmd = await ev(`(() => { const w = document.querySelector('${step('Tests')} .flow-who'); const c = w.querySelector('code'); return { text: w.textContent, mono: /mono/i.test(getComputedStyle(c).fontFamily), title: w.title, high: w.offsetHeight }; })()`);
+    check("a command's step: what it is, then its line in code type", cmd.text === 'Command npm test' && cmd.mono && cmd.title === 'npm test' && cmd.high <= 20, cmd);
     check('several sessions: a small list first, the newest on top', js(await ev(`[...document.querySelectorAll('#flow-pane .flow-entries button')].map((b) => b.innerText.split('\\n').map((x) => x.trim()).filter(Boolean))`)) === js([['Round 2', 'running'], ['Round 1', 'done']]));
     await mock([letters], [lettersRun({ now, session: me })]);
     await clickStep('Read each letter');
