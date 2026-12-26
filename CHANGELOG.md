@@ -16,6 +16,7 @@
 - **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake. They run in a copy, where tools and commands that would change the project or reach somebody are switched off, and the result says which ([details](docs/cases.md)).
 - **Runs you can tell apart.** A run is called by its flow and what you started it with, "claim · 1042", in the sidebar, its search, the Flow tab, notifications, on your phone, in the record and the audit log ([details](docs/flows.md#in-the-sidebar)).
 - **You sign for what this run changed.** What another run or session wrote in the same folder meanwhile stands apart by name and no longer holds up the signature; what nobody can be named for is signed for ([details](docs/flows.md#signatures)).
+- **Commands you can paste.** What Silo prints to go on with does the same in zsh and bash, names a limit above what is spent, and has `--space` in it from within a space ([details](docs/flows.md#without-the-window)).
 - **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
 - **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
 - **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.

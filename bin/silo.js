@@ -172,7 +172,7 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
   --leave-out <file>  with --approve: sign without a file git ignores, because a program keeps writing it (repeatable;
                       the record says so)
-  --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
+  --limits "<what>"   with --resume, for a run that reached a limit: '$10, 2 h' (in single quotes, for the $)
   --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
                       later: silo flow record <run>
 
@@ -661,8 +661,8 @@ async function providerCmd(sub, pos, flags) {
       const row = providerRows(cfg, info).find((r) => r.name === name);
       const notes = [];
       if (row && row.key === 'missing') notes.push(row.error);
-      if (row && !row.model) notes.push(`No model yet: silo provider use ${name} --model <id>`);
-      if (!flags.use && cfg.provider !== name) notes.push(`To use it: silo provider use ${name}`);
+      if (row && !row.model) notes.push(`No model yet: ${load('platform/index.js').siloCommand(`provider use ${name} --model <id>`)}`);
+      if (!flags.use && cfg.provider !== name) notes.push(`To use it: ${load('platform/index.js').siloCommand(`provider use ${name}`)}`);
       if (flags.use && cfg.provider !== name) notes.push(`A project's settings.json chooses "${cfg.provider}", which wins over yours in that folder.`);
       emit(`${existing !== undefined ? 'Replaced' : 'Added'} provider "${name}" (${row ? row.label : entry.type}) in ${file}.${flags.use ? ' It is now the provider in use.' : ''}${notes.length ? '\n' + notes.join('\n') : ''}`, { file, provider: row, replaced: existing !== undefined, notes });
       return;
@@ -1122,7 +1122,7 @@ function refusedLines(refused) {
   return [
     `${some(refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${refused.length === 1 ? 'it' : 'them'}:`,
     ...refused.map((x) => `  ${x.action}${x.reason ? ` (${x.reason})` : ''}`),
-    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`] : []),
+    ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow ${load('platform/index.js').shellWord(x)}`).join(' ')}`] : []),
   ];
 }
 

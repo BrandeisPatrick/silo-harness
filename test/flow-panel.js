@@ -97,9 +97,9 @@ const { audit, letters, auditRun, lettersRun, step } = require('./support/flow-r
   check('no limits: what was used, without a bar', JSON.stringify(M.meters({ ...run, limits: {} }, NOW, NOW)) === JSON.stringify([{ name: 'Time', text: '9 min', part: null }, { name: 'Cost', text: '$2.10', part: null }]), M.meters({ ...run, limits: {} }, NOW, NOW));
   check('a long limit is in hours', M.meters({ ...run, limits: { minutes: 240 } }, NOW, NOW)[0].text === '9 min of 4h 00m', M.meters({ ...run, limits: { minutes: 240 } }, NOW, NOW)[0]);
   run = auditRun('paused', { now: NOW });
-  check('paused at the cost: more money, counted from where the run is', JSON.stringify(M.goOn(run)) === JSON.stringify({ label: 'Go on with $5 more', limits: { usd: 14 } }), M.goOn(run));
-  check('paused at the time or the tokens: more of that', M.goOn({ ...run, reached: 'minutes', limits: { minutes: 30 } }).label === 'Go on for 10 more minutes' && M.goOn({ ...run, reached: 'tokens', limits: { tokens: 2_000_000 } }).label === 'Go on with 1M more tokens');
-  check('paused without a limit: it just goes on', JSON.stringify(M.goOn({ ...run, reached: undefined })) === '{"label":"Go on"}');
+  check('paused at the cost: up to what it goes on', JSON.stringify(M.goOn(run)) === JSON.stringify({ label: 'Go on up to $14', limits: { usd: 14 } }), M.goOn(run));
+  check('paused at the time or the tokens the same', M.goOn({ ...run, reached: 'minutes', raise: { minutes: 40 } }).label === 'Go on up to 40 minutes' && M.goOn({ ...run, reached: 'tokens', raise: { tokens: 3_200_000 } }).label === 'Go on up to 3.2M tokens');
+  check('paused without a limit: it just goes on', JSON.stringify(M.goOn({ ...run, reached: undefined, raise: undefined })) === '{"label":"Go on"}');
 
   // ---------- Boxes ----------
   pic = M.pictureOf(audit, auditRun('refixing', { now: NOW }), NOW);

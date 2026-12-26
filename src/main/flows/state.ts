@@ -5,6 +5,7 @@ import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunS
 import type { PermissionMode } from '../../shared/types';
 import { aboutOf } from './about';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
+import { raised, spentOf } from './limits';
 import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
 import { allSteps } from './parse';
 import type { Base, Shown } from './signature';
@@ -313,13 +314,6 @@ function goBack(state: RunState, from: string, back: GoBack, at: number): void {
 
 // ---------- For the window ----------
 
-/** Spent so far. `usd` is missing when a model's price is unknown; `known` is what the priced ones came to. */
-export function spentOf(state: RunState): { usd?: number; known: number; tokens: number } {
-  const all = [...state.spent.values()];
-  const known = all.reduce((n, s) => n + (s.usd ?? 0), 0);
-  return { ...(all.every((s) => s.usd !== undefined) ? { usd: known } : {}), known, tokens: all.reduce((n, s) => n + s.tokens, 0) };
-}
-
 function unitsState(state: RunState, units: Unit[]): FlowStepState {
   const running = units.filter((u) => u.state === 'running');
   if (state.over === 'stopped') return 'stopped';
@@ -414,6 +408,7 @@ function signoffOf(state: RunState, ask: Ask): FlowSignoff {
 /** The run as the window draws it */
 export function runOf(state: RunState): FlowRun {
   const { usd, tokens } = spentOf(state);
+  const raise = raised(state);
   const about = aboutOf(state.flow, state.words);
   const loops = [...state.steps.values()].flatMap(({ step }) => (step.back ? [{ from: step.name, to: step.back.to, used: state.used.get(step.name) ?? 0, ...(step.back.max === undefined ? {} : { max: step.back.max }) }] : []));
   return {
@@ -433,6 +428,7 @@ export function runOf(state: RunState): FlowRun {
     limits: state.limits,
     ...(state.ask ? { signoff: signoffOf(state, state.ask) } : {}),
     ...(state.paused?.reached ? { reached: state.paused.reached } : {}),
+    ...(raise ? { raise } : {}),
   };
 }
 

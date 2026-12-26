@@ -111,7 +111,7 @@ A step that did its work marks nothing unread. The run does, once, when it is ov
 
 ## Limits
 
-A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.
+A run stops at the first limit it reaches: dollars, minutes of work, or tokens. What was handed over is kept, the step at work is stopped, and nothing new starts until you raise the limit or stop the run. The button says how high it goes: **Go on up to $4**. Waiting for you is not work. Dollars count as far as [prices](configure.md#prices) are known; minutes and tokens always count.
 
 A limit the file leaves out comes from your settings.json, and without one there from Silo: $5 and 60 minutes.
 
@@ -162,7 +162,7 @@ silo run --resume <run> --send-back "The second table is last month's."
 silo run --resume <run> --approve --leave-out dev.log
 ```
 
-At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits "$10"`. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started. Each knows of itself alone, so at a signature [what others changed meanwhile](#signatures) does not stand apart: it is among the changed files, and signed for.
+At a signature the command prints what there is to sign and ends with exit code 4. `--resume` goes on from there, also after Ctrl-C. A run that reached a limit goes on with `--resume <run> --limits '$10'`, in single quotes, since between others the shell takes the `$` away. The command prints the line to paste, with a limit above what is spent. A project's flow needs `--yes`, and so does a file you name by its path, unless it lies in `~/.silo-harness/flows/`: without it, the command shows what the flow runs and starts nothing. Nobody is there to answer cards, so give a `--mode` and `--allow` rules that let the steps do their work; what was refused is listed at the end with the rule it needed. A run goes on in the mode it was started in, unless `--resume` comes with another `--mode`. The other options are those of [`silo run`](reference.md#silo-run). These runs are not the app's: each goes on only where it was started. Each knows of itself alone, so at a signature [what others changed meanwhile](#signatures) does not stand apart: it is among the changed files, and signed for.
 
 ## The record of a run
 

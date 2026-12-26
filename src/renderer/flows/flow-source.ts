@@ -99,7 +99,7 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       return { ok: true, runId: run.id };
     },
     stop: async (id) => (calls.push(['stop', id]), change(id, { state: 'stopped', endedAt: Date.now() })),
-    resume: async (id, limits) => (calls.push(['resume', id, limits]), change(id, { state: 'running', reached: undefined, reason: undefined, limits: { ...find(id)?.limits, ...limits } })),
+    resume: async (id, limits) => (calls.push(['resume', id, limits]), change(id, { state: 'running', reached: undefined, raise: undefined, reason: undefined, limits: { ...find(id)?.limits, ...limits } })),
     sign: async (id, answer) => {
       calls.push(['sign', id, answer]);
       if (find(id)?.signoff?.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };

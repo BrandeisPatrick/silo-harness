@@ -12,7 +12,8 @@ const { Journal, readJournal, newRunId, runIds } = at('journal.js');
 const { replay, apply, runOf, summaryOf } = at('state.js');
 const { nextMove } = at('next.js');
 const { handed, openProblems } = at('material.js');
-const { limitsFor, limitReached, badLimits } = at('limits.js');
+const { limitsFor, limitReached, badLimits, limitsTyped } = at('limits.js');
+const { readLimits } = at('parse.js');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flows-state-'));
 const MIN = 60_000;
@@ -273,6 +274,7 @@ const sign = '## Write\nx\n\n## Check\n- gets: Write\n- if not approved: back to
   let run = p.run();
   check('at a limit no step starts, and the run says which one it is', run.state === 'paused' && run.reached === 'usd' && same(p.beganSteps(), ['A']) && run.reason === 'The limit of $1 is reached ($1.25 spent). Raise it to go on, or stop.', run.reason);
   check('the last figure of a session counts, and the step has it', same(run.spent, { usd: 1.25, tokens: 900, minutes: 0 }) && p.step('A').usd === 1.25, run.spent);
+  check('and up to what it goes on', same(run.raise, { usd: 3 }), run.raise);
   p.add({ t: 'resume', limits: { usd: 3 } });
   p.ms = 11 * MIN;
   run = p.go();
@@ -284,6 +286,17 @@ const sign = '## Write\nx\n\n## Check\n- gets: Write\n- if not approved: back to
   const p = new Play('## A\nx\n\n## B\nx\n', { limits: { usd: 1, tokens: 1000 } });
   const run = p.go({ A: () => (p.add({ t: 'spent', session: 's1', tokens: 1200 }), { text: 'x' }) });
   check('without a price only tokens and time count, and no dollars are shown', run.reached === 'tokens' && run.spent.usd === undefined);
+}
+{
+  // The limit to go on with is above what was spent, however far a step went over its own
+  const raise = (limits, spent, ms = 0) => {
+    const p = new Play('## A\nx\n\n## B\nx\n', { limits });
+    p.ms = ms;
+    return p.go({ A: () => (p.add({ t: 'spent', session: 's1', ...spent }), p.add({ t: 'spent', session: 's2', tokens: 1 }), { text: 'x' }) }).raise;
+  };
+  const got = [raise({ usd: 2 }, { tokens: 1, usd: 2.38 }), raise({ usd: 0.02 }, { tokens: 1, usd: 0.14 }), raise({ usd: 9 }, { tokens: 1, usd: 9 }), raise({ tokens: 1000 }, { tokens: 5000 }), raise({ tokens: 2_000_000 }, { tokens: 2_034_567 }), raise({ usd: 9, minutes: 30 }, { tokens: 1 }, 31.2 * MIN)];
+  check('… and it is more than was spent, also when some of that has no price', same(got, [{ usd: 4 }, { usd: 0.25 }, { usd: 14 }, { tokens: 60_000 }, { tokens: 3_040_000 }, { minutes: 42 }]), got);
+  check('as --limits reads it', same(got.slice(1, 4).map((l) => limitsTyped(l)), ['$0.25', '$14', '60k tokens']) && [...got, { usd: 1.5, minutes: 42 }, { tokens: 1234 }].every((l) => same(readLimits(limitsTyped(l)), { limits: l, bad: [] })));
 }
 check('what the file leaves out comes from the settings, then from the app', same(limitsFor({ usd: 4 }, { usd: 9, minutes: 30 }), { usd: 4, minutes: 30 }) && same(limitsFor({}, undefined), { usd: 5, minutes: 60 }) && same(limitsFor({ tokens: 9 }, {}), { usd: 5, minutes: 60, tokens: 9 }));
 check('limits are numbers above 0', badLimits({ usd: 3 }) === null && badLimits(undefined) === null && [{ usd: 0 }, { usd: '3' }, { euro: 3 }, [], 'x', { minutes: Infinity }].every((l) => badLimits(l)));

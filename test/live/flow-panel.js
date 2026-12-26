@@ -322,7 +322,7 @@ const js = (v) => JSON.stringify(v);
     await push(at('paused'));
     check('paused at a limit: why, and what it goes on with; nothing turns', (await text('.flow-notice p')) === 'It has used the $8 it may cost.' && !(await state()).turning && !(await state()).ticking && !(await app.count('#flow-pane .flow-mark.running')), [await text('.flow-notice'), await state()]);
     await shoot('12-paused');
-    check('"Go on with $5 more" raises that limit', (await press('Go on with $5 more')) === 'ok' && js((await calls()).at(-1)) === js(['resume', 'run-audit', { usd: 14 }]), (await calls()).at(-1));
+    check('"Go on up to $14" raises that limit', (await press('Go on up to $14')) === 'ok' && js((await calls()).at(-1)) === js(['resume', 'run-audit', { usd: 14 }]), (await calls()).at(-1));
     await sleep(80);
     check('… and it runs on', (await text('.flow-words')) === 'Running' && !(await shown('.flow-notice')) && /of \$14/.test(await text('.flow-meters')));
     await push(at('stuck'));

@@ -16,7 +16,7 @@ import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, Fl
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
-import { agentSession, hideKnown, scrub, tilde } from './platform';
+import { agentSession, hideKnown, scrub, siloCommand, tilde } from './platform';
 import { mostRuns } from './records';
 import { tidyRecords } from './records/setup';
 import { type AgentFile, agentsOn, findAgent, loadAgents, withFolder } from './workspace';
@@ -82,7 +82,7 @@ export function runConfig(o: Omit<SiloRunOptions, 'prompt'>, of?: CopyOf): AppCo
   const cfg = asSet(onModel(settingsLayer.recompute({ ...layered, workingDirectory: o.cwd }), o), o);
   const provider = resolveProvider(cfg);
   if (provider.refused) throw refusedBy(provider.refused);
-  if (provider.error) throw new SiloRunError(`${inTerminal(provider)} "silo doctor" shows what is set up.`);
+  if (provider.error) throw new SiloRunError(`${inTerminal(provider)} "${siloCommand('doctor')}" shows what is set up.`);
   if (!provider.model) throw new SiloRunError(`No model is set for ${provider.label}: give one with --model.`, true);
   return asAsked(cfg, o, of);
 }
@@ -673,8 +673,8 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
         unwritten = errorMessage(err);
       }
     }
-    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: silo run --resume ${run}` : nextStep(now);
-    const error = [why, unwritten && `${unwritten} The run is kept: silo flow record ${run} <file>`].filter(Boolean).join('\n');
+    const why = now.state === 'done' ? '' : cut ? `${ended === 'timeout' ? `Stopped after ${plural(Math.round((o.timeoutMs ?? 0) / 1000), 'second')} (--timeout).` : 'Stopped before it was done.'}\nTo go on: ${siloCommand(`run --resume ${run}`)}` : nextStep(now);
+    const error = [why, unwritten && `${unwritten} The run is kept: ${siloCommand(`flow record ${run} <file>`)}`].filter(Boolean).join('\n');
     const result: SiloFlowResult = shown({
       ok: !error,
       result: came.text,

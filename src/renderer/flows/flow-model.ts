@@ -167,22 +167,12 @@ export function meters(run: FlowRun, seenAt: number, now: number): { name: strin
   return rows;
 }
 
-const MORE = {
-  usd: { from: [1, 2, 5, 10, 20, 50, 100], share: 0.75 },
-  tokens: { from: [50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000], share: 0.75 },
-  minutes: { from: [5, 10, 15, 30, 60, 120], share: 0.35 },
-};
-
 /** The button of a run that stands still: what it says, and the new limit it sets */
 export function goOn(run: FlowRun): { label: string; limits?: FlowLimits } {
-  const at = run.reached;
-  if (!at) return { label: run.state === 'failed' ? 'Try again' : 'Go on' };
-  const limit = run.limits[at] ?? 0;
-  const { from, share } = MORE[at];
-  const more = from.filter((n) => n <= limit * share).pop() ?? from[0];
-  const label = at === 'usd' ? `Go on with ${dollars(more)} more` : at === 'tokens' ? `Go on with ${formatCount(more)} more tokens` : `Go on for ${more} more minutes`;
-  // A step can end a little over the limit: what is added counts from where the run is
-  return { label, limits: { [at]: Math.ceil(Math.max(limit, run.spent[at] ?? 0)) + more } };
+  const { usd, tokens, minutes } = run.raise ?? {};
+  // (what the limit will be, not what is added: a step can end above its limit, and then the two are not the same)
+  const upTo = usd !== undefined ? dollars(usd) : tokens !== undefined ? `${formatCount(tokens)} tokens` : minutes !== undefined ? `${minutes} minutes` : '';
+  return upTo ? { label: `Go on up to ${upTo}`, limits: run.raise } : { label: run.state === 'failed' ? 'Try again' : 'Go on' };
 }
 
 // ---------- Pictures ----------

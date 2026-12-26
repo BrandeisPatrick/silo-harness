@@ -43,7 +43,7 @@ suite(async ({ state, script }) => {
   r = await run('--flow', '.silo-harness/flows/theirs.md');
   check('by its file too', r.code === 2 && r.err.includes('came with this project'), r);
   r = await run('--flow', 'theirs', '--yes');
-  check('a command nobody is there to allow is refused, with the rule that would: a person decides, exit 4', r.code === 4 && r.err.includes('did not run') && /--allow "Bash\(/.test(r.err) && !fs.existsSync(path.join(cwd, 'ran.txt')), r);
+  check('a command nobody is there to allow is refused, with the rule that would: a person decides, exit 4', r.code === 4 && r.err.includes('did not run') && /--allow 'Bash\([^']+\)'/.test(r.err) && !fs.existsSync(path.join(cwd, 'ran.txt')), r);
   r = await run('--flow', 'theirs', '--yes', '--mode', 'bypass');
   check('with a mode that lets it, it runs', r.code === 0 && fs.readFileSync(path.join(cwd, 'ran.txt'), 'utf8') === 'it ran\n', r);
 

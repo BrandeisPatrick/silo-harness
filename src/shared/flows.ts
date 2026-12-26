@@ -239,6 +239,8 @@ export interface FlowRun {
   signoff?: FlowSignoff;
   /** state paused at one of the run's own limits: which one. Without it, going on needs no higher limit. */
   reached?: keyof FlowLimits;
+  /** With `reached`: that limit, as much higher as going on takes. The window's button and the printed command name the same. */
+  raise?: FlowLimits;
 }
 
 /** A run in a list: without its flow's text */
