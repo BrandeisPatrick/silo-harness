@@ -52,7 +52,7 @@ export function flowsSection(ctx: Ctx): Section {
     r.el.querySelector<HTMLElement>('.sp-row-name')!.title = f.file;
     if (f.problems.length) r.problem(mistakes(f));
     off.add(f.name, r, f.name.split(':').pop());
-    return { key: f.name, whose: f.source, row: r, opener: opener(r, () => text.toggle({ name: f.name, file: f.file, whose: f.source })) };
+    return { key: f.name, whose: f.source, row: r, opener: opener(r, () => text.toggle({ name: f.name, file: f.file, whose: f.source, plugin: f.plugin })) };
   }
 
   async function reload(): Promise<void> {

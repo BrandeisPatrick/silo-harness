@@ -15,6 +15,8 @@ export interface TextPart {
   name: string;
   file: string;
   whose: Whose;
+  /** The plugin it comes with */
+  plugin?: string;
   /** In a space: yours in every space, which this one only reads */
   shared?: boolean;
 }
@@ -108,7 +110,7 @@ export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextP
         ...(how === 'read' ? {} : { draft: { keep: () => unsaved.set({ ...from, typed: { text: text.value, scope } }), drop: unsaved.drop, typed: Boolean(typed) } }),
       },
       ...(its ? [] : [h('div', { class: 'sp-form-title' }, `New ${o.what}`)]),
-      ...(how === 'read' ? [note(its!.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${its!.whose === 'plugin' ? `the plugin ${its!.name.split(':')[0]}` : 'the app'}. Copy it to change it.`)] : []),
+      ...(how === 'read' ? [note(its!.shared ? 'Yours in every space. Copy it to have one of this space alone, or change it outside this space.' : `Comes with ${its!.whose === 'plugin' ? `the plugin ${its!.plugin ?? its!.name.split(':')[0]}` : 'the app'}. Copy it to change it.`)] : []),
       ...(its ? (o.facts?.(its.name) ?? []) : []),
       text,
       h('p', { class: 'sp-note', id: `${o.what}-form-hint` }, o.hint),
