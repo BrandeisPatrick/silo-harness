@@ -29,6 +29,7 @@
 - **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
 - **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
 - **Signed plugins.** `silo plugin sign` puts your signature on a plugin's files; the review says whose it is, and an update without it is refused ([details](docs/plugins.md#signing-one)).
+- **A lost signing key.** A marketplace's list can name it as withdrawn: what it signed is no longer installed or updated, and one you have says so ([details](docs/plugins.md#signing-one)).
 - **Plugins of many machines in one table.** `silo plugin list --json` has the hash of each, what was changed in it, whose yes it has and what waits for one ([details](docs/plugins.md#a-table-of-many-machines)).
 - **A permission mode per session.** Let one session plan while another works in Auto; the mode under the chat bar is that session's alone ([details](docs/reference.md#permission-modes)).
 - **A mode for each sub-session.** An agent's file or the call can name one; the card always says which, and a looser one is yours to allow ([details](docs/agents.md#permission-mode)).
@@ -140,6 +141,7 @@
 - **One MCP sign-in per project.** Two projects that each have a server of the same name no longer share or delete each other's sign-in.
 - **A killed `silo run --flow`** no longer keeps its run from going on when another program has its process number.
 - **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
+- **The list of your plugins.** When its file cannot be read, it is kept beside the new one and the Plugins page says so; it was replaced by an empty one.
 
 ### Security
 
@@ -172,6 +174,7 @@
 - **Repositories from strangers.** Opening a folder no longer starts programs its git config names, such as a file monitor or a content filter, and the agent's `git status` asks before one runs ([details](docs/reference.md#programs-a-repository-names)).
 - **Reads that were more.** Some commands that write or start something passed for plain reads, such as `sort --outp=x`, `git remote -v update` and `go list -toolexec`. They no longer do.
 - **Links to keys.** A link in a project that leads to a key or credentials now asks as the file itself does, also when `grep -R` or `cp -RL` follows it through a folder ([details](docs/access.md#files)), and an `AGENTS.md` that is one is not read.
+- **What a plugin's update asks.** One that would hand a saved secret to a hook that is new or starts something else, or raise or drop a spending limit the plugin set, waits for your yes; until then the new version goes without the secret, and the lower limit stays ([details](docs/plugins.md#what-needs-your-yes)).
 - **The plugin you looked at.** When two plugins of a marketplace were opened one after the other, Install could put in the other one. It installs the one on screen, or says so.
 - **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
 - **Websites for the sandbox.** List the sites sandboxed commands may reach, such as npm's registry; installs then run inside, with nothing else open ([details](docs/reference.md#the-shell-sandbox)).
