@@ -7,11 +7,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { App } from '../app';
+import type { FlowRun } from '../../shared/flows';
 import type { PermissionMode, SessionMeta } from '../../shared/types';
 import { toTranscript } from '../sessions';
 import { activeModel } from '../providers';
 import { bool, HttpError, json, readJson, str } from './guard';
-import { type RemoteSignoff, type RemoteWait, remoteChanged, remoteItem, remoteLive, remoteSignoff, remoteWait } from './sanitize';
+import { namedOnPage, type RemoteSignoff, type RemoteWait, remoteChanged, remoteItem, remoteLive, remoteSignoff, remoteWait } from './sanitize';
 import type { AutoBlocksService, FlowsService } from '../app';
 
 export interface RemoteState {
@@ -26,6 +27,7 @@ export interface RemoteState {
 const PLAN_DECISIONS = new Set(['build-ask', 'build-acceptEdits', 'keep']);
 const MAX_TEXT = 100_000;
 const MAX_NOTE = 10_000;
+const MAX_LEFT_OUT = 200;
 
 /** The app's name and version from its package.json (App has no accessor for them). Read once. */
 function appInfo(appRoot: string): { name: string; version: string } {
@@ -53,7 +55,7 @@ export class Api {
   async handle(route: string, url: URL, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const method = req.method ?? 'GET';
     const get = ['state', 'transcript', 'signoff', 'changed'];
-    const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'new'];
+    const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'leave-out', 'new'];
     if (!get.includes(route) && !post.includes(route)) return false;
     const wanted = get.includes(route) ? 'GET' : 'POST';
     if (method !== wanted) {
@@ -124,6 +126,14 @@ export class Api {
         json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be signed.' });
         break;
       }
+      case 'leave-out': {
+        // Files git ignores that are left out of what is signed; the run checks that they are such files
+        const run = str(body, 'run');
+        const files = Array.isArray(body.files) ? body.files.slice(0, MAX_LEFT_OUT) : [];
+        const r = await this.flows()!.leaveOut(run, { step: str(body, 'step'), hash: str(body, 'hash'), files: namedOnPage(files, this.waitsIn(run).signoff!), via: 'phone' });
+        json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be left out.' });
+        break;
+      }
       case 'new': {
         // The runtime hands back the new session's meta, status included.
         const meta = rt.create({ foreground: false });
@@ -174,9 +184,14 @@ export class Api {
     return (this.flows()?.waiting() ?? []).map((run) => remoteWait(run, run.signoff!));
   }
 
-  private signoff(id: string): RemoteSignoff {
+  private waitsIn(id: string): FlowRun {
     const run = this.flows()?.waiting().find((r) => r.id === id);
     if (!run) throw new HttpError(404, 'Nothing waits for you here any more.');
+    return run;
+  }
+
+  private signoff(id: string): RemoteSignoff {
+    const run = this.waitsIn(id);
     return remoteSignoff(run, run.signoff!);
   }
 

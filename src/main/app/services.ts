@@ -105,6 +105,8 @@ export interface FlowsService {
   changed(id: string): FlowFileChange[] | null;
   /** Signs, or sends back with a note, as the window does. `hash`: of what they were shown. `via`: where, for the record. */
   sign(id: string, answer: { step: string; hash: string; approve: boolean; note?: string; via?: 'phone' }): Promise<{ ok: boolean; error?: string }>;
+  /** These files, which git ignores, and no others are left out of what is signed. Not ok also when something else changed meanwhile: then that is shown. */
+  leaveOut(id: string, answer: { step: string; hash: string; files: string[]; via?: 'phone' }): Promise<{ ok: boolean; error?: string }>;
   /** A run stands otherwise than before: at work, waiting, paused, over … */
   onState(cb: (run: FlowRun) => void): () => void;
   /** A run no longer goes on by itself: it is over, paused, failed, or a person has to sign or decide */

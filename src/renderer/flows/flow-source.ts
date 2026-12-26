@@ -14,6 +14,7 @@ export interface FlowSource {
   stop(runId: string): Answer<'flows.stop'>;
   resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
   sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
+  leaveOut(runId: string, answer: Parameters<FlowsRpc['flows.leaveOut']>[1]): Answer<'flows.leaveOut'>;
   changed(runId: string): Answer<'flows.changed'>;
   open(sessionId: string, name?: string): Answer<'flows.open'>;
   /** Follows the runs and the files; returns the function that stops it */
@@ -28,6 +29,7 @@ export const appFlows: FlowSource = {
   stop: (id) => rpc('flows.stop', id),
   resume: (id, limits) => rpc('flows.resume', id, limits),
   sign: (id, answer) => rpc('flows.sign', id, answer),
+  leaveOut: (id, answer) => rpc('flows.leaveOut', id, answer),
   changed: (id) => rpc('flows.changed', id),
   open: (id, name) => rpc('flows.open', id, name),
   follow: (onRun, onChanged) => {
@@ -93,6 +95,14 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
       calls.push(['sign', id, answer]);
       if (find(id)?.signoff?.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
       return change(id, { state: 'running', signoff: undefined, steps: find(id)!.steps.map((s) => (s.step === answer.step ? { ...s, state: answer.approve ? 'done' : 'refused', note: answer.approve ? 'signed by you' : answer.note, waits: undefined } : s)) });
+    },
+    leaveOut: async (id, answer) => {
+      calls.push(['leaveOut', id, answer]);
+      const old = find(id)?.signoff;
+      if (!old || old.hash !== answer.hash) return { ok: false, error: 'What you were shown has changed.' };
+      const { since: _since, mayLeave: _may, out: _out, ...rest } = old;
+      const out = answer.files.map((name) => ({ name, at: Date.now() }));
+      return change(id, { signoff: { ...rest, files: [...(old.files ?? []), ...(old.out ?? []).map((x) => x.name)].filter((f) => !answer.files.includes(f)), ...(out.length ? { out } : {}), hash: `${old.hash}+${answer.files.join()}` } });
     },
     changed: async () => copy(whole),
     open: async (_session, name) => (calls.push(['open', name]), { ok: true }),

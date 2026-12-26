@@ -144,7 +144,10 @@
 /* A folder with its number: in a narrow panel the words take a second line */
 .flow-files li.flow-folder { flex-wrap: wrap; gap: 0 6px; }
 .flow-folder .flow-how { flex: 0 1 auto; min-width: 0; white-space: normal; }
-.flow-uncovered { color: var(--text-100); }
+.flow-uncovered, .flow-left-out { color: var(--text-100); overflow-wrap: anywhere; }
+.flow-may-leave { display: flex; flex-direction: column; align-items: flex-start; margin-top: -8px; }
+.flow-may-leave .flow-text-btn { max-width: 100%; margin-top: 4px; text-align: left; overflow-wrap: anywhere; }
+.flow-left-out .flow-text-btn { display: inline; margin: 0; line-height: inherit; }
 .flow-all { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
 .flow-files-more { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .flow-text-btn { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; border-radius: 3px; font-size: var(--fs-small); line-height: var(--lh-small); color: var(--text-200); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 3px; }

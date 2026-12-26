@@ -110,17 +110,19 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const sign = createSignForm({
     showDiff,
     changed: () => source.changed(run!.id).catch(() => null),
-    answer: async (a) => {
-      const id = run!.id;
-      const r = await settle(() => source.sign(id, a));
-      if (r.ok) return true;
-      // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
-      const now = await source.run(id).catch(() => null);
-      if (now && view.at === 'run' && view.id === id) setRun(now);
-      if (!now?.signoff || now.signoff.hash === a.hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
-      return false;
-    },
+    answer: (a) => give(a.hash, (id) => source.sign(id, a)),
+    leaveOut: (a) => give(a.hash, (id) => source.leaveOut(id, a)),
   });
+  async function give(hash: string, send: (id: string) => Promise<{ ok: boolean; error?: string }>): Promise<boolean> {
+    const id = run!.id;
+    const r = await settle(() => send(id));
+    if (r.ok) return true;
+    // Refused: the run as it is now tells why. A new state shows itself, and says that it is new.
+    const now = await source.run(id).catch(() => null);
+    if (now && view.at === 'run' && view.id === id) setRun(now);
+    if (!now?.signoff || now.signoff.hash === hash) sign.fail(`Couldn't send your answer: ${r.error ?? 'try again.'}`);
+    return false;
+  }
 
   // ---------- What to show ----------
 

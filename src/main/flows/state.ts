@@ -1,7 +1,7 @@
 // How a run stands, worked out from its journal and nothing else: replay() for the runner, runOf() for the window.
 // Pure, and the only place that knows what a line of the journal means.
 
-import type { FlowInfo, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
+import type { FlowInfo, FlowLeftOut, FlowLimits, FlowRun, FlowRunState, FlowRunSummary, FlowSession, FlowSignoff, FlowStep, FlowStepRun, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import type { AskWhy, Entry, GoBack, Out } from './journal';
 import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
@@ -50,6 +50,8 @@ export interface StepState {
   signed?: string;
   /** …and by whom */
   signedBy?: string;
+  /** What was left out when it was asked for last: it stays so when it is asked for again */
+  leftOut?: FlowLeftOut[];
   startedAt?: number;
   endedAt?: number;
   sessions: FlowSession[];
@@ -204,6 +206,7 @@ export function apply(state: RunState, e: Entry): void {
       break;
     case 'ask':
       state.ask = askOf(e);
+      step!.leftOut = e.out;
       break;
     case 'signed':
       if (!state.ask) break;

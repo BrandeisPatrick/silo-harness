@@ -140,6 +140,16 @@ export interface FlowFileChange {
   how: 'changed' | 'new' | 'deleted' | 'unseen';
   /** Git ignores it */
   ignored?: true;
+  /** A person left it out of what they sign */
+  out?: true;
+}
+
+/** A file git ignores that a person left out of what they sign: a program keeps writing it, a log for instance */
+export interface FlowLeftOut {
+  name: string;
+  at: number;
+  by?: string;
+  via?: 'phone';
 }
 
 /** The changed files as a person is told of them: by name, or by number. The whole list: flows.changed */
@@ -154,6 +164,10 @@ export interface FlowFiles {
   more?: number;
   /** So many folders were not looked at that not all of them are named (FlowSignoff.uncovered): the whole list has them */
   left?: number;
+  /** Not among all of these, and not signed for */
+  out?: FlowLeftOut[];
+  /** Files git ignores that changed after somebody was shown them: they may be left out (flows.leaveOut) */
+  mayLeave?: string[];
 }
 
 /** What a person is asked to sign: the run stands still, on disk, until they do */
@@ -249,6 +263,11 @@ export interface FlowsRpc {
    * sent back to an `each` step, only these of its entries go back (from 0); without it, all.
    */
   'flows.sign': (runId: string, answer: { step: string; hash: string; approve: boolean; note?: string; entries?: number[] }) => { ok: boolean; error?: string };
+  /**
+   * These files, and no others, are left out of what is signed: only ones git ignores. `hash` as in flows.sign. Not ok also
+   * when something else changed since they were shown it: then it is asked again, and `error` names it.
+   */
+  'flows.leaveOut': (runId: string, answer: { step: string; hash: string; files: string[] }) => { ok: boolean; error?: string };
   /** Every changed file of what waits for a signature now, in the same order; null: nothing waits, or the list could not be kept */
   'flows.changed': (runId: string) => FlowFileChange[] | null;
   /**

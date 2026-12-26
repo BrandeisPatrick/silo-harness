@@ -1601,7 +1601,7 @@
     $('sign-step').textContent = `${w.step} · ${waitWords(w).toLowerCase()}`;
     $('sign-body').innerHTML = '<span class="spinner sm"></span>';
     $('sign-note').value = '';
-    $('sign-uncovered').hidden = true;
+    $('sign-uncovered').hidden = $('sign-leave').hidden = true;
     signNews('');
     sendingBack(false);
     el.sign.hidden = false;
@@ -1643,6 +1643,9 @@
     }
     if (sign !== mine || (mine.shown && mine.shown.hash === s.hash)) return;
     const again = !!mine.shown;
+    const names = (x) => ((x && x.out) || []).map((f) => f.name).join('\0');
+    // Nothing is new in it but what they left out themselves
+    const own = again && !s.since && names(mine.shown) !== names(s);
     mine.shown = s;
     mine.over = false;
     mine.at = again ? performance.now() : 0;
@@ -1656,9 +1659,33 @@
     $('sign-uncovered').textContent = s.uncovered || '';
     $('sign-uncovered').hidden = !s.uncovered;
     body.scrollTop = 0;
-    signNews(again ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
+    signLeave(s);
+    signNews((again && !own) || s.mayLeave ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
     // (a note that was begun stays)
     sendingBack(!$('sign-note').hidden);
+  }
+
+  /** Files git ignores: those a program keeps writing may be left out, and what was left out is said */
+  function signLeave(s) {
+    const el = $('sign-leave');
+    const out = (s.out || []).map((x) => x.name);
+    const may = s.mayLeave || [];
+    el.textContent = '';
+    el.hidden = !out.length && !may.length;
+    const button = (text, files) => {
+      const b = h('button', 'sign-all', esc(text));
+      b.type = 'button';
+      b.addEventListener('click', () => giveSign(null, files));
+      el.append(b);
+    };
+    if (may.length) {
+      el.append(`Git ignores ${may.length === 1 ? 'this file' : 'these files'}. If a program keeps writing there, sign without it:`);
+      for (const f of may) button(`Leave out ${f}`, [...out, f]);
+    }
+    if (out.length) {
+      el.append(h('div', '', esc(`Left out: ${out.join(', ')}. You don't sign for what is in ${out.length === 1 ? 'it' : 'them'}, and the record says so.`)));
+      button(`Sign with ${out.length === 1 ? 'it' : 'them'} after all`, []);
+    }
   }
 
   /** The changed files, those that matter most first; the whole list when it is asked for */
@@ -1682,7 +1709,7 @@
       all.disabled = true;
       try {
         const r = await api('changed?run=' + encodeURIComponent(mine.run));
-        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
+        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.out ? 'left out' : f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
         all.remove();
       } catch (err) {
         all.disabled = false;
@@ -1704,12 +1731,13 @@
   }
 
   function signSync() {
-    for (const id of ['sign-back', 'sign-approve', 'sign-cancel']) $(id).disabled = sign.busy;
+    for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
     $('sign-send').disabled = sign.busy || !$('sign-note').value.trim();
     $('sign-note').readOnly = sign.busy;
   }
 
-  async function giveSign(approve) {
+  /** `files`: no answer yet, but these are to be left out of what is signed */
+  async function giveSign(approve, files) {
     const mine = sign;
     if (!mine || !mine.shown || mine.busy || mine.over || performance.now() - mine.at < SETTLE_MS) return;
     const { step, hash } = mine.shown;
@@ -1717,6 +1745,13 @@
     signNews('');
     signSync();
     try {
+      if (files) {
+        await api('leave-out', { run: mine.run, step, hash, files });
+        if (sign !== mine) return;
+        mine.busy = false;
+        signSync();
+        return loadSign();
+      }
       await api('sign', { run: mine.run, step, hash, approve, ...(approve ? {} : { note: $('sign-note').value.trim() }) });
       if (sign === mine) closeSign();
     } catch (err) {

@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { flowApp, dist } = require('./support/flow-app.js');
+const { flowApp, dist, gives } = require('./support/flow-app.js');
 const { check, done, same } = require('./support/check.js');
 
 const MAKE = (command) => `## Make\n- run: ${command}\n\n## Boss\n- gets: Make\n- person: you\nIs it right?\n\n## Pay\n- run: cat payment.txt out/run.csv > sent.txt`;
@@ -116,6 +116,74 @@ const PAYMENT = 'printf "pay 100 to Ann" > payment.txt; mkdir -p out; printf "pa
   check('… then it is signed', (await approve(run)).ok);
   const kept = readRecord(folder(run)).signatures[0];
   check('the record has the same list', same(kept.files, at.signoff.files) && same(kept.folders, at.signoff.folders) && /Changed files: `src\/pay\.ts`, `src\/a-new\.ts` \(new\), `src\/zz-old\.ts` \(deleted\), `dev\.log` \(new\)\n- `\.next\/`: 300 files git ignores, changed\n- `coverage\/`: 40 files git ignores, changed/.test(recordText(readRecord(folder(run)))), [kept, recordText(readRecord(folder(run))).split('## ')[3]]);
+
+  // A log that a program keeps writing: whoever signs may leave out that file, and nothing git follows or would add
+  const logs = project('logs', (d) => {
+    git(d, 'init', '-q');
+    put(d, '.gitignore', '*.log\ntmp/\n');
+    put(d, 'src/pay.ts', '100');
+    git(d, 'add', '-A');
+    git(d, 'commit', '-qm', 'one');
+    put(d, 'dev.log', '0\n');
+  });
+  let n = 0;
+  const log = () => fs.appendFileSync(path.join(logs, 'dev.log'), `${++n}\n`);
+  const leave = (id, files, hash = signoff(id).hash) => t.rpc('flows.leaveOut', id, { step: signoff(id).step, hash, files });
+  const lastOf = (id) => readRecord(folder(id)).signatures.at(-1);
+  const LOGS = '## Make\n- run: echo 200 > src/pay.ts; echo n > new.txt; echo x >> dev.log\n\n## Look\nLook at it.\n\n## Boss\n- person: you\n- if not approved: back to Look\nIs it right?';
+  t.script.Look = () => gives('Seen.');
+  ({ run, at } = await waits(logs, 'logs', LOGS));
+  check('at first nothing is offered to be left out', !at.signoff.mayLeave && at.signoff.files.includes('dev.log'), at.signoff);
+  log();
+  r = await approve(run);
+  check('a log that was written meanwhile is named, and may be left out', !r.ok && signoff(run).since === 'dev.log changed' && same(signoff(run).mayLeave, ['dev.log']), signoff(run));
+  log();
+  check('… again and again: there is no way to sign', !(await approve(run)).ok);
+  log();
+  r = await leave(run, ['dev.log']);
+  check('left out, with nothing else changed: no word of a change, it stands apart, and is no longer among the files', r.ok && !signoff(run).since && !signoff(run).mayLeave && same(signoff(run).out?.map((x) => x.name), ['dev.log']) && same(signoff(run).files, ['src/pay.ts', 'new.txt']), [r, signoff(run)]);
+  check('… the whole list still has it', same((await t.rpc('flows.changed', run)).find((f) => f.name === 'dev.log'), { name: 'dev.log', how: 'changed', ignored: true, out: true }));
+  for (const file of ['src/pay.ts', 'new.txt']) {
+    r = await leave(run, ['dev.log', file]);
+    check(`${file} is not one git ignores: never`, !r.ok && r.error === `Git does not ignore ${file}, so it can't be left out. Sign with it, or send it back.` && same(signoff(run).out.map((x) => x.name), ['dev.log']), r);
+  }
+  r = await leave(run, ['none.log']);
+  check('nor one that did not change', !r.ok && r.error === 'none.log is not among the changed files.', r);
+  r = await leave(run, [], 'other');
+  check('nor in what is no longer shown', !r.ok && /not what waits/.test(r.error), r);
+  log();
+  put(logs, 'src/pay.ts', '100000');
+  r = await approve(run);
+  check('what else changes still asks again, by its name alone', !r.ok && r.error.startsWith('src/pay.ts changed since') && !signoff(run).mayLeave && same(signoff(run).out.map((x) => x.name), ['dev.log']), [r, signoff(run)]);
+  put(logs, 'src/pay.ts', '7');
+  r = await leave(run, []);
+  check('… also when that is seen on taking the log back in', !r.ok && r.error.startsWith('src/pay.ts changed since') && !signoff(run).out && signoff(run).files.includes('dev.log'), [r, signoff(run)]);
+  r = await leave(run, ['./dev.log']);
+  check('left out again', r.ok && same(signoff(run).out.map((x) => x.name), ['dev.log']), r);
+  put(logs, '.gitignore', 'tmp/\n');
+  r = await approve(run);
+  check('a file git would add now is not left out any more', !r.ok && /dev\.log/.test(r.error) && !signoff(run).out && signoff(run).files.includes('dev.log'), [r, signoff(run)]);
+  put(logs, '.gitignore', '*.log\ntmp/\n');
+  await approve(run);
+  check('… nor by itself when it is ignored again', !signoff(run).out);
+  await leave(run, ['dev.log']);
+  await t.sign(run, false, 'Again.');
+  await t.until(run, 'waiting');
+  check('after another round it stays left out, and that is still said', same(signoff(run).out?.map((x) => x.name), ['dev.log']), signoff(run));
+  log();
+  const seen = signoff(run).hash;
+  r = await approve(run);
+  const signedOut = lastOf(run);
+  check('and what is left can be signed while the log is written', r.ok && signedOut.answer === 'approved' && signedOut.hash === seen, r);
+  check('the record says what was left out, by whom and when', signedOut.leftOut?.length === 1 && signedOut.leftOut[0].file === 'dev.log' && signedOut.leftOut[0].by === require('node:os').userInfo().username && !Number.isNaN(Date.parse(signedOut.leftOut[0].at)) && !signedOut.files.includes('dev.log'), signedOut);
+  check('… in words too', /- Left out by .+, .+: `dev\.log`\. Git ignores it, and the signature does not cover what is in it/.test(recordText(readRecord(folder(run)))), recordText(readRecord(folder(run))).split('## Signatures')[1]);
+
+  // Several at once: each can be left out by its name
+  ({ run } = await waits(logs, 'logs', LOGS));
+  for (const f of ['a.log', 'b.log', 'c.log', 'tmp/d', 'tmp/e', 'tmp/f']) put(logs, f, 'x');
+  await approve(run);
+  check('of many, five at a time are offered', signoff(run).mayLeave.length === 5 && signoff(run).since.endsWith('and 4 more files changed'), signoff(run));
+  await t.runs.stop(run);
 
   // More of them than are named
   const lots = project('lots', (d) => (put(d, 'zz.txt', 'before'), put(d, 'zz-gone.txt', 'x')));

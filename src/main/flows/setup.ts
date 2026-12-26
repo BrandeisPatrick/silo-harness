@@ -86,6 +86,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   app.rpc.handle('flows.stop', (runId) => runs.stop(id(runId)));
   app.rpc.handle('flows.resume', (runId, limits) => runs.resume(id(runId), limits));
   app.rpc.handle('flows.sign', (runId, a) => runs.sign(id(runId), { step: id(a?.step), hash: id(a?.hash), approve: a?.approve === true, note: typeof a?.note === 'string' ? a.note : '', ...(Array.isArray(a?.entries) ? { entries: a.entries.filter((n) => Number.isInteger(n) && n >= 0) } : {}) }));
+  app.rpc.handle('flows.leaveOut', (runId, a) => runs.leaveOut(id(runId), { step: id(a?.step), hash: id(a?.hash), files: Array.isArray(a?.files) ? a.files.filter((f) => typeof f === 'string' && f) : [] }));
   app.rpc.handle('flows.changed', (runId) => runs.changed(id(runId)));
   app.rpc.handle('flows.open', (sessionId, name) => {
     const cwd = flows.cwdOf(id(sessionId));

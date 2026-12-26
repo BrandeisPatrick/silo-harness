@@ -1,7 +1,7 @@
 // silo run --flow: a flow without the window, started as a script starts it (a child process that has no electron, against
 // the mock model). Progress and answer, exit codes, consent, a signature over two commands, limits, a stop and a kill.
 // Run: npm run build && node test/flows-run.js
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -139,6 +139,28 @@ const runName = (r) => /(\d{8}-\d{6}-[0-9a-f]{6})/.exec(r.err)?.[1];
   check('who signed what, and how, is in the audit log', same(noted.filter((l) => l.event === 'flow.sign').map((l) => [l.run, l.target, l.change, l.from]), [[id, 'sign: Sign', 'sent back', 'command line'], [id, 'sign: Sign', 'approved', 'command line']]), noted.filter((l) => l.event === 'flow.sign'));
   r = await run('--resume', id, '--approve');
   check('what is over cannot be signed again', r.code === 2 && r.err.includes('is over'), r);
+  // A log that a program keeps writing
+  const repo = path.join(tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  write(path.join(repo, '.gitignore'), '*.log\n');
+  const make = write(path.join(tmp, 'elsewhere', 'logs.md'), flow('logs', "## Make\n- run: echo x > pay.txt; echo x > dev.log; echo x > 'my dev.log'\n\n## Sign\n- person: you\nIs it right?"));
+  r = await run('--flow', make, '--yes', '--mode', 'bypass', '--cwd', repo);
+  const logs = runName(r);
+  for (const f of ['dev.log', 'my dev.log']) fs.appendFileSync(path.join(repo, f), 'more');
+  r = await run('--cwd', repo, '--resume', logs, '--approve');
+  check('a log that changed meanwhile: it is asked again, and how to sign without it is said', r.code === 4 && /dev\.log and my dev\.log changed since this was shown/.test(r.err) && r.err.includes(`silo run --resume ${logs} --approve --leave-out dev.log --leave-out 'my dev.log'`), r);
+  r = await run('--cwd', repo, '--resume', logs, '--approve', '--leave-out', 'pay.txt');
+  check('a file git would add is never left out', r.code === 1 && /Git does not ignore pay\.txt/.test(r.err), r);
+  for (const f of ['dev.log', 'my dev.log']) fs.appendFileSync(path.join(repo, f), 'more');
+  write(path.join(repo, 'pay.txt'), 'other');
+  r = await run('--cwd', repo, '--resume', logs, '--approve', '--leave-out', 'dev.log', '--leave-out', 'my dev.log');
+  check('without them, but something else changed: nothing is signed, and that is shown', r.code === 4 && /pay\.txt changed since this was shown/.test(r.err) && /Left out, so not signed for: dev\.log, my dev\.log/.test(r.err), r);
+  for (const f of ['dev.log', 'my dev.log']) fs.appendFileSync(path.join(repo, f), 'more');
+  r = await run('--cwd', repo, '--resume', logs, '--approve', '--json');
+  check('then the rest is signed', r.code === 0 && JSON.parse(r.out).ok, r);
+  r = await run('--cwd', repo, '--resume', logs, '--leave-out', 'dev.log');
+  check('--leave-out goes with --approve', r.code === 2 && /--leave-out goes with --approve/.test(r.err), r);
   r = await run('--flow', file, '--yes', '--stream');
   const lines = r.out.trim().split('\n').map((l) => JSON.parse(l));
   check('--stream: a line for each thing, the result last', r.code === 4 && lines[0].type === 'start' && lines.some((l) => l.type === 'step' && l.step === 'Draft' && l.state === 'done') && lines.at(-1).type === 'end' && lines.at(-1).waits.person === 'legal', lines);

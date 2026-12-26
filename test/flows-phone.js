@@ -3,6 +3,7 @@
 // Run: npm run build && node test/flows-phone.js
 const fs = require('node:fs');
 const http = require('node:http');
+const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 const { flowApp, gives, refuses, stuck, dist } = require('./support/flow-app.js');
 const { check, done, same, eventually } = require('./support/check.js');
@@ -38,8 +39,8 @@ function lists(base) {
     const r = await fetch(`${base}api/${route}`);
     return { status: r.status, ...(await r.json().catch(() => ({}))) };
   };
-  const post = async (body) => {
-    const r = await fetch(`${base}api/sign`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-silo-harness-remote': '1' }, body: JSON.stringify(body) });
+  const post = async (body, route = 'sign') => {
+    const r = await fetch(`${base}api/${route}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-silo-harness-remote': '1' }, body: JSON.stringify(body) });
     return { status: r.status, ...(await r.json().catch(() => ({}))) };
   };
   const phone = lists(base);
@@ -97,6 +98,30 @@ function lists(base) {
   check('of a long list the page gets the first ones and how many more, and all of them when it asks', some.files.length === 200 && some.files[0] === 'page.html' && some.more === 61 && some.how['data/1.txt'] === 'new' && all.status === 200 && all.files.length === 261 && same(all.files[0], { name: 'page.html', how: 'changed' }), [some.more, all.files?.slice(0, 2)]);
   await t.runs.stop(many);
   check('… and none when nothing waits any more', (await get(`changed?run=${many}`)).status === 404);
+
+  // ---------- A log that a program keeps writing ----------
+  const repo = path.join(t.tmp, 'repo');
+  fs.mkdirSync(repo);
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  fs.writeFileSync(path.join(repo, '.gitignore'), '*.log\n');
+  const logs = await t.start('logs', '## Make\n- run: echo x > pay.txt; echo x > dev.log\n\n## Look\n- person: you\nGood?', {}, { cwd: repo });
+  await t.until(logs, 'waiting');
+  fs.appendFileSync(path.join(repo, 'dev.log'), 'more');
+  let now = await get(`signoff?run=${logs}`);
+  const asked = await post({ run: logs, step: 'Look', hash: now.hash, approve: true });
+  now = await get(`signoff?run=${logs}`);
+  check('a log that changed meanwhile may be left out on the phone too', asked.status === 409 && now.since === 'dev.log changed' && same(now.mayLeave, ['dev.log']), [asked, now]);
+  const never = await post({ run: logs, step: 'Look', hash: now.hash, files: ['pay.txt'] }, 'leave-out');
+  check('… and not a file git would add', never.status === 409 && /Git does not ignore pay\.txt/.test(never.error), never);
+  const left = await post({ run: logs, step: 'Look', hash: now.hash, files: ['dev.log'] }, 'leave-out');
+  now = await get(`signoff?run=${logs}`);
+  check('left out, it stands apart', left.ok === true && same(now.out.map((x) => x.name), ['dev.log']) && !now.since && !now.mayLeave && !now.files.includes('dev.log'), [left, now]);
+  fs.appendFileSync(path.join(repo, 'dev.log'), 'more');
+  const signed = await post({ run: logs, step: 'Look', hash: now.hash, approve: true });
+  await t.until(logs, 'done');
+  const [kept] = readRecord(path.join(t.tmp, 'data', 'flows', logs)).signatures;
+  check('and the rest is signed, with where it was left out in the record', signed.ok === true && kept.answer === 'approved' && kept.leftOut[0].file === 'dev.log' && kept.leftOut[0].via === 'phone', kept);
+  check('in a run that waits for nothing there is nothing to leave out', (await post({ run: logs, step: 'Look', hash: now.hash, files: [] }, 'leave-out')).status === 404);
 
   // ---------- Not a signature: a loop that ran out, a step that is stuck ----------
   t.script.Check = refuses('Too short.');

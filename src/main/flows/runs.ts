@@ -15,7 +15,7 @@ import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
-import { type Answer, Runner, type RunnerHost, type Signature } from './runner';
+import { type Answer, type LeaveOut, Runner, type RunnerHost, type Signature } from './runner';
 import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
 import { modelOfSpec, prepareStep } from './step';
@@ -398,5 +398,11 @@ export class Runs {
   async sign(id: string, answer: Signature): Promise<Answer> {
     const closed = notNow();
     return closed ? no(closed) : ((await this.find(id)?.sign(answer)) ?? this.gone(id));
+  }
+
+  /** Files git ignores that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
+  async leaveOut(id: string, answer: LeaveOut): Promise<Answer> {
+    const closed = notNow();
+    return closed ? no(closed) : ((await this.find(id)?.leaveOut(answer)) ?? this.gone(id));
   }
 }

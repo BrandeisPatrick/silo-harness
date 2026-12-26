@@ -3,7 +3,7 @@
 // anywhere goes on from its journal. Nothing here asks a model what to do.
 
 import path from 'node:path';
-import type { FlowFileChange, FlowLimits, FlowRun } from '../../shared/flows';
+import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
 import { type App, type AuditService, makeWorktree } from '../app';
 import { policy } from '../config';
@@ -13,7 +13,7 @@ import { type AskWhy, type Fact, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
-import { changedOf, dropListing, keepBase, keepChanged, type Listed, type Shown, whatChanged, whatIsShown } from './signature';
+import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
 import { apply, replay, runOf, type RunState, standing, type StepState, type Unit } from './state';
 import { doneBy, handsOver, type Made, prepareStep, sessionFor, StepAtWork } from './step';
 
@@ -29,6 +29,9 @@ export interface Signature {
   via?: 'phone';
 }
 
+/** All the files that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
+export type LeaveOut = Pick<Signature, 'step' | 'hash' | 'via'> & { files: string[] };
+
 export interface RunnerHost {
   app: App;
   root: string;
@@ -41,6 +44,7 @@ export interface RunnerHost {
 }
 
 const no = (error: string): Answer => ({ ok: false, error });
+const MEANWHILE = 'Something changed while you answered. Look at it again.';
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** The journal could not be written: what was to be done is not done */
@@ -314,8 +318,8 @@ export class Runner {
     return path.join(this.host.root, this.id);
   }
 
-  private shown(step: string, why: AskWhy): Promise<{ shown: Shown; all: Listed[] }> {
-    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData] });
+  private shown(step: string, why: AskWhy, out = this.state.steps.get(step)?.leftOut): Promise<{ shown: Shown; all: Listed[] }> {
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out });
   }
 
   private ask(step: string, why: AskWhy, { shown, all }: { shown: Shown; all: Listed[] }, since?: string): void {
@@ -426,30 +430,72 @@ export class Runner {
     return true;
   }
 
-  async sign(answer: Signature): Promise<Answer> {
-    const { state } = this;
-    const { ask } = state;
-    if (!ask || ask.step !== answer.step) return no(this.over ? 'This run is over.' : ask ? `"${ask.step}" is what waits now, not "${answer.step}".` : 'Nothing waits for a signature here.');
-    if (this.broken) return no(this.broken);
-    const note = (answer.note ?? '').trim();
-    if (answer.hash !== ask.hash) return no('This is not what waits for a signature now. Look at it again.');
-    const { epoch } = this;
-    const now = await this.shown(ask.step, ask.why);
-    // (somebody else was quicker, or the run was stopped meanwhile)
-    if (epoch !== this.epoch || state.ask !== ask) return no('Something changed while you answered. Look at it again.');
-    // Who sends it back has seen that it is wrong; who approves must have seen exactly this
-    const changed = answer.approve && now.shown.hash !== ask.hash && whatChanged(ask, changedOf(this.dir, ask.hash), now.shown, now.all);
+  /** Why this is no answer to what waits now, or null */
+  private notAsked({ step, hash }: Pick<Signature, 'step' | 'hash'>): string | null {
+    const { ask } = this.state;
+    if (!ask || ask.step !== step) return this.over ? 'This run is over.' : ask ? `"${ask.step}" is what waits now, not "${step}".` : 'Nothing waits for a signature here.';
+    if (this.broken) return this.broken;
+    return hash === ask.hash ? null : 'This is not what waits for a signature now. Look at it again.';
+  }
+
+  /** The disk may have no room for the answer: then it was none */
+  private wrote(write: () => void): Answer | null {
     try {
-      if (changed) this.ask(ask.step, ask.why, now, changed);
-      else this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) });
+      write();
+      return null;
     } catch (err) {
       if (err instanceof NotWritten) return no(this.broken);
       throw err;
     }
-    if (changed) return no(`${changed} since this was shown. Look at it again, then sign.`);
+  }
+
+  async sign(answer: Signature): Promise<Answer> {
+    const wrong = this.notAsked(answer);
+    if (wrong) return no(wrong);
+    const { state } = this;
+    const ask = state.ask!;
+    const note = (answer.note ?? '').trim();
+    const { epoch } = this;
+    const now = await this.shown(ask.step, ask.why);
+    // (somebody else was quicker, or the run was stopped meanwhile)
+    if (epoch !== this.epoch || state.ask !== ask) return no(MEANWHILE);
+    // Who sends it back has seen that it is wrong; who approves must have seen exactly this
+    if (answer.approve && now.shown.hash !== ask.hash) {
+      const was = changedOf(this.dir, ask.hash);
+      const may = mayLeave(was, now.all);
+      return this.askAgain(ask, { ...now, shown: { ...now.shown, ...(may.length ? { mayLeave: may } : {}) } }, whatChanged(ask, was, now.shown, now.all));
+    }
+    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) }));
+    if (failed) return failed;
     this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${state.flow.name}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
     this.pump();
     return { ok: true };
+  }
+
+  /** What they were shown is no longer all of it: they are asked for what there is now, and hear what changed */
+  private askAgain(ask: NonNullable<RunState['ask']>, now: { shown: Shown; all: Listed[] }, changed: string): Answer {
+    return this.wrote(() => this.ask(ask.step, ask.why, now, changed)) ?? no(`${changed} since this was shown. Look at it again, then sign.`);
+  }
+
+  /** Other files are left out of what is signed than before. It is a new thing to sign then, and shown as that. */
+  async leaveOut(answer: LeaveOut): Promise<Answer> {
+    const wrong = this.notAsked(answer);
+    if (wrong) return no(wrong);
+    const { state, epoch } = this;
+    const ask = state.ask!;
+    const names = [...new Set(answer.files.map((f) => named(state.cwd, path.resolve(state.cwd, f))))];
+    const before = ask.out ?? [];
+    const out = names.map((name): FlowLeftOut => before.find((x) => x.name === name) ?? { name, at: this.host.now(), ...this.by(), ...(answer.via ? { via: answer.via } : {}) });
+    const now = await this.shown(ask.step, ask.why, out);
+    if (epoch !== this.epoch || state.ask !== ask) return no(MEANWHILE);
+    for (const name of names) {
+      if (!now.shown.out?.some((x) => x.name === name)) return no(`Git does not ignore ${name}, so it can't be left out. Sign with it, or send it back.`);
+      if (!now.all.some((x) => x.name === name) && !before.some((x) => x.name === name)) return no(`${name} is not among the changed files.`);
+    }
+    if (now.shown.hash === ask.hash) return { ok: true };
+    const changed = whatElseChanged(ask, changedOf(this.dir, ask.hash), now.shown, now.all);
+    if (changed) return this.askAgain(ask, now, changed);
+    return this.wrote(() => this.ask(ask.step, ask.why, now)) ?? { ok: true };
   }
 
   /**

@@ -116,8 +116,8 @@ export interface SiloFlowOptions extends Omit<SiloRunOptions, 'prompt' | 'goal' 
   agree?: boolean;
   /** Go on with this run (its name, or `last` for the newest of this folder that is not over) */
   resume?: string;
-  /** With resume: the answer to what waits, approved or sent back with a note */
-  sign?: { approve: boolean; note?: string };
+  /** With resume: the answer to what waits, approved or sent back with a note. leaveOut: files git ignores that the signature is not for */
+  sign?: { approve: boolean; note?: string; leaveOut?: string[] };
   /** With resume: raised limits, as the file writes them: "$10, 2 h" */
   limits?: string;
   /** Writes the record of the run here when it ends or rests: JSON for a name that ends in .json, else Markdown */
@@ -147,8 +147,7 @@ export interface SiloFlowResult {
   run: string;
   flow: string;
   folder: string;
-  /** Who has to sign or decide, and on what */
-  /** What there is to sign. `all`: the file with every changed file, a line each; the others only name some of them */
+  /** Who has to sign or decide, and on what. `all`: the file with every changed file, a line each; the others only name some of them */
   waits?: { step: string; person: string; text: string; uncovered?: string; all?: string } & FlowFiles;
   steps: { step: string; state: FlowRun['steps'][number]['state']; round: number; note?: string }[];
   spent: FlowRun['spent'];

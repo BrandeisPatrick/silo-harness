@@ -20,12 +20,14 @@ const SETTLE_MS = 700;
 export interface SignDeps {
   /** Sends the answer; false: it was not taken (the caller shows the new state, or an error through `fail`) */
   answer(a: { step: string; hash: string; approve: boolean; note?: string }): Promise<boolean>;
+  /** These files, and no others, are left out of what is signed; false as for `answer` */
+  leaveOut(a: { step: string; hash: string; files: string[] }): Promise<boolean>;
   showDiff(): void;
   /** Every changed file; null: they are not to be had */
   changed(): Promise<FlowFileChange[] | null>;
 }
 
-export function createSignForm({ answer, showDiff, changed: allChanged }: SignDeps) {
+export function createSignForm({ answer, leaveOut, showDiff, changed: allChanged }: SignDeps) {
   let shown: FlowSignoff | null = null;
   let changedAt = 0;
   let busy = false;
@@ -44,11 +46,16 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
   const error = h('p', { class: 'flow-error', role: 'alert' });
   /** Above the buttons: the last thing to read before a signature */
   const uncovered = h('p', { class: 'flow-uncovered' });
-  const el = h('div', { class: 'flow-sign' }, changed, body, uncovered, form, actions, error);
-  form.hidden = error.hidden = changed.hidden = uncovered.hidden = true;
+  /** Files a program keeps writing: under the line that says they changed, a button for each to sign without it */
+  const may = h('div', { class: 'flow-may-leave' });
+  const outWords = h('span', {});
+  const takeBack = h('button', { type: 'button', class: 'flow-text-btn' }, 'Sign with it after all');
+  const out = h('p', { class: 'flow-left-out' }, outWords, ' ', takeBack);
+  const el = h('div', { class: 'flow-sign' }, changed, may, body, out, uncovered, form, actions, error);
+  form.hidden = error.hidden = changed.hidden = may.hidden = out.hidden = uncovered.hidden = true;
 
   function sync(): void {
-    approve.disabled = back.disabled = busy;
+    for (const b of [approve, back, takeBack, ...may.querySelectorAll('button')]) b.disabled = busy;
     send.disabled = busy || !note.value.trim();
     note.readOnly = busy;
   }
@@ -64,6 +71,23 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
     else busy = false;
     sync();
   }
+
+  const outOf = (s: FlowSignoff | null): string[] => (s?.out ?? []).map((x) => x.name);
+
+  /** All that is to be left out from now on */
+  async function leave(names: string[]): Promise<void> {
+    if (!shown || busy || performance.now() - changedAt < SETTLE_MS) return;
+    busy = true;
+    error.hidden = true;
+    sync();
+    const { step, hash } = shown;
+    await leaveOut({ step, hash, files: names });
+    // (what there is to sign now may be on the page already, or come in a moment)
+    busy = false;
+    sync();
+    if (el.contains(document.activeElement) || document.activeElement === document.body) (out.hidden ? approve : takeBack).focus();
+  }
+  takeBack.onclick = () => void leave([]);
 
   function sendingBack(on: boolean, clear = false): void {
     form.hidden = !on;
@@ -136,7 +160,7 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
     all.hidden = true;
     let list: FlowFileChange[] = [];
     const next = (): void => {
-      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, HOW[f.how], f.ignored ? 'git ignores it' : '')));
+      if (all.children.length < list.length) all.append(...list.slice(all.children.length, all.children.length + LINES).map((f) => line(f.name, HOW[f.how], f.out ? 'left out' : f.ignored ? 'git ignores it' : '')));
     };
     all.onscroll = () => {
       if (all.scrollTop + all.clientHeight * 2 > all.scrollHeight) next();
@@ -173,12 +197,27 @@ export function createSignForm({ answer, showDiff, changed: allChanged }: SignDe
       if (shown?.hash === next.hash && shown.step === next.step) return false;
       // A new state of what is being read; not one that comes after an answer
       const again = shown?.step === next.step && answered !== shown.hash;
+      // …and nothing but what they left out themselves is new in it
+      const own = again && !next.since && outOf(shown).join('\0') !== outOf(next).join('\0');
       answered = '';
       busy = false;
       shown = next;
       changedAt = again ? performance.now() : 0;
-      changed.hidden = !again;
-      changed.textContent = again ? `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.` : '';
+      const mayLeave = next.mayLeave ?? [];
+      changed.hidden = (!again || own) && !mayLeave.length;
+      changed.textContent = changed.hidden ? '' : `${next.since ?? 'Something changed'} since you looked, so this is new. Read it before you sign.`;
+      may.hidden = !mayLeave.length;
+      may.replaceChildren(
+        h('span', {}, `Git ignores ${mayLeave.length === 1 ? 'this file' : 'these files'}. If a program keeps writing there, sign without it:`),
+        ...mayLeave.map((f) => {
+          const b = h('button', { type: 'button', class: 'flow-text-btn', title: f }, `Leave out ${f}`);
+          b.onclick = () => void leave([...outOf(next), f]);
+          return b;
+        }),
+      );
+      out.hidden = !next.out;
+      outWords.textContent = next.out ? `Left out: ${outOf(next).join(', ')}. You don't sign for what is in ${next.out.length === 1 ? 'it' : 'them'}, and the record says so.` : '';
+      takeBack.textContent = `Sign with ${(next.out?.length ?? 0) > 1 ? 'them' : 'it'} after all`;
       error.hidden = true;
       const list = files(next);
       body.replaceChildren(

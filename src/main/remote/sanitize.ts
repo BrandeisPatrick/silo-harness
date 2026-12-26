@@ -129,11 +129,16 @@ const toldFiles = (s: FlowFiles): FlowFiles => ({
   ...(s.folders ? { folders: s.folders.map((x) => ({ ...x, folder: tilde(x.folder) })) } : {}),
   ...(s.more ? { more: s.more } : {}),
   ...(s.left ? { left: s.left } : {}),
+  ...(s.out ? { out: s.out.map(({ name, at }) => ({ name: tilde(name), at })) } : {}),
+  ...(s.mayLeave ? { mayLeave: s.mayLeave.map((f) => tilde(f)) } : {}),
 });
 
 /** So many lines a phone gets of the whole list */
 const MAX_CHANGED = 2000;
 export const remoteChanged = (all: FlowFileChange[]): { files: FlowFileChange[]; more?: number } => ({ files: all.slice(0, MAX_CHANGED).map((f) => ({ ...f, name: tilde(f.name) })), ...(all.length > MAX_CHANGED ? { more: all.length - MAX_CHANGED } : {}) });
+
+/** The files a page names, as the run knows them */
+export const namedOnPage = (files: unknown[], s: FlowSignoff): string[] => files.map((f) => [...(s.mayLeave ?? []), ...(s.out ?? []).map((x) => x.name)].find((name) => tilde(name) === f) ?? String(f));
 
 export function remoteSignoff(run: FlowRun, s: FlowSignoff): RemoteSignoff {
   let left = MAX_SIGN;

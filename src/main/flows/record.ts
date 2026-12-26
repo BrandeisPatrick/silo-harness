@@ -73,9 +73,11 @@ export interface RecordAnswer {
   more?: number;
   /** Folders that were not looked at, when `uncovered` does not name all of them */
   left?: number;
+  /** Files git ignores that whoever signed left out: what is in them is not signed for */
+  leftOut?: { file: string; at: string; by?: string; via?: 'phone' }[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
-  /** Of the results and changed files that were shown, and of `uncovered` */
+  /** Of the results and changed files that were shown, of the names in `leftOut` and of `uncovered` */
   hash: string;
   answer: 'approved' | 'sent back' | 'not answered';
   at?: string;
@@ -329,6 +331,7 @@ const whoOf = (w: DoneBy | undefined): Partial<RecordPart> => (w ? { ...(w.agent
 
 function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & Shown): RecordAnswer {
   const { text, person, shows } = shownFor(state, step, why);
+  const { out, mayLeave: _, ...told } = toldFiles(e);
   return {
     step,
     what: why === 'sign' ? 'signature' : 'decision',
@@ -337,7 +340,8 @@ function asked(state: RunState, step: string, why: AskWhy, e: { at: number } & S
     askedAt: stamp(e.at),
     shown: shows.map(({ title }) => ({ title, ...(state.steps.has(title) ? { round: state.steps.get(title)!.round } : {}) })),
     files: [],
-    ...toldFiles(e),
+    ...told,
+    ...(out ? { leftOut: out.map((x) => ({ file: x.name, at: stamp(x.at), ...(x.by ? { by: x.by } : {}), ...(x.via ? { via: x.via } : {}) })) } : {}),
     ...(e.uncovered ? { uncovered: e.uncovered } : {}),
     hash: e.hash,
     answer: 'not answered',

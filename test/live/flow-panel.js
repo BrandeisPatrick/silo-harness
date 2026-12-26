@@ -240,6 +240,21 @@ const js = (v) => JSON.stringify(v);
     await press('Approve');
     check('… a click right after, meant for what stood there before, is not taken', (await calls()).length === 1, await calls());
     await shoot('10-changed');
+    // A log that a program keeps writing: it may be left out, and that is said above the buttons
+    const logged = { files: ['src/cart.ts', 'dev.log', 'tmp/a-long-name-for-one-of-the-logs-of-the-server.log'], since: 'dev.log and tmp/a-long-name-for-one-of-the-logs-of-the-server.log changed', mayLeave: ['dev.log', 'tmp/a-long-name-for-one-of-the-logs-of-the-server.log'] };
+    await push(at('signing', { signoff: signoff('h3', logged) }));
+    check('files that git ignores and that changed meanwhile: a button for each to sign without it', /^dev\.log and tmp.* changed since you looked/.test(await text('.flow-changed')) && /Git ignores these files[\s\S]*Leave out dev\.log\s+Leave out tmp/.test(await text('.flow-may-leave')) && !(await drawnWell()).length, await text('.flow-sign'));
+    await shoot('10d-may-leave', '.flow-sign > .flow-actions');
+    await sleep(750);
+    await press('Leave out dev.log');
+    await sleep(120);
+    check('left out: it is said above the buttons, and nothing says that something changed', JSON.stringify([(await calls()).at(-1)[0], (await calls()).at(-1)[2]]) === JSON.stringify(['leaveOut', { step: 'Your turn', hash: 'h3', files: ['dev.log'] }]) && /^Left out: dev\.log\. You don't sign for what is in it, and the record says so\. Sign with it after all$/.test(await text('.flow-left-out')) && !(await shown('.flow-changed')) && !(await shown('.flow-may-leave')), [(await calls()).at(-1), await text('.flow-sign')]);
+    check('… the keyboard is at the way back, not at Approve', (await ev('document.activeElement.textContent')) === 'Sign with it after all', await ev('document.activeElement.textContent'));
+    await shoot('10e-left-out', '.flow-sign > .flow-actions');
+    await sleep(750);
+    await press('Sign with it after all');
+    await sleep(120);
+    check('… which takes it in again', (await calls()).at(-1)[2].files.length === 0 && !(await shown('.flow-left-out')) && (await ev('document.activeElement.textContent')) === 'Approve', (await calls()).at(-1));
     // A long list: what matters first, folders with their number, and all of it on request
     const names = [...['src/cart.ts', 'src/rates.json'].map((name) => ({ name, how: 'changed' })), { name: 'src/a-very-long-folder-name-for-one/checkout/of/a/shop/price-in-every-currency-of-the-world.ts', how: 'new' }, { name: 'src/old-rates.json', how: 'deleted' }, { name: 'dev.log', how: 'changed', ignored: true }, ...Array.from({ length: 1240 }, (_, i) => ({ name: `dist/assets/chunk-${i}.js`, how: 'new', ignored: true })), ...Array.from({ length: 312 }, (_, i) => ({ name: `coverage/${i}.html`, how: 'new', ignored: true }))];
     await ev(`window.__oc_debug.flow.changed(${js(names)})`);

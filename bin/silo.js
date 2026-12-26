@@ -162,12 +162,15 @@ A flow (several agents working after a file, docs/flows.md) runs to its end, or 
   silo run --flow weekly-report --answer week="week 51"
   silo run --resume <run> --approve
   silo run --resume <run> --send-back "The second table is last month's."
+  silo run --resume <run> --approve --leave-out dev.log
 
   --flow <name|file>  start this flow; the options above but --agent, --goal, --check, --schema, --add-dir, --max-usd
                       and --max-tokens hold for each of its steps
   --answer <a>=<text> what the flow asks for (repeat it)
   --yes               agree to what a flow runs that is not in your own flows folder; without it, that is shown and nothing starts
   --resume <run>      go on with the run of a flow; with --approve, or --send-back "<note>", when it waits for a person
+  --leave-out <file>  with --approve: sign without a file git ignores, because a program keeps writing it (repeatable;
+                      the record says so)
   --limits "<what>"   with --resume, for a run that reached a limit: "$10, 2 h"
   --record <file>     write the record of the run here when it ends or waits (JSON when the name ends in .json);
                       later: silo flow record <run>
@@ -348,11 +351,11 @@ function helpFor(topic) {
 // ---------- Arguments ----------
 
 /** What only `silo run` takes, and what it takes of the others */
-const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'limits', 'record', 'audit', 'agent'];
+const RUN_VALUE_FLAGS = ['mode', 'allow', 'deny', 'provider', 'cwd', 'add-dir', 'max-turns', 'max-usd', 'max-tokens', 'timeout', 'resume', 'goal', 'check', 'schema', 'flow', 'answer', 'send-back', 'leave-out', 'limits', 'record', 'audit', 'agent'];
 const RUN_BOOL_FLAGS = ['sandbox', 'no-mcp', 'no-secrets', 'stream', 'quiet', 'approve', 'show-prompt'];
 const RUN_FLAGS = new Set([...RUN_VALUE_FLAGS, ...RUN_BOOL_FLAGS, 'model', 'json', 'help', 'yes']);
 /** Those only a flow takes, and those it does not */
-const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'limits', 'record', 'yes'];
+const FLOW_ONLY = ['flow', 'answer', 'approve', 'send-back', 'leave-out', 'limits', 'record', 'yes'];
 const NOT_A_FLOW = ['goal', 'check', 'schema', 'add-dir', 'max-usd', 'max-tokens', 'show-prompt', 'agent'];
 /** What `silo acp` takes */
 const ACP_FLAGS = new Set(['setup', 'mode', 'provider', 'model', 'no-mcp']);
@@ -361,7 +364,7 @@ const AUDIT_FLAGS = new Set(['from', 'to', 'session', 'csv']);
 /** … and `silo usage` */
 const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
-const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take']);
+const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take', 'leave-out']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'from', 'to', 'session', 'since', 'by', ...RUN_VALUE_FLAGS]);
 const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
@@ -369,7 +372,7 @@ const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
 function parseArgs(argv) {
   const pos = [];
-  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [], agree: [], take: [] };
+  const flags = { header: [], allow: [], deny: [], set: [], 'set-env': [], 'add-dir': [], answer: [], 'leave-out': [], agree: [], take: [], 'leave-out': [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--') {
@@ -1130,9 +1133,10 @@ function flowOptions(words, flags, given) {
   const not = NOT_A_FLOW.find(given);
   if (not) fail(`--${not} does not go with a flow: its file says ${not.startsWith('max-') ? 'where it stops (limits:)' : 'what is done'}`, 2);
   if (words.length) fail(`a flow takes no prompt ("${words.join(' ')}"): what it asks for goes in --answer name="…"`, 2);
-  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
+  if (given('flow') === given('resume')) fail(given('flow') ? '--flow starts a new run and --resume goes on with one: give one of them' : '--approve, --send-back, --leave-out, --answer, --limits, --record and --yes are for a flow: silo run --flow <name>, or --resume <run>', 2);
   const sign = given('approve') || given('send-back');
   if (given('approve') && given('send-back')) fail('--approve and --send-back do not go together', 2);
+  if (given('leave-out') && !given('approve')) fail('--leave-out goes with --approve: sign without that file', 2);
   if (given('flow') && (sign || given('limits'))) fail(`--${given('limits') ? 'limits' : given('approve') ? 'approve' : 'send-back'} is for a run that waits: silo run --resume <run>`, 2);
   if (given('resume') && (given('answer') || given('yes'))) fail(`--${given('yes') ? 'yes' : 'answer'} is for the start of a flow: silo run --flow <name>`, 2);
   const answers = {};
@@ -1141,7 +1145,7 @@ function flowOptions(words, flags, given) {
     if (at < 1) fail(`--answer: expected name=value, got "${a}"`, 2);
     answers[a.slice(0, at).trim()] = a.slice(at + 1);
   }
-  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}) } } : {}) };
+  return { flow: flags.flow, answers, agree: flags.yes === true, limits: flags.limits, ...(given('record') ? { record: flags.record && path.resolve(flags.record) } : {}), ...(sign ? { sign: { approve: flags.approve === true, ...(given('send-back') ? { note: flags['send-back'] } : {}), ...(given('leave-out') ? { leaveOut: flags['leave-out'] } : {}) } } : {}) };
 }
 
 /** The flow as a person follows it, on standard error: a line for each step that begins or ends */
@@ -1177,6 +1181,7 @@ function flowSummary(r) {
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...changedLines(r.waits),
+    ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),
   ].join('\n');

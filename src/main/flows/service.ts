@@ -9,7 +9,7 @@ import { agree, agreed, cameWith, type FlowFile, findFlow, loadFlows, toAgreeTo 
 import { commandRuns, openRuns, type OpenRun, removeOver } from './kept';
 import { limitsFor } from './limits';
 import { didYouMean, mayStart } from './parse';
-import type { Signature } from './runner';
+import type { LeaveOut, Signature } from './runner';
 import { answersFor, mistakesOf, type Runs, type Started } from './runs';
 
 export interface FlowStart {
@@ -128,6 +128,10 @@ export class Flows implements FlowsService {
 
   sign(id: string, answer: Signature): Promise<{ ok: boolean; error?: string }> {
     return this.runs.sign(id, answer);
+  }
+
+  leaveOut(id: string, answer: LeaveOut): Promise<{ ok: boolean; error?: string }> {
+    return this.runs.leaveOut(id, answer);
   }
 
   onState(cb: (run: FlowRun) => void): () => void {
