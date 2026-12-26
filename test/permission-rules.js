@@ -318,7 +318,7 @@ const err = (t, list) => parse(t, list).error;
   const fakeSite = { name: 'fake_site', description: 'opens a site', parameters: { type: 'object', properties: {} }, async run(args, c) { const a = await c.approve('fake_site', 'Open example.com', undefined, { browser: { site, card: 'site' } }); if (!a.ok) return { content: a.message }; ran.push('fake_site'); return { content: 'opened' }; } };
   agent = new Agent(() => config, { navigate: async (u) => u }, store, () => [], emit, undefined, artifacts, undefined, { hooks, tools: () => [fake('fake_a'), fake('fake_b'), fakeSite] });
   let n = 0;
-  const run = async (name, rules, hookAllow = false, ans = []) => {
+  const run = async (name, rules, hookAllow = false, ans = [], args = { text: 'x' }) => {
     config.allowRules = { [work]: rules };
     groups = hookAllow ? [{ event: 'PreToolUse', matcher: name, handlers: [{ type: 'command', command: `printf '%s' '{"hookSpecificOutput":{"permissionDecision":"allow"}}'` }] }] : [];
     events = [];
@@ -326,7 +326,7 @@ const err = (t, list) => parse(t, list).error;
     answers = ans;
     state.requests.length = 0;
     state.replies.length = 0;
-    state.replies.push({ toolCalls: [{ id: `r${++n}`, name, args: { text: 'x' } }] }, { content: 'ok' });
+    state.replies.push({ toolCalls: [{ id: `r${++n}`, name, args }] }, { content: 'ok' });
     await agent.run(`run ${name}`);
     const toolMsg = state.requests[1]?.payload.messages.filter((m) => m.role === 'tool').pop()?.content ?? '';
     return { cards: events.filter((e) => e.type === 'approval_request'), toolMsg };
@@ -346,6 +346,20 @@ const err = (t, list) => parse(t, list).error;
   config.permissionMode = 'ask';
   r = await run('fake_site', { ask: ['fake_site'] }, false, [true, false]);
   check('agent: Allow on an ask rule\'s card does not answer the browser\'s site card', r.cards.length === 2 && r.cards[1].browser && ran.length === 0, r.cards.map((c) => c.reason ?? c.browser));
+  // A line of which not every command was read: no rule and no guard has seen the rest, so it runs in no mode
+  config.permissionMode = 'bypass';
+  const made = path.join(work, 'made');
+  const deep = [1, 2, 3, 4, 5].reduce((c) => `echo $(${c})`, `touch ${made}`);
+  for (const [what, command] of [['too many commands', `${'true;'.repeat(5000)}touch ${made}`], ['commands too deep inside others', deep], ['too many sudo', `${'sudo '.repeat(6)}touch ${made}`]]) {
+    for (const hook of [false, true]) {
+      r = await run('bash', { deny: ['Bash(touch:*)'] }, hook, [], { command });
+      check(`agent: ${what}: not run in Bypass${hook ? ", nor by a hook's allow" : ''}, and the model is told why`, !fs.existsSync(made) && /^Not run: .*Split it into several calls\.$/.test(r.toolMsg) && r.cards.length === 0, r.toolMsg);
+    }
+  }
+  r = await run('bash', { deny: ['Bash(touch:*)'] }, false, [], { command: `${'true;'.repeat(4999)}touch ${made}` });
+  check('agent: with as many as are read, the last one is still held to the rules', !fs.existsSync(made) && /deny rule Bash\(touch:\*\)/.test(r.toolMsg), r.toolMsg);
+  r = await run('bash', { deny: ['Bash(touch:*)'] }, false, [], { command: `cat > made <<'EOF'\n${'a line; and more\n'.repeat(1200)}EOF\nwc -l < made` });
+  check('agent: a long file written by a here-document is no such line', /1200/.test(r.toolMsg), r.toolMsg);
   mock.close();
   done();
 })().catch((e) => {

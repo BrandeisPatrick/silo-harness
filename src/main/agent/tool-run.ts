@@ -5,7 +5,7 @@ import { projectFolder } from '../platform';
 import type { McpManager } from '../mcp';
 import { FAILED_RESULT, HOOK_NOTE_PREFIX, type Msg, type Session } from '../sessions';
 import { truncate, type ApprovalResult, type ApproveOptions, type BrowserApproval, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, ruleVerdict } from '../permissions';
+import { compileRules, deniedByRule, guardCommand, isReadOnlyCommand, judgedCommand, NOT_READ_WHOLE, readsWhole, ruleVerdict } from '../permissions';
 import { claudeToolInput, claudeToolName, nativeToolInput, toolMatchNames, type FireContext, type HookOutcome } from '../hooks';
 import { allTools } from './tool-set';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
@@ -181,6 +181,12 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   // included; an ask rule shows a card in every mode (but where Plan mode refuses the call anyway). A hook's allow
   // beats neither.
   const scfg = host.sessionConfig();
+  const line = judgedCommand(name, args, ctx.cwd);
+  if (line && !readsWhole(line)) {
+    // (no rule and no guard has seen all of it: a hook's allow and Bypass count for nothing here either)
+    host.emit({ type: 'tool_end', id: call.id, name, result: NOT_READ_WHOLE, ok: false, durationMs: 0 });
+    return end({ content: NOT_READ_WHOLE }, 'blocked');
+  }
   const verdict = ruleVerdict(compileRules(scfg.allowRules?.[projectFolder(ctx.cwd)], scfg.permissions), name, args, ctx.cwd, name.startsWith('mcp__') ? host.mcp?.lookup(name)?.server : undefined);
   if (verdict?.list === 'deny') {
     const content = deniedByRule(verdict.rule);

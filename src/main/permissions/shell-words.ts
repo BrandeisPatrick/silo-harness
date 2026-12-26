@@ -444,27 +444,36 @@ function nestedCommands(argv: string[], piped: string | null): string[] {
 }
 
 export const MAX_DEPTH = 4;
-const MAX_COMMANDS = 200;
+/** The most commands read in one line; what has more is not run at all (readsWhole) */
+const MAX_COMMANDS = 5000;
+
+/** The commands of a line, and whether that is all of them */
+interface Commands {
+  all: string[];
+  whole: boolean;
+}
+
+function simpleCommands(command: string): Commands {
+  const out: Commands = { all: [], whole: true };
+  const walk = (text: string, depth: number) => {
+    const parts = splitParts(text);
+    for (const [k, p] of parts.entries()) {
+      if (out.all.length >= MAX_COMMANDS) return void (out.whole = false);
+      out.all.push(p.cmd);
+      const nested = [...substitutions(p.cmd).inner, ...nestedCommands(argvOf(p.cmd).argv, k > 0 && p.op === '|' ? parts[k - 1].cmd : null)];
+      if (nested.length && depth >= MAX_DEPTH) out.whole = false;
+      else for (const n of nested) walk(n, depth + 1);
+    }
+  };
+  walk(command.trim(), 0);
+  return out;
+}
 
 /**
  * Every simple command a command line runs as far as its text shows: the top-level ones, then (to a bounded depth)
  * those inside substitutions, sh/bash/zsh -c and eval strings, and the program xargs or find -exec runs.
  */
-export function allSimpleCommands(command: string): string[] {
-  const out: string[] = [];
-  const walk = (text: string, depth: number) => {
-    const parts = splitParts(text);
-    parts.forEach((p, k) => {
-      if (out.length >= MAX_COMMANDS) return;
-      out.push(p.cmd);
-      if (depth >= MAX_DEPTH) return;
-      const nested = [...substitutions(p.cmd).inner, ...nestedCommands(argvOf(p.cmd).argv, k > 0 && p.op === '|' ? parts[k - 1].cmd : null)];
-      for (const n of nested) walk(n, depth + 1);
-    });
-  };
-  walk(command.trim(), 0);
-  return out;
-}
+export const allSimpleCommands = (command: string): string[] => simpleCommands(command).all;
 
 /** sudo's options that take a value (the rest of the cluster or the next word); doas has -u and -C */
 const SUDO_VALUE_SHORT = 'ugpCDrtTUhR';
@@ -509,20 +518,34 @@ export function sudoInner(argv: string[]): string | null {
   return rest.length ? joinWords(rest) : null;
 }
 
-/** allSimpleCommands, and after each sudo or doas command the commands it runs (what deny rules and the guard look through). */
-export function lineCommands(command: string): string[] {
-  const out: string[] = [];
+function withSudo(command: string): Commands {
+  const out: Commands = { all: [], whole: true };
   const walk = (text: string, depth: number) => {
-    for (const s of allSimpleCommands(text)) {
-      if (out.length >= MAX_COMMANDS) return;
-      out.push(s);
-      const inner = depth < MAX_DEPTH ? sudoInner(argvOf(s).argv) : null;
-      if (inner) walk(inner, depth + 1);
+    const read = simpleCommands(text);
+    if (!read.whole) out.whole = false;
+    for (const s of read.all) {
+      if (out.all.length >= MAX_COMMANDS) return void (out.whole = false);
+      out.all.push(s);
+      const inner = sudoInner(argvOf(s).argv);
+      if (inner && depth >= MAX_DEPTH) out.whole = false;
+      else if (inner) walk(inner, depth + 1);
     }
   };
   walk(command.trim(), 0);
   return out;
 }
+
+/** allSimpleCommands, and after each sudo or doas command the commands it runs (what deny rules and the guard look through). */
+export const lineCommands = (command: string): string[] => withSudo(command).all;
+
+/**
+ * Whether every command of a line was read: not when there are too many of them, or some too deep inside others. The
+ * rules and the guard see only what was read, so such a line is not run in any mode (agent/tool-run.ts).
+ */
+export const readsWhole = (command: string): boolean => withSudo(command).whole;
+
+/** What the model reads instead */
+export const NOT_READ_WHOLE = `Not run: this holds more commands than Silo can check in one call (${MAX_COMMANDS}, or ${MAX_DEPTH} inside each other), so the user's permission rules could not be held to it. Split it into several calls.`;
 
 /** Redirection targets that write nothing */
 export const NULL_DEVICES = new Set(['/dev/null', '/dev/stdout', '/dev/stderr']);

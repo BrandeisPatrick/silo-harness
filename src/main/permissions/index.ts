@@ -8,4 +8,4 @@ export { isReadOnlyCall, isReadOnlyCommand } from './read-only';
 export { bashAllow, BASH_TOOLS, cardRules, compileRules, deniedByRule, EDIT_TOOLS, globSource, mcpRuleMatches, normalizeStoredRules, parseRule, pathAllow, realPath, ruleVerdict, storedLists } from './rules';
 export { BLOCK_KIND_WORDS, brokenProfile, deniedPorts, detectBlock, outputLines, probeSandbox, profileFor, realish, SANDBOX_EXEC, sandboxableFolder, sandboxEnv, sandboxHostNow, sandboxSettings, sandboxWord, skipsSandbox } from './sandbox';
 export { escapeRegex, type Profile, sandboxArgs } from './sandbox-profile';
-export { commandArgv, programsOf, splitCommands, words } from './shell-words';
+export { commandArgv, NOT_READ_WHOLE, programsOf, readsWhole, splitCommands, words } from './shell-words';
