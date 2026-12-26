@@ -18,6 +18,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     const { formatBytes } = load('tools/index.js');
     const { shownPath } = load('platform/index.js');
     const some = (list) => (list.length ? list.join(', ') : 'none');
+    const { flowRunsText } = load('spaces/index.js');
     const { git, useMine, name } = c.space;
     const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
     return [
@@ -25,6 +26,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
       ...(git ? [`commits as      ${[git.name, git.email && `<${git.email}>`].filter(Boolean).join(' ')}`] : []),
       ...(useMine.length ? [`reads yours     ${useMine.join(', ')}`] : []),
       `sessions        ${c.sessions}${c.runs ? `, and ${c.runs} of silo run and editors` : ''}`,
+      ...(c.flowRuns.runs ? [`flows           ${flowRunsText(c.flowRuns)}`, `                to keep their records: silo --space ${name} flow record --all ${name}-flows`] : []),
       `keys            ${some([...c.keys, ...(c.keysInFiles ? [`${c.keysInFiles} in its files`] : [])])}`,
       `sign-ins        ${some(c.signIns)}`,
       `settings        ${some(c.settings)}`,
@@ -72,12 +74,12 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     const space = load('platform/index.js').findSpace(name).name;
     const problem = removeProblem(space);
     if (problem) fail(problem);
-    const contents = spaceContents(space);
+    const contents = spaceContents(space, load('flows/index.js').countRuns);
     // An organisation keeps the audit log on: it does not go with its space
     const { auditDir, keepLog, KEPT, LOG_KEPT } = load('records/index.js');
     const { outerDataDir, spaceDataDir } = load('platform/index.js');
     const keeps = load('config/index.js').keepsLog() && contents.auditDays ? path.join(auditDir(outerDataDir()), KEPT) : null;
-    if (!json()) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted; its folder goes to the Trash, with its ${keeps ? 'usage totals. Its audit log stays' : 'audit log and usage totals'}.`].join('\n')}\n\n`);
+    if (!json()) process.stdout.write(`${[`The space "${space}" holds:`, '', ...contentsLines(contents, keeps).map((l) => `  ${l}`), '', `Its keys and sign-ins are deleted; its folder goes to the Trash, with its ${[...(keeps ? [] : ['audit log']), 'usage totals', ...(contents.flowRuns.runs ? ['runs of flows'] : [])].join(', ').replace(/, ([^,]+)$/, ' and $1')}.${keeps ? ' Its audit log stays.' : ''}`].join('\n')}\n\n`);
     const canAsk = process.stdin.isTTY && process.stdout.isTTY && !json();
     if (!flags.yes && !(canAsk && (await askYesNo(`Remove ${space}?`)))) {
       if (!canAsk) fail('nothing was removed. Add --yes to remove it.');
@@ -148,7 +150,7 @@ module.exports = ({ load, fail, emit, json, askYesNo, appVersion, configJsonFile
     if (sub === 'show') {
       const name = rest[0] ?? currentSpace()?.name;
       if (!name) fail('space show needs a name (see: silo space list)', 2);
-      const contents = load('spaces/index.js').spaceContents(findSpace(name).name);
+      const contents = load('spaces/index.js').spaceContents(findSpace(name).name, load('flows/index.js').countRuns);
       return emit([`${contents.space.name} (${contents.space.colour})`, ...contentsLines(contents)].join('\n'), contents);
     }
     if (sub === 'cost') return spaceCost(rest[0], flags);

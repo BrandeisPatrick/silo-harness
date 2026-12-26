@@ -24,6 +24,7 @@ const { sandboxGuardPaths } = dist('permissions/paths.js');
 const { decideApproval } = dist('agent/permissions.js');
 const { glob, grep, listDirectory, readFile, writeFile } = dist('tools/index.js');
 const { spaceContents } = dist('spaces/index.js');
+const { countRuns } = dist('flows/index.js');
 
 const [acme, globex, both, mono] = ['work/acme-claims', 'work/globex-claims', 'work/shared', 'mono'].map((d) => at(d));
 const withEnv = async (vars, fn) => {
@@ -173,7 +174,7 @@ const listOf = (space) => JSON.parse(fs.readFileSync(path.join(P.spaceDataDir(sp
   mock.state.replies.push({ toolCalls: [call('read_file', { path: path.join(first, 'secret.md') })] }, { content: 'read' });
   const now = await silo('globex', second, 'look again');
   check('… once it has worked in the folder too, it belongs to both', now.refused?.length === 0, now);
-  check('silo space show says where a space works', same(spaceContents('globex').worksIn, listOf('globex')) && spaceContents('globex').worksIn.includes(second));
+  check('silo space show says where a space works', same(spaceContents('globex', countRuns).worksIn, listOf('globex')) && spaceContents('globex', countRuns).worksIn.includes(second));
   fs.rmSync(tmp, { recursive: true, force: true });
   done();
 })();

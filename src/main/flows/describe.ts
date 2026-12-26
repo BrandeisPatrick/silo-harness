@@ -60,7 +60,7 @@ export function whatItRuns(flow: FlowInfo, limits: FlowLimits, mode?: Permission
 /** "Line 12: Nothing fills in {wek}. …" */
 export const problemLines = (flow: FlowInfo): string[] => flow.problems.map((p) => `Line ${p.line}${p.warning ? ' (it can run, but look at this)' : ''}: ${p.text}`);
 
-const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
+export const STATE: Record<FlowRun['state'], string> = { running: 'at work', waiting: 'waits for you', paused: 'paused', done: 'done', stuck: 'stuck: you decide', failed: 'ended in an error', stopped: 'stopped' };
 
 export const runLine = (r: FlowRunSummary): string => `${r.name} (${r.id}): ${STATE[r.state]}${r.at && r.state !== 'done' ? `, at "${r.at}"` : ''}`;
 

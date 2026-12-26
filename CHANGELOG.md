@@ -76,6 +76,7 @@
 
 ### Improved
 
+- **What a space holds of flows.** `silo space show` and `silo space remove` count its runs of flows, those that wait for a signature and those that were signed, and so does the receipt; `silo flow list` names every run, and `silo flow record --all <folder>` writes the record of each ([details](docs/spaces.md#removing-one)).
 - **`silo plugin check` and a kit's cases.** A case is held against the kit's own flows and agents, as `silo cases` does it: a renamed step, an answer nobody asks for or a flow that is not there is found before a customer has the kit ([details](docs/cases.md#the-file)).
 - **Cases of a flow that somebody signs.** A case that ends at the signature says so, with the steps that were not tried; `sign: approve` in it goes on past every signature, in its copy ([details](docs/cases.md#where-a-person-signs)).
 - **Whose flow runs.** A flow, agent or skill of yours with the name of a plugin's is named on the plugin's row, in `silo plugin list` and in the first line of a run; `claims-kit:claim` starts the plugin's own ([details](docs/flows.md#where-the-files-are)).

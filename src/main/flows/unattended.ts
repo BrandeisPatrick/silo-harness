@@ -82,6 +82,15 @@ export function lockRun(dir: string): () => void {
   throw new FlowError('Another command works on this run already.', false);
 }
 
+/** Whether a command works on this run now */
+export function workedOn(dir: string): boolean {
+  try {
+    return isOurs(Number(fs.readFileSync(path.join(dir, 'lock'), 'utf8')));
+  } catch {
+    return false;
+  }
+}
+
 /** The flow `--flow` names: a file when it looks like one, else a name */
 export function flowNamed(app: App, flows: Flows, cwd: string, name: string): FlowFile {
   if (!/[/\\]|\.md$/i.test(name)) {

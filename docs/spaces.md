@@ -90,18 +90,21 @@ A line for each space, for the month you bill; without `--month` it is this one,
 silo space remove acme --receipt acme-removed.json
 ```
 
-It lists what the space holds (sessions, keys and sign-ins by name, settings, size, days of its records) and asks. Then its keys and sign-ins are deleted, those of its Browser pane too, and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
+It lists what the space holds (sessions, keys and sign-ins by name, settings, size, runs of flows with how many wait for a signature and how many were signed, days of its records) and asks. Then its keys and sign-ins are deleted, those of its Browser pane too, and its folder goes to the Trash. A space whose window is open, or that a `silo run` works in, is not removed. On an older macOS, whose command line has no Trash, the folder waits in `spaces/.removed` until the app is next open; the receipt says so.
 
-**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder. Where [your organisation](enterprise.md) keeps the audit log on, the log stays: before anything is deleted it is moved to `audit/spaces/acme-2026-12-26/` in the [data folder](reference.md#configuration) outside every space, by the space's name and the day. The list and the receipt say so, `silo audit --removed acme` prints it, and `silo audit` checks it with your own. If it cannot be moved, nothing is removed. Else, to keep them, write them out first:
+**Its records go with it.** The space's [audit log and usage totals](records.md) are in its folder, and so are its [runs of flows](flows.md#the-record-of-a-run) with what somebody signed. Where [your organisation](enterprise.md) keeps the audit log on, the log stays: before anything is deleted it is moved to `audit/spaces/acme-2026-12-26/` in the [data folder](reference.md#configuration) outside every space, by the space's name and the day. The list and the receipt say so, `silo audit --removed acme` prints it, and `silo audit` checks it with your own. If it cannot be moved, nothing is removed. What you want to keep, write out first:
 
 ```sh
 silo --space acme audit --json > acme-audit.json
 silo --space acme usage --since 3650d --csv > acme-usage.csv
+silo --space acme flow record --all acme-flows
 ```
+
+The last one writes the record of every run of a flow into the folder `acme-flows`, a file for each: what was done, and who signed what.
 
 **When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off. What the first try had deleted is kept in a list until then, so the receipt of the second has all of it, and says which of it went when.
 
-The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep. Your own audit log, the one outside every space, gets a line with your user name, the time and the receipt's SHA-256: `shasum -a 256 acme-removed.json` shows whether a receipt is the one that was written.
+The receipt says what was removed and when, how many runs of flows went with it and how many of them were signed, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep. Your own audit log, the one outside every space, gets a line with your user name, the time and the receipt's SHA-256: `shasum -a 256 acme-removed.json` shows whether a receipt is the one that was written.
 
 | Command | |
 | --- | --- |

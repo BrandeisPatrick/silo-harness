@@ -163,7 +163,9 @@ At a signature the command prints what there is to sign and ends with exit code 
 ## The record of a run
 
 ```
+silo flow list
 silo flow record last record.md
+silo flow record --all records
 silo run --flow weekly-report --record record.json
 ```
 
@@ -171,7 +173,7 @@ One file to keep, or to hand over with the work: the flow file as it was; each s
 
 In the app a run that is done or stopped has **Export** at the top of the Flow tab, as Markdown or JSON.
 
-`silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest. `--record` writes the file when the run ends or waits for you.
+`silo flow list` names every run, the newest first: which flow, when it began, how it stands and in which folder. `silo flow record` takes the name of a run, of the app or of a command, or `last` for this folder's newest; `--all` writes the record of every run into a folder, as Markdown, a file for each. `--record` writes the file when the run ends or waits for you.
 
 What a command reaches cannot be told from the command. So each `run:` command that ran is listed as one that may have reached outside this computer, with its exit code; with `may: act outside` in the file, as one that did. Of an agent's step that may run commands, the record says that they are in its session.
 

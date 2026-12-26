@@ -14,6 +14,8 @@ export interface SpaceContents {
   sessions: number;
   /** Runs of `silo run`, and conversations in an editor's panel */
   runs: number;
+  /** Runs of flows, how many of them wait for a signature, and how many have one (flows/listed.ts counts them) */
+  flowRuns: { runs: number; waiting: number; signed: number };
   /** Days of its audit log, and of its usage totals (docs/records.md) */
   auditDays: number;
   usageDays: number;
@@ -89,7 +91,7 @@ function keysOf(file: string, found: Set<string>): number {
 export const secretsIn = (folder: string): string[] =>
   ['mcp-auth.json', 'chatgpt.json', 'remote.json', 'Partitions', 'Cookies', 'Cookies-journal', 'Network'].map((n) => path.join(folder, 'data', n)).concat(path.join(folder, 'plugins', '.installed.json'));
 
-function signInsOf(name: string): string[] {
+export function signInsOf(name: string): string[] {
   const data = spaceDataDir(name);
   const out: string[] = [];
   const mcp = json(path.join(data, 'mcp-auth.json'));
@@ -127,7 +129,8 @@ function goneOf(name: string, keys: ReadonlySet<string>, signIns: readonly strin
 
 const counted = (n: number, one: string, many = `${one}s`): string[] => (n ? [`${n} ${n === 1 ? one : many}`] : []);
 
-export function spaceContents(name: string): SpaceContents {
+/** `countRuns`: the one of flows/, which is not below this module */
+export function spaceContents(name: string, countRuns: (dataDir: string) => SpaceContents['flowRuns']): SpaceContents {
   const folder = spaceFolder(name);
   const data = spaceDataDir(name);
   const keys = new Set<string>();
@@ -142,6 +145,7 @@ export function spaceContents(name: string): SpaceContents {
     bytes: measure(folder).bytes,
     sessions: sessionsIn(path.join(data, 'sessions')),
     runs: list(path.join(data, 'runs')).filter((e) => e.isDirectory() && e.name !== 'flows').length + list(path.join(data, 'editor')).filter((e) => e.isDirectory()).length,
+    flowRuns: countRuns(data),
     auditDays: days('audit', /^\d{4}-\d{2}-\d{2}\.jsonl$/),
     usageDays: days('usage', /^\d{4}-\d{2}-\d{2}\.json$/),
     keys: [...keys].sort(),

@@ -12,7 +12,7 @@ import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason
 import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
-import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, toldFiles, writeRecord } from './flows';
+import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, type RecordsWritten, runsIn, toAgree, toldFiles, writeRecord, writeRecords } from './flows';
 import { setupFlows } from './flows/setup';
 import { headlessApp, serverNotices } from './headless';
 import { actionLine, EDIT_TOOLS, modeWords, narrower, parseRule, probeSandbox, sandboxSettings } from './permissions';
@@ -711,21 +711,30 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   }
 }
 
-/**
- * The record of a run, of the app's or a command's, as text (`silo flow record`). The keys of the user's providers are
- * looked up first: what the run said may quote one.
- */
+/** The keys of the user's providers are looked up before a record is written: what the run said may quote one */
+function knowKeys(dataDir: string, cwd: string): void {
+  useChatGptFile(path.join(dataDir, 'chatgpt.json'));
+  const cfg = settingsLayer.load({ ...readStoredConfig(path.join(dataDir, 'config.json')), workingDirectory: cwd });
+  for (const provider of providerNames(cfg)) resolveProvider({ ...cfg, provider });
+}
+
+/** The record of a run, of the app's or a command's, as text (`silo flow record`) */
 export function flowRecord(o: { dataDir: string; cwd: string; run: string; format: RecordFormat }): string {
   if (!isDir(o.cwd)) throw new SiloRunError(`There is no folder ${o.cwd}.`, true);
   const cwd = fs.realpathSync(o.cwd);
   const by = commandUser();
   try {
     const dir = recordedRun(o.dataDir, o.run, cwd);
-    useChatGptFile(path.join(o.dataDir, 'chatgpt.json'));
-    const cfg = settingsLayer.load({ ...readStoredConfig(path.join(o.dataDir, 'config.json')), workingDirectory: cwd });
-    for (const provider of providerNames(cfg)) resolveProvider({ ...cfg, provider });
+    knowKeys(o.dataDir, cwd);
     return recordAs(readRecord(dir, { now: Date.now(), by }), o.format);
   } catch (err) {
     throw err instanceof FlowError ? new SiloRunError(err.message, err.usage) : err;
   }
+}
+
+/** The records of every run there is, as files in a folder (`silo flow record --all`) */
+export function flowRecords(o: { dataDir: string; folder: string }): RecordsWritten {
+  // (a project's settings may name a key of their own)
+  for (const cwd of new Set(runsIn(o.dataDir).map((r) => r.cwd))) if (isDir(cwd)) knowKeys(o.dataDir, cwd);
+  return writeRecords(o.dataDir, o.folder, { now: Date.now(), by: commandUser() });
 }

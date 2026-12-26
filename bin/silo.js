@@ -56,7 +56,8 @@ Usage: silo <command> [options]
 Run
   run "<what to do>"                 run the agent once, without the window, for a script or CI (silo run --help)
   acp                                the agent in your editor's own panel: Zed, a JetBrains IDE (silo acp --setup)
-  flow record <run> [<file>]         what was done in the run of a flow, step by step, and who signed what
+  flow list                          the runs of flows: which, when, and how each stands
+  flow record <run> [<file>]         what was done in one, step by step, and who signed what
   cases [<name> ...]                 try the agent on your own examples, and say which came out right (silo cases --help)
 
 Providers
@@ -203,21 +204,6 @@ Exit codes: 0 every case passed every try, 1 a case failed, 2 asked for in a way
 run (a file with a mistake, no model, stopped), 5 your organisation does not allow it.
 
 The guide: docs/cases.md`,
-  flow: `Usage: silo flow record <run> [<file>]
-
-The record of a run of a flow, to keep or to hand over: the flow file as it was, each step with its model, agent, time
-and cost, each round's problems, every signature with name, time, note and hash, what was refused, and what was done
-outside this computer. It is printed as Markdown, or written to <file> (JSON when the name ends in .json).
-
-  silo flow record last record.md
-  silo flow record 20261225-195746-1a2b3c record.json
-
-<run> is a run of "silo run --flow" or of the app, or "last" for this folder's newest.
-
-  --cwd <folder>   the folder "last" is about
-  --json           {"ok": true, "record": {...}}
-
-A name in it is that of the user account; who sat there is not checked, and the file is not sealed.`,
   provider: `Usage: silo provider <list|add|remove|use|test> ...
 
   provider list
@@ -302,6 +288,9 @@ The app sees a change at once when it is open.`,
   get space() {
     return require('./silo-space.js').HELP;
   },
+  get flow() {
+    return require('./silo-flow.js').HELP;
+  },
   get audit() {
     return require('./silo-audit.js').HELP;
   },
@@ -362,7 +351,7 @@ const USAGE_FLAGS = new Set(['since', 'by', 'csv']);
 /** Flags that may be repeated: each value is kept */
 const LIST_FLAGS = new Set(['header', 'allow', 'deny', 'set', 'set-env', 'add-dir', 'answer', 'agree', 'take', 'leave-out']);
 const VALUE_FLAGS = new Set(['type', 'base-url', 'key-env', 'key-command', 'model', 'models', 'header', 'label', 'context-window', 'max-output', 'virtual-key', 'portkey-config', 'portkey-provider', 'num-ctx', 'think', 'pick', 'set', 'set-env', 'agree', 'take', 'needs', 'key-file', 'space', 'colour', 'color', 'git', 'mine', 'receipt', 'removed', 'month', 'from', 'to', 'session', 'since', 'by', 'tries', 'parallel', 'against', 'report', ...RUN_VALUE_FLAGS]);
-const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', ...RUN_BOOL_FLAGS]);
+const BOOL_FLAGS = new Set(['key-stdin', 'json', 'help', 'use', 'replace', 'stdin', 'version', 'yes', 'setup', 'reach', 'undo', 'force', 'new-key', 'policy', 'csv', 'all', ...RUN_BOOL_FLAGS]);
 /** Flags that would carry a secret: refused outright. */
 const SECRET_FLAGS = new Set(['key', 'api-key', 'apikey', 'token', 'secret']);
 
@@ -1202,32 +1191,6 @@ function flowSummary(r) {
   ].join('\n');
 }
 
-/** `silo flow record`: what is kept of a run, printed or written to a file */
-function flowCmd(sub, args, flags) {
-  if (sub !== 'record') fail(`${sub ? `unknown command "flow ${sub}"` : 'flow needs a command: record'} (see: silo flow --help; a flow is started with silo run --flow <name>)`, 2);
-  const extra = Object.keys(flags).filter((f) => !['cwd', 'json'].includes(f) && !(Array.isArray(flags[f]) && !flags[f].length));
-  if (extra.length) fail(`flow record does not take --${extra[0]} (see: silo flow --help)`, 2);
-  const [run, file, more] = args;
-  if (!run || more) fail('flow record takes a run and, if you like, a file: silo flow record <run|last> [<file>]', 2);
-  const { flowRecord } = load('run.js');
-  const json = file ? /\.json$/i.test(file) : JSON_OUT;
-  // Standard output is the record's alone
-  console.log = console.info = console.error;
-  let text;
-  try {
-    text = flowRecord({ dataDir: path.dirname(configJsonFile()), cwd: path.resolve(flags.cwd ?? '.'), run, format: json ? 'json' : 'markdown' });
-  } catch (err) {
-    fail(err.message, err.usage ? 2 : 1);
-  }
-  if (!file) return emit(text, json ? { record: JSON.parse(text) } : {});
-  try {
-    fs.writeFileSync(file, text);
-  } catch (err) {
-    fail(`${file} could not be written (${err.code || err.message})`);
-  }
-  emit(`Written to ${file}`, { file: path.resolve(file) });
-}
-
 /** What --schema names: a file, or the schema itself when it starts with { */
 function schemaFlag(v) {
   if (v === undefined) return undefined;
@@ -1875,7 +1838,7 @@ function openSpaceWindow() {
   return openWindow(name, { exe, root });
 }
 
-/** What a command in a file of its own gets of this one (silo-space.js, silo-audit.js) */
+/** What a command in a file of its own gets of this one (silo-space.js, silo-flow.js, silo-audit.js) */
 const SHARED = { load, fail, emit, json: () => JSON_OUT, askYesNo, appVersion, configJsonFile, effective, table, count, SUMS, tellUnread, onlyFlags };
 
 /** Subcommands of provider, config and plugin that change something */
@@ -1907,7 +1870,7 @@ async function main(argv) {
   if (cmd === 'run') return runCmd(pos.slice(1), flags);
   if (cmd === 'acp') return acpCmd(pos.slice(1), flags);
   if (cmd === 'cases' || cmd === 'case') return casesCmd(pos.slice(1), flags, models);
-  if (cmd === 'flow') return flowCmd(sub, rest, flags);
+  if (cmd === 'flow') return require('./silo-flow.js')(SHARED).flowCmd(sub, rest, flags);
   if (cmd === 'provider') return CHANGES.has(sub) ? noted(() => providerCmd(sub, rest, flags)) : providerCmd(sub, rest, flags);
   if (cmd === 'config') return CHANGES.has(sub) ? noted(() => configCmd(sub, rest, flags)) : configCmd(sub, rest, flags);
   if (cmd === 'plugin' || cmd === 'plugins') return CHANGES.has(sub) ? noted(() => pluginCmd(sub, rest, flags)) : pluginCmd(sub, rest, flags);

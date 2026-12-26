@@ -45,6 +45,7 @@ const { sandboxGuardPaths } = dist('permissions/paths.js');
 const { decideApproval } = dist('agent/permissions.js');
 const { resolvePrompt } = dist('agent/prompt-changes.js');
 const { launchOf, removeProblem, spaceContents } = dist('spaces/index.js');
+const { countRuns } = dist('flows/index.js');
 
 const realPlatform = process.platform;
 const on = (platform, fn) => {
@@ -396,9 +397,9 @@ const silo = (args, { env = {}, input } = {}) => {
   write(inBox('data/Partitions/browser/Network/Cookies'), 'SESSION-OF-ACME');
   for (const d of ['2026-12-01', '2026-12-02', '2026-12-05']) write(inBox(`data/audit/${d}.jsonl`), '{}\n');
   for (const d of ['2026-12-01', '2026-12-02']) write(inBox(`data/usage/${d}.json`), { rows: [] });
-  const held = spaceContents('acme');
+  const held = spaceContents('acme', countRuns);
   check('what a space holds: sessions, runs, keys by name, sign-ins', held.sessions === 1 && held.runs === 1 && same(held.keys, ['env.A_TOKEN', 'gateway']) && held.keysInFiles === 1 && held.signIns.some((s) => /linear/.test(s)) && held.signIns.includes('ChatGPT') && held.bytes > 0 && ['settings.json', '1 agent', '1 changed part of the prompt', '1 plugin'].every((s) => held.settings.includes(s)) && !JSON.stringify(held).includes('SECRET'), held);
-  const days = [spaceContents('acme').auditDays, spaceContents('acme').usageDays];
+  const days = [held.auditDays, held.usageDays];
   const shown = silo(['space', 'remove', 'acme']);
   check('silo space remove without anybody to ask only lists it', shown.code === 1 && /sessions +1/.test(shown.out) && /gateway/.test(shown.out) && /--yes/.test(shown.err) && fs.existsSync(box) && !shown.out.includes('SECRET'), shown);
   const lists = [shown.out, silo(['space', 'show', 'acme']).out];
