@@ -30,8 +30,8 @@ export interface Line {
   all: Simple[];
   /** Whether that is every one */
   whole: boolean;
-  /** Its here-documents, with what becomes of them and where they are in it (not those inside a quoted text) */
-  docs: { at: number; end: number; use: Use; body: string }[];
+  /** Its here-documents, with what becomes of them and where they are in it (not those inside a quoted text); `puts`: the shell puts what a command prints into it */
+  docs: { at: number; end: number; use: Use; body: string; puts: boolean }[];
   /** The commands of the line itself, not those inside others, and the operator before each */
   parts: (Simple & { op: string })[];
 }
@@ -259,7 +259,7 @@ export function readNew(line: string): Line {
     }
   };
   add(top, 0, 0, true);
-  out.docs = [...taken.map((d, n) => ({ at: d.at, end: d.end, body: d.body, use: becomes.get(n) ?? 'commands' })), ...strings.map((body) => ({ at: -1, end: -1, body, use: 'code' as const }))];
+  out.docs = [...taken.map((d, n) => ({ at: d.at, end: d.end, body: d.body, use: becomes.get(n) ?? 'commands', puts: !d.literal && docCommands(d.body).length > 0 })), ...strings.map((body) => ({ at: -1, end: -1, body, use: 'code' as const, puts: false }))];
   out.whole = whole;
   return out;
 }
@@ -286,6 +286,17 @@ export const codeOf = (command: string): string[] => readLine(command).docs.filt
 const lineOf = kept(readNew);
 /** A command line, read (its spaces at both ends left out) */
 export const readLine = (command: string): Line => lineOf(command.trim());
+
+/**
+ * Where a line has the text of its here-documents, and whether that is only stored: in a file, a commit or a message, with
+ * nothing in the line that starts it, or a program that may read such a file. One that the shell puts what a command
+ * prints into is not.
+ */
+export function hereTexts(command: string): { at: number; end: number; stored: boolean }[] {
+  const { docs, whole } = readLine(command);
+  const from = command.length - command.trimStart().length;
+  return docs.filter((d) => d.at >= 0).map((d) => ({ at: d.at + from, end: d.end + from, stored: whole && d.use === 'kept' && !d.puts }));
+}
 
 /** The commands of a line as it is written: split on newlines, ;, &, &&, |, ||, without the text of here-documents */
 export const splitCommands = (command: string): string[] => readLine(command).parts.map((p) => p.text);

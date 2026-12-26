@@ -3,7 +3,7 @@
 // contents it writes into a file and the middle of a very long one; then the line says how much is missing.
 
 import { createHash } from 'node:crypto';
-import path from 'node:path';
+import { hereTexts } from '../permissions';
 import { SECRET_ENV_NAME, scrub } from '../platform';
 
 const MOST = 300;
@@ -37,42 +37,30 @@ export function short(text: string, most = MOST): string {
 /** Of a longer command its beginning and its end are told: what comes last ran too */
 const COMMAND = { most: 600, start: 400, end: 180 };
 
-/** A here-document: <<EOF, the rest of that line, and the lines down to EOF */
-const HERE_DOCUMENT = /(?<!<)<<(?!<)-?\s*(['"]?)([A-Za-z_][\w-]*)\1([^\n]*)\n(?:((?:[\s\S]*?\n)??)[ \t]*\2(?=\n|$)|([\s\S]*)$)/g;
-/** Programs that run the text they are given: a shell, an interpreter, a database's client, a shell elsewhere */
-const RUNS = '(?:sh|bash|zsh|dash|ksh|fish|ash|python[\\d.]*|node|deno|bun|tsx|ts-node|ruby|perl|php|lua|osascript|swift|Rscript|R|tclsh|psql|mysql|mariadb|sqlite3|sqlcmd|duckdb|mongosh?|redis-cli|ssh|source|eval|xargs)';
-const RUNS_IT = new RegExp(`(?:^|[\\s;&|(\`"])(?:[\\w.~/-]*/)?${RUNS}(?=$|[\\s;&|)<"])|(?:^|[;&|(])\\s*\\.\\s`);
-
-/**
- * Whether the lines of a here-document ran: a shell or an interpreter reads them (bash <<EOF, cat <<EOF | sh), or they go
- * into a file that the same command starts. Else they are what a file, a commit or a message says. `line`: the one it is
- * opened on; `after`: what follows it.
- */
-function ran(line: string, after: string): boolean {
-  if (RUNS_IT.test(line)) return true;
-  const files = [...line.matchAll(/(?:>\|?|\btee\s+(?:-a\s+)?)\s*(["']?)([^\s"'<>|;&]+)\1/g)].map((m) => path.basename(m[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return files.some((f) => new RegExp(`(?:^|[\\s;&|(/])(?:${RUNS}|\\.|chmod)\\s[^\\n;|&]*${f}(?![\\w.-])|(?:^|[\\n;&|(])\\s*[\\w.~/-]*/${f}(?![\\w.-])`).test(after));
-}
-
 /** Stands for lines that are left out, while what is kept is counted */
 const GAP = '\ue000';
 
 /**
- * A command as the log tells it: secrets hidden, without the contents it writes, and of a long one the beginning and the
- * end. Where something is left out it says how much, with the SHA-256 of the whole. That is of the text with its secrets
- * hidden: of the real one it would let anybody try passwords on it.
+ * A command as the log tells it: secrets hidden, without the texts it only stores (cat > a.md <<EOF, a commit's message),
+ * and of a long one the beginning and the end. A text that something in the line may run is told: the line has to show
+ * that it is stored, else a script could be what the log is silent about. Where something is left out it says how much,
+ * with the SHA-256 of the whole. That is of the text with its secrets hidden: of the real one it would let anybody try
+ * passwords on it.
  */
 export function commandText(command: string): string {
   const whole = hidden(command);
-  let text = whole.replace(HERE_DOCUMENT, (all: string, _q, _end, _rest, lines: string | undefined, open: string | undefined, at: number) => {
-    const body = lines ?? open ?? '';
-    const start = all.indexOf('\n') + 1;
-    // (a line that ends with \ goes on in the next)
-    const line = whole.slice(0, at + start - 1).split(/(?<!\\)\n/).pop() ?? '';
-    if (!body.trim() || ran(line, whole.slice(at + all.length))) return all;
-    const kept = body.endsWith('\n') ? 1 : 0;
-    return `${all.slice(0, start)}${GAP}${all.slice(start + body.length - kept)}`;
+  const texts = hereTexts(whole);
+  // (hiding a secret must not make a text look like one that is stored)
+  const real = hereTexts(command);
+  let text = '';
+  let from = 0;
+  texts.forEach(({ at, end, stored }, n) => {
+    const last = whole[end - 1] === '\n' ? end - 1 : end;
+    if (!stored || !real[n]?.stored || real.length !== texts.length || at < from || !whole.slice(at, last).trim()) return;
+    text += whole.slice(from, at) + GAP;
+    from = last;
   });
+  text += whole.slice(from);
   if (text.length > COMMAND.most) text = `${text.slice(0, COMMAND.start)} ${GAP} ${text.slice(-COMMAND.end)}`;
   const told = oneLine(text).replaceAll(GAP, '…');
   if (!text.includes(GAP)) return told;
