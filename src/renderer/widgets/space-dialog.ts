@@ -2,7 +2,7 @@
 // agents and instructions. What is wrong with a name is said here, where it can be corrected.
 
 import type { SpaceColour } from '../../shared/spaces';
-import { closeOutside } from '../dom.js';
+import { closeOutside, formKeys } from '../dom.js';
 import { closeMenu } from './popover.js';
 
 export interface SpaceDialogDeps {
@@ -61,6 +61,7 @@ export function openSpaceDialog(d: SpaceDialogDeps): void {
       name.focus();
     }
   });
+  formKeys(dlg.querySelector('form')!, () => dlg.querySelector('form')!.requestSubmit());
   closeOutside(dlg);
   dlg.addEventListener('close', () => {
     dlg.remove();

@@ -1,7 +1,7 @@
 // "On another machine": which one (the names in ~/.ssh/config are suggested) and which folder there. Connect stays in the
 // dialog until the machine answered, so what went wrong is said where it can be corrected.
 
-import { closeOutside } from '../dom.js';
+import { closeOutside, formKeys } from '../dom.js';
 import { closeMenu } from './popover.js';
 
 export interface MachineDialogDeps {
@@ -55,6 +55,7 @@ export function openMachineDialog(d: MachineDialogDeps): void {
       connect.textContent = 'Connect';
     }
   });
+  formKeys(dlg.querySelector('form')!, () => dlg.querySelector('form')!.requestSubmit());
   closeOutside(dlg);
   dlg.addEventListener('close', () => {
     dlg.remove();

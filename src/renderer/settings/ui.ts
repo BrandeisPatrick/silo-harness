@@ -359,8 +359,11 @@ export interface TextOptions {
   mono?: boolean;
   id?: string;
   multiline?: boolean;
-  /** Called when the value is committed (Enter, ⌘Enter in a multi-line field, or leaving it) and differs from the last one */
-  onCommit: (text: string) => void | Promise<void>;
+  /**
+   * Called when the value is committed (Enter, ⌘Enter in a multi-line field, or leaving it) and differs from the last one.
+   * Absent: the field is one of a form, whose keys hold in it (formKeys)
+   */
+  onCommit?: (text: string) => void | Promise<void>;
 }
 
 export type TextControl = HTMLElement & { input: HTMLInputElement | HTMLTextAreaElement; set(v: string): void; committed(v: string): void };
@@ -375,11 +378,11 @@ export function textControl(opts: TextOptions): TextControl {
   input.className = `sp-input${opts.mono ? ' mono' : ''}`;
   input.value = opts.value;
   let last = opts.value;
+  const { onCommit } = opts;
   const commit = () => {
-    if (input.value === last) return;
-    void opts.onCommit(input.value);
+    if (input.value !== last) void onCommit?.(input.value);
   };
-  input.addEventListener('keydown', (e) => {
+  if (onCommit) input.addEventListener('keydown', (e) => {
     const ke = e as KeyboardEvent;
     if (ke.key === 'Enter' && (!multiline || ke.metaKey || ke.ctrlKey)) {
       e.preventDefault();
@@ -389,7 +392,7 @@ export function textControl(opts: TextOptions): TextControl {
       e.preventDefault();
       e.stopPropagation();
       input.value = last;
-      void opts.onCommit(last);
+      void onCommit(last);
     }
   });
   input.addEventListener('blur', commit);

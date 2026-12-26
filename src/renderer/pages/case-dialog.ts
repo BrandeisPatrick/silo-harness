@@ -2,13 +2,15 @@
 // session cannot tell, what the answer should have been. It becomes a file, which the Cases page shows then.
 
 import type { CaseDraft } from '../../shared/cases';
-import { h } from '../dom.js';
+import { formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { rpc } from '../rpc.js';
-import { closeMenu } from '../widgets/index.js';
+import type { ConfirmOptions } from '../side-pane/index.js';
+import { closeMenu, DISCARD } from '../widgets/index.js';
 
 export interface CaseDialogDeps {
   cleanError(err: unknown): string;
+  confirm(opts: ConfirmOptions): Promise<boolean>;
   /** The native browser view floats above the page; it is hidden while the dialog is open */
   hideBrowser(): void;
   afterClose(): void;
@@ -84,8 +86,14 @@ export async function openCaseDialog(sessionId: string, d: CaseDialogDeps): Prom
   );
   const form = h('form', {}, body, h('footer', { class: 'dialog-foot' }, h('span', { class: 'spacer' }), cancel, save));
   const dlg = h('dialog', { class: 'dialog case-dialog', 'aria-labelledby': 'case-title' }, form);
-  dlg.addEventListener('input', () => (problem.hidden = true));
-  cancel.addEventListener('click', () => dlg.close());
+  let typed = false;
+  dlg.addEventListener('input', () => (problem.hidden = typed = true));
+  const leave = async (): Promise<void> => {
+    if (!typed || (await d.confirm(DISCARD))) dlg.close();
+  };
+  cancel.addEventListener('click', () => void leave());
+  formKeys(form, () => form.requestSubmit(), () => void leave());
+  dlg.addEventListener('cancel', (e) => (e.preventDefault(), void leave()));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     if (save.disabled) return;

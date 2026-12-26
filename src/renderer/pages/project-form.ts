@@ -95,7 +95,7 @@ const area = (id: string, value: string, placeholder: string) => {
   t.value = value;
   return t;
 };
-const line = (id: string, value: string, placeholder: string, width = 260) => textControl({ value, placeholder, mono: true, id: `project-form-${id}`, width, onCommit: () => undefined });
+const line = (id: string, value: string, placeholder: string, width = 260) => textControl({ value, placeholder, mono: true, id: `project-form-${id}`, width });
 
 const FORMS: Record<ProjectFormId, Form> = {
   model(f, at, yours, d) {

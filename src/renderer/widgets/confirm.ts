@@ -14,6 +14,9 @@ export interface ConfirmDeps {
   afterClose(): void;
 }
 
+/** Asked before a form closes with something typed in it that is kept nowhere */
+export const DISCARD: ConfirmOptions = { title: 'Discard what you typed?', confirmLabel: 'Discard', danger: true };
+
 export function createConfirmDialog({ dialog: confirmDialog, hideBrowser, afterClose }: ConfirmDeps): { confirmAction(opts: ConfirmOptions): Promise<boolean> } {
   /**
    * A small in-app confirmation (the native browser view is hidden while it is open). Danger: the warning badge, a red

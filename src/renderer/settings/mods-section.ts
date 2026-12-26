@@ -6,7 +6,7 @@
 // every tab's rows are searched. Follows mods:changed live. Deleting every mod of yours is Settings → Developer → Reset.
 
 import type { LookKind, ModInfo, ModLookTarget, ModPermission, ModSettingField } from '../../shared/mods';
-import { escapeHtml, h } from '../dom.js';
+import { escapeHtml, formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush } from '../rpc.js';
 import { whoseOf } from '../widgets/index.js';
@@ -85,11 +85,12 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   }
 
   // Install: a folder or a Git URL
-  const installInput = textControl({ value: '', placeholder: '~/Downloads/my-mod or https://github.com/you/mod.git', width: 420, mono: true, onCommit: () => {} });
+  const installInput = textControl({ value: '', placeholder: '~/Downloads/my-mod or https://github.com/you/mod.git', width: 420, mono: true });
   installInput.input.setAttribute('aria-label', 'Folder or Git URL');
   const installProblem = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
   const doInstall = async (b: HTMLButtonElement) => {
     const source = installInput.input.value.trim();
+    if (b.disabled) return;
     if (!source) return formProblem(installProblem, 'Enter a mod folder or a Git URL.');
     b.disabled = true;
     try {
@@ -116,9 +117,6 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
       b.disabled = false;
     }
   };
-  installInput.input.addEventListener('keydown', (e) => {
-    if ((e as KeyboardEvent).key === 'Enter') void doInstall(installGo);
-  });
   const installGo = button('Import', (b) => void doInstall(b), { primary: true });
   const installForm = h(
     'div',
@@ -130,9 +128,9 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
 
   // New mod: name → id, seat, user or project
   let idEdited = false;
-  const nameInput = textControl({ value: '', placeholder: 'Word count', width: 220, onCommit: () => {} });
+  const nameInput = textControl({ value: '', placeholder: 'Word count', width: 220 });
   nameInput.input.setAttribute('aria-label', 'Name of the new mod');
-  const idInput = textControl({ value: '', placeholder: 'word-count', width: 180, mono: true, onCommit: () => {} });
+  const idInput = textControl({ value: '', placeholder: 'word-count', width: 180, mono: true });
   idInput.input.setAttribute('aria-label', 'Id of the new mod');
   nameInput.input.addEventListener('input', () => {
     if (!idEdited) idInput.input.value = deriveModId(nameInput.input.value);
@@ -169,7 +167,8 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
   const createProblem = h('div', { class: 'sp-problem', role: 'alert', hidden: true });
   /** A look tab that opened the form: the mod it writes shows there, previewed (and Finder does not open) */
   let madeHere: ((m: ModInfo) => void) | null = null;
-  const createGo = button('Create', async (b) => {
+  const create = async (b: HTMLButtonElement): Promise<void> => {
+    if (b.disabled) return;
     const name = nameInput.input.value.trim();
     const id = idInput.input.value.trim() || deriveModId(name);
     if (!name) return formProblem(createProblem, 'Give the mod a name.');
@@ -205,7 +204,8 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     } finally {
       b.disabled = false;
     }
-  }, { primary: true });
+  };
+  const createGo = button('Create', (b) => void create(b), { primary: true });
   const field = (label: string, control: HTMLElement) => h('label', { class: 'sp-form-field' }, h('span', { class: 'sp-form-label' }, label), control);
   const createTitle = h('div', { class: 'sp-form-title' }, 'New mod');
   const createForm = h(
@@ -236,17 +236,9 @@ export function modsSection(ctx: Ctx): { section: Section; looks: LooksPart } {
     closeForms();
     if (here) page.newBtn.focus();
   }
-  // Escape goes to Cancel first where something was typed, as in the other forms (form.ts), and never closes Settings
-  for (const f of [installForm, createForm]) {
-    f.addEventListener('keydown', (e) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopPropagation();
-      const no = [...f.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!;
-      if (document.activeElement !== no && [...f.querySelectorAll('input')].some((i) => i.type === 'text' && i.value)) no.focus();
-      else cancel();
-    });
-  }
+  // (what was typed is there again the next time)
+  formKeys(installForm, () => void doInstall(installGo), cancel);
+  formKeys(createForm, () => void create(createGo), cancel);
   /** Opens a form under the title, one at a time */
   function openForm(form: HTMLElement): void {
     closeForms();

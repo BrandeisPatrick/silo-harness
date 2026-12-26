@@ -181,6 +181,8 @@ When a turn leaves you a decision or a step, the agent shows a small card under 
 
 `⌘N` new session · `⌘[` back a page (Scheduled tasks, Dreaming) · `⌘B` sidebar · `⌘⇧E` mods rail · `⌘⇧B` browser · `⌘⇧D` diff · `⌘⇧T` terminal · `⌘⇧F` flow · `⌘T` terminal tab · `⌘K` command palette (in a terminal: clear it) · `⌘J` next session that waits for you · `⌘L` chat bar · `⌘⇧M` speak ([voice input](#voice-input)) · `⌘F` search sessions · `⌘,` settings · `F2` rename · `Esc` stop · `Esc Esc` rewind to your last message · `⌘↑` `⌘↓` previous prompts · `⌘⇧C` copy last reply · `⇧Tab` cycle mode · `⌘/` shortcuts. While a card waits: `⌘↵` allow once or submit, `Esc` deny or skip, `↓` or `Tab` move onto the card, and there `A` `P` the wider scopes, `1`–`4` pick an answer. With the Browser pane focused (its URL bar, its tabs or the page): `⌘⇧N` new tab · `⌘W` close the tab · `⌘L` URL bar · `⌘F` find in page · `⌘+` `⌘−` `⌘0` zoom · `⌥⌘I` the page's DevTools.
 
+**In every form** `↵` in a one-line field does what its main button does, `⌘↵` does it from anywhere in the form, and `Esc` goes back; it asks first when what you typed would be gone.
+
 ## Voice input
 
 Off until you choose a service under Settings → General → **Voice input**. A microphone then stands in the chat bar, by the send button.

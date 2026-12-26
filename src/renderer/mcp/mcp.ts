@@ -5,7 +5,7 @@
 
 import type { McpApi, McpScope, McpServerConfig, McpServerInfo } from '../../shared/types';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { escapeHtml } from '../dom.js';
+import { escapeHtml, formKeys } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { projectName, shortDir } from '../home.js';
 import { noteMcpServers } from './mcp-labels.js';
@@ -529,21 +529,6 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
   }
 
   els.add.addEventListener('click', () => void add());
-  // Enter in the name field adds instead of submitting the Settings form; ⌘↵ adds from the text areas.
-  els.name.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) {
-      e.preventDefault();
-      void add();
-    }
-  });
-  for (const ta of [els.spec, els.env]) {
-    ta.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.isComposing) {
-        e.preventDefault();
-        void add();
-      }
-    });
-  }
   els.spec.addEventListener('input', () => {
     syncForm();
     if (!els.error.hidden) hideAddError();
@@ -553,13 +538,7 @@ export function createMcpPanel(opts: McpPanelOptions): McpPanel {
     if (!els.error.hidden) hideAddError();
   });
   form.cancel?.addEventListener('click', () => setFormOpen(false));
-  form.root?.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !e.isComposing) {
-      e.preventDefault();
-      e.stopPropagation(); // the form closes, not Settings
-      setFormOpen(false);
-    }
-  });
+  if (form.root) formKeys(form.root, () => void add(), () => setFormOpen(false));
   els.name.addEventListener('input', () => {
     if (!els.error.hidden) hideAddError();
   });

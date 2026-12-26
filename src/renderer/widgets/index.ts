@@ -5,7 +5,7 @@
 // a waiting card (card-keys.ts).
 export { type ActionId, ACTIONS, actionOfKeys } from './actions.js';
 export { cardShown, stillAnswering, yesByKey } from './card-keys.js';
-export { createConfirmDialog } from './confirm.js';
+export { createConfirmDialog, DISCARD } from './confirm.js';
 export { type DiffRow, diffStats, lineDiff, numberRows, parseEditPreview, renderDiff, setDiffBaseDir, statHtml } from './diff.js';
 export { createFileCard, type FileCardParts } from './file-card.js';
 export { createFolderRow, dirName, folderChoices } from './folder-row.js';

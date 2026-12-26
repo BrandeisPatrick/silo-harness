@@ -15,7 +15,7 @@ import type { SettingOwner } from '../../shared/settings-info';
 import type { AppConfig, ProviderView } from '../../shared/types';
 import type { ProviderCatalog, ProviderPresetInfo } from '../../shared/providers';
 import type { CheckModelInfo } from '../../shared/auto-mode';
-import { escapeHtml, h } from '../dom.js';
+import { escapeHtml, formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { parseInteger, parseText, parseUrl } from './model.js';
 import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, checkTestPlan, checkTestWords, cutId, keyFromWords, keyShown, LatestRequests, modelIds, pickableProviders, pickerMatches, providerStatus, refusedModel, shortReason, suggestName, testWords, thinkingWords } from './models-model.js';
@@ -23,6 +23,7 @@ import { advanced as pageAdvanced, button, card, disclosure, iconButton, row, se
 import { contextRows } from './config-sections.js';
 import { onPush } from '../rpc.js';
 import { activeProvider, allProviders } from '../bars/index.js';
+import { DISCARD } from '../widgets/index.js';
 import { chatGptRows } from './chatgpt-rows.js';
 import { dot, type PickItem, picker } from './picker.js';
 import type { Ctx, Section } from './ctx.js';
@@ -471,19 +472,10 @@ export function modelSection(ctx: Ctx): Section {
     keyLine,
     urlLine,
     addError,
-    h('div', { class: 'sp-form-actions' }, button('Cancel', () => closeAdd()), submitBtn),
+    h('div', { class: 'sp-form-actions' }, button('Cancel', () => void leaveAdd()), submitBtn),
   );
-  addForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    void submitAdd();
-  });
-  addForm.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeAdd();
-    }
-  });
+  addForm.addEventListener('submit', (e) => e.preventDefault());
+  formKeys(addForm, () => void submitAdd(), () => void leaveAdd());
 
   const presetOf = () => presets.find((x) => x.type === typeSelect.select.value);
   /** The gateway type fills the built-in block while that has no key */
@@ -509,6 +501,14 @@ export function modelSection(ctx: Ctx): Section {
     addForm.hidden = false;
     addRow.el.hidden = true;
     typeSelect.select.focus();
+  }
+
+  /** A key is not kept anywhere, so it is not lost to a key or a click either */
+  async function leaveAdd(): Promise<void> {
+    const at = document.activeElement;
+    if (!addKeyInput.value && !urlInput.value) return closeAdd();
+    if (await ctx.confirm(DISCARD)) closeAdd();
+    else if (at instanceof HTMLElement) at.focus();
   }
 
   function closeAdd(): void {

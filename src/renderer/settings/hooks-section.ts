@@ -91,8 +91,8 @@ export function hooksSection(ctx: Ctx): Section {
     const folder = left?.folder ?? here();
     const start = left ?? { event: was?.event ?? ('PreToolUse' as const), matcher: was?.matcher ?? '', run: was?.command ?? '', scope: was ? (was.source === 'project' ? ('project' as const) : ('user' as const)) : ctx.scope() };
     let { event, scope } = start;
-    const which = textControl({ value: start.matcher, placeholder: 'All', mono: true, id: 'hook-matcher', width: 260, onCommit: () => undefined });
-    const run = textControl({ value: start.run, placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460, onCommit: () => undefined });
+    const which = textControl({ value: start.matcher, placeholder: 'All', mono: true, id: 'hook-matcher', width: 260 });
+    const run = textControl({ value: start.run, placeholder: './scripts/check.sh', mono: true, id: 'hook-run', width: 460 });
     const when = selectControl(HOOK_EVENTS.map((e) => ({ value: e.event, label: `${e.when} (${e.event})` })), event, (v) => {
       event = v;
       follow();
