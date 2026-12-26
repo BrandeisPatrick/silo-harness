@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, reallyInside, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { oneLook } from './disk';
 import { followsToSecret } from './links';
 import { givenWords, namingWords } from './only-text';
@@ -247,7 +247,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
 /** Why a file write should pause for the user, or null when the file is inside the working directory or another folder of the session (`more`). */
 export function guardWrite(absPath: string, cwd: string, more: readonly string[] = []): string | null {
   const abs = path.resolve(expandHome(absPath));
-  if (!insideCwd(abs, cwd, more)) return 'writes outside the working directory';
+  if (!insideCwd(abs, cwd, more) || !reallyInside(abs, cwd, more)) return 'writes outside the working directory';
   // every .git, at any depth (sub/.git/config), as the shell sandbox refuses it
   if ([cwd, ...more].some((f) => insideCwd(abs, f) && segmentsHold(path.relative(path.resolve(f), abs).split(path.sep), '.git'))) return 'modifies the .git directory';
   return null;

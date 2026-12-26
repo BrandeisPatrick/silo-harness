@@ -18,7 +18,11 @@ exports.done = () => {
 };
 
 /** The same JSON: equal values with their keys in the same order */
-exports.same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+exports.same = (a, b, ...more) => {
+  // (it only compares: called like a check, with a name, it would say nothing whatever it finds)
+  if (more.length) throw new Error('same(a, b) compares two values; check(name, same(a, b)) says so');
+  return JSON.stringify(a) === JSON.stringify(b);
+};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 exports.sleep = sleep;

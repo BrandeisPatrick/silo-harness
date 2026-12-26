@@ -143,6 +143,7 @@
 
 ### Security
 
+- **A link out of the project asks.** A repository can bring a link that leads to a folder elsewhere on your Mac. An edit or a redirect through it ran without a question in Accept edits, or where a rule covered the command; it is now judged by where it lands, and the card says where that is.
 - **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
 - **An apostrophe hid the commands after it.** A quote in a comment or a here-document (`don't`) no longer keeps Silo from reading the lines below it: a deny rule or the guard missed `rm -rf ~` there. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).
 - **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them.

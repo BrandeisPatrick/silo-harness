@@ -17,6 +17,15 @@ export function insideCwd(target: string, cwd: string, folders: readonly string[
   return [cwd, ...folders].some((f) => holds(path.resolve(f), abs));
 }
 
+/** The same of where a path really is: a link in the project (a repository can bring one) may lead out of it */
+export function reallyInside(abs: string, cwd: string, folders: readonly string[] = []): boolean {
+  const real = realish(abs);
+  return [cwd, ...folders].some((f) => holds(realish(path.resolve(f)), real));
+}
+
+/** Where a path in the project leads when that is out of it, else null */
+export const leadsOut = (abs: string, cwd: string, folders: readonly string[] = []): string | null => (insideCwd(abs, cwd, folders) && !reallyInside(abs, cwd, folders) ? realish(abs) : null);
+
 const TMP_RE = /^(\/private)?\/tmp(\/|$)|^\/var\/folders\//;
 
 function isAbsolutePathArg(a: string): boolean {
@@ -111,7 +120,7 @@ export function writesOutside(paths: string[], line: LineFolders, cwd: string, f
   return paths.some((p) => {
     if (!p || NULL_DEVICES.has(p)) return false;
     const at = placements(p, line);
-    return at === null || at.some((a) => !insideCwd(a, cwd, folders) && !TMP_RE.test(a) && !NULL_DEVICES.has(a));
+    return at === null || at.some((a) => (insideCwd(a, cwd, folders) ? !reallyInside(a, cwd, folders) && !TMP_RE.test(realish(a)) : !TMP_RE.test(a) && !NULL_DEVICES.has(a)));
   });
 }
 

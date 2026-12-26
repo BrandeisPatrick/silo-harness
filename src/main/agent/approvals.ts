@@ -6,7 +6,7 @@ import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import type { CallInfo, CallSource, Usage } from '../providers';
 import { cleanAnswers, type ApprovalResult, type ApproveOptions, type BrowserApproval, type DeniedBy, type SandboxPlan } from '../tools';
-import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, probeSandbox, PROTECTED_REASONS, sandboxHostNow, sandboxSettings } from '../permissions';
+import { actionKey, actionLine, BASH_TOOLS, EDIT_TOOLS, isReadOnlyCall, judgedCommand, leadsOut, probeSandbox, PROTECTED_REASONS, sandboxHostNow, sandboxSettings } from '../permissions';
 import { repositoryOf } from '../workspace';
 import { policy } from '../config';
 import { claudeToolName } from '../hooks';
@@ -353,8 +353,10 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
     // The card also offers the list of a skill in use when it covers this call
     const skill = d.custom || opts.browser || theirs ? null : host.skillUse.offer(host.getConfig().skillTools, (rules) => decide(level(), false, rules).kind === 'allow');
     // A file of another repository: the card offers to work there too, rather than to allow writes anywhere
-    const folder = !theirs && !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(target, cwd) : null;
-    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined, opts.note);
+    const elsewhere = EDIT_TOOLS.has(name) && target ? leadsOut(target, cwd, cfg.folders) : null;
+    const folder = !theirs && !d.custom && d.reason === OUTSIDE_REASON && EDIT_TOOLS.has(name) && target && cwd === cfg.workingDirectory ? repositoryOf(elsewhere ?? target, cwd) : null;
+    const note = [elsewhere ? `This is a link to ${tilde(elsewhere)}.` : '', opts.note].filter(Boolean).join(' ');
+    const answer = await host.ask(name, detail, mode, d.reason, d.programs, d.custom, opts.browser, session, probe, call?.id, opts.sandboxBlock?.line, skill ?? undefined, folder ?? undefined, note || undefined);
     if (answer.ok && opts.sandboxBlock && call) host.sandboxBy.set(call.id, 'user');
     return done('card', answer);
   };
