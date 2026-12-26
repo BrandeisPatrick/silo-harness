@@ -92,6 +92,7 @@ const SCRIPTS = [
   { name: 'palette' },
   { name: 'dreaming' },
   { name: 'pages' },
+  { name: 'command-palette' },
   { name: 'customize' },
   { name: 'settings-forms' },
   { name: 'hooks', shots: 'env', packaged: true },

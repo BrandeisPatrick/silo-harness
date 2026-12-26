@@ -14,7 +14,8 @@ export function spaceTag(space: SpaceShown): HTMLElement {
   return el;
 }
 
-export function setupSpaceMark(d: Pick<SpaceDialogDeps, 'cleanError' | 'hideBrowser' | 'afterClose'>): void {
+/** Marks the window with its space; gives what opens the dialog for a new one (File → New space… does too) */
+export function setupSpaceMark(d: Pick<SpaceDialogDeps, 'cleanError' | 'hideBrowser' | 'afterClose'>): () => void {
   void rpc('spaces.list').then(
     ({ here }) => {
       if (!here) return;
@@ -25,7 +26,8 @@ export function setupSpaceMark(d: Pick<SpaceDialogDeps, 'cleanError' | 'hideBrow
     },
     () => undefined,
   );
-  onPush('spaces:new', () => {
+  const newSpace = (): void =>
     void rpc('spaces.list').then(({ colours, all }) => openSpaceDialog({ ...d, colours, taken: all.map((s) => s.colour), create: (o) => rpc('spaces.create', o) }), () => undefined);
-  });
+  onPush('spaces:new', newSpace);
+  return newSpace;
 }

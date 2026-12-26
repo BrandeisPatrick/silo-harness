@@ -33,6 +33,8 @@ export interface SpacesRpc {
   'spaces.list': () => { here: SpaceShown | null; all: SpaceShown[]; colours: { colour: SpaceColour; hex: string }[] };
   /** Makes a space and opens its window. Fails in plain words. `mine`: it also reads your own skills, agents and instructions */
   'spaces.create': (o: { name: string; colour: SpaceColour; mine: boolean }) => void;
+  /** Opens the window of a space, or brings it forward; null: the one without a space. As File → Open space does */
+  'spaces.open': (name: string | null) => void;
 }
 
 export interface SpacesEvents {

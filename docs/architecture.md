@@ -645,6 +645,9 @@ settings/         settings-page.ts (the page around the sections), the sections 
 pages/            pages.ts (the host, below), customize-page.ts (the list of parts), scheduled-page.ts (with task-parts.ts: a run's row and the rhythm's fields, and
                   task-flow.ts: a task that starts a flow), dreaming-page.ts, dreaming.ts (the dreams and their proposal
                   cards), pages-model.ts (pure; test/pages.js)
+palette/          the command palette (⌘K): dialog.ts, entries.ts (what it finds, each kind from the list its own menu is drawn from),
+                  model.ts (what fits what is typed; pure). The window's actions with their keys are widgets/actions.ts:
+                  the keys, the shortcuts sheet and the palette read it, renderer.ts says what each does
 ```
 
 ## Renderer seams

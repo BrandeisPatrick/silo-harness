@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import type { SpaceInfo, SpaceShown } from '../../shared/spaces';
 import type { App } from '../app';
 import { cleanSpaceOutput } from '../tools';
-import { createSpace, listSpaces, outerConfigDir, SPACE_COLOURS, spaceName, spacesDir, tempDir } from '../platform';
+import { createSpace, findSpace, listSpaces, outerConfigDir, SPACE_COLOURS, spaceName, spacesDir, tempDir } from '../platform';
 import { openWindow } from './open';
 import { sendRemoved } from './remove';
 
@@ -120,6 +120,7 @@ export function setupSpaces(app: App, setMenu: (file: MenuItemConstructorOptions
       refresh();
       await openWindow(made.name, program);
     }),
+    app.rpc.handle('spaces.open', (name) => open(typeof name === 'string' ? findSpace(name).name : null)),
   ];
   const stop = () => {
     watcher?.close();

@@ -30,7 +30,7 @@ const E = `process.mainModule.require('electron')`;
     return Object.assign(app, { main, menu, pick: (label) => main(`(${file}.find((i) => i.label === ${JSON.stringify(label)}).click(), 1)`) });
   };
   const silo = (...args) => spawnSync(process.execPath, [path.join(root, 'bin/silo.js'), ...args], { env: { ...process.env, SILO_HARNESS_CONFIG_DIR: path.join(profile, 'home-config'), SILO_HARNESS_USER_DATA: profile, SILO_HARNESS_TRASH_DIR: `${profile}-trash` }, encoding: 'utf8', input: '' });
-  const pids = () => (fs.existsSync(path.join(acme, 'running')) ? fs.readdirSync(path.join(acme, 'running')).map(Number) : []);
+  const pids = (space = acme) => (fs.existsSync(path.join(space, 'running')) ? fs.readdirSync(path.join(space, 'running')).map(Number) : []);
   const gone = (pid) => {
     try {
       process.kill(pid, 0);
@@ -128,6 +128,18 @@ const E = `process.mainModule.require('electron')`;
     const code = await Promise.race([new Promise((r) => second.once('exit', r)), sleep(20_000).then(() => 'still there')]);
     if (code === 'still there') second.kill();
     check('a second start of the space ends, and the first window comes to the front', code === 0 && (await until(async () => (await app.main('globalThis.__second')) === 1, 5000)) && (await app.main(`${E}.BrowserWindow.getAllWindows()[0].isVisible()`)) && pids().length === 1, [code, pids()]);
+    // The command palette opens the other one, as File → Open space does
+    const globex = path.join(path.dirname(acme), 'globex');
+    await app.key('k', { meta: true });
+    await app.fill('#palette-input', 'space');
+    await app.waitFor(`document.querySelectorAll('.palette-row').length > 3`, 5000, 'the spaces in the palette');
+    const names = await app.evaluate(`[...document.querySelectorAll('#palette [aria-label="Spaces"] .palette-name')].map((x) => x.textContent)`);
+    check('⌘K has the other spaces', names.join() === 'Open space globex,Open the window without a space', names);
+    await app.fill('#palette-input', 'globex');
+    await app.key('Enter');
+    const other = await until(() => pids(globex)[0], 30_000);
+    check('… and opens one', Boolean(other) && !gone(other), other);
+    if (other) process.kill(other, 'SIGTERM');
     await app.openSettings('general');
     const title = await app.evaluate(`(() => { const t = document.querySelector('#settings-heading'); return { text: t.textContent, dot: getComputedStyle(t.querySelector('.space-dot') ?? t).backgroundColor }; })()`);
     check('Settings says whose they are', title.text === 'Settings · acme' && title.dot === at.dot, title);
@@ -150,7 +162,7 @@ const E = `process.mainModule.require('electron')`;
     check(`no crash: ${err.stack}`, false);
   } finally {
     await app?.close();
-    for (const pid of pids()) if (!gone(pid)) process.kill(pid, 'SIGTERM');
+    for (const pid of [...pids(), ...pids(path.join(path.dirname(acme), 'globex'))]) if (!gone(pid)) process.kill(pid, 'SIGTERM');
     await mock.close();
     for (const d of [profile, `${profile}-trash`]) fs.rmSync(d, { recursive: true, force: true });
   }

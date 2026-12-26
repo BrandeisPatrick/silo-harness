@@ -8,5 +8,5 @@ export { appendWithMentions, createMentionPicker, normalizeMention } from './men
 export { type ComposerDrafts, messageId } from './drafts.js';
 export { createGoalStrip } from './goal-strip.js';
 export { createQueueList } from './queue.js';
-export { createSlashMenu } from './slash-menu.js';
+export { createSlashMenu, type SlashMenu } from './slash-menu.js';
 export { createVoiceInput } from './voice.js';
