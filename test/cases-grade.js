@@ -44,6 +44,9 @@ check('the text: the number of cases that passed every try first, each reason on
 const page = reportPage(result([o('<img src=x onerror=alert(1)>', ['failed'])], { project: '/p/<u>' }));
 check('the page shows a text and never runs it', !/<img|<u>|<script/i.test(page) && page.includes('&#60;img'), page.length);
 
+const broke = { ...o('b', ['not run']), tries: [{ state: 'not run', why: 'command: check.sh could not be started.', checks: [{ what: 'contains: x', ok: true }], answer: 'x', seconds: 1 }] };
+check('the page says why a try did not run, also after some of it held', reportPage(result([broke])).includes('command: check.sh could not be started.'));
+
 // ---------- What is kept ----------
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-cases-kept-'));
 const at = (min) => new Date(Date.UTC(2026, 0, 1, 0, min));
