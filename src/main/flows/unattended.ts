@@ -147,9 +147,12 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
   // What a step was like when it was last told of; what was cut off is told of again
   const seen = new Map((stood ? runOf(stood).steps : []).filter((s) => s.state !== 'running' && s.state !== 'todo').map((s) => [s.step, `${s.state} ${s.round}`]));
   let begun = false;
+  let unheld = '';
   const begin = (): void => {
-    if (!begun) d.begun();
+    if (begun) return;
     begun = true;
+    d.begun();
+    if (unheld) d.warn(unheld);
   };
   const off = [
     runs.onChange((r) => {
@@ -179,7 +182,7 @@ export async function drive(d: Drive): Promise<{ run: FlowRun; text: string }> {
       if (!r.ok) throw new FlowError(r.error, false);
       if (r.unheld) d.warn(r.unheld);
       for (const n of r.notes) d.notice(n);
-    } else if (await goOn(d)) rest();
+    } else if (await goOn({ ...d, warn: (text) => (unheld = text) })) rest();
     await Promise.race([rested, d.halt]);
   } finally {
     for (const f of off) f();
