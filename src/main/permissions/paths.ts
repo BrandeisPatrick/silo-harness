@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configDir } from '../platform';
+import { configDir, realPlace } from '../platform';
 import { escapeRegex, OPEN_NAMES, PROTECTED_NAMES } from './sandbox-profile';
 import { readCommands } from './shell-commands';
 import { readLine } from './shell-line';
@@ -18,6 +18,9 @@ export function insideCwd(target: string, cwd: string): boolean {
   const root = path.resolve(cwd);
   return abs === root || abs.startsWith(root + path.sep);
 }
+
+/** The same of where a path really is: a link in the project (a repository can bring one) may lead out of it */
+export const reallyInside = (abs: string, cwd: string): boolean => holds(realPlace(path.resolve(cwd)), realPlace(abs));
 
 const TMP_RE = /^(\/private)?\/tmp(\/|$)|^\/var\/folders\//;
 
@@ -102,12 +105,21 @@ export function placements(p: string, folders: LineFolders): string[] | null {
   return [...new Set(out)];
 }
 
-/** True when a path written by the line may be outside the session's folder (not /tmp, not a null device), or cannot be placed. */
-export function writesOutside(paths: string[], folders: LineFolders, cwd: string): boolean {
+/**
+ * True when a path written by the line may be outside the session's folder (not /tmp, not a null device), or cannot be
+ * placed. A link counts as where it leads; one that the command takes for itself (`self`: rm link, mv link x) does not.
+ */
+export function writesOutside(paths: string[], folders: LineFolders, cwd: string, self: (p: string) => boolean = () => false): boolean {
+  const root = realPlace(path.resolve(cwd));
   return paths.some((p) => {
     if (!p || NULL_DEVICES.has(p)) return false;
     const at = placements(p, folders);
-    return at === null || at.some((a) => !insideCwd(a, cwd) && !TMP_RE.test(a) && !NULL_DEVICES.has(a));
+    if (at === null) return true;
+    return at.some((a) => {
+      if (!insideCwd(a, cwd)) return !TMP_RE.test(a) && !NULL_DEVICES.has(a);
+      const real = self(p) && !p.endsWith('/') ? path.join(realPlace(path.dirname(a)), path.basename(a)) : realPlace(a);
+      return !holds(root, real) && !TMP_RE.test(real);
+    });
   });
 }
 
@@ -397,23 +409,6 @@ export function setAppDataDir(dir: string | null): void {
   appDataDir = dir ? path.resolve(dir) : null;
 }
 
-/** The real path of `p`, or of its nearest existing folder with the rest appended */
-function realish(p: string): string {
-  let cur = p;
-  const rest: string[] = [];
-  for (let i = 0; i < 64; i++) {
-    try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
-    } catch {
-      const up = path.dirname(cur);
-      if (up === cur) return p;
-      rest.push(path.basename(cur));
-      cur = up;
-    }
-  }
-  return p;
-}
-
 /**
  * The files that hold permission rules: the user's settings.json (under every name the config folder has had) and
  * the app's config.json (each project's saved rules). The agent must never write them itself.
@@ -430,10 +425,10 @@ export function ruleFiles(): string[] {
 export function writesRuleFile(p: string, cwd: string): boolean {
   if (!p) return false;
   const abs = path.resolve(cwd, expandHome(p));
-  const real = realish(abs);
+  const real = realPlace(abs);
   // The file itself, or the folder that holds it (moved or removed): not every folder above it, whose removal the
   // guard's own reasons (a critical folder, a broad path) already ask about
-  return ruleFiles().some((f) => [f, realish(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
+  return ruleFiles().some((f) => [f, realPlace(f)].some((t) => [abs, real].some((x) => x === t || x === path.dirname(t))));
 }
 
 /** The reasons no allow rule or "for this session" answer covers */
@@ -490,7 +485,7 @@ export function protectedWrite(abs: string, cwd: string): string | null {
 export function sandboxGuardPaths(cwd: string): { secretNames: string[]; secretPaths: string[]; protectedPaths: string[]; protectedFolders: string[] } {
   const h = os.homedir();
   const root = path.resolve(cwd);
-  const both = (list: string[]) => [...new Set(list.flatMap((p) => [path.resolve(p), realish(path.resolve(p))]))];
+  const both = (list: string[]) => [...new Set(list.flatMap((p) => [path.resolve(p), realPlace(path.resolve(p))]))];
   const configs = [...new Set([configDir(), path.join(h, '.silo-harness'), path.join(h, '.open-harness')])];
   const data = [...APP_DATA.map((d) => path.join(h, d)), ...(appDataDir ? [appDataDir] : [])];
   const rules = ruleFiles();

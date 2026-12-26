@@ -6,7 +6,7 @@
 
 import path from 'node:path';
 import { isAwsRead } from './aws';
-import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
+import { BROAD_TARGETS, expandHome, gitWords, insideCwd, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, reallyInside, SCAN_REASON, scansHome, secretAt, segmentsHold, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { isReadOnlyCommand } from './read-only';
 import { MAX_DEPTH, readLine, sudoInner } from './shell-line';
 import { trimmed } from './shell-quotes';
@@ -72,11 +72,21 @@ function writtenOrLinked(prog: string, args: string[], lexed: Lexed): string[] {
   return out;
 }
 
+/** ln -sfn x link puts a new link in the place of the old one, and nothing where that led to */
+const replacesLink = (prog: string, args: string[]): boolean => prog === 'ln' && args.some((a) => /^-[a-zA-Z]*[nhT]|^--no-(dereference|target-directory)$/.test(a)) && !args.some((a) => /^(-[a-zA-Z]*t|--target-directory)/.test(a));
+
+/** True for a name that a command takes for the link itself, not for what it leads to: rm link, mv link x */
+function takesLink(prog: string, args: string[]): (p: string) => boolean {
+  const targets = args.filter((a) => !a.startsWith('-'));
+  if (replacesLink(prog, args)) return () => true;
+  return (p) => prog === 'rm' || (prog === 'mv' && p !== targets.at(-1) && targets.includes(p));
+}
+
 /** The operands a simple command writes that the outside check follows when relative: writtenPaths' operands, and mkdir and touch */
 function writtenOperands(prog: string, args: string[], lexed: Lexed): string[] {
   const out = writtenPaths(prog, args, { ...lexed, writes: [] });
   if (prog === 'mkdir' || prog === 'touch') out.push(...args.filter((a) => !a.startsWith('-')));
-  return out;
+  return replacesLink(prog, args) ? out.filter((p) => args.includes(p)) : out;
 }
 
 /** The paths an argument may name: itself, and what follows `@` or `=` (curl -d @file, -F key=@file, --file=x). */
@@ -151,7 +161,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
       const outside = pathArgsOutsideCwd(targets, cwd);
       if (outside.length) return 'deletes outside the working directory';
       if (recursive && targets.some((t) => /^\.\.(\/|$)/.test(t) || t === '~')) return 'recursive delete of a broad path';
-      if (writesOutside(targets, folders, cwd)) return 'deletes outside the working directory';
+      if (writesOutside(targets, folders, cwd, takesLink(prog, args))) return 'deletes outside the working directory';
     }
     if (prog === 'git') {
       const { sub, rest } = gitWords(argv);
@@ -195,7 +205,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
     if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
     if (prog === 'tee' && pathArgsOutsideCwd(targets, cwd).length) return 'writes outside the working directory';
     // what it writes, relative paths too, at every folder the line may be in (rm said so above)
-    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd)) return 'writes outside the working directory';
+    if (prog !== 'rm' && writesOutside(writtenOperands(prog, args, lexed), folders, cwd, takesLink(prog, args))) return 'writes outside the working directory';
     if ((prog === 'cd' || prog === 'pushd') && args[0] !== '-') walkCwd = path.resolve(walkCwd, expandHome(targets[0] ?? '~'));
     soft ??= privacyReason(prog, args) ?? (scansHome(prog, args, walkCwd) ? SCAN_REASON : null);
   }
@@ -205,7 +215,7 @@ function guardLine(raw: string, cwd: string, folders: LineFolders, depth: number
 /** Why a file write should pause for the user, or null when the file is inside the working directory. */
 export function guardWrite(absPath: string, cwd: string): string | null {
   const abs = path.resolve(expandHome(absPath));
-  if (!insideCwd(abs, cwd)) return 'writes outside the working directory';
+  if (!insideCwd(abs, cwd) || !reallyInside(abs, cwd)) return 'writes outside the working directory';
   // every .git, at any depth (sub/.git/config), as the shell sandbox refuses it
   if (segmentsHold(path.relative(path.resolve(cwd), abs).split(path.sep), '.git')) return 'modifies the .git directory';
   return null;

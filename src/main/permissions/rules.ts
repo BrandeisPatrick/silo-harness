@@ -9,9 +9,9 @@
 // mode, ask shows a card in every mode. Allow rules only widen what permissions.ts decideApproval already lets run:
 // they never cover a protected path, sudo, a home-folder scan, a browser card or Plan mode.
 
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { realPlace } from '../platform';
 import type { PermissionLists, StoredRules } from '../../shared/types';
 import { gitWords, judgedCommand } from './paths';
 import { isReadOnlyCommand } from './read-only';
@@ -414,22 +414,8 @@ export function bashAllow(command: string, rules: CompiledRules, sessionProgram:
 
 // ---------- Paths ----------
 
-/** The real path of `p`, or of its nearest existing folder with the rest appended (a file not written yet). */
-export function realPath(p: string): string {
-  let cur = p;
-  const rest: string[] = [];
-  for (let i = 0; i < 64; i++) {
-    try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
-    } catch {
-      const up = path.dirname(cur);
-      if (up === cur) return p;
-      rest.push(path.basename(cur));
-      cur = up;
-    }
-  }
-  return p;
-}
+/** Where a path really is, or would be made (platform/real-place.ts) */
+export const realPath = realPlace;
 
 export const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
 

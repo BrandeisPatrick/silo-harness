@@ -8,6 +8,7 @@ export { readJson, sweepTemps, writeJsonAtomic } from './json-file';
 export { headerVarName, maskedConfig, VAR_REF } from './mcp-values';
 export { bundledDefaultsPath, CONFIG_DIR_NAME, configDir, configDirOverride, defaultWorkDir, envVar, OLD_CONFIG_DIR_NAME, OLD_PROJECT_DIR_NAME, PROJECT_DIR_NAME, projectConfigDir, tilde } from './paths';
 export { SignInRefused, startCallbackListener } from './oauth-callback';
+export { realPlace } from './real-place';
 export { isGitUrl, safeGit } from './safe-git';
 export { remember, scrub } from './secrets';
 export { trashItem } from './trash';
