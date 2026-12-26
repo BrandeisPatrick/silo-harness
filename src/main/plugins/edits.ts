@@ -72,6 +72,7 @@ export function renameFiles(dir: string, from: string, to: string): void {
   const places = (name: string) => [path.join(dir, name), localLayer(dir, name), versionsDir(dir, name), installedFilesPath(dir, name), pluginData(name, dir)];
   const id = (p: string) => fs.statSync(p, { throwIfNoEntry: false })?.ino;
   const [old, next] = [places(from), places(to)];
+  if (id(next[0]) !== undefined && id(next[0]) !== id(old[0])) throw new PluginError(`${next[0]} is in the way.`);
   for (const [i, at] of old.entries()) if (id(at) !== undefined && (id(next[i]) === undefined || id(next[i]) === id(at))) fs.renameSync(at, next[i]);
 }
 

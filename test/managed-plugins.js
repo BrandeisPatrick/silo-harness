@@ -202,6 +202,15 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   said.length = heard.length = 0;
   await bring();
   check('one that needs a setting first leaves yours as it was', isAsItWas(), [said, heard, svc.list().map((p) => [p.name, p.version])]);
+  // (only where capitals make two folders: on a Mac this one is the plugin's own)
+  if (!fs.existsSync(path.join(pluginsDir(), 'tools'))) {
+    fs.mkdirSync(path.join(pluginsDir(), 'tools'));
+    requires([{ source: 'acme/tools' }]);
+    said.length = heard.length = 0;
+    await bring();
+    check('… and so does a folder of the name that nobody knows', isAsItWas() && heard[0].endsWith(`${path.join(pluginsDir(), 'tools')} is in the way.`), [said, heard, fs.readdirSync(pluginsDir())]);
+    fs.rmdirSync(path.join(pluginsDir(), 'tools'));
+  }
   repo('acme/gone', plugin('tools', '1.0.0'));
   requires([{ source: 'acme/gone' }]);
   said.length = heard.length = 0;
