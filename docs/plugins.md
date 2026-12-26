@@ -152,7 +152,7 @@ prompts/finish.md              a part of the system prompt in your words (this a
 }
 ```
 
-`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, or in a skill or an agent. A hook also has every setting in its environment, as `CLAUDE_PLUGIN_OPTION_API_TOKEN`, and must use that in a shell line, where a value filled in would be read as code. When you change a hook's line, those who saved a secret are asked before the new one has it.
+`type` is `string`, `number` (with `min`, `max`), `boolean`, `directory` or `file`; `multiple` makes a string a list. Write `${user_config.api_token}` in a server's entry, in a hook's `args`, in the `url` and `headers` of an `http` hook, or in a skill or an agent. A hook also has every setting in its environment, as `CLAUDE_PLUGIN_OPTION_API_TOKEN`, and must use that in a shell line, where a value filled in would be read as code. When you change a hook's line, those who saved a secret are asked before the new one has it.
 
 Before you publish, run `silo plugin check` and install it from its folder on your Mac.
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { McpOAuthConfig, McpServerConfig } from '../../shared/types';
 import { words } from '../permissions';
 import { expandEnvRefs } from '../platform';
-import { headerVarName, maskedConfig, VAR_REF } from '../platform';
+import { commandLine, headerVarName, maskedConfig, VAR_REF } from '../platform';
 import { scrub } from '../platform';
 
 export const PROJECT_FILE = '.mcp.json';
@@ -28,7 +28,7 @@ export function transportOf(c: McpServerConfig): 'stdio' | 'http' | 'sse' {
 export function targetOf(c: McpServerConfig): string {
   if ('url' in c && c.url) return c.url;
   const s = c as { command: string; args?: string[] };
-  return [s.command, ...(s.args ?? [])].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ');
+  return commandLine([s.command, ...(s.args ?? [])]);
 }
 
 /** Checks and trims a raw config object (from settings, .mcp.json or a pasted snippet). Throws on an unusable one. */

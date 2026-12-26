@@ -6,21 +6,16 @@ import type { HookEvent } from '../../shared/hooks';
 import type { PluginPart } from '../../shared/plugins';
 import type { McpServerConfig } from '../../shared/types';
 import { hooksOfPlugin } from '../config';
-import { handlerLabel, type HookHandler } from '../hooks';
+import { sentVars } from '../hooks';
 import { configVars, pluginServerConfig, pluginVars, targetOf } from '../mcp';
-import { isRecord, OPTION_REF, optionValue, type OptionValues, optionVar } from '../platform';
+import { commandLine, isRecord, OPTION_REF, optionValue, type OptionValues, optionVar, VAR_REF } from '../platform';
 import { type InstalledPlugin, type MarkedPlugin, marksOf, marksOfWords } from '../workspace';
 import { plain } from './plain';
 
 export type Read = Pick<InstalledPlugin, 'name' | 'root' | 'data' | 'pkg'> & { record?: { options?: OptionValues } };
 
-/** The variables an HTTP hook sends, and where to */
-function sentBy(h: HookHandler): string[] {
-  if (h.type !== 'http') return [];
-  const host = URL.canParse(h.url) ? new URL(h.url).host : h.url;
-  const named = Object.values(h.headers ?? {}).flatMap((v) => [...v.matchAll(/\$\{?([A-Za-z_]\w*)/g)].map((m) => m[1]));
-  return [...new Set(named)].filter((n) => h.allowedEnvVars?.includes(n)).map((n) => `${n} → ${host}`);
-}
+/** The host of an address, or what there is of it while a setting in it has no value */
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url);
 
 /** What a hook of these events decides in the user's place (docs/hooks.md) */
 const DECIDES: Partial<Record<HookEvent, string>> = {
@@ -29,6 +24,18 @@ const DECIDES: Partial<Record<HookEvent, string>> = {
   GoalCheck: 'It decides whether a goal is met.',
   Compact: 'It reads the conversation and writes its summary.',
 };
+
+const valuesOf = (of: Record<string, string> | undefined, fill: (value: string) => string) => of && Object.fromEntries(Object.entries(of).map(([k, v]) => [k, fill(v)]));
+
+/** A server's config, each value of it filled in for itself: a value with a space in it stays one word */
+function filled(c: McpServerConfig, fill: (value: string) => string): McpServerConfig {
+  if ('url' in c && c.url) {
+    const { clientId, scopes } = c.oauth ?? {};
+    return { ...c, url: fill(c.url), headers: valuesOf(c.headers, fill), ...(c.oauth ? { oauth: { ...c.oauth, ...(clientId ? { clientId: fill(clientId) } : {}), ...(scopes ? { scopes: scopes.map(fill) } : {}) } } : {}) };
+  }
+  const s = c as Extract<McpServerConfig, { command: string }>;
+  return { ...s, command: fill(s.command), args: s.args?.map(fill), env: valuesOf(s.env, fill), ...(s.cwd ? { cwd: fill(s.cwd) } : {}) };
+}
 
 const headers = (of: Record<string, string> | undefined): string[] => Object.entries(of ?? {}).map(([k, v]) => `header ${k}: ${v}`);
 
@@ -53,7 +60,9 @@ function settingsIn(p: Read) {
     return v === undefined ? `\${user_config.${key}}` : [v].flat().join(',');
   };
   return {
-    fill: (text: string) => text.replace(OPTION_REF, (_all, key: string) => shown(key)).replace(/\$\{(CLAUDE_PLUGIN_OPTION_\w+)\}/g, (all, name: string) => (byVar.has(name) ? shown(byVar.get(name)!.key) : all)),
+    fill: (text: string) => text.replace(OPTION_REF, (_all, key: string) => shown(key)),
+    /** … in a server's entry, where each stands as its variable (pluginServerConfig) */
+    fillVars: (text: string) => text.replace(VAR_REF, (all, name: string) => (byVar.has(name) ? shown(byVar.get(name)!.key) : all)),
     /** The ones a shell line reads, each by its variable */
     readIn: (line: string) => [...byVar].filter(([name]) => new RegExp(`\\b${name}\\b`).test(line)).map(([name, o]) => ({ name, o, value: shown(o.key) })),
     title: (name: string) => (byVar.has(name) ? `its setting "${byVar.get(name)!.title}"` : name),
@@ -75,16 +84,17 @@ export function runsOf(p: Read, marked: MarkedPlugin): { parts: PluginPart[]; pr
       for (const h of g.handlers) {
         if (h.type === 'command' && !h.args && !block.portable && h.command.search(OPTION_REF) >= 0) problems.push(`${on}: a setting in a shell line is not filled in, so this hook cannot run`);
         const mark = h.type === 'http' ? '' : h.args ? marksOfWords([h.command, ...h.args], marked, block.portable ? p.root : undefined, false) : marksOf(h.command, marked);
-        const label = handlerLabel(h);
-        const read = h.type === 'command' && !block.portable ? settings.readIn(label) : [];
-        const own = h.type === 'command' && h.args && !block.portable ? settings.fill(label) : label;
+        const fill = block.portable ? (word: string) => word : settings.fill;
+        const own = h.type === 'http' ? fill(h.url) : h.args ? commandLine([h.command, ...h.args].map(fill)) : h.command;
+        const read = h.type === 'command' && !block.portable ? settings.readIn([h.command, ...(h.args ?? [])].join(' ')) : [];
+        const sends = h.type === 'http' ? sentVars(h).map((name) => `${settings.title(name)} → ${hostOf(own)}`) : [];
         // (every setting is in the environment of a hook's process, as in Claude Code: a script reads it there, and the line need not name it)
         const secrets = h.type === 'command' ? p.pkg.options.filter((o) => o.secret) : [];
         parts.push({
           kind: 'hook',
           name: h.if ? `${on} · if ${h.if}` : on,
           detail: own,
-          ...extra({ with: h.type === 'http' ? headers(h.headers) : read.filter((x) => !x.o.secret).map((x) => `env ${x.name}=${x.value}`), mark, reads: [...sentBy(h), ...secrets.map((o) => settings.title(optionVar(o.key)))], says: DECIDES[g.event] }),
+          ...extra({ with: h.type === 'http' ? headers(h.headers).map(fill) : read.filter((x) => !x.o.secret).map((x) => `env ${x.name}=${x.value}`), mark, reads: [...sends, ...secrets.map((o) => settings.title(optionVar(o.key)))], says: DECIDES[g.event] }),
         });
       }
     }
@@ -96,9 +106,10 @@ export function runsOf(p: Read, marked: MarkedPlugin): { parts: PluginPart[]; pr
       const c = pluginServerConfig({ plugin: p.name, server: s.name, raw: s.raw, portable: s.portable, root: p.root, data: p.data, options: p.pkg.options, rev: '' });
       const cwd = isRecord(s.raw) && s.raw.cwd !== undefined;
       const reads = s.portable ? [] : configVars(c, { ...process.env, ...settings.vars }).filter((v) => !(v.name in own)).map((v) => (v.to ? `${settings.title(v.name)} → ${v.to}` : settings.title(v.name)));
-      const written = (text: string) => (s.portable ? text : settings.fill(text)).split(p.root).join('${CLAUDE_PLUGIN_ROOT}');
+      const written = (text: string) => text.split(p.root).join('${CLAUDE_PLUGIN_ROOT}');
+      const shown = s.portable ? c : filled(c, settings.fillVars);
       const mark = 'command' in c && c.command ? marksOfWords([c.command, ...(c.args ?? []), ...Object.values(c.env ?? {})], marked, c.cwd, cwd) : '';
-      parts.push({ kind: 'server', name: s.name, detail: written(targetOf(c)), ...extra({ with: besides(c, cwd).map(written), mark, reads, says: 'disabled' in c && c.disabled ? 'It is off until you turn it on.' : '' }) });
+      parts.push({ kind: 'server', name: s.name, detail: written(targetOf(shown)), ...extra({ with: besides(shown, cwd).map(written), mark, reads, says: 'disabled' in c && c.disabled ? 'It is off until you turn it on.' : '' }) });
     } catch (err) {
       problems.push(`The server ${s.name}: ${err instanceof Error ? err.message : String(err)}`);
     }
