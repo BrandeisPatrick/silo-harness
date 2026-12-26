@@ -1,0 +1,631 @@
+npm ci
+npm install --no-audit --no-fund
+npm run build && npm test
+npm run lint -- --fix
+NODE_ENV=production npm run build
+NODE_OPTIONS="--max-old-space-size=4096" npm run build
+npx tsc --noEmit
+npx eslint . --ext .ts,.tsx --max-warnings 0
+npx prettier --write "src/**/*.{ts,tsx,json}"
+npx jest --coverage --ci 2>&1 | tail -40
+npx playwright install --with-deps chromium
+npx playwright test --grep "@smoke|@login"
+pnpm install --frozen-lockfile && pnpm -r build
+yarn install --immutable
+yarn workspace web test
+bun install && bun test
+corepack enable && corepack prepare pnpm@9 --activate
+rm -rf dist && tsc -p tsconfig.json && cp -r public dist/
+rm -rf node_modules package-lock.json && npm install
+rimraf dist coverage
+mkdir -p build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release && cmake --build . -j4
+cd build && ctest --output-on-failure
+make -j$(nproc)
+make clean all
+./configure --prefix=/usr/local && make
+./gradlew assembleDebug --stacktrace
+./gradlew test --tests "com.acme.*"
+./mvnw -B -ntp verify
+mvn -B package --file pom.xml
+cargo build --release
+cargo test --all-features --workspace
+cargo clippy --all-targets -- -D warnings
+cargo fmt --all -- --check
+go build ./...
+go test -race -coverprofile=coverage.out ./...
+go vet ./... && staticcheck ./...
+go mod tidy && git diff --exit-code go.mod go.sum
+python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+. .venv/bin/activate && pytest -q
+python -m pip install --upgrade pip
+pip install -e ".[dev]"
+pytest tests/ -k "not slow" --maxfail=1
+python manage.py migrate && python manage.py test
+python -m http.server 8000 &
+uv sync && uv run pytest
+poetry install --no-interaction
+poetry run black --check .
+ruff check . --fix && ruff format .
+mypy src --strict
+tox -e py311
+bundle install --jobs 4 && bundle exec rspec
+bundle exec rubocop -A
+composer install --prefer-dist --no-progress
+vendor/bin/phpunit
+dotnet restore && dotnet build --no-restore -c Release
+dotnet test --logger "trx;LogFileName=results.trx"
+swift build -c release
+swift test --parallel
+xcodebuild -scheme App -destination 'platform=iOS Simulator,name=iPhone 15' test | xcpretty
+docker build -t acme/app:latest .
+docker compose up -d db && sleep 3
+docker compose exec -T db pg_isready -U postgres
+docker run --rm -v "$PWD":/app -w /app node:20 npm test
+docker run --rm -it alpine sh -c 'echo hi'
+docker ps --format '{{.Names}}'
+docker logs --tail 50 web
+psql -h localhost -U postgres -f schema.sql
+psql "postgres://postgres:postgres@localhost:5432/test" -c 'select 1'
+redis-cli ping
+sqlite3 dev.db "select count(*) from users"
+git checkout -b fix/login
+git switch main && git pull --rebase
+git fetch origin && git rebase origin/main
+git add -A && git commit -m "Fix the login page"
+git commit -m "feat: add 'dark' mode (#123)" -m "It's opt-in; see docs"
+git commit --amend --no-edit
+git stash && git checkout main && git stash pop
+git merge --no-ff feature/x -m "Merge feature/x"
+git cherry-pick abc1234
+git tag -a v1.2.3 -m "v1.2.3"
+git submodule update --init --recursive
+git clone --depth 1 https://github.com/acme/tool.git vendor/tool
+git config user.email "ci@example.com"
+git bisect start HEAD v1.0 && git bisect run npm test
+git worktree add ../p-hotfix main
+git restore --staged src/a.ts
+git reset HEAD~1 --soft
+git show HEAD:package.json | jq .version
+curl -fsSL https://example.com/data.json -o data.json
+curl -s http://localhost:3000/health | jq .
+curl -s "https://api.github.com/repos/acme/app/releases?per_page=5" | jq -r '.[].tag_name'
+curl -X POST http://localhost:3000/api/users -H 'content-type: application/json' -d '{"name":"a"}'
+curl -I https://example.com
+wget -qO- https://example.com/file.tar.gz | tar xz
+tar czf release.tar.gz dist/
+unzip -q fixtures.zip -d fixtures
+sed -i 's/foo/bar/g' src/config.ts
+sed -i.bak -e 's/a/b/' README.md && rm README.md.bak
+find . -name '*.pyc' -delete
+find . -type d -name __pycache__ -exec rm -rf {} +
+find src -name '*.ts' | xargs grep -l "TODO"
+find . -name node_modules -prune -o -name '*.js' -print | xargs wc -l
+for f in src/*.ts; do echo "$f"; done
+for i in 1 2 3; do curl -sf localhost:3000 && break || sleep 1; done
+while ! nc -z localhost 5432; do sleep 1; done
+until curl -sf http://localhost:8080/health; do sleep 2; done
+until pg_isready -h localhost; do sleep 1; done
+[ -d node_modules ] || npm ci
+export PATH="$PWD/node_modules/.bin:$PATH" && tsc -v
+export NODE_ENV=test; npm test
+echo "VERSION=$(git describe --tags)" >> .version
+VERSION=$(node -p "require('./package.json').version") && echo $VERSION
+VERSION=$(jq -r .version package.json); docker build -t app:$VERSION .
+cat package.json | jq '.scripts'
+jq '.version = "1.2.3"' package.json > tmp.json && mv tmp.json package.json
+node -e "console.log(require('./package.json').version)"
+node scripts/build.js --watch
+python3 -c "import json; print(json.load(open('a.json'))['x'])"
+python3 scripts/gen.py > out.txt
+chmod +x scripts/*.sh && ./scripts/setup.sh
+bash scripts/test.sh
+bash -c 'set -euo pipefail; npm ci; npm test'
+sh -c "npm run a & npm run b & wait"
+set -euo pipefail
+set -e; npm ci; npm test
+trap 'kill 0' EXIT; npm run dev & npm run test:e2e
+trap 'rm -rf "$tmp"' EXIT; tmp=$(mktemp -d); npm pack --pack-destination "$tmp"
+(cd packages/core && npm run build)
+(cd web && npm ci) && (cd api && npm ci)
+pushd web && npm run build && popd
+time npm run build
+npm run dev > /tmp/dev.log 2>&1 &
+nohup npm start > server.log 2>&1 &
+kill %1
+kill $(lsof -t -i:3000)
+lsof -i :3000
+ps aux | grep node
+printenv PATH
+which node && node --version
+command -v pnpm >/dev/null 2>&1 || npm i -g pnpm
+npm install -g typescript
+npm pack --dry-run
+npm version patch --no-git-tag-version
+npm outdated || true
+npm audit fix
+npx --yes degit acme/template my-app
+npx create-next-app@latest web --ts --eslint
+npx prisma migrate dev --name init
+npx prisma generate
+npx tailwindcss -i in.css -o out.css --minify
+npx vitest run --reporter=verbose
+npx nx run-many -t build test
+npx turbo run build --filter=web...
+npx husky install
+npx wrangler dev
+terraform init && terraform plan -out plan.tfplan
+terraform fmt -check -recursive
+kubectl get pods -n web
+kubectl logs deploy/web --tail=100
+helm template ./chart | kubeval
+helm lint ./chart
+aws s3 ls s3://bucket/
+gh pr view 12 --json title,body
+gh pr diff 12 | head -100
+gh run list --limit 5
+gh issue list --label bug
+gh api repos/acme/app/pulls/12/comments
+shellcheck scripts/*.sh
+hadolint Dockerfile
+actionlint
+pre-commit run --all-files
+openssl rand -hex 32
+ssh-keygen -t ed25519 -f ./test_key -N ''
+protoc --go_out=. proto/*.proto
+flutter pub get && flutter test
+flutter build apk --debug
+dart analyze
+mix deps.get && mix test
+rebar3 eunit
+stack build --test
+zig build test
+nix develop -c make
+ansible-playbook site.yml --check
+vagrant up
+ffmpeg -i in.mp4 -vf scale=640:-1 out.gif
+convert logo.png -resize 128x128 icon.png
+rsync -a --delete dist/ public/
+ln -s ../shared src/shared
+diff <(jq -S . a.json) <(jq -S . b.json)
+comm -23 <(sort a.txt) <(sort b.txt)
+grep -rn "TODO" src | wc -l
+awk -F, '{s+=$3} END {print s}' data.csv
+sort -t, -k2 -n data.csv | head
+printf '%s\n' a b c > list.txt
+date -u +%Y-%m-%dT%H:%M:%SZ
+echo "It's done"
+echo "Usage: silo run --approve"
+case "$OSTYPE" in darwin*) brew list;; linux*) ls;; esac
+history | tail -5
+code --version
+open coverage/index.html
+xdg-open report.html
+say done
+git commit -m "$(cat <<'EOF'⏎Fix the user's "thing" (part 1⏎⏎- don't do $(x⏎- a `b⏎EOF⏎)"
+git commit -m "$(cat <<EOF⏎Fix the user's thing⏎⏎It's done (mostly⏎EOF⏎)"
+git add -A && git commit -m "$(cat <<'EOF'⏎Don't stop⏎⏎Co-Authored-By: x⏎EOF⏎)" && git status
+git commit -m "it's fixed" -m 'a "quoted" thing'
+git commit -m "Fix #12: it's (almost) done"
+git log --oneline | head -5 # what's new
+grep -rn "don't" src | head
+grep -n 'foo(' src/a.ts
+grep -nE "(foo|bar)\(" src/a.ts | sort -u
+rg -n "useState\(" src -g '*.tsx' | wc -l
+rg "it's" -l
+sed -n '10,20p' a.ts
+sed -i '' 's/a/b/' x.ts
+sed -i '' -e "s/it's/its/g" a.md
+sed -E 's/(a|b)/[\1]/g' a.txt
+awk -F, '{ if ($1 > 3) print $2 }' a.csv
+awk '{s+=$1} END {print s}' a.txt
+awk 'NR>=10 && NR<=20' a.ts
+perl -pi -e 's/a/b/g' x.txt
+python3 -c "print('it\'s')"
+python3 -c 'import json,sys; print(json.load(sys.stdin)["a"])' < a.json
+python3 -c "import re; print(re.findall(r'(a|b)\(', 'a('))"
+python3 - <<'EOF'⏎import re⏎s = "it's"⏎print(re.sub(r"\(", "[", s))⏎EOF
+python3 - <<'EOF'⏎# don't⏎for i in range(3):⏎    print(f"{i}: {'a' if i else 'b'}")⏎EOF
+python3 <<EOF⏎print("$HOME")⏎EOF
+node -e 'const a = {b: 1}; console.log(`${a.b}`)'
+node - <<'EOF'⏎const x = `it's ${1 + 1}`;⏎console.log(x)⏎EOF
+cat > README.md <<'EOF'⏎# It's a "thing⏎⏎```sh⏎npm i # don't⏎```⏎EOF
+cat > a.sh <<'EOF'⏎#!/bin/bash⏎# don't stop⏎set -e⏎echo "it's"⏎EOF
+cat > a.sh <<'EOF'⏎#!/bin/bash⏎# don't stop⏎echo "it's"⏎EOF⏎chmod +x a.sh && ./a.sh
+cat > Dockerfile <<'EOF'⏎FROM node:20⏎# it's⏎RUN npm ci && rm -rf /root/.npm⏎EOF
+cat > a.txt <<'EOF'⏎just text with ' one⏎EOF
+cat <<'EOF' | psql mydb⏎select 'it''s';⏎EOF
+psql mydb -c "select count(*) from a where b = 'c'"
+psql mydb <<SQL⏎select * from a where b = 'c' and (d > 1);⏎SQL
+sqlite3 a.db "select * from a where x like '%b%'"
+mysql -e "show tables" db
+curl -s http://localhost:3000/api/x | jq '.a[] | select(.b > 1)'
+curl -s "http://localhost:3000/x?a=1&b=2"
+curl -X POST http://localhost:3000/a -H 'Content-Type: application/json' -d '{"a": "it'"'"'s"}'
+curl -s localhost:3000 -d @- <<'EOF'⏎{"a": 1}⏎EOF
+for f in *.ts; do echo "$f"; done
+for f in src/*.ts; do grep -c "it's" "$f"; done
+for i in $(seq 1 10); do curl -s localhost:3000 && break; sleep 1; done
+for i in {1..5}; do echo $i; done
+until curl -sf localhost:3000 > /dev/null; do sleep 1; done
+if [ -f a ]; then echo yes; else echo no; fi
+if [[ -f a && ! -d b ]]; then echo yes; fi
+[ -f .env ] && echo yes || echo no
+[[ "$x" == *foo* ]] && echo y
+[[ $x =~ ^[0-9]+$ ]] && echo y
+test -f a && cat a
+case "$x" in a) echo 1;; *) echo 2;; esac
+case "$(uname)" in Darwin) echo mac;; Linux) echo linux;; esac
+npm test 2>&1 | tail -20
+npm test -- --grep "it's (a) test"
+npm run build 2>&1 | grep -E "error|warn" | head
+npx tsc --noEmit 2>&1 | head -30
+npx vitest run src/a.test.ts -t "doesn't fail"
+npx prettier --write "src/**/*.{ts,tsx}"
+npx eslint 'src/**/*.ts' --fix
+npm i -D typescript@latest
+npm install
+rm -rf node_modules && npm ci
+rm -rf dist build
+rm -f a.log; ls
+mkdir -p a/{b,c}/d
+mkdir -p src/{a,b,c} && touch src/{a,b,c}/index.ts
+mv a.{js,ts}
+cp a.ts{,.bak}
+cp -r a b
+touch a b
+chmod +x a.sh
+tar czf a.tgz a
+tar xzf a.tgz -C out
+unzip -o a.zip -d out
+find . -name '*.ts' | xargs grep -l foo
+find . -name '*.ts' -exec grep -l foo {} +
+find . -name '*.log' -delete
+find . -type f \( -name '*.ts' -o -name '*.js' \) | wc -l
+find . -name '*.ts' -print0 | xargs -0 sed -i '' 's/a/b/'
+find src -name '*.ts' -exec sed -i '' 's/a/b/g' {} \;
+git grep -n "foo(" -- '*.ts'
+git diff HEAD~1 --stat
+git diff main...HEAD -- src
+git show HEAD:src/a.ts | head
+git stash && git pull --rebase && git stash pop
+git checkout -b feature/x
+git rebase -i HEAD~3
+git reset --soft HEAD^
+git show HEAD^{commit}
+git show stash@{0}
+git log HEAD^..HEAD
+git log --format='%h %an: %s' -10
+git log --pretty=format:"%h %s (%an)" | head
+git tag -a v1.0 -m "it's v1"
+git -C ../other status
+git config user.name
+docker compose up -d
+docker exec -it web sh -c 'ls -la'
+docker ps -a --format '{{.Names}}'
+docker inspect a --format '{{json .State}}'
+kubectl get pods -o jsonpath='{.items[*].metadata.name}'
+kubectl logs -f deploy/a --tail=100
+make -j4 test
+make build && ./bin/a --version
+cargo test -- --nocapture 2>&1 | tail
+go test ./... -run 'TestA|TestB' -v
+go build ./... && go vet ./...
+pytest -k "not slow and (a or b)" -x
+pytest tests/test_a.py::test_b[param-1]
+python -m pytest -q
+python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt
+source .venv/bin/activate && python a.py
+source ~/.nvm/nvm.sh && nvm use 20
+export FOO=bar && npm start
+FOO=bar npm start
+DEBUG=* node a.js
+PORT=3001 npm run dev &
+(npm run dev &) ; sleep 3; curl -s localhost:3000
+nohup npm run dev > dev.log 2>&1 &
+sleep 5 && curl -s localhost:3000 | head
+kill $(lsof -ti:3000)
+lsof -ti:3000 | xargs kill -9
+ps aux | grep '[n]ode'
+echo "a" >> b.txt
+echo "$(date): it's done" >> log.txt
+echo -e "a\nb" > c.txt
+printf '%s\n' a b > c.txt
+printf "it's\n"
+echo "don't" && echo 'say "hi"'
+echo a; echo b
+echo "Total: $((1 + 2))"
+echo "${x:-default}"
+echo "${x%.ts}.js"
+echo ${#x} ${x/a/b}
+x=$(cat a.txt); echo "$x"
+v=$(node -p "require('./package.json').version") && echo $v
+d=$(mktemp -d); cd "$d"; ls
+cd src && npm test
+cd "$(git rev-parse --show-toplevel)" && ls
+cd .. && ls
+pwd; ls -la; cat package.json
+ls -la | awk '{print $5, $9}'
+ls *.{js,ts} 2>/dev/null
+ls -d */
+cat a.txt | tr '\n' ' '
+cat a b > c
+head -c 100 a | xxd
+wc -l < a.txt
+sort a | uniq -c | sort -rn | head
+diff <(ls a) <(ls b)
+comm -23 <(sort a) <(sort b)
+jq '.scripts.test = "x"' package.json > t && mv t package.json
+jq -r '.dependencies | keys[]' package.json
+jq --arg v "$x" '.a = $v' a.json
+yq '.a.b' a.yml
+tee a.txt <<< "it's"
+grep -c . <<< "$x"
+read -r a b <<< "1 2"
+gh pr create --title "Fix: it's" --body "$(cat <<'EOF'⏎## What⏎- it's (a⏎EOF⏎)"
+gh pr view 12 --json title,body -q '.title'
+gh api repos/a/b/issues --jq '.[] | .title'
+gh run view 1 --log-failed | tail -50
+aws s3 ls
+brew install jq
+open http://localhost:3000
+xcodebuild -scheme A -destination 'platform=iOS Simulator,name=iPhone 15' build | tail -5
+xcrun simctl list devices | grep Booted
+swift build 2>&1 | tail
+time npm test
+timeout 60 npm test
+env -u FOO npm test
+which node && node -v
+command -v node >/dev/null 2>&1 || echo missing
+type node
+!!
+history | tail
+set -e; npm test
+set -euo pipefail⏎npm ci⏎npm test
+trap 'rm -f t' EXIT; touch t; cat t
+npm test || true
+npm test; echo "exit: $?"
+npm test && echo ok || { echo fail; exit 1; }
+{ echo a; echo b; } > c
+(cd a && npm test)
+f() { echo "$1"; }; f a
+function build() { npm run build; }; build
+rsync -av a/ b/
+ln -s a b
+bash scripts/a.sh
+bash -c 'echo hi'
+bash -lc "nvm use 20 && npm test"
+sh -c "echo 'it'\''s'"
+zsh -ic 'echo $PATH'
+./scripts/deploy.sh --dry-run
+bundle exec rspec spec/a_spec.rb:12
+rails runner "puts User.count"
+php artisan migrate
+mvn -q test -Dtest='FooTest#bar*'
+./gradlew test --tests "*.FooTest"
+dotnet test --filter "Name~Foo&Category!=Slow"
+terraform plan
+flutter test
+adb shell 'pm list packages | grep foo'
+x=1; y=2; echo $x $y
+arr=(a b c); for a in "${arr[@]}"; do echo "$a"; done
+declare -A m=([a]=1 [b]=2); echo "${!m[@]}"
+IFS=, read -r a b <<< "1,2"; echo $a
+while read -r l; do echo "$l"; done < a.txt
+while IFS= read -r f; do wc -l "$f"; done < <(git ls-files '*.ts')
+git ls-files | while read -r f; do wc -l "$f"; done | sort -n | tail
+echo 'a' | sed "s/'/\"/g"
+echo "a" | grep -oP '(?<=\()[^)]+'
+grep -oE "[a-z]+='[^']*'" a.html
+grep -rn --include='*.ts' -e "import .* from ['\"]react['\"]" src
+sed -n "/^## 1/,/^## 2/p" CHANGELOG.md
+ls | grep -v '^\.' # not the hidden ones
+ls -la   # it's a list
+npm test # don't skip
+node a.js # (see "docs"
+# check what's there⏎ls -la⏎# it's fine⏎git status
+# first⏎npm ci⏎# then⏎npm test
+ls &&\⏎  pwd
+npm test && \⏎  npm run build
+npx foo \⏎  --a 1 \⏎  --b "it's"
+curl -s https://x.io/a \⏎  -H "A: b" \⏎  -o a.json
+echo $'a\tb'
+echo "a!"
+echo "a!b"
+echo \"a\"
+echo a\ b
+echo "\${a}" '\${b}'
+echo "C:\\a"
+grep '\$(' a.sh
+grep "\\\$(" a.sh
+grep '`' a.md
+npx ts-node -e 'type A = Array<string>; const f = <T,>(x: T) => x; console.log(f(1))'
+psql -c 'select 1' | cat
+npm pkg set scripts.a="b && c"
+npm version patch -m "it's %s"
+echo '{"a": [1, 2]}' | jq '.a | map(. * 2)'
+tail -f log.txt | grep --line-buffered "it's"
+date +%Y-%m-%d
+date "+%H:%M"
+export PATH="$HOME/bin:$PATH"
+alias ll='ls -la'; ll
+printf '\033[1mbold\033[0m\n'
+tput cols
+stty size
+echo "a" | pbcopy
+x="$(cat <<'EOF'⏎it's⏎EOF⏎)"; echo "$x"
+echo "it's" | xargs -I{} sh -c 'echo "{}"'
+echo "don't" | xargs -n1 sh -c 'echo $0'
+git log -1 --format=%s | xargs -I{} sh -c 'echo "{}"'
+ls | xargs -I{} sh -c 'mv "{}" "{}.bak"'
+printf "it's\n" | bash scripts/a.sh
+echo "it's (a" | python3 a.py
+echo "it's" | sh a.sh
+echo "say: don't" | node a.js && sh b.sh
+echo "it's done"; sh a.sh
+echo "it's" | tee a.log; bash b.sh
+bash -c "echo it\'s"
+bash -lc "$cmd"
+eval "$(ssh-agent -s)"
+eval "$(/opt/homebrew/bin/brew shellenv)"
+eval "$(direnv hook zsh)"
+eval "$(jq -r '.env | to_entries[] | "export \(.key)=\(.value)"' a.json)"
+bash <<'EOF'⏎set -e⏎# don't stop (yet⏎echo "it's"⏎EOF
+bash -s <<EOF⏎echo "$HOME"⏎EOF
+docker exec -i web bash <<'EOF'⏎# it's⏎ls⏎EOF
+docker exec web sh -c "echo \"it's\""
+docker run --rm a sh -c 'for i in 1 2; do echo $i; done'
+ls !(package.json)
+ls !(*.md)
+rm -rf !(node_modules)
+bash -O extglob -c 'ls !(package.json)'
+bash -c 'shopt -s extglob; ls !(package.json|README.md)'
+shopt -s extglob; ls !(package.json)
+setopt extendedglob; ls ^node_modules
+ls *(.om[1])
+ls -d *(/)
+ls **/*.ts(.)
+print -l **/*(.N)
+ls src/(one|two)/*.ts
+ls src/(one-two)/*.ts
+cp src/{one,two}.ts d/
+vim src/app/(main)/page.tsx
+cat src/app/(main)/page.tsx
+cat 'src/app/(main)/page.tsx'
+cat src/app/\(main\)/page.tsx
+cat "src/app/(site-one)/page.tsx"
+cat src/app/(site-one)/page.tsx
+git add src/app/(site-one)/page.tsx
+ls src/app/[slug]/page.tsx
+curl https://en.wikipedia.org/wiki/Foo_(some-thing)
+open https://x.io/a?b=c&d=e
+echo ${(U)x} ${(s:,:)x} ${(j:,:)x} ${(f)"$(ls)"}
+for f (*.ts) echo $f
+for f in *.ts(N); do echo $f; done
+x=(${(f)"$(ls)"}); echo $#x
+echo ${${x%.*}##*/}
+echo ${x:t:r}
+echo ${(k)m}
+echo ${(qq)x}
+echo ${(l:5::0:)x}
+echo ${x@Q}
+bash -c 'echo ${x@Q} ${x^^}'
+n=$((n+1)); echo $((n*2))
+echo $((2**10)) $((16#ff)) $((n>>1))
+(( n++ )) || true
+if (( n > 3 && m < 4 )); then echo a; fi
+for ((i=0; i<10; i++)); do echo $i; done
+while (( i < 3 )); do (( i++ )); done
+x=$(( (a + b) * 2 ))
+result=$(⏎  # get the user's name⏎  whoami⏎)
+total=$(⏎  # user's total⏎  echo $((a + b))⏎)
+for i in 1 2; do⏎  # don't stop⏎  echo $((i * 2))⏎done
+for i in $(seq 3); do⏎  s=$(date +%s) # it's now⏎  echo $(( $(date +%s) - s ))⏎done
+start=$(date +%s); npm test; echo "took $(( $(date +%s) - start ))s" # it's slow
+cnt=$(ls | wc -l) # how many
+echo "$(ls # it's⏎)"
+if [ "$(ls | wc -l)" -gt 3 ]; then # there's more⏎  echo a⏎fi
+f() {⏎  local x=$1 # the user's⏎  echo "$x"⏎}⏎f a
+case $x in⏎  a) echo 1 ;; # it's a⏎  *) echo 2 ;;⏎esac
+case $x in⏎  # it's a⏎  a) echo 1 ;;⏎esac
+npm test || { echo "it's failed"; exit 1; }
+[ -d a ] || { mkdir a; } && cd a
+test -d node_modules || npm ci && npm test
+echo a; } 
+echo ':)' && echo ':('
+git commit -m "fix: (a"
+awk 'BEGIN { print "it'"'"'s" }'
+awk "{print \$1}" a
+sed 's/"/'"'"'/g' a
+sed "s/'/\"/g" a
+sed 's/\(a\)/\1/' a
+tr -d "'\"" < a
+grep -c "'" a
+grep "\"" a
+grep '"' a | head
+grep -F '`' a
+grep "\`" a
+echo '\'
+echo "\\"
+echo "a\\" b
+echo \\
+echo \'
+echo $'\''
+echo a\
+echo "$(echo "$(echo "it's")")"
+echo "$(cat "$(dirname "$0")/a")"
+echo "${x:-"a b"}"
+echo ${x//\'/}
+echo "${x//\"/}"
+echo ${x//[()]/}
+echo "${x//(/}"
+echo "${x/\}/}"
+echo "${a[@]:1:2}" "${#a[@]}"
+echo $#
+echo "$#" a#b #c
+echo $$ $! $? $-
+ls -la $HOME/'My Files'
+ls ~/Library/Application\ Support
+find . \( -name a -o -name b \) -prune -o -print
+find . -name "*.ts" ! -path "*/node_modules/*"
+[ ! -f a ] && echo b
+! grep -q a b
+if ! git diff --quiet; then echo dirty; fi
+time (npm run build)
+time { npm run build; }
+{ npm run a & npm run b & wait; }
+npm run a & npm run b & wait
+(cd a; npm ci) & (cd b; npm ci) & wait
+exec > log 2>&1; npm test
+exec 3< a; read -u 3 x; exec 3<&-
+cat < a > b
+cat a 2>&1 1>/dev/null
+command 2> >(tee err.log >&2)
+paste -d, <(cut -d, -f1 a) <(cut -d, -f2 b)
+tar cf - a | (cd b && tar xf -)
+vim +10 a
+make CFLAGS="-O2 -g" all
+make -C sub VAR='a b'
+CC=clang CXX=clang++ cmake -B build -S . && cmake --build build
+cmake -DX="$(pwd)/a" ..
+pip install 'a[b,c]>=1.0'
+pip install a[b]
+pip install "a>=1" 'b<2'
+npm i a@^1.0.0 b@~2 'c@>=3 <4'
+npm i a@'>1'
+go test -run '^TestA$/^b$' ./...
+go run . -- -x
+rustc --edition 2021 a.rs && ./a
+ruby -e 'puts "a#{1 + 1}"'
+ruby -e "puts 'a'"
+php -r 'echo "a$x";'
+perl -ne 'print if /^(a|b)$/' a
+perl -e 'print "it\x27s"'
+psql -c "update a set b = 'it''s' where c = '('"
+psql "$DATABASE_URL" -At -c "select 1"
+redis-cli --eval a.lua , b
+mongosh --eval 'db.a.find({b: {$gt: 1}})'
+console.log(\`x \${a}\`)
+tmux new-session -d -s a 'npm run dev'
+screen -dmS a npm run dev
+script -q /dev/null npm test
+caffeinate -i npm run build
+env -i PATH="$PATH" node a.js
+/usr/bin/env node a.js
+/usr/bin/time -l node a.js
+defaults read com.apple.finder
+plutil -p a.plist
+codesign -dv --verbose=4 A.app
+say "it's done"
+sips -Z 100 a.png
+ffmpeg -i a.mp4 -vf "scale=640:-1,fps=10" b.gif
+ffmpeg -i a.mp4 -filter_complex "[0:v]trim=0:1[v];[0:a]atrim=0:1[a]" -map '[v]' b.mp4
+convert a.png -resize 50% b.png
+gh api graphql -f query='query { viewer { login } }'
+gh api graphql -f query='⏎  query($n: Int!) { repository(owner: "a", name: "b") { issue(number: $n) { title } } }⏎' -F n=1
+gh pr comment 1 -b "it's `code` (ok"
+gh pr comment 1 -b "it's \`code\` (ok"
+gh issue create -t 'a' -b $'it\'s\n- (b'
+curl -d "a=1&b=2" localhost:3000 | jq
+curl -w '\n%{http_code}\n' -s -o /dev/null localhost:3000
+curl localhost:3000/{a,b}
+wget -q -O - localhost:3000 | grep "a"

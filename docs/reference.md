@@ -45,7 +45,7 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 
 **Precedence.** Deny, then ask, then allow, whatever the order or how specific. A deny rule refuses in every mode, Bypass included, and the agent reads which rule refused; one that covers a whole tool (`Bash`, `mcp__github`) also takes the tool off the list the model gets, from your next message on, as [`tools.off`](configure.md#the-other-settings) does. An ask rule shows a card in every mode, Bypass included (as in Claude Code), except where Plan mode refuses the call anyway. A PreToolUse hook's allow beats neither.
 
-**Compound commands.** A command is split at `&&`, `||`, `;`, `|` and newlines. An allow rule must cover every part (and what `sh -c`, `xargs` and `find -exec` run) but one that only reads: `Bash(npm test:*)` covers `npm test 2>&1 | tail -20`, not `npm test | tee log.txt`; deny and ask apply when any part matches, inside `$(…)` and backticks and after `sudo` or `doas` too (`sudo -u root rm x` is `rm x`). A comment is no part of the line, nor is the text of a here-document that is only kept (`cat > a.md <<EOF`); text a shell is given (`bash <<EOF`, `bash <<< "…"`, `echo "…" | sh`), or that may be run later in the line, is read as commands. A command with `$(…)`, backticks, `<(…)`, `eval` or a here-document is never covered by an allow rule. Only a whole-program rule (`Bash(git:*)`) matches past a leading `VAR=value`.
+**Compound commands.** A command is split at `&&`, `||`, `;`, `|` and newlines. An allow rule must cover every part (and what `sh -c`, `xargs` and `find -exec` run) but one that only reads: `Bash(npm test:*)` covers `npm test 2>&1 | tail -20`, not `npm test | tee log.txt`; deny and ask apply when any part matches, inside `$(…)` and backticks and after `sudo` or `doas` too (`sudo -u root rm x` is `rm x`). They also see past git's own options (`git -C . push`) and zsh's name for a program's file (`=git push`), and take a value the line does not show for one that may be empty (`git push$x`, `git $x push`); an allow rule covers no more for it. A comment is no part of the line, nor is the text of a here-document that is only kept (`cat > a.md <<EOF`); text a shell is given (`bash <<EOF`, `bash <<< "…"`, `echo "…" | sh`), or that may be run later in the line, is read as commands. A command with `$(…)`, backticks, `<(…)`, `eval` or a here-document is never covered by an allow rule. Only a whole-program rule (`Bash(git:*)`) matches past a leading `VAR=value`.
 
 **What an allow rule does not cover.**
 
@@ -56,7 +56,23 @@ Paths are gitignore patterns: `//abs/path` from `/`, `~/path` from the home fold
 
 **Where rules live.** Your settings.json (`permissions`), for every project; your organisation's [managed settings](enterprise.md), which nobody here can change and which may leave out every other allow rule; the app's own store, per project (what cards and Settings save; the older "programs, edits, servers" entries read as `Bash(p:*)`, `Edit`, `mcp__s`), and per skill what you agreed to of its `allowed-tools`, which holds only while the skill is in use. A project's `.silo-harness/settings.json` may add `ask` and `deny`, which hold before you trust the file since they only tighten, and never `allow`; a refusal names the file. Writing your settings.json, a project's or the app's `config.json`, by a tool or a command, asks in every mode, Bypass included: the agent cannot give itself a rule. Rules a hook's `if` field uses are matched more loosely (a hook fires when unsure).
 
-**Limits.** `Read` and `Edit` rules apply to the file tools, not to what a shell command reads (`cat .env`, `grep -r`). A line with more than 5,000 commands, or some more than four inside each other, is not run in any mode: nobody could hold it to the rules. Bash deny rules and the protection of the rule files read the command's text, so an interpreter (`python -c`, `node -e`) can get past them: deny the interpreter, or keep Auto mode's check on. In Bypass, so can a write to a path held in a variable (`> $D/settings.json`). An allowed program runs in whatever folder an allowed `cd` moved to: with `Bash(cd:*)` and `Bash(make:*)`, `cd .. && make` runs, whatever `make` writes there.
+**Lines that are not run.** Rules can only be held to what can be read, so Silo refuses three kinds of line in every mode and tells the agent what to change:
+
+- A line that ends inside a quote, a bracket or a here-document. It has to be whole for zsh and for bash: `"${x:-it's}"` is refused, though zsh takes it, since bash finds no end to its quote.
+- A line with more than 5,000 commands, some more than four inside each other, or more in it than Silo reads of one line. Where those stand in a here-document that the line only writes to a file, it asks instead.
+- A line that runs what a variable holds or a file pattern hides (`${(e)x}`, `${x@P}`, `*(e:'cmd':)`), or gives a command another program (`functions[ls]=…`, `hash ls=/bin/rm`).
+
+A command that names more than about 5,000 files is a question, since Silo does not look up each of them; one that writes or deletes them asks in every mode, Bypass included.
+
+**Limits.** `Read` and `Edit` rules apply to the file tools, not to what a shell command reads (`cat .env`, `grep -r`). Bash deny rules and the protection of the rule files read the command's text, so these get past them:
+
+- An interpreter (`python -c`, `node -e`, `awk`) or a script file that is there already.
+- A program or a text that a variable holds and the line does not show (`$X push`, `eval "$x"`; `g=git; $g push` is seen, `a=(git push); $a` is not), or that the shell takes from one (`PS4`, `BASH_ENV`, a `PATH` that the line sets).
+- What a function of the line is given by a pipe or `<<<`.
+- A program that starts another and is not among those Silo knows. It knows `env`, `sudo`, `xargs`, `find -exec`, `timeout`, `nohup`, `nice`, `time`, `flock`, `script` and their like; it does not know `parallel`, `strace`, `tmux` or `make`.
+- In Bypass, a write to a path held in a variable (`> $D/settings.json`).
+
+Deny the program that does it, or keep Auto mode's check on. An allowed program runs in whatever folder an allowed `cd` moved to: with `Bash(cd:*)` and `Bash(make:*)`, `cd .. && make` runs, whatever `make` writes there.
 
 ## Auto mode
 

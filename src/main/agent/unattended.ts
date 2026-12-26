@@ -41,7 +41,13 @@ function commandRules(command: string): string[][] {
  */
 export function rulesThatAllow(name: string, detail: string, target: string | undefined, cwd: string, works: (allow: string[]) => boolean): string[] {
   let sets: string[][] = [];
-  if (name === 'bash') sets = commandRules(detail);
+  if (name === 'bash') {
+    try {
+      sets = commandRules(detail);
+    } catch {
+      // (what Silo breaks on has no rule to offer; that it is refused is decided elsewhere)
+    }
+  }
   else if (EDIT_TOOLS.has(name)) sets = [['Edit'], ...(target ? [[`Edit(/${path.resolve(cwd, target)})`]] : [])];
   else if (name.startsWith('mcp__')) sets = [[name]];
   return sets.find(works) ?? [];

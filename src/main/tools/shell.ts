@@ -1,12 +1,11 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { commandArgv, commandIn, repoPrograms, shellStart, splitCommands } from '../permissions';
 import { brokenProfile, detectBlock, SANDBOX_EXEC, sandboxArgs, sandboxEnv, siteBlock, type Profile } from '../permissions';
 import { machine, quoted } from '../machines';
-import { agentEnv, envOf, onMachine, spaceGitEnv, stoppedBy } from '../platform';
+import { agentEnv, COMMAND_SHELL, envOf, onMachine, spaceGitEnv, stoppedBy } from '../platform';
 import type { SandboxMark } from '../../shared/types';
 import { type LiveRun, OutputTail, type RunningCommand } from './running';
 import { savedOutputDir, saveOutput } from './saved-output';
@@ -15,9 +14,7 @@ import type { Tool, ToolContext, ToolResult } from './types';
 import { truncateMiddle } from './types';
 
 const MAC = process.platform === 'darwin';
-/** What commands run in: zsh, which a Mac always has; on Linux bash where there is no zsh (most CI machines), or sh */
-const SHELL = MAC ? '/bin/zsh' : (['/bin/zsh', '/bin/bash'].find((s) => existsSync(s)) ?? '/bin/sh');
-const SHELL_NAME = path.basename(SHELL);
+const SHELL_NAME = path.basename(COMMAND_SHELL);
 
 const EXTRA_PATH = ['/opt/homebrew/bin', '/opt/homebrew/sbin', '/usr/local/bin', `${os.homedir()}/.local/bin`, `${os.homedir()}/.cargo/bin`, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
@@ -123,7 +120,7 @@ const OPTIONS: Record<string, string> = {
  * may name a proxy, or settings for git, of its own.
  */
 function shellArgv(command: string, set: Record<string, string> = {}): string[] {
-  return [SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${exported(set)}${command}`];
+  return [COMMAND_SHELL, SHELL_NAME === 'zsh' ? '-lc' : '-c', `${OPTIONS[SHELL_NAME]}${exported(set)}${command}`];
 }
 
 const exported = (set: Record<string, string>): string => Object.entries(set).map(([k, v]) => `export ${k}=${quoted(v)}; `).join('');
@@ -136,7 +133,7 @@ export function keepSecretsFromCommands(): void {
 }
 
 /**
- * Runs one command line in the shell (SHELL), in `cwd`, in its own process group, with no stdin; `sandbox` runs it through
+ * Runs one command line in the shell (COMMAND_SHELL), in `cwd`, in its own process group, with no stdin; `sandbox` runs it through
  * /usr/bin/sandbox-exec with that profile and an environment without secret-named variables. A stop (the signal) or
  * the timeout ends it and everything it started. `from`: the environment to start with (envOf the session's config).
  * `live` hears what it prints, and may take it out of the call (ShellRun.left): then neither a stop nor the timeout ends it.

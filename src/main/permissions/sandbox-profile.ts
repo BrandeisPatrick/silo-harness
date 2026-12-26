@@ -100,7 +100,7 @@ function holds(a: string, b: string): boolean {
  * folders.
  */
 export function buildProfile(input: ProfileInput): Profile | null {
-  const project = input.project.replace(/\/+$/, '') || '/';
+  const project = input.project.replace(/(?<!\/)\/+$/, '') || '/';
   if (!embeddable(project) || project === '/') return null;
   const params: Record<string, string> = { PROJECT: project };
   const param = (prefix: string, value: string): string => {
@@ -111,7 +111,7 @@ export function buildProfile(input: ProfileInput): Profile | null {
   };
   // The folders a command may write besides the project (none in Plan mode): the root, a folder inside the project
   // and a folder that cannot be embedded are left out
-  const roots = (list: string[]) => [...new Set(list.map((p) => p.replace(/\/+$/, '') || '/'))].filter((p) => embeddable(p) && p !== '/' && !(holds(project, p) && p !== project));
+  const roots = (list: string[]) => [...new Set(list.map((p) => p.replace(/(?<!\/)\/+$/, '') || '/'))].filter((p) => embeddable(p) && p !== '/' && !(holds(project, p) && p !== project));
   const extra = input.readOnly ? [] : roots(input.extra).filter((p) => p !== project);
   const temp = input.readOnly ? [] : roots(input.temp);
   const extraRefs = extra.map((e) => ({ path: e, ref: param('EXTRA', e) }));
