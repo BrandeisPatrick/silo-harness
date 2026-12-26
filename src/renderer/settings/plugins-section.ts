@@ -391,7 +391,9 @@ export function pluginsSection(ctx: Ctx): Section {
       }),
       { icon: 'refresh', aria: `Look for a newer ${p.title}` },
     );
-    const sw = switchControl(p.enabled, (on, box) => {
+    // (one the organisation allows no more is off, whatever you chose: that holds again once it is allowed)
+    const isOn = p.enabled && !p.refused;
+    const sw = switchControl(isOn, (on, box) => {
       void ctx.call('plugins.setEnabled', p.name, on).then(render, (err) => {
         box.checked = !on;
         r.problem(ctx.cleanError(err));
@@ -401,6 +403,7 @@ export function pluginsSection(ctx: Ctx): Section {
     r.control.append(...(p.required ? [lockButton(p.neededBy ? `${p.neededBy}, which your organisation requires, needs it` : 'Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
     labelControls(sw, r.titleId, r.descEl.id);
     r.el.classList.toggle('sp-off', !p.enabled);
+    r.el.classList.toggle('sp-refused', !!p.refused);
     const remove = button(
       'Remove',
       async () => {
@@ -463,7 +466,7 @@ export function pluginsSection(ctx: Ctx): Section {
     if (done?.name === p.name) r.el.append(h('div', { class: 'sp-plug-done', tabindex: '-1', role: 'status' }, h('span', {}, done.text), done.back ? rollback() : null));
     if (p.problems.length) r.problem(p.problems.join('\n'));
     // (seen without opening the row: what the user wrote is not what runs)
-    if (p.unused) r.el.append(h('div', { class: 'sp-plug-kept' }, h('span', {}, `Your organisation allows it only as it was signed, so what you changed in it is not used: ${p.unused.join(', ')}`), revealButton(p.local?.dir ?? p.dir, 'Reveal your files')));
+    if (p.unused) r.el.append(h('div', { class: 'sp-plug-kept sp-plug-unused' }, h('span', {}, `Your organisation allows it only as it was signed, so what you changed in it is not used: ${p.unused.join(', ')}`), revealButton(p.local?.dir ?? p.dir, 'Reveal your files')));
     if (p.refused) ctx.refuse(r, p.refused);
     return { key: p.name, whose: 'user', row: r, opener: folds(r, p.name, open, detail) };
   }
