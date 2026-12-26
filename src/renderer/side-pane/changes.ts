@@ -53,6 +53,8 @@ export interface ChangesPaneOptions {
   commit: () => CommitSource;
   /** Opens a pull request's page */
   openLink: (url: string) => void;
+  /** Shows a document whose text is not compared: in the pane, or a PDF in the app for it */
+  openPreview: (path: string) => Promise<void>;
 }
 
 export interface ChangesPane {
@@ -244,14 +246,16 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
     const scroll = o.detail.dataset.path === e.path && body ? body.scrollTop : 0;
     let el: HTMLElement;
     let lines: DiffRow[] | null = null;
-    if (d.binary) el = shell(e, `${icon('info', 14)}<span>${d.inside ? 'The text in this file is not compared: it is larger than 2 MB, or it cannot be read.' : 'Binary file, no text diff'}</span>`);
-    else {
+    if (d.binary) {
+      el = shell(e, `${icon('info', 14)}<span>${d.inside ? 'The text in this file is not compared: it is larger than 2 MB, or it cannot be read.' : 'Binary file, no text diff'}</span>`);
+      if (e.status !== 'deleted' && (d.inside || /\.pdf$/i.test(e.path))) el.querySelector('.diff-note')!.append(previewButton(e));
+    } else {
       const rows = diffRows(d);
       const changed = rows.some((r) => r.kind !== 'ctx');
       if (!rows.length || (!changed && d.status === 'modified')) {
         el = shell(e, `${icon('info', 14)}<span>${!rows.length ? 'Empty file.' : d.inside ? 'The text is the same: only its look or its pictures changed.' : 'Only whitespace or line endings changed.'}</span>`);
       } else {
-        el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS, keep: comments.keep(e.path, rows), indexed: true });
+        el = renderDiff(e.relPath, rows, { className: 'fill', context: d.status === 'modified' ? 3 : undefined, limit: MAX_ROWS, keep: comments.keep(e.path, rows), indexed: true, tracked: d.inside && /\.do[ct][xm]$/i.test(e.path) });
         lines = rows;
         el.querySelector('.diff-stat')!.insertAdjacentHTML('beforebegin', kindTag(e));
         el.querySelector('.diff-head')!.appendChild(detailHead(e));
@@ -388,6 +392,15 @@ export function createChangesPane(o: ChangesPaneOptions): ChangesPane {
       undo.undone(null);
       busy = false;
     }
+  }
+
+  function previewButton(e: ChangeEntry): HTMLElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn sm';
+    btn.textContent = 'Open preview';
+    btn.onclick = () => o.openPreview(e.path).catch((err: unknown) => o.onError(btn, `Couldn't open the file: ${o.cleanError(err)}`));
+    return btn;
   }
 
   async function openInEditor(e: ChangeEntry, anchor: HTMLElement): Promise<void> {

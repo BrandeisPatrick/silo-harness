@@ -89,17 +89,18 @@ export function createTurnChanges({ messages, sessionId, review, confirm, showEr
 
   function draw(card: HTMLElement, files: ChangedFile[]): void {
     const total = files.reduce((t, f) => ({ added: t.added + f.added, removed: t.removed + f.removed }), { added: 0, removed: 0 });
+    const stat = (n: { added: number; removed: number }): string => (n.added || n.removed ? statHtml(n.added, n.removed) : '');
     const row = (f: ChangedFile): string => {
       const shown = displayPath(f.path);
       const dir = dirname(shown).replace(/\/$/, '');
       return (
         `<button type="button" class="turn-file" data-path="${escapeHtml(f.path)}" title="${escapeHtml(shown)}"><span class="turn-file-name">${escapeHtml(shown.slice(shown.lastIndexOf('/') + 1))}</span>` +
-        `${dir ? `<span class="turn-file-dir">${escapeHtml(dir)}</span>` : ''}${f.created ? '<span class="turn-file-new">new</span>' : ''}<span class="turn-file-stat">${statHtml(f.added, f.removed)}</span></button>`
+        `${dir ? `<span class="turn-file-dir">${escapeHtml(dir)}</span>` : ''}${f.created ? '<span class="turn-file-new">new</span>' : ''}<span class="turn-file-stat">${stat(f)}</span></button>`
       );
     };
     const more = files.length - MAX_FILES;
     card.innerHTML =
-      `<div class="turn-changes-head"><span class="turn-changes-title">${count(files.length)} changed</span>${files.length > 1 ? `<span class="turn-file-stat">${statHtml(total.added, total.removed)}</span>` : ''}<span class="spacer"></span>` +
+      `<div class="turn-changes-head"><span class="turn-changes-title">${count(files.length)} changed</span>${files.length > 1 ? `<span class="turn-file-stat">${stat(total)}</span>` : ''}<span class="spacer"></span>` +
       `<span class="undone" hidden>Undone</span><button type="button" class="btn sm undo" hidden>${icon('undo', 14)}<span>Undo</span></button><button type="button" class="btn sm review">${icon('file-diff', 14)}<span>Review</span></button></div>` +
       `<div class="turn-files">${files.slice(0, MAX_FILES).map(row).join('')}${more > 0 ? `<button type="button" class="turn-file more">and ${more} more</button>` : ''}</div>`;
     const paths = files.map((f) => absolutePath(f.path));

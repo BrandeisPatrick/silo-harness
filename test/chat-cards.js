@@ -47,9 +47,9 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
   // ---------- 3. Documents the agent wrote ----------
   const cwd = '/Users/ada/proj';
   const wrote = (p, opts = {}) => m.toolDocument(opts.name ?? 'write_file', { path: p, content: 'x' }, opts.result ?? 'Wrote 1 line to x', opts.ok ?? true, cwd, '/Users/ada');
-  check('3: notes/trend-log.md → "Trend log", MD, its absolute path', JSON.stringify(wrote('notes/trend-log.md')) === JSON.stringify({ path: '/Users/ada/proj/notes/trend-log.md', title: 'Trend log', label: 'MD' }), wrote('notes/trend-log.md'));
+  check('3: notes/trend-log.md → its name, MD, its absolute path', JSON.stringify(wrote('notes/trend-log.md')) === JSON.stringify({ path: '/Users/ada/proj/notes/trend-log.md', title: 'trend-log.md', label: 'MD' }), wrote('notes/trend-log.md'));
   check('3: HTML, PDF and plain text are documents', wrote('report.html').label === 'HTML' && wrote('out/a.htm').label === 'HTML' && wrote('/tmp/x.pdf').label === 'PDF' && wrote('todo.txt').label === 'TXT' && wrote('a.markdown').label === 'MD');
-  check('3: a name with capitals or spaces keeps them', wrote('NOTES.md').title === 'NOTES' && wrote('Q3 Plan.md').title === 'Q3 Plan' && wrote('my_notes.txt').title === 'My notes');
+  check('3: the title is the file name, so that offer.docx and offer.pdf are told apart', wrote('NOTES.md').title === 'NOTES.md' && wrote('a/Q3 Plan.md').title === 'Q3 Plan.md' && wrote('my_notes.txt').title === 'my_notes.txt');
   check('3: a project file the agent keeps up to date is not a card, however it is spelled', ['README.md', 'readme.txt', 'README.ja.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'LICENSE.txt', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'docs/SECURITY.md', 'CODE_OF_CONDUCT.md'].every((p) => !wrote(p)) && Boolean(wrote('docs/readme-notes.md')) && Boolean(wrote('changelog-draft.md')));
   check('3: ~ and .. are resolved', wrote('~/Desktop/n.md').path === '/Users/ada/Desktop/n.md' && wrote('../other/./n.md').path === '/Users/ada/other/n.md');
   check('3: code, config and tool input are not documents', !wrote('src/a.ts') && !wrote('package.json') && !wrote('requirements.txt') && !wrote('requirements-dev.txt') && !wrote('robots.txt') && !wrote('CMakeLists.txt') && !wrote('LICENSE.txt'));

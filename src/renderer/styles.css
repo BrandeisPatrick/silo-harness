@@ -889,6 +889,9 @@ img.shot { display: block; max-width: 100%; border-radius: var(--r-card); border
 .diff .tx { padding-right: 12px; color: var(--text-100); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 .diff .line.add { background: var(--diff-add); }
 .diff .line.del { background: var(--diff-del); }
+/* A tracked change in a Word document (tracked-text.ts): text that was added, text that was taken out */
+.diff .tx ins { text-decoration: underline; text-underline-offset: 2px; }
+.diff .tx del { text-decoration: line-through; }
 .diff .line.add .sg, .diff .line.add .ln { color: var(--git-add); }
 .diff .line.del .sg, .diff .line.del .ln { color: var(--git-del); }
 .diff .line.gap { margin: 2px 0; background: var(--bg-200); cursor: pointer; user-select: none; }
@@ -1835,9 +1838,10 @@ dialog.lightbox::backdrop { background: rgba(0, 0, 0, 0.78); }
   border: 1px solid var(--border); border-radius: 999px; background: var(--bg-000); color: var(--text-200);
   font-size: var(--fs-micro); line-height: var(--lh-micro); font-weight: 500; animation: pop-in 0.12s ease-out;
 }
-/* Reveal in Finder, Save as… / Open with the default app: there on hover and focus, never in the way of the title */
-.file-card-actions { flex: none; display: flex; gap: 2px; opacity: 0; transition: opacity 0.12s; }
-.file-card:hover .file-card-actions, .file-card:focus-within .file-card-actions { opacity: 1; }
+/* Reveal in Finder, Save as… / Open with the default app: there on hover and focus. Until then the title has their room
+   (-20px: the card's gap before them) */
+.file-card-actions { flex: none; display: flex; gap: 2px; width: 0; margin-left: -20px; overflow: hidden; opacity: 0; transition: opacity 0.12s; }
+.file-card:is(:hover, :focus-within) .file-card-actions { width: auto; margin-left: 0; overflow: visible; opacity: 1; }
 .file-card-actions:empty { display: none; }
 .file-card-action.done { color: var(--success); }
 @media (prefers-reduced-motion: reduce) {

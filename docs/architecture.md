@@ -594,7 +594,8 @@ in cascade order. The rest is twelve modules, one folder each with an `index.ts`
 
 ```
 widgets/          popover.ts (menus and tooltips), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
-                  card of a file: tile, title, "Document · MD", for documents and artifacts), folder-row.ts, space-dialog.ts,
+                  card of a file: tile, title, "Document · MD", for documents and artifacts), tracked-text.ts (a Word
+                  document's tracked changes in a diff), folder-row.ts, space-dialog.ts, card-keys.ts (when a key may answer a card),
                   shortcuts.ts (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,
                   icon-only tools, icon-only pages; pure, test/strip-fit.js)
 composer/         the chat bar's parts: composer.ts, attachments.ts, queue.ts, mentions.ts (the @ picker), slash-menu.ts (the "/" menu),
@@ -607,7 +608,8 @@ tool-calls/       tool rows: tool-card.ts, their words (labels.ts, tool-labels.t
 transcript/       transcript.ts (following new content, user and system bubbles, the streaming reply and the thinking block,
                   the transcript's clicks), transcript-items.ts, turn-fold.ts (+ turn-fold-model.ts), turn-changes.ts
                   (the card of changed files), plan.ts, images.ts,
-                  next-step.ts, context.ts (the context meter), origin.ts, reply-time.ts,
+                  next-step.ts, context.ts (the context meter), origin.ts, reply-time.ts, found-text.ts
+                  (where a search result opens),
                   session-messages.ts ("Received message from …" and "Messaged …" lines, the other session's name linked),
                   chat-cards.ts (the pull request and document cards under a reply: what a reply names, and what the calls
                   before it made; the rules and words in chat-cards-model.ts, checked headless by test/chat-cards.js; `gh pr
