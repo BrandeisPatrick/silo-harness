@@ -116,6 +116,10 @@ interface Seen {
   printers: Node[];
   writers: Map<string, Node[]>;
 }
+const copied = ({ printers, writers }: Seen): Seen => {
+  spend(printers.length + writers.size);
+  return { printers: [...printers], writers: new Map([...writers].map(([file, nodes]) => [file, [...nodes]])) };
+};
 
 /**
  * What a command may be given to run by a pipe that starts further back, or in a file: { echo x; } | sudo sh, echo x > a;
@@ -478,6 +482,8 @@ const RUN_BY: Dialect[] = ['zsh', 'bash'];
 /** … and a text that a program is given to run: sh is bash or a plain one */
 const RUNS_WITH: Record<string, Dialect[]> = { zsh: ['zsh'], bash: ['bash'], rbash: ['bash'], ksh: ['bash'], mksh: ['bash'], sh: ['bash'], dash: ['sh'], ash: ['sh'], fish: [], csh: [], tcsh: [] };
 const PLAIN_SHELLS = new Set(['sh', 'dash', 'ash']);
+/** True when a plain sh may run the text a program is given */
+const runsPlain = (prog: string): boolean => PLAIN_SHELLS.has(prog) || RUNS_TEXT.has(prog) || prog === 'watch';
 /** On a Linux sh is often dash, to which these are what they are to no other: ((a)) runs a */
 const PLAIN_SH = /\$['[]|\(\(/;
 
@@ -528,7 +534,7 @@ function readAll(line: string): Line {
   };
   const count: Partial<Record<Dialect | 'kept' | 'put' | 'joined', number>> = {};
   const every: Node[] = [];
-  const seen: Seen = { printers: [], writers: new Map() };
+  let seen: Seen = { printers: [], writers: new Map() };
   const aliases = new Map<string, string>();
   /** The commands of a text, `depth` inside others, once for each way it is read */
   const build = (text: string, depth: number, outer: Node | null, as: Among['as'], ways: Dialect[], asked: How): Among[] => {
@@ -537,7 +543,11 @@ function readAll(line: string): Line {
     const readBy = (shell: Dialect): (typeof all)[number] => all.find((r) => r.way === shell) ?? all[0];
     const open = asked.own ? undefined : asked.must.map(readBy).find((r) => !r.read.closed);
     if (open) refuse(asked, { why: 'open', open: whatIsOpen(text, open.read.open) });
+    // (a second reading has the same commands again: what they print or write is not there before they come)
+    const before = all.some((r) => r.joined) ? copied(seen) : seen;
     return all.map(({ way, alike, read, joined }, nth) => {
+      const whole = seen;
+      if (joined) seen = copied(before);
       const how: How = { ...asked, own: false, ...(way === 'tab' && !asked.kept ? { typed: true, by: asked.by.length ? ['tab'] : [] } : { by: asked.by.filter((d) => readBy(d).way === way) }) };
       const { must, by: runBy, sure } = how;
       const among: Among = { ...how, alike, list: [], outer, as, seen, piped: false, fed: read.commands.filter((c) => c.cmd.includes('<<<') && /^(?:\}|\)|done|fi|esac|<)|(?:^|\s)[^\s${}'"`]*\}\s*<<</.test(c.cmd)).flatMap((c) => lex(c.cmd, way).strings.map(unmarked)) };
@@ -584,11 +594,12 @@ function readAll(line: string): Line {
           const printed = !!node.scripts?.includes(t);
           const own = !printed && !!node.rejoined?.includes(t);
           if (depth >= MAX_DEPTH && !own) continue;
-          const plain = how.plain || PLAIN_SHELLS.has(node.prog);
+          const plain = how.plain || runsPlain(node.prog);
           const as_: How = printed ? { ...how, plain, must: [], by: [], sure: false, printed } : { ...how, plain, own, must: shell ?? must, by: shell ?? asked.by };
-          node.inside.push(...build(t, own ? depth : depth + 1, node, 'run', [...new Set<Dialect>(['zsh', 'bash', ...as_.must, ...(PLAIN_SHELLS.has(node.prog) ? ['sh' as const] : [])])], as_));
+          node.inside.push(...build(t, own ? depth : depth + 1, node, 'run', [...new Set<Dialect>(['zsh', 'bash', ...as_.must, ...(runsPlain(node.prog) ? ['sh' as const] : [])])], as_));
         }
       }
+      seen = whole;
       return among;
     });
   };

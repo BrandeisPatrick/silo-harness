@@ -244,16 +244,19 @@ class CommandReader {
     this.word = -1;
     // ({ a} always { b }: to zsh the } is a word of its own)
     const shuts = this.r.zsh && this.brace === this.i && raw !== '}' && !this.test && f?.state !== 'head' && !['list', 'group'].includes(f?.kind ?? '') && raw.split('}').length > raw.split('{').length;
-    if (this.target) {
+    if (this.test && /(?:^|\))\]\]\}*$/.test(raw)) {
+      // ([[ (a)]] needs no blank before it, and zsh none behind it in {[[ a ]]}. One taken for the end too early is harmless:
+      // what follows counts as commands)
+      this.test = this.target = false;
+      this.split = true;
+    } else if (this.target) {
       this.target = false;
       this.sent = true;
     } else if (f?.state === 'head') {
       if (f.words && (raw === 'in' || (raw === '{' && this.r.zsh))) Object.assign(f, { state: 'pattern', words: 0, braces: raw === '{' });
       else f.words!++;
     } else if (this.test) {
-      if (raw !== ']]') return;
-      this.test = false;
-      this.split = true;
+      return;
     } else if (raw === '}' || (this.first && CLOSING.has(raw))) {
       // ({ a }: to bash the } is a word of a)
       if (!this.first) this.r.odd = true;
@@ -417,6 +420,8 @@ class CommandReader {
     if (ends) f!.state = 'pattern';
     const op = ends ? ';' : matchAt(/&&|\|\||\|&|&[|!]|[;&|]/y, s, i);
     this.i += ends || op.length;
+    // (no test goes on behind one)
+    if (op === ';' || (op[0] === '&' && op !== '&&')) this.test = false;
     this.endCommand(op === '|&' ? '|' : op[0] === '&' && op !== '&&' ? '&' : op, i, this.i);
   }
 

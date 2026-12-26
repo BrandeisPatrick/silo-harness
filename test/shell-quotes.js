@@ -253,6 +253,45 @@ each('… what may be run is seen all the same', [
   "timeout 5 git push origin *.(a|b)",
   "time -p (ls | git push)",
 ], (l) => denied('Bash(git push:*)', l));
+each('… after a test that ends without a blank: (a)]]', [
+  "[[ (a || b)]] && sh -c 'git push'",
+  "[[ (a)]]\ntrue\ntrue; sh -c 'git push'",
+  "[[ ((a))]]; sh -c 'git push'",
+  "[[ (a)]]& sh -c 'git push'",
+  "[[ (a)]] | xargs -I{} sh -c 'git push'",
+  "[[ ( a )]] || eval 'git push'",
+  "[[ (a < b)]] && sh -c 'git push'",
+  "[[ (a > b)]]\nsh -c 'git push'",
+  "[[ (a\\\n)]\\\n] && sh -c 'git push'",
+  "[[ (a == \"b\")]] && $x git push",
+  "[[ (-n $(x))]] && $(echo git) push",
+  "[[ (a)]] && echo git push | sh",
+  "[[ (a)]] && sh <<< 'git push'",
+  "[[ (a)]] && find . -exec sh -c 'git push' \\;",
+  "[[ (a)]] && trap 'git push' EXIT",
+  "if [[ a && (a || b)]]; then echo a; fi\nsh -c 'git push'",
+  "while [[ (a)]]; do sh -c 'git push'; done",
+  "f() { [[ (a)]]; sh -c 'git push'; }",
+  "eval '[[ (a)]]; sh -c \"git push\"'",
+  "{[[ a ]]} && sh -c 'git push'",
+  "{[[ (a)]]}; eval 'git push'",
+  "{[[ a ]]}|xargs sh -c 'git push'",
+  "bash <<'E'\n[[ (a)]] && sh -c 'git push'\nE",
+  // (a dash that is the sh of these runs a program called [[)
+  "script -qc '[[ a || $x git push' /dev/null",
+  "flock a.lock -c '[[ a || $x git push'",
+  "watch '[[ a || $x git push'",
+], (l) => denied('Bash(git push:*)', l));
+check('… and Auto does not get to see a line with rm -rf ~ in such a place as one that asks nothing', P.guardCommand("[[ ($a == 1 || $b == 2)]] && bash -c 'rm -rf ~'", cwd) !== null, P.guardCommand("[[ ($a == 1 || $b == 2)]] && bash -c 'rm -rf ~'", cwd));
+everyday('a line with a pattern in it is read twice, and what the first reading prints is not there before the second', [
+  "[[ \"$b\" =~ (x|y) ]]; echo \"Files: $(find . | xargs -I{} sh -c 'wc -l < \"{}\"' | bc)\"",
+  "sh run.sh\necho \"sudo it\" > run.sh\nls *.(js|ts)",
+  "ls *.(js|ts); $x a | $y b\necho \"sudo it\"",
+  "[[ (a || b)]] && echo a",
+  "[[ ($a == 1 || $b == 2)]] && bash -c 'ls'",
+]);
+each('… nor does a rule see it there', ["[[ $b =~ ^(main|master)$ ]] && exit 1\nls | $x a\necho \"git push next\""], (l) => !denied('Bash(git push:*)', l));
+each('… but what stands before it is', ["echo \"git push\" > run.sh\nls *.(js|ts)\nsh run.sh", "[[ $b =~ (a|b) ]]; echo 'git push' | sh", "ls *.(js|ts); echo 'git push (a|b)' | sh"], (l) => denied('Bash(git push:*)', l));
 each('… behind the | in a pattern of zsh too', [
   "$x rm -rf ~ (a|b)",
   "rm -rf dist/*.(js|map) ~",
