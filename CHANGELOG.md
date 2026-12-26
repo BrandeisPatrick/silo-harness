@@ -83,6 +83,7 @@
 ### Improved
 
 - **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
+- **What an agent hears of its flow** is one quiet line in the chat, "Flow claim · 1042 waits for you: Sign", whose name shows the run, not a bubble with the text written for the agent ([details](docs/flows.md#how-it-runs)).
 - **New flow** opens the flow it made and says where the file is.
 - **Settings for a project.** Customize → This project has a form for its model, tools, rules, limits and look, written to the project's `settings.json` ([details](docs/customize.md#this-project)).
 - **A spending limit in Settings.** General has the model calls, dollars and tokens a request may take, side by side; a search for "budget" or "cost" finds them ([details](docs/reference.md#a-spending-limit)).

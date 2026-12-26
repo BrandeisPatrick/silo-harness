@@ -92,7 +92,7 @@ Every mistake is named by its line, with the nearest name when one is misspelled
 - **You can pause it.** **Pause** in the Flow tab, or in the menu of its row, stops the step at work, as **Stop** in the chat of that step does. The run stands still, and **Go on** takes the step up where it was; a command runs again from the start. A run that is paused, stuck or waits for you has **End run**, which asks once: it cannot go on after that, but what its steps gave stays. **Start again** opens the flow's page with the answers of that run.
 - **You can close the app.** The runs go on where they were when you open it. A step that was cut off goes on in its session. A command, and a step that may act outside, asks first, since nobody knows how far it got.
 
-`/flow` lists your flows and runs, `/flow pause` holds one that is at work, `/flow end` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you. It hears nothing of a pause of yours.
+`/flow` lists your flows and runs, `/flow pause` holds one that is at work, `/flow end` ends one. When an agent started the flow, it hears once: when the run is over, or when it needs you. The chat shows that as one quiet line, "Flow claim · 1042 waits for you: Sign ›": the name shows the run in the Flow tab (on your phone, what there is to sign), the arrow the whole text. It hears nothing of a pause of yours.
 
 ## In Settings
 

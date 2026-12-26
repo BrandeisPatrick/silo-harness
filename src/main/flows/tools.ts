@@ -69,7 +69,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       // They have just read what it runs. (In Bypass there was no card: then it is shown before the first start.)
       if (now && now.raw === text && ctx.mode !== 'bypass') agree(app, cwd, now);
       const notes = problemLines(info);
-      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${info.name} or in the Flows panel, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
+      return says(`${made ? 'Created' : 'Written'}: ${file}${notes.length ? `\nIt can run, but look at this:\n${notes.map((l) => `- ${l}`).join('\n')}` : ''}\nThe user can start it with /flow ${info.name} or in the Flow tab, or you with flow_start.${info.asks.length ? ` It asks for: ${info.asks.map((a) => `${a.name} (${a.question})`).join(', ')}.` : ''}`);
     },
   };
 
@@ -103,7 +103,7 @@ export function flowTools(app: App, flows: Flows): Tool[] {
       // (what they allowed, not what the file has become meanwhile)
       const r = await flows.startFile(f, { cwd, sessionId: ctx.sessionId, answers, agreed: f.hash, tell: true });
       if (!r.ok) return says(`Not started: ${r.error}`);
-      return says(`Started the flow "${f.info.name}" (run ${r.runId}).${r.notes.length ? ` ${r.notes.join('. ')}.` : ''} It runs by itself, and the user follows it in the Flows panel. You get one message when it is over or needs the user.`);
+      return says(`Started the flow "${f.info.name}" (run ${r.runId}).${r.notes.length ? ` ${r.notes.join('. ')}.` : ''} It runs by itself, and the user follows it in the Flow tab. You get one message when it is over or needs the user.`);
     },
   };
 

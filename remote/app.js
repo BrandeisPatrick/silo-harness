@@ -334,8 +334,12 @@
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
     ended: /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/,
     checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
+    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)\] ([\s\S]*)$/,
+    stands: /^"([^\n]*?)" (?:waits for a signature on "([^\n]*?)" \(|(is done|waits for you|paused|stuck|ended in an error|stopped)\b)/,
     goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
+
+  const STANDS_WORDS = { paused: 'is paused', stuck: 'is stuck', stopped: 'was stopped' };
 
   function unframe(origin, text) {
     const raw = String(text == null ? '' : text);
@@ -353,6 +357,9 @@
       if ((m = FRAME.checks.exec(raw))) return { text: m[2].trim(), note: m[1] };
     } else if (origin === 'goal') {
       if ((m = FRAME.goal.exec(raw))) return { text: m[2].trim(), note: m[1] };
+    } else if (origin === 'flow') {
+      const st = (m = FRAME.flow.exec(raw)) && FRAME.stands.exec(m[3]);
+      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : undefined, sender: st ? st[1] : m[1], run: m[2] };
     }
     return { text: raw };
   }
@@ -383,7 +390,9 @@
       const link = e.target.closest('.sm-link');
       if (!link) return;
       e.preventDefault();
-      switchTo(link.dataset.session);
+      const waits = S.flows.find((w) => w.run === link.dataset.run);
+      if (waits) openSign(waits);
+      else if (link.dataset.session) switchTo(link.dataset.session);
     });
     return { d, words, body };
   }
@@ -395,6 +404,24 @@
     if (shown.note && shown.note !== 'finished a turn') words.append(` · ${shown.note}`);
     body.append(h('div', 'md', markdown(shown.text)));
     return d;
+  }
+
+  /** How a flow this session's agent started stands (tell.ts): "Flow claim · 1042 waits for you: Sign". While it waits, the name opens what is to be signed. */
+  function flowNewsEl(shown) {
+    const { d, words, body } = lineEl('received');
+    const name = h('button');
+    name.type = 'button';
+    name.textContent = shown.sender;
+    name.dataset.run = shown.run;
+    linkRun(name);
+    words.append('Flow ', name, shown.note ? ` ${shown.note}` : '');
+    body.append(h('div', 'md', markdown(shown.text)));
+    return d;
+  }
+
+  function linkRun(name) {
+    name.disabled = !S.flows.some((w) => w.run === name.dataset.run);
+    name.className = name.disabled ? 'sm-name' : 'sm-link';
   }
 
   /** session_send: "Messaging B…", then "Messaged B" or "Message to B not sent"; opens to the message and the outcome */
@@ -429,6 +456,8 @@
 
   function userEl(text, images, origin, from) {
     if (origin === 'session') return receivedEl(text, from);
+    const news = origin === 'flow' ? unframe(origin, text) : null;
+    if (news && news.run) return flowNewsEl(news);
     // The app's own line about other sessions (an exchange paused, src/renderer/origin.ts appNotice): a quiet note
     const notice = origin === 'command' && from === 'sessions' ? /^\[([^\n]*)\]$/.exec(String(text == null ? '' : text).trim()) : null;
     if (notice) return note(notice[1]);
@@ -1587,6 +1616,7 @@
   function onFlows(list) {
     S.flows = list;
     renderWaits();
+    for (const name of document.querySelectorAll('.session-msg [data-run]')) linkRun(name);
     if (!el.sheet.hidden) renderSheet();
     if (!sign || sign.busy) return;
     const now = list.find((w) => w.run === sign.run);

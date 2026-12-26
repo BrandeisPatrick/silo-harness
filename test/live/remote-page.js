@@ -166,7 +166,7 @@ async function waitFor(win, code, ms = 4000) {
 }
 
 /** 6e. Flows that wait for a person: a line over the message box, the text to sign in a sheet, Approve, Send back */
-async function waitingFlows(win, flows) {
+async function waitingFlows(win, flows, hear) {
   const waitsFor = (id, name, step, signoff) => ({ id, flow: { name }, state: signoff.why ? 'stuck' : 'waiting', signoff: { step, person: 'you', text: '', shows: [], ...signoff } });
   const report = '# Week 52\n\nSales were **4,210**, up 6% on the week before. Two orders are late:\n\n- 1187, waiting for the carrier\n- 1192, address to be checked\n\n## What to decide\nWhether the late ones get a discount. Last time it was 10%, and [the policy](https://example.com/policy) allows 15%.\n\n| Shop | Orders |\n| --- | --- |\n| North | 312 |\n| South | 288 |';
   const letters = waitsFor('r1', 'weekly-report', 'Sign-off', { hash: 'h1', person: 'Ada', text: 'May this go to the whole team?', shows: [{ title: 'Write', markdown: report }, { title: 'Look up <b>', markdown: 'Every figure was found in `sales.csv`.' }], files: ['reports/2026-52.md', 'reports/figures.csv'], how: { 'reports/2026-52.md': 'new' }, folders: [{ folder: 'dist/', files: 1240 }], uncovered: 'Not covered: changes in data/ (too many files to look at).' });
@@ -177,6 +177,17 @@ async function waitingFlows(win, flows) {
   flows.tell(letters);
   check('flows: the line says which one waits', await waitFor(win, `!document.getElementById('waits').hidden`) && (await line()) === 'weekly-report waits for your signature', await line());
   await shot(win, '6e-flow-line');
+  // What the agent that started it hears of the run: a line in the chat, whose name opens what is to be signed
+  hear('[Flow "weekly-report", run r1] "weekly-report · week 52" waits for a signature on "Sign-off" (Ada).\n\nOnly the user can answer it, in the Flow tab.');
+  hear('[Flow "release", run r0] "release" is done ($0.41, 1,200 tokens, 3 min).\n\nTell the user what came out of it.');
+  await waitFor(win, `document.querySelectorAll('#transcript .session-msg [data-run]').length === 2`);
+  const news = await js(win, `[...document.querySelectorAll('#transcript .session-msg [data-run]')].map((n) => ({ line: n.closest('summary').innerText.trim(), link: n.className === 'sm-link' && !n.disabled, text: n.closest('details').querySelector('.sm-body').textContent.trim().slice(0, 20) }))`);
+  check('flows: what the agent heard is a line; the name is a link while the run waits', JSON.stringify(news) === JSON.stringify([{ line: 'Flow weekly-report · week 52 waits for you: Sign-off', link: true, text: '"weekly-report · wee' }, { line: 'Flow release is done', link: false, text: '"release" is done ($' }]), news);
+  await shot(win, '6e-flow-news');
+  await tap(win, '#transcript .session-msg [data-run="r1"]');
+  check('flows: … which opens the text to sign', await waitFor(win, `!document.getElementById('sign').hidden && document.querySelectorAll('#sign-body .sign-result').length === 3`));
+  await tap(win, '#sign .sheet-head [data-close]');
+  await waitFor(win, `document.getElementById('sign').hidden`);
   await tap(win, '#waits button');
   check('flows: a tap opens the text to sign', await waitFor(win, `document.querySelectorAll('#sign-body .sign-result').length === 3`));
   let sheet = await shown();
@@ -649,7 +660,7 @@ async function main() {
   f.emit(A, { type: 'run_end', reason: 'done' });
   await waitFor(win, `document.getElementById('stop').hidden`);
 
-  await waitingFlows(win, flows);
+  await waitingFlows(win, flows, (text) => f.emit(A, { type: 'user_message', text, images: 0, origin: 'flow', from: 'flow weekly-report' }));
 
   // 7. Desktop width.
   win.setSize(1100, 800);
