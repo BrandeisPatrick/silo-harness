@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, limitsOf, setBy, type SettingsLayer } from '../config';
 import { keepSecret, keptFor, type KeptOptions, keychainName, type OptionValues, tilde, unsetOptions } from '../platform';
-import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, type PluginRecords, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, recordsFile, recordsProblem, secretsIn, versionDir, versionsDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
@@ -318,7 +318,7 @@ export class Plugins {
 
   /** Only the version in use and the one before it are kept */
   private pruneVersions(name: string, record: PluginRecord): void {
-    const at = path.dirname(versionDir(this.dir, name, record.hash));
+    const at = versionsDir(this.dir, name);
     const keep = [record.hash, record.before?.hash].flatMap((h) => (h ? [path.basename(versionDir(this.dir, name, h))] : []));
     for (const n of fs.existsSync(at) ? fs.readdirSync(at) : []) if (!keep.includes(n)) fs.rmSync(path.join(at, n), { recursive: true, force: true });
   }
@@ -516,7 +516,7 @@ export class Plugins {
       if (r) this.put(name, null);
       forgetFiles(this.dir, name);
       if (r) dropUnused(r);
-      fs.rmSync(path.dirname(versionDir(this.dir, name, '')), { recursive: true, force: true });
+      fs.rmSync(versionsDir(this.dir, name), { recursive: true, force: true });
       for (const dir of [path.join(this.dir, name), pluginData(name, this.dir), localLayer(this.dir, name)]) if (fs.existsSync(dir)) await this.o.trash(dir);
     });
   }

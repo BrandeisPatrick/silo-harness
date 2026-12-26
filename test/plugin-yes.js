@@ -346,6 +346,13 @@ const items = () => (fs.existsSync(chain) ? JSON.parse(fs.readFileSync(chain, 'u
   await svc.remove('own');
 
   // ---------- 8. Back to the version before ----------
+  await install(version('stays', '1.0.0', {}));
+  version('stays', '2.0.0', {});
+  await update('stays');
+  await install(version('goes', '1.0.0', {}));
+  await svc.remove('goes');
+  check('8: another plugin that is removed takes only its own versions with it', of('stays').before?.version === '1.0.0' && !fs.existsSync(path.join(config, 'plugins/.versions/goes')) && !(await fails(svc.rollback('stays'))) && of('stays').version === '1.0.0', of('stays').before);
+  await svc.remove('stays');
   const back = (v, more = {}) => version('back', v, { ...keyed, ...more }, { 'settings.json': { permissions: { allow: ['Bash(deploy:*)'] } }, '.mcp.json': { mcpServers: { s: { command: 'srv', env: { T: '${user_config.token}', S: '${user_config.style}' } } } }, 'INSTRUCTIONS.md': v });
   const styled = { userConfig: { ...keyed.userConfig, style: { type: 'string', title: 'Style', default: 'plain' } } };
   const vars = () => pluginOptionVars(pluginServers()[0]);

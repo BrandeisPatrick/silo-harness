@@ -28,8 +28,9 @@ export interface InstalledFiles {
 /** The name of the folder your layers are in: no plugin can have it */
 export const LOCAL = 'local';
 export const localLayer = (dir: string, name: string): string => path.join(dir, LOCAL, name);
-/** The copy of a plugin's version as it was installed */
-export const versionDir = (dir: string, name: string, hash: string): string => path.join(dir, '.versions', name, hash.slice(0, 16));
+/** The copies of a plugin's versions as each was installed */
+export const versionsDir = (dir: string, name: string): string => path.join(dir, '.versions', name);
+export const versionDir = (dir: string, name: string, hash: string): string => path.join(versionsDir(dir, name), hash.slice(0, 16));
 export const installedFilesPath = (dir: string, name: string): string => path.join(dir, '.files', `${name}.json`);
 
 /** What was installed, file by file; undefined when that was not written down (an older install) */
