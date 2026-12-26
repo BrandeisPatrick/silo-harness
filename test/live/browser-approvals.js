@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, evalAt } = require('./rig.js');
+const { launch, checker, cardSeen, evalAt } = require('./rig.js');
 const { startSite } = require('./support/site.js');
 
 const { check, done } = checker();
@@ -71,6 +71,7 @@ const describe = (i) => `(() => {
     if (answer === 'session-key') {
       await app.evaluate(`document.querySelector('#input').focus()`);
       await app.key('ArrowDown');
+      await cardSeen();
       return app.key('a');
     }
     if (answer === 'session-menu' || answer === 'always-menu') {

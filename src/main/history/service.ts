@@ -338,7 +338,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
       }
       case 'approval_request':
-        write(id, 'approval.request', ev.reason ? { id: ev.id, name: ev.name, detail: ev.detail, reason: ev.reason } : { id: ev.id, name: ev.name, detail: ev.detail });
+        // (`call`: after a crash the call whose card was still open is known not to have run)
+        write(id, 'approval.request', { id: ev.id, ...(ev.callId ? { call: ev.callId } : {}), name: ev.name, detail: ev.detail, ...(ev.reason ? { reason: ev.reason } : {}) });
         return;
       case 'approval_resolved':
         write(id, 'approval.resolved', { id: ev.id, ok: ev.ok, scope: ev.scope });
@@ -488,7 +489,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     }
     if (seed !== undefined) s.seedLength = seed;
     // New messages, so they are logged like any other (the log then still replays to exactly the session).
-    const missing = missingToolResults(s.messages);
+    const missing = missingToolResults(s.messages, records);
     for (const m of missing) store.append(s, m);
     const open = hasOpenRun(records);
     if (open) write(id, 'run.end', { reason: 'interrupted' });

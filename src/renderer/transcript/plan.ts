@@ -108,7 +108,7 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
     if (dream) {
       footEl.innerHTML =
         button('plan-keep', 'Keep planning', 'btn', 'esc') +
-        button('plan-build', 'Apply all', 'btn primary', '↵');
+        button('plan-build', 'Apply all', 'btn primary', '⌘↵');
       footEl.querySelector<HTMLButtonElement>('#plan-keep')!.onclick = () => void card.decide('keep');
       footEl.querySelector<HTMLButtonElement>('#plan-build')!.onclick = () => void card.decide('build-ask');
       return;
@@ -116,7 +116,7 @@ export function createPlanCard(plan: PlanInfo, opts: PlanCardOptions): PlanCard 
     footEl.innerHTML =
       (field ? button('plan-cancel', 'Cancel', 'btn') : button('plan-edit', 'Edit', 'btn') + button('plan-keep', 'Keep planning', 'btn', 'esc')) +
       button('plan-build-accept', 'Build, accept edits', 'btn') +
-      button('plan-build', 'Build it', 'btn primary', '↵');
+      button('plan-build', 'Build it', 'btn primary', '⌘↵');
     if (field) {
       footEl.querySelector<HTMLButtonElement>('#plan-cancel')!.onclick = () => {
         closeEdit();

@@ -115,8 +115,11 @@ export function lastContextNote(messages: Msg[]): string | undefined {
   return undefined;
 }
 
-/** A tool result that reports a failure: the call did not do what was asked (the window shows the row as failed). */
-export const FAILED_RESULT = /^(Error:|User denied|Not permitted|Blocked by Auto mode|Tool call was interrupted|[A-Za-z]+(?::\S+)? hook (?:error|denied))/;
+/**
+ * A tool result that says the call did not do what was asked. What never ran begins with "Not run" (a question, "Not
+ * answered."): the window shows such a row as not run, neither failed nor done (tool-card.ts callOutcome).
+ */
+export const FAILED_RESULT = /^(Error:|User denied|Not permitted|Blocked by Auto mode|Tool call was interrupted|Not run[.:]|Not answered\.|[A-Za-z]+(?::\S+)? hook (?:error|denied))/;
 
 /** Index of the last message the user sent (-1 when there is none). Nothing from there on is pruned or summarised. */
 export function lastUserIndex(messages: Msg[]): number {

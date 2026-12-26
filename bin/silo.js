@@ -532,10 +532,10 @@ function keyText(v) {
 }
 
 function providerRows(cfg, info) {
-  const { listProviders, providerView } = load('providers/index.js');
+  const { inTerminal, listProviders, providerView } = load('providers/index.js');
   return listProviders(cfg).map((r) => {
     const v = providerView(r, info.owned[`providers.${r.name}`]);
-    return { name: v.name, type: v.type, label: v.label, active: v.name === cfg.provider, baseURL: v.baseURL, model: v.model, models: v.models, contextWindow: v.contextWindow, key: v.key, keySource: v.keySource, headers: v.headers, definedIn: ownerOf(info, v.name), ...(v.error ? { error: v.error } : {}), ...(r.problems.length ? { problems: r.problems } : {}) };
+    return { name: v.name, type: v.type, label: v.label, active: v.name === cfg.provider, baseURL: v.baseURL, model: v.model, models: v.models, contextWindow: v.contextWindow, key: v.key, keySource: v.keySource, headers: v.headers, definedIn: ownerOf(info, v.name), ...(v.error ? { error: load('platform/index.js').scrub(inTerminal(r)) } : {}), ...(r.problems.length ? { problems: r.problems } : {}) };
   });
 }
 

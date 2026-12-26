@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, ApprovalScope, FileRules, PermissionMode, PlanInfo, QuestionAnswer, RefusedAction, StoredRules, UserQuestion } from '../../shared/types';
 import type { McpTools } from '../mcp';
-import { localPart, onMachine, projectFolder, tilde } from '../platform';
+import { localPart, notRun, onMachine, projectFolder, tilde, wasNotRun } from '../platform';
 import { clip, type Session, type SessionStore } from '../sessions';
 import { sitesOf } from '../platform';
 import type { CallInfo, CallSource, Usage } from '../providers';
@@ -15,7 +15,7 @@ import { approvalLabels, CHECKED_BROWSER_CARDS, decideApproval, DENIED, OUTSIDE_
 import { type Checker, modelChecker } from './checker';
 import { classifierTarget, type ClassifiedAction } from './classifier';
 import { type DecisionHost, permissionHooks, safetyChecker } from './decision-hooks';
-import { browserActionKey, browserFacts, INTERRUPTED, learnKey, USER_ONLY_CARDS } from './approval-keys';
+import { browserActionKey, browserFacts, learnKey, USER_ONLY_CARDS } from './approval-keys';
 import type { PermissionPath, PermissionProbe } from './perf';
 import type { SkillOffer, SkillUse } from './skill-use';
 import type { AgentOptions, AutoState, CallRef } from './agent';
@@ -117,7 +117,7 @@ export function stop(host: ApprovalsHost, why?: Error): void {
   host.pendingApprovals.clear();
   for (const [id, p] of pending) {
     host.decisions.note(p.callId, { ok: false, by: 'stop' });
-    p.resolve({ ok: false, message: INTERRUPTED });
+    p.resolve({ ok: false, message: notRun(host.abortController?.signal, 'card') });
     host.emit({ type: 'approval_resolved', id, ok: false, scope: 'once', interrupted: true });
   }
 }
@@ -325,7 +325,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
   // `by`: what settled it, for the audit log (a person's answer is noted where it is given)
   const done = (path: PermissionPath, r: ApprovalResult, by?: DecidedBy, rule?: string): ApprovalResult => {
     probe?.settle(path, r.ok);
-    const why = !r.ok && r.message === INTERRUPTED ? 'stop' : by;
+    const why = !r.ok && wasNotRun(r.message ?? '') ? 'stop' : by;
     if (why) host.decisions.note(call?.id, { ok: r.ok, by: why, ...(rule ? { rule } : {}) });
     return r.ok || r.by ? r : { ...r, by: WHO[path] };
   };
@@ -381,7 +381,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
   // A card or the check: one at a time across calls that run together, each decided again when its turn comes, so
   // an answer given meanwhile ("for this session"), a pause or a block count weighs as it would one call at a time
   return host.inLane(async () => {
-    if (host.abortController?.signal.aborted) return done('card', { ok: false, message: INTERRUPTED });
+    if (host.abortController?.signal.aborted) return done('card', { ok: false, message: notRun(host.abortController.signal) });
     before = false;
     const decision = decide(level());
     const now = atOnce(decision);

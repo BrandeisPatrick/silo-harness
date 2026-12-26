@@ -1,7 +1,7 @@
 // Rewind scenarios on a hand-built session: the way back, and what something else did to the files meanwhile.
 module.exports = async ({ cwd, f, s, writes, read, trash, msg, sessions, check }) => {
   const fs = require('node:fs');
-  const { toTranscript, rewindSession, changedSince } = sessions;
+  const { toTranscript, rewindSession, filesBack } = sessions;
   // turn 1: edits a.txt again and creates b.txt
   const t1 = { at: 4, createdAt: 2, text: 'second', files: {} };
   s.messages.push(msg('user', 'mid'), msg('assistant', 'y'), msg('user', 'second'), msg('assistant', 'z'));
@@ -11,12 +11,12 @@ module.exports = async ({ cwd, f, s, writes, read, trash, msg, sessions, check }
   await writes(s, t1, 'b.txt', 'b1');
   const items = toTranscript(s);
   check('transcript marks checkpointed user messages only', items[0].turn === 0 && items[2].turn === undefined && items[4].turn === 1, items.map((i) => i.turn));
-  check('nothing else changed them: nothing to ask about', (await changedSince(s, cwd, 0)).length === 0);
+  check('nothing else changed them: nothing to ask about', (await filesBack(s, cwd, 0)).changed.length === 0);
   let r = await rewindSession(s, cwd, 1);
   check('rewind to the middle: a.txt back to a1, b.txt removed, new.txt kept', read(f('a.txt')) === 'a1' && read(f('b.txt')) === null && read(f('new.txt')) === 'n1', r);
   check('result lists relative paths and the text', r.text === 'second' && r.restored.join() === 'a.txt' && r.deleted.join() === 'b.txt' && r.skipped.length === 0 && r.changed.length === 0 && r.trashed.length === 0, r);
   check('conversation cut before the message, earlier turn kept, lastPrompt dropped', s.messages.length === 4 && s.turns.length === 1 && s.lastPrompt === undefined);
-  check('what a rewind put there is the session\'s own', (await changedSince(s, cwd, 0)).length === 0);
+  check('what a rewind put there is the session\'s own', (await filesBack(s, cwd, 0)).changed.length === 0);
   r = await rewindSession(s, cwd, 0);
   check('rewind to the start restores the original state', read(f('a.txt')) === 'a0' && read(f('new.txt')) === null && s.messages.length === 0 && s.turns.length === 0 && r.text === 'first' && r.skipped.join() === 'bin.dat', r);
   const says = (p) => p.then(() => 'no error', (e) => e.message);
@@ -46,7 +46,7 @@ module.exports = async ({ cwd, f, s, writes, read, trash, msg, sessions, check }
     return x;
   };
   let x = await scene();
-  check('others: the files something else changed since are named', (await changedSince(x, cwd, 0)).join() === 'gone.txt,hand.txt,made.txt', await changedSince(x, cwd, 0));
+  check('others: the files something else changed since are named', (await filesBack(x, cwd, 0)).changed.join() === 'gone.txt,hand.txt,made.txt', (await filesBack(x, cwd, 0)).changed);
   r = await rewindSession(x, cwd, 0);
   check('others: without a yes they stay as they are, and are listed', read(f('mine.txt')) === 'm0' && read(f('hand.txt')) === 'h1 and mine' && read(f('made.txt')) === 'written by hand' && read(f('gone.txt')) === null && r.changed.join() === 'gone.txt,hand.txt,made.txt' && r.restored.join() === 'mine.txt' && !r.deleted.length, r);
   check('… and nothing went to the Trash', inTrash().length === 0 && !r.trashed.length);
@@ -73,11 +73,11 @@ module.exports = async ({ cwd, f, s, writes, read, trash, msg, sessions, check }
   set({ 'mix.txt': 'v1 by hand' });
   t = turn(x, 'two');
   await writes(x, t, 'mix.txt', 'v1 by hand v2');
-  check('others: work from between two turns: nothing to ask before the second', (await changedSince(x, cwd, 1)).length === 0);
-  check('… but before the first, which would lose it', (await changedSince(x, cwd, 0)).join() === 'mix.txt');
+  check('others: work from between two turns: nothing to ask before the second', (await filesBack(x, cwd, 1)).changed.length === 0);
+  check('… but before the first, which would lose it', (await filesBack(x, cwd, 0)).changed.join() === 'mix.txt');
   r = await rewindSession(x, cwd, 1);
   check('… going back one step keeps it', read(f('mix.txt')) === 'v1 by hand' && r.restored.join() === 'mix.txt', r);
-  check('… and the next step still asks', (await changedSince(x, cwd, 0)).join() === 'mix.txt');
+  check('… and the next step still asks', (await filesBack(x, cwd, 0)).changed.join() === 'mix.txt');
 
   // Left alone once, then written again and rewound to an earlier message
   set({ 'left.txt': 'v0' });
@@ -88,7 +88,7 @@ module.exports = async ({ cwd, f, s, writes, read, trash, msg, sessions, check }
   r = await rewindSession(x, cwd, 1);
   check('others: left alone by one rewind', r.changed.join() === 'left.txt' && read(f('left.txt')) === 'v2 by hand', r);
   await writes(x, turn(x, 'three'), 'left.txt', 'v2 by hand v3');
-  check('… it is not forgotten for the next', (await changedSince(x, cwd, 0)).join() === 'left.txt' && (await changedSince(x, cwd, 1)).length === 0);
+  check('… it is not forgotten for the next', (await filesBack(x, cwd, 0)).changed.join() === 'left.txt' && (await filesBack(x, cwd, 1)).changed.length === 0);
 
   // Not a change of somebody else: a write that never happened, a session from before the marks
   set({ 'fail.txt': 'v0' });
@@ -96,9 +96,9 @@ module.exports = async ({ cwd, f, s, writes, read, trash, msg, sessions, check }
   t = turn(x, 'one');
   await writes(x, t, 'fail.txt', 'v1');
   await sessions.noteChange(x, t, f('fail.txt'), Buffer.from('v2'));
-  check('a write that failed is nobody else\'s change', (await changedSince(x, cwd, 0)).length === 0);
+  check('a write that failed is nobody else\'s change', (await filesBack(x, cwd, 0)).changed.length === 0);
   delete x.changes[f('fail.txt')].wrote;
-  check('a session from an earlier version cannot tell: it asks', (await changedSince(x, cwd, 0)).join() === 'fail.txt');
+  check('a session from an earlier version cannot tell: it asks', (await filesBack(x, cwd, 0)).changed.join() === 'fail.txt');
 
   // Bytes that are not UTF-8 come back as they were
   const old = Buffer.from('caf\xe9\n', 'latin1');

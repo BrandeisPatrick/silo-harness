@@ -19,7 +19,7 @@ import { appendInstruction } from '../workspace';
 import { acceptFromWindow, activeModel, keepTypedKeys, listOllamaModels, modelCapabilities, ollamaOf, resolveProvider, windowConfig } from '../providers';
 import { policy, settingsLayer } from '../config';
 import { contextLimit } from '../providers';
-import { changedSince, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
+import { filesBack, rewindSession, type Session, toMeta, toTranscript, undoneNote, undoTurn } from '../sessions';
 import { skillKey } from '../agent';
 import { loadSkills, toInfo } from '../workspace';
 import type { HistoryService } from './services';
@@ -246,9 +246,9 @@ export function registerCoreIpc(app: AppHost, deps: CoreIpcDeps): void {
     runtime.agentFor(String(id)).emitContext();
     return items;
   });
-  app.rpc.handle('sessions.changedSince', (session, turn) => {
+  app.rpc.handle('sessions.filesBack', (session, turn) => {
     const s = named(session);
-    return changedSince(s, runtime.agentFor(s.id).cwd(), Math.floor(Number(turn)));
+    return filesBack(s, runtime.agentFor(s.id).cwd(), Math.floor(Number(turn)));
   });
   ipcMain.handle('sessions:rewind', async (_e, session: string, turn: number, agreed?: string[]) => {
     const s = named(session);

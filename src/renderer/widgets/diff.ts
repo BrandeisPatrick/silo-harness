@@ -3,6 +3,7 @@
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { highlight, langFromPath } from '../highlight.js';
 import { tilde } from '../home.js';
+import { saysWho, trackedParts } from './tracked-text.js';
 
 export type DiffKind = 'add' | 'del' | 'ctx';
 export interface DiffRow {
@@ -104,13 +105,26 @@ export interface DiffOptions {
   keep?: ReadonlySet<number>;
   /** Each line's element names its row's index (data-i), for what is put beside it */
   indexed?: boolean;
+  /** The lines are a document's text: its tracked changes are drawn, not their marks */
+  tracked?: boolean;
 }
 
 const SIGN: Record<DiffKind, string> = { add: '+', del: '−', ctx: '' };
 
-function lineHtml(r: DiffRow, numbered: boolean, lang: string | null, index?: number): string {
+/** How a line's text is drawn: as code in the file's language, or as a document's with its tracked changes */
+function drawText(path: string, rows: DiffRow[], tracked: boolean): (r: DiffRow) => string {
+  const lang = langFromPath(path);
+  if (!tracked) return (r) => highlight(r.text, lang);
+  const who = { del: saysWho(rows.filter((r) => r.kind !== 'add').map((r) => r.text)), add: saysWho(rows.filter((r) => r.kind !== 'del').map((r) => r.text)) };
+  return (r) =>
+    trackedParts(r.text, r.kind === 'del' ? who.del : who.add)
+      .map((p) => (p.change ? `<${p.change}${p.by ? ` title="${p.change === 'ins' ? 'Added' : 'Taken out'} by ${escapeHtml(p.by)}"` : ''}>${escapeHtml(p.text)}</${p.change}>` : escapeHtml(p.text)))
+      .join('');
+}
+
+function lineHtml(r: DiffRow, numbered: boolean, draw: (r: DiffRow) => string, index?: number): string {
   return `<div class="line ${r.kind}"${index === undefined ? '' : ` data-i="${index}"`}>${numbered ? `<span class="ln">${r.no ?? ''}</span>` : ''}<span class="sg">${SIGN[r.kind]}</span><span class="tx">${
-    r.text ? highlight(r.text, lang) : '​'
+    r.text ? draw(r) : '​'
   }</span></div>`;
 }
 
@@ -123,7 +137,7 @@ function gapHtml(index: number, hidden: number, label: string, numbered: boolean
 export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}): HTMLElement {
   const { added, removed } = opts.stat ?? diffStats(rows);
   const numbered = rows.some((r) => r.no !== undefined);
-  const lang = langFromPath(path);
+  const draw = drawText(path, rows, opts.tracked === true);
   const el = document.createElement('div');
   el.className = 'diff' + (numbered ? '' : ' no-numbers') + (opts.className ? ` ${opts.className}` : '');
 
@@ -149,7 +163,7 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
   const parts: string[] = [];
   for (let i = 0; i < rows.length; ) {
     if (show[i]) {
-      parts.push(lineHtml(rows[i], numbered, lang, at(i)));
+      parts.push(lineHtml(rows[i], numbered, draw, at(i)));
       i++;
       continue;
     }
@@ -157,7 +171,7 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
     while (j < rows.length && !show[j]) j++;
     const run = rows.slice(i, j);
     // Hiding fewer than 4 lines saves nothing; show them.
-    if (run.length < 4 && run.every((r) => r.kind === 'ctx')) parts.push(...run.map((r, k) => lineHtml(r, numbered, lang, at(i + k))));
+    if (run.length < 4 && run.every((r) => r.kind === 'ctx')) parts.push(...run.map((r, k) => lineHtml(r, numbered, draw, at(i + k))));
     else {
       const trailing = j === rows.length && run.some((r) => r.kind !== 'ctx');
       const n = run.length;
@@ -172,7 +186,7 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
     const expand = (gap: HTMLElement) => {
       const g = gaps[Number(gap.dataset.gap)];
       if (!g) return;
-      gap.insertAdjacentHTML('afterend', g.run.map((r, k) => lineHtml(r, numbered, lang, at(g.from + k))).join(''));
+      gap.insertAdjacentHTML('afterend', g.run.map((r, k) => lineHtml(r, numbered, draw, at(g.from + k))).join(''));
       gap.remove();
     };
     el.addEventListener('click', (e) => {

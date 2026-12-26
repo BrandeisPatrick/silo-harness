@@ -182,6 +182,8 @@ export interface DocxText {
   head: string[];
   lines: string[];
   pictures: Pictures;
+  /** Who made its tracked changes. One alone is named in `head`, several after each mark: {++45++}(Ann) */
+  editors: string[];
 }
 
 export function readDocx(zip: Zip, main: string): DocxText {
@@ -424,7 +426,7 @@ export function readDocx(zip: Zip, main: string): DocxText {
     macroLine(zip),
     ...edges,
   ].filter(Boolean);
-  return { head, lines, pictures };
+  return { head, lines, pictures, editors: [...editors] };
 }
 
 function readComments(zip: Zip, rels: Rel[]): Map<string, Comment> {

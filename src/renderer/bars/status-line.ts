@@ -60,7 +60,7 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
   const KEYS = {
     approval: '<kbd>⌘↵</kbd><span>allow</span><kbd>esc</kbd><span>deny</span>',
     question: '<kbd>tab</kbd><span>choose</span><kbd>⌘↵</kbd><span>answer</span><kbd>esc</kbd><span>skip</span>',
-    plan: '<kbd>↵</kbd><span>build</span><kbd>esc</kbd><span>keep planning</span>',
+    plan: '<kbd>⌘↵</kbd><span>build</span><kbd>esc</kbd><span>keep planning</span>',
   };
   const WAITING_TEXT = 'Waiting for you';
   /** The card in the run going on that waits for the user, and since when */
@@ -83,7 +83,7 @@ export function createStatusLine({ sessionId, boundary, api, config, currentMode
       statusHint.innerHTML = KEYS[card];
       statusText.textContent = WAITING_TEXT;
     }
-    // ↵ builds the plan only from an empty chat bar; the other cards' keys work whatever is typed
+    // ⌘↵ builds the plan only from an empty chat bar; the other cards' keys work whatever is typed
     statusHint.hidden = !card && (statusState !== 'plan-wait' || composerHasContent());
   }
 

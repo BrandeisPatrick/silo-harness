@@ -220,6 +220,8 @@ const { check, done } = require('./support/check.js');
     // The status beside the Provider picker: one word, the reason only when not ready
     let st = M.providerStatus(view(), cat());
     check('status: ready', st.word === 'Ready' && st.tone === 'ok' && st.reason === '', st);
+    st = M.providerStatus(view({ model: '' }), cat());
+    check('status: without a model it is not ready, also where the service lists none', st.word === 'Choose a model' && st.tone === 'warn' && M.providerStatus(view({ model: '' }), cat({ listed: false, error: 'Gateway has no list of models at http://x/v1/models (HTTP 404).' })).word === 'Choose a model', st);
     st = M.providerStatus(view({ key: 'missing', keyEditable: true }), null);
     check('status: no key, and where it goes', st.word === 'No key' && st.tone === 'warn' && st.reason === 'Paste its key under API key.', st);
     st = M.providerStatus(view({ name: 'groq', builtIn: false, key: 'missing', keySource: 'GROQ_API_KEY', label: 'Groq' }), cat({ noKey: true, listed: false }));

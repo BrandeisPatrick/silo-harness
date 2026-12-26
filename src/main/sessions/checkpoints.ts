@@ -3,6 +3,7 @@
 // session's own: a run that a crash ends never saved its session, and can still be rewound from those notes.
 
 import path from 'node:path';
+import type { FilesBack } from '../../shared/types';
 import { trashCopy } from '../platform';
 import { asLeft, isKept, keep, type Kept, keptBytes, type Mark, markOf, MAX_COPY, readNow, realFile, replaceFile, setLeft, snapshotOf } from '../workspace';
 import { pruneTurnTimes, type Session, type SessionStore, type Turn } from './sessions';
@@ -172,9 +173,14 @@ async function stepsTo(s: Session, cwd: string, turnIndex: number): Promise<{ tu
   return { turn, steps, skipped: [...skipped].map(rel) };
 }
 
-/** The files a rewind to `turnIndex` leaves as they are unless the user says otherwise, relative to `cwd` */
-export async function changedSince(s: Session, cwd: string, turnIndex: number): Promise<string[]> {
-  return (await stepsTo(s, cwd, turnIndex)).steps.filter((f) => f.others).map((f) => f.rel).sort();
+/**
+ * What going back to `turnIndex` would do to the files, asked before it is done; the paths are relative to `cwd`.
+ * `changed` stay as they are unless the user says otherwise (putBack).
+ */
+export async function filesBack(s: Session, cwd: string, turnIndex: number): Promise<FilesBack> {
+  const { steps, skipped } = await stepsTo(s, cwd, turnIndex);
+  const names = (of: (f: Step) => boolean): string[] => steps.filter(of).map((f) => f.rel).sort();
+  return { restored: names((f) => !f.others && f.want !== null), deleted: names((f) => !f.others && f.want === null), changed: names((f) => f.others), skipped: skipped.sort() };
 }
 
 export interface RewindOutcome {

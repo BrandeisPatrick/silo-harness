@@ -211,6 +211,13 @@ const FIXTURES = path.join(__dirname, 'fixtures/office');
   const body = (html) => html.slice(html.indexOf('<body>'));
   let p = await page(path.join(FIXTURES, 'pandoc.docx'));
   check('4: a Word file: headings, lists with their marks, a table, a link, its picture, changes marked with who made them', p.status === 200 && ['<h1>Scope</h1>', '<span class="mark">2.</span>Send them', '<span class="mark">a.</span>by road', '<td>Bolt</td>', '<a href="https://example.com/prices" target="_blank" rel="noreferrer">the price list</a>', '<img src="data:image/png;base64,', '<ins title="Added by Ann Lee">goods</ins><del title="Taken out by Ben Ng">wares</del>', '2 tracked changes'].every((s) => p.html.includes(s)), body(p.html));
+  // One person's changes carry no name in the text (docx-read.ts), and signs that somebody typed are only text
+  await call(writeDocument, { path: 'one.docx', content: 'Within 30(thirty) days. Type {++x++} here.' });
+  p = await page(at('one.docx'));
+  check('4: signs that look like a change are text where nobody tracked one', p.html.includes('Type {++x++} here') && !/<ins|tracked change/.test(p.html), body(p.html));
+  await call(editDocument, { path: 'one.docx', edits: [{ old_text: '30', new_text: '45' }] });
+  p = await page(at('one.docx'));
+  check('4: changes by one person alone', /<del title="Taken out by [^"]+">30<\/del><ins title="Added by [^"]+">45<\/ins>\(thirty\) days/.test(p.html) && /\d tracked changes?: /.test(p.html), body(p.html));
   p = await page(path.join(FIXTURES, 'openpyxl.xlsx'));
   check('4: a workbook: each sheet as a grid, a formula at its result', p.html.includes('<h2>Sales</h2>') && p.html.includes('<th>F</th>') && p.html.includes('<td class="num">1,200.00 EUR</td>') && p.html.includes('<td class="open">=C2*D2</td>') && !p.html.includes('<h2>Rates</h2>'), body(p.html));
   check('4: … one that LibreOffice saved has the results, the formula at the pointer', /<td class="num" title="=C2\*D2">234\.00[^<]*<\/td>/.test((await page(path.join(FIXTURES, 'libreoffice.xlsx'))).html));

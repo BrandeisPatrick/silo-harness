@@ -44,9 +44,9 @@ export interface ToolCard {
   running: boolean;
   /**
    * How the call ended, for a folded run's summary: failed (an error, or a command that exited non-zero), denied (the
-   * user or the mode said no), interrupted (the run ended first)
+   * user or the mode said no), not-run (it never began), interrupted (the run ended first)
    */
-  outcome: 'running' | 'ok' | 'failed' | 'denied' | 'interrupted';
+  outcome: 'running' | 'ok' | 'failed' | 'denied' | 'not-run' | 'interrupted';
   /** Lines a write or an edit added and removed, once it went through */
   diff?: { added: number; removed: number };
   /** An MCP call that failed because its server needs sign-in or is down */
@@ -320,11 +320,14 @@ function deniedResult(r: string): boolean {
   return /^Not permitted/.test(r) || isDeniedResult(r) || hookDenied(r);
 }
 
-/** A refusal (the user or a hook denied it, or the mode does not allow it) is not a failure; a command that exited non-zero is. */
+/**
+ * A refusal (the user or a hook denied it, or the mode does not allow it) is not a failure, nor is a call that never ran
+ * (its words: platform/stopped.ts in the main process); a command that exited non-zero is.
+ */
 function callOutcome(name: string, res: ToolResult): ToolCard['outcome'] {
   const r = res.result;
   if (deniedResult(r)) return 'denied';
-  if (!res.ok) return 'failed';
+  if (!res.ok) return /^Not run[.:]/.test(r) ? 'not-run' : /^Tool call was interrupted/.test(r) ? 'interrupted' : 'failed';
   if (name === 'bash') {
     const code = bashParts(r).code;
     // Stopped by the user, or with the app: it did not fail
@@ -339,7 +342,8 @@ function metaHtml(name: string, a: Args, res: ToolResult, edit?: DiffRow[]): str
   const parts: string[] = [];
   const r = res.result;
   const agent = res.ok ? agentToolMeta(name, a, r) : null;
-  if (deniedResult(r)) parts.push('<span>denied</span>');
+  const how = callOutcome(name, res);
+  if (how === 'denied' || (!res.ok && how !== 'failed')) parts.push(`<span>${how.replace('-', ' ')}</span>`);
   else if (!res.ok) parts.push('<span class="meta-err">error</span>');
   else if (agent) parts.push(agent.err ? `<span class="meta-err">${escapeHtml(agent.text)}</span>` : escapeHtml(agent.text));
   else {
@@ -539,25 +543,31 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
         }
         el.hidden = false;
       }
-      // Refused is not failed: the row keeps its own icon, says "denied" and stays closed
-      const denied = deniedResult(res.result);
-      const failed = !res.ok && !denied;
+      card.outcome = callOutcome(name, res);
+      el.dataset.outcome = card.outcome;
+      // Refused, or never run, is not failed: the row keeps its own icon, says so and stays closed
+      const denied = card.outcome === 'denied';
+      const failed = !res.ok && card.outcome === 'failed';
       const status = el.querySelector<HTMLElement>('.tool-status')!;
       status.className = `tool-status ${failed ? 'err' : 'ok'}`;
       if (failed) status.innerHTML = icon('circle-alert');
       el.querySelector('.tool-meta')!.innerHTML = metaHtml(name, a, res, editRows);
       if (res.ok) setArg(agentArgFromResult(name, a, res.result));
-      card.outcome = callOutcome(name, res);
-      el.dataset.outcome = card.outcome;
-      if (card.outcome === 'ok' && (isEdit(name) || isWrite(name))) {
-        const st = editRows ? diffStats(editRows) : { added: typeof a.content === 'string' ? fileLines(a.content).length : 0, removed: 0 };
+      // Where a flow went is known from its result alone
+      const flow = name === 'flow_write' ? /^(?:Written|Created): (.+)$/m.exec(res.result)?.[1] : undefined;
+      if (flow) el.dataset.path = fileKey(flow);
+      if (card.outcome === 'ok' && (isEdit(name) || isWrite(name) || flow)) {
+        // (a document that was written has a size, not lines)
+        const text = flow ? a.text : name === 'write_document' ? undefined : a.content;
+        const st = editRows ? diffStats(editRows) : { added: typeof text === 'string' ? fileLines(text).length : 0, removed: 0 };
         card.diff = { added: st.added, removed: st.removed };
         Object.assign(el.dataset, { added: String(st.added), removed: String(st.removed) });
-        card.created = isWrite(name) && /^Created\b/.test(res.result);
+        card.created = !isEdit(name) && /^Created\b/.test(res.result);
         if (card.created) el.dataset.created = 'true';
       }
-      if (failed || denied) {
+      if (!res.ok || denied) {
         el.classList.toggle('denied', denied);
+        el.classList.toggle('not-run', card.outcome === 'not-run');
         // The row already says "Denied" (its approval's answer): the words written for the model would only repeat it
         // An MCP call that failed because of its server: one line with what fixes it (the model's text follows as is)
         const problem = failed && mcpCall ? mcpProblem(res.result) : null;
@@ -568,7 +578,7 @@ export function createToolCard(name: string, rawArgs: unknown): ToolCard {
           if (names) names.after(mcpProblemLine(problem));
           else body.prepend(mcpProblemLine(problem));
         }
-        if (!(denied && decided && !decided.ok && /Not permitted: the user denied/.test(res.result))) body.appendChild(outBlock(clip(stripCwd(res.result)), denied ? 'note' : 'error'));
+        if (!(denied && decided && !decided.ok && /Not permitted: the user denied/.test(res.result))) body.appendChild(outBlock(clip(stripCwd(res.result)), failed ? 'error' : 'note'));
         if (failed) el.open = true;
       } else if (name === 'read_file' && documentRead(res.result) !== null) {
         body.appendChild(outBlock(clip(res.result.replace(/^\[[^\n]*\n/, ''))));

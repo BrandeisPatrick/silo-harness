@@ -16,7 +16,7 @@ const { onMachine, localPart, noteHome, shownPath, validHost } = dist('platform'
 const { compileRules, isSecretPath, protectedWrite, ruleVerdict } = dist('permissions');
 const { criticalTarget } = dist('permissions/auto-rules.js');
 const { Agent } = dist('agent/agent.js');
-const { SessionStore, changedSince, rewindSession } = dist('sessions');
+const { SessionStore, filesBack, rewindSession } = dist('sessions');
 const { listChanges, diffOf, revertChange, undoChangePart, putChangeBack, indexThere, searchFiles, commitInfo, commitFiles, pushBranch, readInstructionsThere, loadInstructions, appendInstruction, whyNoWorktree } = dist('workspace');
 const { HookEngine } = dist('hooks');
 
@@ -198,9 +198,9 @@ const running = (name) => execFileSync('ps', ['-axo', 'command=']).toString().sp
 
   // ---- Going back ----
   const work = read('src/app.js');
-  check('what the session wrote there is its own', same(await changedSince(s, cwd, 1), []), await changedSince(s, cwd, 1));
+  check('what the session wrote there is its own', same((await filesBack(s, cwd, 1)).changed, []), (await filesBack(s, cwd, 1)).changed);
   put('src/app.js', `${work}// by hand\n`);
-  check('a file changed there by hand is named', same(await changedSince(s, cwd, 1), ['src/app.js']));
+  check('a file changed there by hand is named', same((await filesBack(s, cwd, 1)).changed, ['src/app.js']));
   const left = await rewindSession(structuredClone(s), cwd, 1);
   check('… and stays as it is without a yes', read('src/app.js') === `${work}// by hand\n` && same(left.changed, ['src/app.js']) && !left.restored.length, left);
   fs.rmSync(trash, { recursive: true });

@@ -105,6 +105,7 @@ const PLACES = {
   'plugins/signature.ts': ['tmp', GONE],
   'plugins/source.ts': ['home', TILDE],
   'providers/key-command.ts': ['home', 'where a key\'s command starts; which one is the space\'s settings'],
+  'providers/ollama.ts': ['home', TILDE],
   'providers/providers.ts': ['config home', 'settings.json, named in a sentence'],
   'providers/setup.ts': ['home', 'the link ~/.local/bin/silo: one command for the Mac, which takes --space'],
   'run.ts': ['tmp', GONE],

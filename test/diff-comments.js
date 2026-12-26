@@ -28,5 +28,13 @@ const { check, done } = require('./support/check.js');
   check('several: numbered, a removed line said to be one, backticks fenced, a blank line without a quote', m === 'Comments on the changes:\n\n1. src/rate.ts, line 42: `if (hits > 100) return tooMany(res);`\nRead the limit from config, please.\n\n2. src/rate.ts, removed line 7: `` use(`x`) ``\nWhy was this\nremoved?\n\n3. b.md, line 3\nNo blank line here.', m);
   check('a long line is cut in the quote', commentsMessage([c({ line: 'x'.repeat(5000) })]).length < 400);
   fs.rmSync(dir, { recursive: true, force: true });
+  // ---------- The tracked changes in a Word document's lines (src/renderer/widgets/tracked-text.ts) ----------
+  const T = await import('data:text/javascript,' + encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/widgets/tracked-text.js'), 'utf8')));
+  const both = 'delivers {++goods++}(Ann Lee){--wares--}(Ben Ng) within 30 days';
+  check('tracked: what was added and taken out, by whom', JSON.stringify(T.trackedParts(both, T.saysWho([both]))) === JSON.stringify([{ text: 'delivers ' }, { text: 'goods', change: 'ins', by: 'Ann Lee' }, { text: 'wares', change: 'del', by: 'Ben Ng' }, { text: ' within 30 days' }]), T.trackedParts(both, true));
+  const one = ['within {--30--}{++45++} days', 'the {++price++}(net)'];
+  check('tracked: with one author the marks name nobody, and brackets after one are text', !T.saysWho(one) && JSON.stringify(T.trackedParts(one[1], false)) === JSON.stringify([{ text: 'the ' }, { text: 'price', change: 'ins' }, { text: '(net)' }]));
+  check('tracked: a line without a mark is as it is', JSON.stringify(T.trackedParts('a {b} --c--', true)) === JSON.stringify([{ text: 'a {b} --c--' }]) && !T.saysWho(['plain']));
+
   done();
 })();

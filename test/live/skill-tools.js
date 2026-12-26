@@ -5,7 +5,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker } = require('./rig.js');
+const { launch, checker, cardSeen } = require('./rig.js');
 
 const { check, done } = checker();
 const js = (v) => JSON.stringify(v);
@@ -44,6 +44,7 @@ const js = (v) => JSON.stringify(v);
     check('… and has its answer after the usual two', items.length === 3 && /^Always allow what release-notes asks for/.test(items[2]) && /^Allow make for this session/.test(items[0]), items);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'skill-tools-card'));
+    await cardSeen();
     await app.key('s');
     await idle();
     check('S agrees: the command ran, and the edit after it without a card', /## 0\.23/.test(fs.readFileSync(path.join(project, 'CHANGELOG.md'), 'utf8')) && (await ev(`!${card}`)));

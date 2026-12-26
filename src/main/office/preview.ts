@@ -18,7 +18,10 @@ const COLUMNS = 50;
 const PICTURE_ROOM = 24 * 1024 * 1024;
 
 /** Markup of the lines (docx-read.ts, pptx-read.ts) in words of HTML: links, changes, note numbers, pictures */
-function inlineOf(zip: Zip, pictures: Pictures): (text: string) => string {
+function inlineOf(zip: Zip, pictures: Pictures, editors: string[] = []): (text: string) => string {
+  const change = (tag: string, did: string) => (all: string, text: string, by: string): string => (editors.length ? `<${tag} title="${did} by ${by || escapeXml(editors[0])}">${text}</${tag}>` : all);
+  // (one that is alone is not named after each change: what stands in brackets there is the text's)
+  const by = editors.length > 1 ? String.raw`\(([^()\n]*)\)` : '()';
   let room = PICTURE_ROOM;
   const picture = (all: string, n: string, alt = ''): string => {
     const part = pictures.list[Number(n) - 1]?.part;
@@ -31,8 +34,8 @@ function inlineOf(zip: Zip, pictures: Pictures): (text: string) => string {
   return (text) =>
     escapeXml(text)
       .replace(/\[([^[\]\n]*)\]\(((?:https?:\/\/|mailto:)[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
-      .replace(/\{\+\+([^]*?)\+\+\}\(([^()\n]*)\)/g, '<ins title="Added by $2">$1</ins>')
-      .replace(/\{--([^]*?)--\}\(([^()\n]*)\)/g, '<del title="Taken out by $2">$1</del>')
+      .replace(new RegExp(String.raw`\{\+\+([^]*?)\+\+\}${by}`, 'g'), change('ins', 'Added'))
+      .replace(new RegExp(String.raw`\{--([^]*?)--\}${by}`, 'g'), change('del', 'Taken out'))
       .replace(/~~(?=\S)([^\n]*?\S)~~/g, '<s>$1</s>')
       .replace(/\[\^(\d+)\]/g, '<sup>$1</sup>')
       .replace(/\[image (\d+)(?:: ([^\]\n]*))?\]/g, picture);
@@ -121,9 +124,9 @@ export function previewPptx(zip: Zip, main: string): string {
 }
 
 export function previewDocx(zip: Zip, main: string): string {
-  const { head, lines, pictures } = readDocx(zip, main);
-  const inline = inlineOf(zip, pictures);
+  const { head, lines, pictures, editors } = readDocx(zip, main);
+  const inline = inlineOf(zip, pictures, editors);
   const edges = head.filter((l) => /^(Header|Footer): /.test(l)).map((l) => `<p class="off">${inline(l)}</p>`);
-  const changes = lines.join('\n').match(/\{(\+\+|--)[^]*?\1\}\(/g)?.length ?? 0;
+  const changes = !editors.length ? 0 : lines.join('\n').match(/\{(\+\+|--)[^]*?\1\}/g)?.length ?? 0;
   return [...edges, changes ? cut(`${plural(changes, 'tracked change')}: what was added is underlined, what was taken out is struck through. Point at one to see whose it is.`) : '', linesToHtml(lines, inline) || cut('No text')].join('\n');
 }

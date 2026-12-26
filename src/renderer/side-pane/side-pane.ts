@@ -569,6 +569,9 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     sendComments,
     commit: () => ({ info: (session, root) => rpc('commit.info', session, root), suggest: (session, files, root) => rpc('commit.suggest', session, files, root), run: (req) => rpc('commit.run', req), pullRequest: (session, root) => rpc('commit.pullRequest', session, root) }),
     openLink: (url) => void browser.openExternal(url),
+    openPreview: async (path) => {
+      if ((await rpc('cards.openDocument', path)) === 'pane') showPaneTab('browser');
+    },
   });
 
   // Flow tab

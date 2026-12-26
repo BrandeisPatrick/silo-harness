@@ -99,6 +99,19 @@
 - **A gateway that is down.** The error says which address could not be reached instead of "Connection error."
 - **Compacting one session.** `/compact` and slow commands no longer block the chat bar of every other session.
 - **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
+- **One press too many.** A second ⌘↵, or one held down, no longer allows the next card before you could read it, and does not send a half-written message ([details](docs/reference.md#approval-cards)).
+- **A key on the first screen.** "Use an API key" opens the form that adds a provider, the lines fit a narrow window, and where Ollama is not installed the button is "Get Ollama" instead of one that starts nothing.
+- **A way on without Ollama.** "Use another model" offers "Add a provider…" while only one is set up.
+- **Undo for documents.** A turn that changed a Word or Excel file or a flow has the card with Undo and Review too, and the question names exactly the files that go back ([details](docs/reference.md#undoing-changes)).
+- **The Context panel names each part once.** What is in one, such as each instructions file, opens under its own row instead of in a second list below ([details](docs/reference.md#context-and-compaction)).
+- **Documents are easy to tell apart.** The card of a document has its file name ("offer.docx", "offer.pdf") with the whole width for it. In the Diff pane a tracked change of a Word document is struck through or underlined, and a PDF has "Open preview" ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **You can go on typing.** After "Always allow…", after Undo and after "Build it" the chat bar has the focus again; it was nowhere, and the next keys were lost.
+- **"Jump to latest" is there when you need it.** It comes as soon as you are more than a screen above the end, not only with new content.
+- **A search result opens at its text.** The conversation scrolls to the message or call the result quotes and marks the words for a moment, instead of opening at its end ([details](docs/reference.md#history)).
+- **A flagged card looks flagged.** Why a card asks ("it pipes a download into a shell", "signs for a person") is the first line on it, with a warning sign and an amber outline, instead of the palest text ([details](docs/reference.md#approval-cards)).
+- **Not run is told as not run.** A command whose card was open when the app closed or the run was stopped says so, instead of "failed", and the model reads it too; a row no longer says "Ran a command" while its card waits ([details](docs/reference.md#history)).
+- **A new provider asks for its model.** It is "Ready" only once one is chosen, an error without a model has the button "Choose a model", and an error goes once you choose a model that works.
+- **Building a plan takes ⌘↵.** As every other card; Enter in an empty chat bar no longer builds it ([details](docs/reference.md#plans)).
 - **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
 - **A full disk.** A conversation that cannot be saved no longer keeps its session busy for good: you are told, the run ends as it should, and it is saved as soon as that works ([details](docs/reference.md#sessions)).
 - **Messages at the end of a turn.** What comes in while a Stop hook or a goal's check runs, such as a sub-session's report, is answered in the same run instead of being dropped ([details](docs/hooks.md)).

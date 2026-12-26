@@ -79,6 +79,18 @@ export interface TaskItem {
   status: 'pending' | 'in_progress' | 'completed';
 }
 
+/** What going back would do to the files of a session, before it is done (sessions.filesBack). Paths relative to its folder */
+export interface FilesBack {
+  /** They get back what they held */
+  restored: string[];
+  /** New since then: they go */
+  deleted: string[];
+  /** Something else may have changed them since: they stay, unless the user says otherwise */
+  changed: string[];
+  /** Without a copy (too large, or neither text nor a document): they stay */
+  skipped: string[];
+}
+
 /** What a rewind did: the conversation now ends before the chosen message, whose text goes back into the composer */
 export interface RewindResult {
   transcript: TranscriptItem[];
@@ -268,8 +280,8 @@ export interface SessionMeta {
 export interface ErrorHelp {
   /** What only a support request needs: the HTTP code, the address, the model */
   details?: string;
-  /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network */
-  fix?: 'key' | 'ollama' | 'address' | 'network';
+  /** What puts it right, for its button: the key, Ollama started on this machine, the provider's address, the way to the network, a model chosen */
+  fix?: 'key' | 'ollama' | 'address' | 'network' | 'model';
 }
 
 /** A line of the window's own about a turn (an error, why the run stopped, what a hook did); no model is sent it */
@@ -324,7 +336,7 @@ export interface SessionsApi {
    * Rewinds the session to the checkpoint of a user message (its `turn`): files the agent wrote or edited
    * after it are restored to their content at that point (changes made by commands are not undone), the messages
    * from it on are removed, and its text comes back for the composer. Only between runs. A file that something else may
-   * have changed since stays as it is, unless `agreed` names it as sessions.changedSince does.
+   * have changed since stays as it is, unless `agreed` names it as sessions.filesBack does.
    */
   rewind(session: string, turn: number, agreed?: string[]): Promise<RewindResult>;
 }

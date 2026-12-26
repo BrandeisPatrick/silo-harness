@@ -83,6 +83,7 @@ const { check, done } = require('./support/check.js');
   check('a task update, a write and a command: three lines, so the +7 stands by its file', split(['update_tasks', { name: 'write_file', path: 'src/rates.json' }, 'bash']) === '[[0],[1],[2]]', split(['update_tasks', { name: 'write_file', path: 'src/rates.json' }, 'bash']));
   check('reads, searches and commands share one', split(['read_file', 'grep', 'bash', 'read_file']) === '[[0,1,2,3]]');
   check('changes of one file in a row share one; another file has its own', split([{ name: 'edit_file', path: 'a' }, { name: 'edit_file', path: 'a' }, { name: 'write_file', path: 'b' }]) === '[[0,1],[2]]');
+  check('a document and a flow are files like any other: a line of their own', split(['bash', { name: 'edit_document', path: 'offer.docx' }, { name: 'write_document', path: 'offer.docx' }, { name: 'flow_write', path: 'weekly.md' }, 'bash']) === '[[0],[1,2],[3],[4]]');
   check('changes without a path are never put together', split(['edit_file', 'edit_file']) === '[[0],[1]]');
 
   // ---------- What a finished turn's line names, the weightiest first ----------
@@ -95,9 +96,15 @@ const { check, done } = require('./support/check.js');
   check('a turn of one denied command says so', turn([{ name: 'bash', denied: true }]).join() === '1 command denied');
   ph = turn([edit('a.ts', 3, 0), edit('a.ts', 1, 2), { name: 'write_file', path: 'b.ts', created: true, added: 7, removed: 0 }]);
   check('several files are one phrase with the lines of all; two edits of a file are one file', ph.join() === 'changed 2 files +11 −2', ph);
+  check('… also when they are documents and flows', turn([{ name: 'edit_document', path: 'offer.docx', added: 1, removed: 1 }, { name: 'flow_write', path: 'weekly.md', added: 9, removed: 0 }]).join() === 'edited 2 files +10 −1' && turn([{ name: 'edit_document', path: 'offer.docx', added: 1, removed: 1 }]).join() === 'edited offer.docx +1 −1');
   check('one new file is created', turn([{ name: 'write_file', path: 'x/rates.json', created: true, added: 7, removed: 0 }]).join() === 'created rates.json +7');
   check('files of one kind keep their verb', turn([edit('a', 1, 0), edit('b', 1, 1)]).join() === 'edited 2 files +2 −1');
   check('failures of different kinds are calls; a failed or denied edit changed nothing', turn([{ name: 'bash', failed: true }, edit('a', 0, 0, { failed: true }), edit('b', 0, 0, { denied: true })]).join() === '2 calls failed,1 edit denied', turn([{ name: 'bash', failed: true }, edit('a', 0, 0, { failed: true }), edit('b', 0, 0, { denied: true })]));
+
+  // ---------- What never ran is not told as run ----------
+  const never = { name: 'bash', notRun: true };
+  check('a call that never ran is left out of what was done, and counted', say([never]) === '1 command not run' && say([never, never]) === '2 commands not run' && say(['bash', never]) === 'Ran a command' && activityWords(['bash', never]).notRun === 1, [say([never]), activityWords(['bash', never])]);
+  check('… in the finished turn too, an edit as well', turn(['read_file', never, edit('a.ts', 0, 0, { notRun: true })]).join() === '2 calls not run,read a file' && turn([edit('a.ts', 0, 0, { notRun: true })]).join() === '1 edit not run', turn(['read_file', never]));
 
   // ---------- The present tense: the heading of a live run's opened list ----------
   const now = (calls) => groupSummary(calls, { tense: 'present' });

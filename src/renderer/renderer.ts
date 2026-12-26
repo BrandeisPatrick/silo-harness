@@ -54,7 +54,7 @@ import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
-import { createTurnChanges, createTurnFold } from './transcript/index.js';
+import { createTurnChanges, createTurnFold, showFoundText } from './transcript/index.js';
 import { createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
@@ -313,7 +313,7 @@ const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, tu
 const turnFold = createTurnFold({
   messages: messagesEl,
   config: () => config,
-  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message) }),
+  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message), focusComposer: () => inputEl.focus() }),
 });
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
@@ -1509,7 +1509,10 @@ sidebarView = createSidebar({
   // While a page is open no session is on screen: none shows selected
   currentId: () => (pagesView?.isOpen() ? '' : currentSessionId()),
   status: statusOf,
-  open: async (id) => openFromPage(id),
+  open: async (id, found) => {
+    await openFromPage(id);
+    if (found && id === currentSessionId()) showFoundText(messagesEl, found);
+  },
   openPage: (page) => openPage({ page }),
   page: () => {
     const r = pagesView?.current();
