@@ -2,6 +2,7 @@ import type { ApprovalScope, BrowserCardInfo, PermissionMode, SandboxMark } from
 import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
+import type { FlowChangeCard } from './flows';
 import type { ArtifactInfo, FileChange } from './workspace';
 import type { CompactionInfo, ContextInfo, ErrorHelp, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
@@ -62,7 +63,7 @@ export type AgentEvent =
    * once, which `detail` has as text. `change`: what a write or an edit does to the file as it is on the disk; the write
    * goes by it, or is refused when the file has changed by then.
    */
-  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string; list?: ApprovalItem[]; change?: FileChange }
+  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string; list?: ApprovalItem[]; change?: FileChange; flow?: FlowChangeCard }
   /** The model submitted a plan (plan mode). The run ends right after this with reason 'plan'. */
   | { type: 'plan_proposed'; plan: PlanInfo }
   /** Files changed in this session (snapshot or git) may have changed; `count` is the current number of changed files. */

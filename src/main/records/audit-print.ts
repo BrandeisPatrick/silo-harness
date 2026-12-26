@@ -44,7 +44,7 @@ function familyOf(lines: readonly AuditLine[], start: string): Set<string> {
   return family;
 }
 
-const PLACE = { window: 'in the window', phone: 'on the phone', editor: 'in the editor', 'command line': 'on the command line' };
+const PLACE = { window: 'in the window', phone: 'on the phone', editor: 'in the editor', 'command line': 'on the command line', case: '' };
 const HOLDS = { once: '', session: 'for the session', project: 'for the project', skill: 'for the skill' };
 const BY: Record<string, string> = { mode: 'by the mode', sandbox: 'to run in the sandbox', 'earlier answer': 'by an earlier answer', check: "by Auto mode's check", flow: 'by the flow', settings: 'by the settings', nobody: 'since nobody was there to ask', stop: 'since it was stopped' };
 
@@ -72,14 +72,16 @@ const changed = (l: AuditLine): string => (l.was !== undefined || l.value !== un
 /** What happened, and what is to be said of it */
 function said(l: AuditLine): [string, string] {
   const target = l.target ?? '';
+  const of = l.plugin ? ` of ${l.plugin}` : '';
   switch (l.event) {
     case 'run.start':
-      return [l.parent ? 'sub-session started' : 'run started', [l.folder, l.mode && `${l.mode} mode`, l.model && `${l.model}${l.provider ? ` at ${l.provider}` : ''}`].filter(Boolean).join(', ')];
+      return [l.parent ? 'sub-session started' : 'run started', [l.folder, l.plugin && `a flow of ${l.plugin}`, l.mode && `${l.mode} mode`, l.model && `${l.model}${l.provider ? ` at ${l.provider}` : ''}`].filter(Boolean).join(', ')];
     case 'run.end':
       return ['run ended', [l.reason, counted(l.count), l.ms !== undefined && `${(l.ms / 1000).toFixed(1)} s`].filter(Boolean).join(', ')];
     case 'tool':
       return [`${l.tool}${target ? ` ${target}` : ''}`, decided(l)];
     case 'retention':
+      if (l.run) return [`flow${target ? ` ${target}` : ''}${of}`, `the run ${l.run} removed, ${[l.change, l.reason].filter(Boolean).join(', ')}`];
       return ['removed as too old', [counted(l.count), l.target && `the log of the space ${l.target}`].filter(Boolean).join(', ')];
     case 'mode':
       return ['mode', `now ${l.value}`];
@@ -94,11 +96,12 @@ function said(l: AuditLine): [string, string] {
     case 'mcp':
       return [`MCP server ${target}`, l.change ?? ''];
     case 'plugin':
-      return [`plugin ${target}`, changed(l)];
+      return [`plugin ${target}`, l.was !== undefined && l.value !== undefined ? `${l.change} from ${l.was} to ${l.value}` : changed(l)];
     case 'remote':
       return [`phone access`, [l.change, target].filter(Boolean).join(' ')];
     case 'flow.sign':
-      return [`flow ${target}`, `${l.change} by a person${l.from ? ` ${PLACE[l.from]}` : ''}`];
+      // (lines of an earlier Silo call a case's signature a person's on the command line)
+      return [`flow ${target}${of}`, l.source === 'silo cases' ? `${l.change} by the case` : `${l.change} by a person${l.from ? ` ${PLACE[l.from]}` : ''}`];
     case 'space':
       return [`space ${target}`, [l.change, l.value && `${l.change === LOG_KEPT ? 'its last line' : 'receipt'} ${l.value}`].filter(Boolean).join(', ')];
     case 'session.delete':
@@ -124,7 +127,7 @@ export function auditText(lines: readonly AuditLine[]): string {
     .join('\n');
 }
 
-const COLUMNS = ['time', 'user', 'app', 'source', 'event', 'session', 'parent', 'run', 'folder', 'origin', 'mode', 'model', 'provider', 'tool', 'target', 'decision', 'by', 'rule', 'hook', 'from', 'scope', 'ok', 'reason', 'ms', 'change', 'was', 'value', 'cut'] as const;
+const COLUMNS = ['time', 'user', 'app', 'source', 'event', 'session', 'parent', 'run', 'folder', 'origin', 'mode', 'model', 'provider', 'tool', 'target', 'decision', 'by', 'rule', 'hook', 'from', 'scope', 'ok', 'reason', 'ms', 'change', 'was', 'value', 'cut', 'plugin'] as const;
 
 export function auditCsv(lines: readonly AuditLine[]): string {
   return [csvRow([...COLUMNS, 'count']), ...lines.map((l) => csvRow([...COLUMNS.map((c) => l[c]), Object.entries(l.count ?? {}).map(([k, n]) => `${k}=${n}`).join(' ')]))].join('\n');

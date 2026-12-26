@@ -35,6 +35,8 @@ export interface TextPartsOptions {
   bring(): Promise<Brought | null>;
   /** Reads the list and draws it again */
   reload(): Promise<void>;
+  /** What to say of a change that was saved, or '' */
+  changed?(was: string, now: string): Promise<string>;
   /** What stands above the text of one that is there */
   facts?(name: string): HTMLElement[];
   /** What starts one, for the chat bar ("/flow weekly "); '' for one that the user cannot start */
@@ -104,6 +106,8 @@ export function textParts(ctx: Ctx, page: PartsPage, o: TextPartsOptions): TextP
           saved = await o.write(text.value, target(), folder);
           await o.reload();
           page.saved(saved);
+          const news = how === 'edit' && folder === here() ? await o.changed?.(raw, text.value).catch(() => '') : '';
+          if (news) page.say(news);
         },
         onCancel: () => page.close(),
         confirm: ctx.confirm,

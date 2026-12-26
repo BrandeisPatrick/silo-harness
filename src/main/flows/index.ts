@@ -3,9 +3,11 @@
 // record.ts is what is kept of one, and outcomes.ts what each step gave, for who holds it against what was expected.
 export { beganAt } from './about';
 export { allSteps, didYouMean, mayStart, parseFlow } from './parse';
+export { decidesIn } from './change';
 export { ownFlows } from './files';
+export { pluginOf } from './release';
 export { type RecordFormat, readRecord, recordAs, recordedRun, writeRecord } from './record-file';
-export { commandRuns } from './kept';
+export { commandRuns, removePast } from './kept';
 export { countRuns, type FlowRunsKept, type RecordsWritten, runsIn, stateLine, writeRecords } from './listed';
 export { outcomesOf, type StepOutcome, waitsAt } from './outcomes';
 export { CHANGED, changedOf } from './signature';

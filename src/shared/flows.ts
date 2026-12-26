@@ -33,6 +33,10 @@ export interface FlowStep {
   model?: string;
   /** kind person: who signs, in the file's words ("head of sales") */
   person?: string;
+  /** …and the accounts the file names for it, in brackets after that */
+  signers?: string[];
+  /** kind person: earlier signatures, whose account may not sign this one */
+  otherThan?: string[];
   /** kind command: the command line; it is approved when it exits with 0 */
   command?: string;
   /** Steps whose results it gets, whole. None written: the step before it. */
@@ -73,6 +77,15 @@ export interface FlowProblem {
   warning?: boolean;
 }
 
+/** One version of a plugin: as it calls itself ('' when it does not), and exactly which one */
+export interface FlowRelease {
+  version: string;
+  /** The commit it was installed from */
+  commit?: string;
+  /** Of all its files, as installed */
+  hash: string;
+}
+
 /** A flow file, as read */
 export interface FlowInfo {
   /** From the front matter, or the file's name. Where another flow goes before it under that name, whose it is goes with it: "claims-kit:claim", "yours:claim", "project:claim" */
@@ -81,8 +94,9 @@ export interface FlowInfo {
   /** The file's path */
   file: string;
   source: 'project' | 'user' | 'plugin';
-  /** The plugin it is from */
+  /** The plugin it is from, and which of its versions that was when the file was read */
   plugin?: string;
+  release?: FlowRelease;
   /** Whose it is, where a plugin has a flow of this name too: "yours, instead of the one of claims-kit" */
   instead?: string;
   /** What every agent gets before its brief: the text before the first step */
@@ -193,6 +207,12 @@ export interface FlowFiles {
   others?: FlowOthers[];
 }
 
+/** The accounts that may sign something, and who said so */
+export interface FlowMaySign {
+  who: string[];
+  by: 'organisation' | 'settings' | 'flow';
+}
+
 /** What a person is asked to sign: the run stands still, on disk, until they do */
 export interface FlowSignoff extends FlowFiles {
   step: string;
@@ -205,6 +225,12 @@ export interface FlowSignoff extends FlowFiles {
   shows: { title: string; markdown: string }[];
   /** Which changes to files the signature does not cover and why, in words; not there when it covers all of them */
   uncovered?: string;
+  /** Another version of its plugin is installed than the run goes by, or its flow's file has changed since: in a sentence. Part of what is signed */
+  flowNow?: string;
+  /** The account the app runs in may not approve it: who has to, and why, in a sentence or two. It can still be sent back */
+  mayNot?: string;
+  /** That account gave an earlier signature of this run, as somebody else: in a sentence */
+  twice?: string;
   /** What changed after it was shown before, in a few words: "a.csv changed" */
   since?: string;
   /** Of all that is shown: a signature for anything else is refused, and changed files ask again */
@@ -256,6 +282,8 @@ export interface FlowRunSummary {
   name: string;
   /** As FlowRun.about */
   about?: string;
+  /** The plugin its flow is from, with the version the run goes by: "contracts-kit 0.1.2" */
+  plugin?: string;
   state: FlowRunState;
   sessionId?: string;
   cwd: string;
@@ -265,12 +293,36 @@ export interface FlowRunSummary {
   at?: string;
 }
 
+/** What is different in a flow from the one they agreed to last, or from the file a change is written over */
+export interface FlowChange {
+  /** What decides, a line each: signatures first, then what a step may do, commands, limits; last, where words changed */
+  decides: string[];
+  /** The changed lines, the flow's file first and then the agents it names: "@@ line 4 @@", and lines with " ", "-" or "+" before them */
+  lines: { file: string; diff: string }[];
+}
+
+/** A card about a flow that changed: what is different first, then all it runs, behind a click */
+export interface FlowChangeCard extends FlowChange {
+  /** Above it: what the flow is for, and what holds for this change */
+  about: string[];
+  /** Every step, limit and command, as a new flow's card has them */
+  runs: string[];
+  /** Under it: which file */
+  after: string;
+  /** They never agreed to the flow it was: `runs` stands open */
+  open?: true;
+}
+
 /** What the flow file of a project or a plugin runs, for the user to agree to: before its first start, and after each change of it */
 export interface FlowConsent {
   /** Sent back with the start when they agree; it stands for exactly what `runs` shows */
   hash: string;
   /** Steps, commands, agents, models, limits and what acts outside: a line each */
   runs: string[];
+  /** They agreed to it as it was before: what is different since */
+  changed?: FlowChange;
+  /** They agreed to it as it was before, and that text is not there any more: all of it is to be read */
+  unknown?: true;
 }
 
 export interface FlowsRpc {

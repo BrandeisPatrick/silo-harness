@@ -12,11 +12,13 @@ import { allSteps } from './parse';
 const MAY: Record<FlowStep['may'], string> = { look: '', commands: 'runs commands', files: 'changes files', outside: 'acts outside' };
 
 /** "Write: an agent, changes files; back to Draft, at most 3 times" */
-function stepLine(s: FlowStep, flow: FlowInfo): string {
+export function stepLine(s: FlowStep, flow: FlowInfo): string {
   const who = s.kind === 'person' ? `${s.person || 'you'} sign${s.person && s.person !== 'you' ? 's' : ''}` : s.kind === 'command' ? `runs \`${s.command}\`` : s.kind === 'group' ? 'side by side' : s.agent ? `agent ${s.agent}` : 'an agent';
   const model = s.kind === 'agent' ? (s.model ?? flow.model) : undefined;
   const parts = [
     who,
+    ...(s.signers ? [`only ${s.signers.join(' or ')}`] : []),
+    ...(s.otherThan ? [`not who signed ${s.otherThan.join(' or ')}`] : []),
     ...((s.kind === 'agent' || s.may === 'outside') && MAY[s.may] ? [MAY[s.may]] : []),
     ...(model ? [`on ${model}`] : []),
     ...(s.each ? [`one for each ${s.each.word} in ${s.each.in}, at most ${s.each.max}`] : []),

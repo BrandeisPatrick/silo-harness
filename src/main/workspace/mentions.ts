@@ -28,6 +28,8 @@ export interface MentionResult {
   mentions: string[];
   /** The files whose whole text went into the message (absolute paths) */
   whole: string[];
+  /** All whose text did, as they were read; `part`: only so much of it */
+  given: { file: string; data: Buffer; part?: string }[];
 }
 
 /** The tokens the user typed, with trailing punctuation dropped ("@src/a.ts," → "src/a.ts"). */
@@ -76,10 +78,11 @@ const closedNote = (v: RuleVerdict): string => (v.list === 'deny' ? `not inlined
  */
 export function expandMentions(text: string, cwd: string, folders: readonly string[] = [], rules: ReadRules | null = null): MentionResult {
   const tokens = findMentions(text);
-  if (!tokens.length) return { content: text, mentions: [], whole: [] };
+  if (!tokens.length) return { content: text, mentions: [], whole: [], given: [] };
   const blocks: string[] = [];
   const mentions: string[] = [];
   const whole: string[] = [];
+  const given: MentionResult['given'] = [];
   let total = 0;
   for (const token of tokens) {
     if (path.isAbsolute(token) || token.startsWith('~')) continue;
@@ -173,9 +176,10 @@ export function expandMentions(text: string, cwd: string, folders: readonly stri
     }
     // A notebook's cells are not all of its file
     if (!note && cells === undefined) whole.push(abs);
+    given.push({ file: abs, data: buf, ...(note ? { part: `the first ${room} characters` } : {}) });
     total += body.length;
     blocks.push(`<file path="${label}"${note}>\n${body.replace(/<\/file>/g, '<\\/file>')}\n</file>`);
   }
-  if (!blocks.length) return { content: text, mentions: [], whole: [] };
-  return { content: `${text}\n\n${blocks.join('\n\n')}`, mentions, whole };
+  if (!blocks.length) return { content: text, mentions: [], whole: [], given: [] };
+  return { content: `${text}\n\n${blocks.join('\n\n')}`, mentions, whole, given };
 }

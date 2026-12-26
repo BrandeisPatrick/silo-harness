@@ -86,6 +86,8 @@
 - **Documents it writes.** It makes Word, Excel and PDF files, also from your own template, and changes a contract as tracked changes in your name. The card says how many places change, whether a file is replaced and whether it is open in Word ([details](docs/reference.md#word-excel-and-powerpoint)).
 - **What changed in a document.** The Diff pane compares the text of a Word, Excel or PowerPoint file, and Revert brings the file back ([details](docs/reference.md#undoing-changes)).
 - **Two skills for reports and numbers.** `/source-report` writes a report with a numbered list of its sources, and `/check-spreadsheet` looks for what is wrong in a workbook ([details](docs/skills.md#writing-a-good-skill)).
+- **Who may sign in a flow.** An organisation, you or the flow can name the accounts: `flows.signers`, or `person: finance director (mriedel)`. Anybody else sees the page without Approve, and who has to sign. `other than: Finance signs` wants another account than that step had, and where one account signs as two people, the page and the record say so ([details](docs/flows.md#who-may-sign)).
+- **A plugin made of a project.** `silo plugin new my-setup --from ~/work/purchasing` takes its flows, agents, skills, commands, cases with their files, the scripts they run and its settings, writes the paths so that they lead there from any project, and lists what it took and what it left behind: nothing that looks like a key, nothing that names a folder of your Mac ([details](docs/plugins.md#making-one)).
 
 ### Improved
 
@@ -122,6 +124,10 @@
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
 - **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
 - **Undo for large files.** A changed file of up to 50 MB can be brought back, before it was 2 MB. One that is larger goes to the Trash first, and the card says so ([details](docs/reference.md#undoing-changes)).
+- **A change of a flow says what is different.** The card begins with it: a signature taken out, another signer, a command, a limit, then the changed lines, with the steps folded. So do the Flow tab, `/flow`, `silo run --flow` and the review of a plugin’s update ([details](docs/flows.md#flows-that-came-with-a-project)).
+- **Which version of a plugin a run goes by.** It stands in the first line of `silo run --flow`, in `silo flow list`, the record and the audit log. A run that waits says at the signature when another version is installed by now, or when its flow file has changed, and the audit log says "rolled back" with both versions ([details](docs/flows.md#signatures)).
+- **What a flow read.** The record names under each step the files its agent opened or was given, with their SHA-256 at that moment, and at the top the Git commit the folder was at and what was not in it ([details](docs/flows.md#the-record-of-a-run)).
+- **`silo plugin check` finds a path that will not lead there.** `python3 tools/totals.py` in a flow, a hook, a server or a rule works where the plugin was made and nowhere else: it says so, with the line to write, and names the case whose folder is not in the plugin ([details](docs/plugins.md#making-one)).
 
 ### Fixed
 
@@ -192,6 +198,12 @@
 - **`silo run` that does not start** ends as soon as it has said why, not three seconds later.
 - **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
 - **The list of your plugins.** When its file cannot be read, it is kept beside the new one and the Plugins page says so; it was replaced by an empty one.
+- **A signed run of a flow does not go because there are fifty newer ones.** `silo run --flow` keeps every run that waits or that somebody signed until the days you set, and the audit log names each run that goes ([details](docs/records.md#how-long-things-are-kept)).
+- **A skill that a plugin's agent names** goes along with it. `skills: letter` in an agent of a plugin was "not available", though `silo plugin check` found it ([details](docs/plugins.md#its-parts-once-installed)).
+- **A case signs as a case.** The audit log called the signature that `silo cases` gives in its copy a person's on the command line, and noted trust that nobody gave. It says "approved by the case" now, and nothing about trust ([details](docs/records.md#the-audit-log)).
+- **A rule that came with a plugin has its name in the audit log.** What such a rule allowed was put down to the permission mode; it says "by the rule Bash(npm test:*) of the plugin acme-kit" now ([details](docs/records.md#the-audit-log)).
+- **What is stuck is asked once.** `silo run --flow` printed the question twice and left out which entry of an `each` it was about and why; now it says both, a line each ([details](docs/flows.md#without-the-window)).
+- **The review of a plugin shows what it tells every session** with the values you give by `--set`, and with the name of a setting that has none yet; there was a hole in the sentence.
 
 ### Security
 
@@ -243,6 +255,7 @@
 - **See what a project changes.** Before its settings apply you see each value before and after and every command; a provider's own address needs a tick of its own ([details](docs/configure.md#trusting-a-projects-file)).
 - **A project's hook can no longer allow a tool call.** A repository's hooks may refuse, ask and add, as its permission rules may; only yours, your plugins' and your mods' can say yes. `failClosed: true` on a hook refuses the action when the hook itself breaks. ([details](docs/hooks.md#where-hooks-come-from))
 - **A hook's `allow` no longer covers a protected path.** Writing to `.git`, `.vscode/tasks.json`, `~/.zshrc` and the like asks you, or goes to Auto mode's check, also when a `PreToolUse` hook allows the call. ([details](docs/hooks.md#answering-an-approval-card))
+- **The flow of a signed plugin goes first, required or not.** Where your organisation allows a plugin only for who signed it, its flows run before a file of the same name, with the plugin's own agents and skills. Until now that held only for one it requires ([details](docs/enterprise.md#plugins-we-signed)).
 
 ### Upgrade notes
 

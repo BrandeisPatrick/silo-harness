@@ -130,6 +130,8 @@ export const PLUGIN_SETS: Record<string, PluginRule> = {
   compactBeforePriceStep: isNot('long requests cost you more', true),
   'limits.usd': above('limits.usd'),
   'limits.tokens': above('limits.tokens'),
+  // (only makes who may sign fewer)
+  'flows.signers': 'applies',
   'flows.limits': {
     asks: 'a flow may use more, which you pay for',
     when: (v, below) => {

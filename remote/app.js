@@ -1719,7 +1719,16 @@
       if (!mine.shown) $('sign-body').textContent = '';
       return signNews(err.message, true);
     }
-    if (sign !== mine || (mine.shown && mine.shown.hash === s.hash)) return;
+    if (sign !== mine) return;
+    if (mine.shown && mine.shown.hash === s.hash) {
+      // (who may sign it may have changed, and that is no news of what there is to sign)
+      if (mine.shown.mayNot !== s.mayNot) {
+        mine.shown = s;
+        signWho(s);
+        answering($('sign-note').hidden ? '' : 'back');
+      }
+      return;
+    }
     const again = !!mine.shown;
     const names = (x) => ((x && x.out) || []).map((f) => f.name).join('\0');
     // Nothing is new in it but what they left out themselves
@@ -1735,21 +1744,26 @@
     const files = signFiles(s, mine);
     if (files) body.append(files);
     if (s.others) body.append(signOthers(s.others));
-    $('sign-uncovered').textContent = s.uncovered || '';
-    $('sign-uncovered').hidden = !s.uncovered;
+    signWho(s);
     body.scrollTop = 0;
-    signLeave(s);
     mine.ending = false;
     signNews((again && !own) || s.mayLeave ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
     // (a note that was begun stays)
     answering($('sign-note').hidden ? '' : 'back');
   }
 
+  /** The last thing to read above the buttons: what is not covered, and who has to sign */
+  function signWho(s) {
+    $('sign-uncovered').textContent = [s.flowNow, s.uncovered, s.twice, s.mayNot].filter(Boolean).join(' ');
+    $('sign-uncovered').hidden = !$('sign-uncovered').textContent;
+    signLeave(s);
+  }
+
   /** Files git ignores: those a program keeps writing may be left out, and what was left out is said */
   function signLeave(s) {
     const el = $('sign-leave');
     const out = (s.out || []).map((x) => x.name);
-    const may = s.mayLeave || [];
+    const may = (!s.mayNot && s.mayLeave) || [];
     el.textContent = '';
     el.hidden = !out.length && !may.length;
     const button = (text, files) => {
@@ -1764,7 +1778,7 @@
     }
     if (out.length) {
       el.append(h('div', '', esc(`Left out: ${out.join(', ')}. You don't sign for what is in ${out.length === 1 ? 'it' : 'them'}, and the record says so.`)));
-      button(`Sign with ${out.length === 1 ? 'it' : 'them'} after all`, []);
+      if (!s.mayNot) button(`Sign with ${out.length === 1 ? 'it' : 'them'} after all`, []);
     }
   }
 
@@ -1824,7 +1838,7 @@
     $('sign-cancel').hidden = $('sign-send').hidden = !what;
     $('sign-send').textContent = sign.ending ? 'End run' : 'Send back';
     $('sign-back').hidden = $('sign-end').hidden = !!what || !live;
-    $('sign-approve').hidden = !!what || !live || !!sign.shown.cut;
+    $('sign-approve').hidden = !!what || !live || !!sign.shown.cut || !!sign.shown.mayNot;
     signSync();
   }
 

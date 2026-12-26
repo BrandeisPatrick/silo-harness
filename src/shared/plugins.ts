@@ -120,6 +120,8 @@ export interface PluginFileChange {
   /** Its text, line by line ("-", "+"); absent for one that goes, and for what is not shown (`note`) */
   diff?: string;
   note?: string;
+  /** Of a flow: what decides and is different, a line each (FlowChange.decides) */
+  decides?: string[];
 }
 
 /** What you answer to a review, by the plugin's name (one that comes with it has its own) */
@@ -173,7 +175,7 @@ export interface PluginInstead {
   name: string;
   file: string;
   whose: 'user' | 'project';
-  /** … but not for this one: your organisation requires the plugin as it was signed, so the plugin's goes first ("yours:claim" is yours) */
+  /** … but not for this one: your organisation allows the plugin only as it was signed, so the plugin's goes first ("yours:claim" is yours) */
   behind?: true;
 }
 

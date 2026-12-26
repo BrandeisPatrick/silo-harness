@@ -10,12 +10,12 @@ import { askedByRule, blockedReason, compileRules, deniedByRule, EDIT_TOOLS, gua
 import { claudeToolName, nativeToolInput } from '../hooks';
 import { allTools } from './tool-set';
 import { offBy, refusedByRule, toolOff } from './tools-off';
-import { byHook, type Decisions } from './decided';
+import { byHook, type Decisions, ruleNamed } from './decided';
 import type { Together } from './together';
 import type { ToolDecision } from '../../shared/records';
 import { argsProblem, readArgs, tidyArgs } from './tool-args';
 import { plainReason, TIMED_OUT } from './approval-keys';
-import type { Allowed } from './approvals';
+import type { Allowed, CardShows } from './approvals';
 import { type DecisionHost, hookCall, permissionHooks } from './decision-hooks';
 import type { Outcome, PermissionProbe, ToolTimer } from './perf';
 import type { CallRef, PreparedTool } from './agent';
@@ -54,7 +54,7 @@ export interface ToolRunHost extends DecisionHost {
   sessionConfig(): AppConfig;
   planRefuses(name: string, args: unknown): boolean;
   requestApproval(name: string, detail: string, target?: string, opts?: ApproveOptions, hookAllowed?: Allowed, call?: CallRef): Promise<ApprovalResult>;
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: undefined, folder?: undefined, note?: undefined, together?: undefined, change?: FileChange): Promise<ApprovalResult>;
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom?: boolean, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: undefined, folder?: undefined, note?: undefined, together?: undefined, shows?: CardShows): Promise<ApprovalResult>;
   inLane<T>(fn: () => Promise<T>): Promise<T>;
   outcomeOf(ok: boolean, interrupted: boolean, content: string, timing?: ToolTimer): Outcome;
 }
@@ -245,7 +245,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
   const decided = (): ToolDecision => {
     const d = host.decisions.take(call.id);
     if (d.by !== 'hook' && d.by !== 'person') return d;
-    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : verdict!.rule };
+    if (byRule) return { ...d, rule: policy.owns(verdict!.file) ? `permissions.ask: ${verdict!.rule}` : ruleNamed(verdict!.rule, verdict!.file) };
     if (!pre?.permission || d.hook) return d;
     return d.by === 'hook' ? byHook(d.ok, pre) : { ...d, hook: pre.by };
   };
@@ -263,7 +263,7 @@ export async function prepareTool(host: ToolRunHost, call: ToolCall, tools: Tool
       allowed = said ? true : byRule ? 'rule' : 'card';
       // (a call that cannot be made says so once it runs)
       if (!said) onCard = { change: await tool.changeOf?.(args, ctx).catch(() => undefined) };
-      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id, undefined, undefined, undefined, undefined, undefined, onCard?.change);
+      return said ?? host.ask(name, what, host.getConfig().permissionMode, askReason, [], true, undefined, undefined, probe, call.id, undefined, undefined, undefined, undefined, undefined, onCard);
     });
     probe?.settle('hook', answer.ok);
     if (!answer.ok) {

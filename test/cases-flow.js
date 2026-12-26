@@ -102,6 +102,13 @@ Say what was done.
   check('… with what goes out switched off', same(goes?.off?.map((x) => x.what), ['git push origin main']), goes);
   const signedBy = fs.readdirSync(path.join(a.data, 'runs', 'cases', r.json.id, 'tries')).filter((n) => n.startsWith('goes')).flatMap((n) => fs.readdirSync(path.join(a.data, 'runs', 'cases', r.json.id, 'tries', n), { recursive: true })).filter((n) => n.endsWith('journal.jsonl'));
   check('… and the journal says that no person signed', signedBy.length === 1 && fs.readFileSync(path.join(a.data, 'runs', 'cases', r.json.id, 'tries', fs.readdirSync(path.join(a.data, 'runs', 'cases', r.json.id, 'tries')).find((n) => n.startsWith('goes')), signedBy[0]), 'utf8').includes('"by":"the case goes (sign: approve)"'), signedBy);
+  // Nobody signed anything, nor agreed to anything that is kept
+  const log = fs.readdirSync(path.join(a.data, 'audit')).flatMap((n) => fs.readFileSync(path.join(a.data, 'audit', n), 'utf8').trim().split('\n').map((l) => JSON.parse(l)));
+  const signs = log.filter((l) => l.event === 'flow.sign');
+  check('the audit log says that the case gave the signature, not a person', signs.length >= 3 && signs.every((l) => l.from === 'case' && l.source === 'silo cases'), signs[0]);
+  check('… and nothing about trust', !log.some((l) => l.event === 'trust'), log.find((l) => l.event === 'trust'));
+  const printed = [await a.silo('audit'), await a.silo('audit', '--csv')].map((x) => x.out);
+  check('… printed so, and in the CSV', /Sign: approved by the case\n/.test(printed[0]) && !/by a person/.test(printed[0]) && /flow\.sign.*,case,/.test(printed[1]), printed[0].split('\n').filter((l) => /Sign/.test(l)));
   check('every try goes past its own', tries(r, 'two').length === 2 && tries(r, 'two').every((t) => t.state === 'passed'), tries(r, 'two'));
   check('the page says it too', fs.readFileSync(page, 'utf8').split('Ended at').length === 3);
   a.noCases();

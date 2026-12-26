@@ -13,6 +13,7 @@ import { closestLines, fuzzyMatch } from './find-text';
 import { cellSources, isNotebookPath, notebookView, withSources } from './notebook';
 import { isCsvPath, officeImage, officeText, tableOf, wantsCells } from './office-files';
 import { readPdf } from './pdf';
+import { partOf, partsOf, wasRead } from './reads';
 import { savedOutputDir } from './saved-output';
 import { likeBefore, textToEdit } from './text-kept';
 import { formatBytes, truncate } from './types';
@@ -204,6 +205,9 @@ async function kindOf({ disk, file }: Place): Promise<'text' | 'pdf' | 'office' 
   return head.includes(0) && !starts(0xff, 0xfe) && !starts(0xfe, 0xff) ? { other: 'a binary file' } : 'text';
 }
 
+/** What is counted of an office file (Shown) */
+const unitOf = (file: string): string => (/\.pptx?$/i.test(file) ? 'slides' : /\.docx?$/i.test(file) ? 'lines' : 'rows');
+
 /** A PDF's text; one of another machine is fetched for it */
 async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSignal): ReturnType<typeof readPdf> {
   if (!disk.host) return readPdf(file, pages, signal);
@@ -211,8 +215,8 @@ async function pdfText({ disk, file }: Place, pages: unknown, signal?: AbortSign
   try {
     const copy = path.join(dir, path.basename(file));
     fs.writeFileSync(copy, await disk.read(file));
-    const { text, shown } = await readPdf(copy, pages, signal);
-    return { text: text.replaceAll(copy, file), shown };
+    const { text, shown, data } = await readPdf(copy, pages, signal);
+    return { text: text.replaceAll(copy, file), shown, data };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -242,7 +246,8 @@ export const readFile: Tool = {
     if (refused) return { content: refused };
     const kind = await kindOf(place);
     if (kind === 'pdf') {
-      const { text, shown } = await pdfText(place, args.pages, ctx.signal);
+      const { text, shown, data } = await pdfText(place, args.pages, ctx.signal);
+      wasRead(ctx.sessionId, key, data, { part: partsOf('pages', shown) });
       // (write_document may replace it, once all of it was read)
       await rememberShown(ctx.sessionId, key, shown);
       return { content: text };
@@ -251,18 +256,25 @@ export const readFile: Tool = {
       const bytes = await disk.read(file);
       if (args.image) {
         const picture = await officeImage(file, bytes, Number(args.image), ctx);
+        wasRead(ctx.sessionId, key, bytes, { part: `picture ${Number(args.image)}` });
         await rememberShown(ctx.sessionId, key, []);
         return picture;
       }
       const { text, shown } = await officeText(file, bytes, args, ctx.signal);
+      wasRead(ctx.sessionId, key, bytes, { part: args.range ? [args.sheet, args.range].filter(Boolean).join(' ') : partsOf(unitOf(file), shown) });
       // (for edit_document, which finds what this showed, and for write_document)
       await rememberShown(ctx.sessionId, key, shown);
       return { content: text };
     }
     if (kind !== 'text') throw new Error(`${file} is ${kind.other} (${formatBytes((await disk.stat(file))?.size ?? 0)}), not text.${/image/.test(kind.other) && !disk.host ? ' show_image shows it to the user.' : ''}`);
     const table = isCsvPath(file);
-    if (table && wantsCells(args)) return { content: (await officeText(file, await disk.read(file), args, ctx.signal)).text };
-    const raw = table ? tableOf(await disk.read(file)) : (await disk.read(file)).toString('utf8');
+    const bytes = await disk.read(file);
+    if (table && wantsCells(args)) {
+      const { text } = await officeText(file, bytes, args, ctx.signal);
+      wasRead(ctx.sessionId, key, bytes, { part: String(args.range ?? '') });
+      return { content: text };
+    }
+    const raw = table ? tableOf(bytes) : bytes.toString('utf8');
     const view = isNotebookPath(file) ? notebookView(raw) : null;
     const data = view ? view.text : raw;
     const lines = data.split('\n');
@@ -275,12 +287,12 @@ export const readFile: Tool = {
     // (at least one, so that a file of one huge line can be read to its end)
     const was = seenOf(ctx.sessionId, key);
     let to = was && same(was, await stat(key)) ? was.lines : 0;
-    if (start <= to + 1) {
-      let shown = 0;
-      for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
-      to = Math.max(to, start - 1 + shown);
-    }
-    await remember(ctx.sessionId, key, to >= lines.length - (lines[lines.length - 1] === '' ? 1 : 0) ? Infinity : to, Boolean(view));
+    let shown = 0;
+    for (let used = 0; shown < numbered.length && (shown === 0 || used + numbered[shown].length < SHOWN_CHARS); shown++) used += numbered[shown].length + 1;
+    if (start <= to + 1) to = Math.max(to, start - 1 + shown);
+    const all = lines.length - (lines[lines.length - 1] === '' ? 1 : 0);
+    await remember(ctx.sessionId, key, to >= all ? Infinity : to, Boolean(view));
+    if (shown) wasRead(ctx.sessionId, key, bytes, { part: partOf('lines', start, Math.min(start - 1 + shown, all), all) });
     let out = numbered.join('\n');
     if (start - 1 + limit < lines.length) out += `\n…(${lines.length} lines total; continue with offset=${start + limit})`;
     if (view) out += `\n[Jupyter notebook, ${view.cells} cell${view.cells === 1 ? '' : 's'}. To change a cell, use edit_file with its text as shown here.]`;

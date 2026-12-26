@@ -1,9 +1,8 @@
 // The values of a plugin's settings as they are typed and kept: whether each fits, and the names of the secrets in the
 // Keychain (docs/plugins.md#settings-a-plugin-asks-for).
 
-import { checkOption, dropSecret, keychainName, namesKey, type OptionValues } from '../platform';
+import { checkOption, dropSecret, keychainName, namesKey, type OptionValues, plain } from '../platform';
 import { PluginError, type PluginPackage, type PluginRecord } from '../workspace';
-import { plain } from './plain';
 
 /** The name of a plugin's secret in the Keychain: another than that of the version kept beside it (`taken`) */
 export function secretName(plugin: string, key: string, taken?: unknown): string {

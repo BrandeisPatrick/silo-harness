@@ -53,7 +53,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `silo plugin agree <name> [<key>]` | what it would change of your settings, and your yes to one (`--undo` takes it back) |
 | `silo plugin set <name> key=value` | a setting it asks for; a secret only from an environment variable, `--set-env token=MY_TOKEN` |
 | `silo plugin enable`, `disable`, `remove <name>` | as in Settings |
-| `silo plugin new <folder>`, `check <folder>`, `sign <folder>` | for [making one](#making-one) |
+| `silo plugin new <folder> [--from <project>]`, `check <folder>`, `sign <folder>` | for [making one](#making-one) |
 
 ### A table of many machines
 
@@ -87,16 +87,16 @@ Nobody can answer there, so nothing is installed without `--yes`. That says yes 
 | --- | --- | --- |
 | Skill, command | `/fmt:tidy`, or `/tidy` when nothing else has that name | [Skills](skills.md) |
 | Agent | `fmt:checker`, or `checker` | [Agents](agents.md) |
-| Flow | by its name; one of the project or of yours with that name goes first | [Flows](flows.md) |
+| Flow | by its name; one of the project or of yours with that name goes first, unless your organisation allows the plugin [only as it was signed](enterprise.md#plugins-we-signed) | [Flows](flows.md) |
 | Hook | by its command | [Hooks](hooks.md), with a switch of its own |
 | MCP server | `fmt: files`; its tools are `mcp__plugin_fmt_files__…`, for permission rules | [MCP servers](mcp.md), with a switch of its own |
 | Mod | by its name | [Mods](mods.md) |
 
-A skill or an agent of your own, or of the project, always keeps its name. What a plugin's tools do asks for approval like everything else; a skill's `allowed-tools` still wait for you to agree to them.
+A skill or an agent of your own, or of the project, always keeps its name. An agent of a plugin that names a skill (`skills: tidy`) gets yours when you have one of that name, else its plugin's. What a plugin's tools do asks for approval like everything else; a skill's `allowed-tools` still wait for you to agree to them.
 
 ## Updating, turning off, removing
 
-- **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
+- **Newer version:** open its row and press **Look for a newer one**. The review opens again with every part marked that is New, or Changed (a setting whose default is another now, and the hooks and servers it goes into, too), what is gone, and the text of each file that is not the same, line by line. A flow that decides otherwise now comes first, with what: a signature taken out, another limit, a command ([more](flows.md#flows-that-came-with-a-project)). What you changed yourself is not marked: it stands in a list of its own. A setting that needs your yes and says something else than before asks again. Plugins never update by themselves.
 - **A file of yours with the name of a part of it,** such as a copy of its flow you made to change it, is used instead, and stays as it is when the plugin moves on. Its row names each one, `silo plugin list` too, and a run says it first. The plugin's own is there as `plugin:name`: `/flow claims-kit:claim`, `silo run --flow claims-kit:claim`, `agent: claims-kit:reader`.
 - **Files you changed** are yours to keep. The review names each, with your change and theirs:
   - **Keep mine** (the default): your file moves to `~/.silo-harness/plugins/local/<plugin>/`, and is used in place of the plugin's file of that name. No update writes there. One that changes the same file says so, and shows the difference; after it the plugin's row and `silo plugin list` say which files an update changed too, until you look at both changes (**Both changes** on its page, `silo plugin diff <name>`) or take the plugin's (**Use the plugin's**, `--take <file>`).
@@ -120,10 +120,17 @@ When `.installed.json` cannot be read, after an edit by hand for example, no plu
 
 ```bash
 silo plugin new my-setup      # a folder that installs, with a sentence in each file on what goes there
+silo plugin new my-setup --from ~/work/purchasing    # … made of what a project already has
 silo plugin check my-setup    # what is wrong with it, with file and line
 ```
 
-`new --needs owner/repo` starts on top of another plugin. `check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model, a model its provider does not list. A limit in dollars counts only models with a [price](configure.md#prices), and a plugin cannot set one: for its own models `check` asks for a limit in tokens beside it. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
+`new --needs owner/repo` starts on top of another plugin.
+
+`new --from <project>` is for a setup that grew in a project. It takes the project's flows, agents, skills and commands; its cases with their files, and the file or folder a case gives a flow as an answer; the scripts that these run, with the files beside a script that it uses; and of the project's settings.json what a plugin may set, hooks included. In all of them a path to such a script is written with `${CLAUDE_PLUGIN_ROOT}`. The project stays as it is.
+
+It ends with a list of what it took, what it left behind and why, and what `check` says. A file does not go along when its name or a line of it looks like a key, or when it names somebody's folder (`/Users/anna/…`); the project's own place is taken out of the paths. Instructions and servers stay behind too, and so does a file that is only named, such as a rule book: put it into the plugin when it is the same for everybody. It cannot look into a Word file or a picture, and it does not know a customer's name when it sees one, so read the list, and the cases, before you give the plugin away.
+
+`check` finds files and fields nobody reads, mistakes in flows, cases, hooks, rules and settings, instructions that are too long, and what would loosen a plugin it builds on. It also finds what is named and not there: a script of a hook or a file of a server (or one that may not be run), a file of its own by a path that leads there only in the project it was made in, the folder of a case that does not come with it, a `${user_config.…}` the plugin does not ask for, a tool nobody knows, the agent of a flow, the provider of a model, a model its provider does not list. A limit in dollars counts only models with a [price](configure.md#prices), and a plugin cannot set one: for its own models `check` asks for a limit in tokens beside it. It exits with 1 when the plugin would not install or something in it would not work as written, so it fits a CI job.
 
 Put any of these in a repository. No manifest is needed; without one the plugin goes by the repository's name.
 
@@ -142,7 +149,7 @@ INSTRUCTIONS.md                what every session is told (this app only)
 prompts/finish.md              a part of the system prompt in your words (this app only)
 ```
 
-`${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` one of its own that outlives updates: in hooks, servers and the text of skills, commands and agents, and as environment variables of its processes. A hook runs in the session's folder; a server in the project, as your other servers do.
+`${CLAUDE_PLUGIN_ROOT}` is the plugin's folder and `${CLAUDE_PLUGIN_DATA}` one of its own that outlives updates: in hooks, servers, its own settings, the `run:` lines and texts of flows and the text of skills, commands and agents, and as environment variables of its processes. A hook runs in the session's folder; a server and a flow's command in the project, as your own do. So `python3 tools/totals.py`, which worked in the project the plugin was made in, finds nothing where it is installed: write `python3 "${CLAUDE_PLUGIN_ROOT}/tools/totals.py"`, and the rule that allows it as `Bash(python3 ${CLAUDE_PLUGIN_ROOT}/tools/totals.py:*)`. `silo plugin check` finds such paths and gives the line to write.
 
 ### Settings and needs, in `plugin.json`
 

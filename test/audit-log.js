@@ -108,6 +108,7 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
     await f.flows.runs.sign(run, { step: 'Boss', hash: waits.signoff.hash, approve: true, ...(via ? { via } : {}) });
     await f.until(run, 'done');
   }
+  check('… and one that a case gave is no person\'s, in a log of before too', auditText([{ time: day(1).toISOString(), user: 'me', source: 'silo cases', event: 'flow.sign', target: 'letters: Boss', change: 'approved', from: 'command line' }]).endsWith('flow letters: Boss: approved by the case'));
   const signatures = auditLines(f.app.userData, {}).lines.filter((l) => l.event === 'flow.sign').map((l) => l.from);
   check('… as the flow is signed in the window, or from a phone', same(signatures, ['window', 'phone']), signatures);
   await f.end();
@@ -178,6 +179,9 @@ const pick = (o, ...keys) => Object.fromEntries(keys.filter((k) => o?.[k] !== un
   const { rulesBehind } = dist('agent/decided.js');
   const needs = (...rules) => (project, files) => rules.every((x) => [...project.allow, ...files.allow, ...files.managed.files.flatMap((f) => f.allow.map((r) => `org ${r}`))].includes(x));
   const behind = [needs(), needs('b'), needs('a', 'g'), needs('nothing'), needs('org o'), needs('a', 'org o')].map((runs) => rulesBehind({ allow: ['a', 'b', 'c'] }, { allow: ['g', 'h'], managed: { files: [{ file: 'f', allow: ['n', 'o'], ask: [], deny: [] }] } }, runs)).map((r) => r && `${r.by}: ${r.rule}`);
+  const kits = { allow: ['h'], plugins: [{ name: 'kit', file: 'k', allow: ['p', 'h'], ask: [], deny: [] }, { name: 'other', file: 'o', allow: ['q', 'p'], ask: [], deny: [] }] };
+  const ofKits = (...rules) => rulesBehind({ allow: ['a'] }, kits, (project, files) => rules.every((x) => [...project.allow, ...files.allow, ...files.plugins.flatMap((p) => p.allow)].includes(x)));
+  check("a plugin's rule by its text and the plugin's name; one of yours that says the same goes first", same([ofKits('p'), ofKits('h'), ofKits('a', 'q')].map((r) => r && `${r.by}: ${r.rule}`), ['rule: p of the plugin kit', 'rule: h', 'rule: a, q of the plugin other']), ofKits('p'));
   check('the rules behind a call: none (the mode), one, the two it needs, an organisation’s', same(behind, [null, 'rule: b', 'rule: a, g', 'rule: saved rules', 'organisation: permissions.allow: o', 'rule: permissions.allow: o, a']), behind);
 
   // ---------- 4. An app at work ----------

@@ -8,6 +8,7 @@ import type { AskWhy, Entry, GoBack, Out } from './journal';
 import { raised, spentOf } from './limits';
 import { clip, entriesOf, fill, shownFor, toldFiles } from './material';
 import { allSteps } from './parse';
+import { pluginOf } from './release';
 import type { Base, Shown } from './signature';
 
 /** Why a unit is done again, for the message it gets */
@@ -399,7 +400,7 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
 
 type Ask = NonNullable<RunState['ask']>;
 
-const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...toldFiles(e), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.since ? { since: e.since } : {}) });
+const askOf = (e: Ask): Ask => ({ step: e.step, why: e.why, hash: e.hash, ...toldFiles(e), ...(e.uncovered ? { uncovered: e.uncovered } : {}), ...(e.flowNow ? { flowNow: e.flowNow } : {}), ...(e.since ? { since: e.since } : {}) });
 
 function signoffOf(state: RunState, ask: Ask): FlowSignoff {
   const { why, ...told } = askOf(ask);
@@ -436,10 +437,12 @@ export function runOf(state: RunState): FlowRun {
 export function summaryOf(state: RunState): FlowRunSummary {
   const at = state.over === 'done' ? undefined : state.flow.steps[state.at]?.name;
   const about = aboutOf(state.flow, state.words);
+  const plugin = pluginOf(state.flow);
   return {
     id: state.id,
     name: state.flow.name,
     ...(about ? { about } : {}),
+    ...(plugin ? { plugin } : {}),
     state: standing(state).state,
     ...(state.sessionId ? { sessionId: state.sessionId } : {}),
     cwd: state.cwd,

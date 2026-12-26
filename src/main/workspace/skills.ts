@@ -254,6 +254,19 @@ export function findSkill(skills: Skill[], name: string): Skill | undefined {
   return skills.find((s) => s.name.toLowerCase() === key) ?? onlyPluginOne(skills, key);
 }
 
+/**
+ * The skill a name stands for where `agent` works. An agent of a plugin may mean its plugin's skill, or one of a plugin that
+ * one needs, by the bare name: after yours of that name, as everywhere, but before it where the organisation allows the
+ * plugin only as it was signed.
+ */
+export function skillFor(skills: Skill[], name: string, agent = ''): Skill | undefined {
+  const plugin = agent.includes(':') ? pluginsOn().find((p) => p.name === agent.slice(0, agent.indexOf(':'))) : undefined;
+  const key = name.trim().replace(/^\//, '').toLowerCase();
+  const of = (from: string): Skill | undefined => skills.find((s) => s.source === 'plugin' && s.name.toLowerCase() === `${from}:${key}`.toLowerCase());
+  const own = plugin && [plugin.name, ...plugin.pkg.needs.map((n) => n.name)].map(of).find((s) => s);
+  return plugin?.first && own ? own : (findSkill(skills, name) ?? own);
+}
+
 /** The one plugin skill or agent named `key` without its plugin's name; undefined for none, or several */
 export function onlyPluginOne<T extends { name: string; source: string }>(all: T[], key: string): T | undefined {
   const found = key ? all.filter((x) => x.source === 'plugin' && x.name.slice(x.name.indexOf(':') + 1).toLowerCase() === key) : [];

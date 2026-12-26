@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { AgentEvent, AppConfig, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
 import { readRules } from '../permissions';
-import { fileShown } from '../tools';
+import { fileShown, wasRead } from '../tools';
 import { expandMentions, expandSlashCommand, type Skill } from '../workspace';
 import { type Msg, shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
 import { userMessage } from './prompt';
@@ -62,8 +62,9 @@ export function queue(host: QueueHost): QueuedMessage[] {
 
 /** A message as the model gets it: the files it mentions with @ and the skill it runs with /, filled in. */
 export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'modelView' | 'sessionConfig'>, text: string, cwd: string, skills: Skill[]): string {
-  const { content, whole, mentions } = expandMentions(text, cwd, host.session.folders, readRules(host.sessionConfig(), cwd));
+  const { content, whole, mentions, given } = expandMentions(text, cwd, host.session.folders, readRules(host.sessionConfig(), cwd));
   for (const file of whole) void fileShown(host.session.id, file);
+  for (const { file, data, part } of given) wasRead(host.session.id, file, data, { as: 'attached', part });
   const run = expandSlashCommand(content, skills);
   if (run.skill) host.skillUse.loaded(run.skill);
   // The skills that are for a file it mentions (`paths`)

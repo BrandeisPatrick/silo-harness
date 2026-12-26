@@ -89,6 +89,7 @@ const NAMES: Record<string, string> = {
   'limits.usd': 'Spending limit a request ($)',
   'limits.tokens': 'Token limit a request',
   'flows.limits': 'Limits of a flow',
+  'flows.signers': 'Who may sign in a flow',
   'guards.continuations': 'Times a cut reply goes on',
   'guards.repeatWarn': 'Repeated calls: a word after',
   'guards.repeatStop': 'Repeated calls: stop after',

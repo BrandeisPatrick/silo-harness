@@ -33,23 +33,43 @@ export const byHook = (ok: boolean, h: { by?: string; from?: HookSourceKind }): 
 /** More rules than anybody saves: past them the line says only that saved rules did it */
 const MOST = 200;
 
+/** A rule as a line of the log has it: one that a plugin brought with the plugin's name (`file`: "the plugin claims-kit", permissions/rules.ts) */
+export const ruleNamed = (rule: string, file = ''): string => (file.startsWith('the plugin ') ? `${rule} of ${file}` : rule);
+
+/** An allow rule, and whose list it is in: an organisation's, the project's, its reasons, the user's file's, or a plugin's by its name */
+interface AllowRule {
+  text: string;
+  in: 'managed' | 'allow' | 'reasons' | 'global' | { plugin: string };
+}
+
 /**
- * The allow rules a call ran by, an organisation's first: the fewest without which it would have asked; null when it runs
- * without any (the mode lets it). `runs` decides the call again with only the rules given.
+ * The allow rules a call ran by, an organisation's first and a plugin's last: the fewest without which it would have asked;
+ * null when it runs without any (the mode lets it). `runs` decides the call again with only the rules given.
  */
 export function rulesBehind(saved: StoredRules | undefined, files: FileRules | undefined, runs: (project: StoredRules, files: FileRules) => boolean): { by: DecidedBy; rule: string } | null {
   const own = storedLists(saved);
   const theirs = files?.managed;
-  const all = [...(theirs?.files ?? []).flatMap((f) => f.allow).map((text) => ({ text, in: 'managed' as const })), ...own.allow.map((text) => ({ text, in: 'allow' as const })), ...own.reasons.map((text) => ({ text, in: 'reasons' as const })), ...(files?.allow ?? []).map((text) => ({ text, in: 'global' as const }))];
-  type Item = (typeof all)[number];
-  const of = (items: Item[], where: Item['in']) => items.filter((i) => i.in === where).map((i) => i.text);
-  const enough = (items: Item[]) => runs(
+  const all: AllowRule[] = [
+    ...(theirs?.files ?? []).flatMap((f) => f.allow).map((text) => ({ text, in: 'managed' as const })),
+    ...own.allow.map((text) => ({ text, in: 'allow' as const })),
+    ...own.reasons.map((text) => ({ text, in: 'reasons' as const })),
+    ...(files?.allow ?? []).map((text) => ({ text, in: 'global' as const })),
+    ...(files?.plugins ?? []).flatMap((p) => p.allow.map((text) => ({ text, in: { plugin: p.name } }))),
+  ];
+  const pluginOf = (i: AllowRule): string | undefined => (typeof i.in === 'object' ? i.in.plugin : undefined);
+  const of = (items: AllowRule[], where: AllowRule['in']) => items.filter((i) => i.in === where).map((i) => i.text);
+  const enough = (items: AllowRule[]) => runs(
     { allow: of(items, 'allow'), reasons: of(items, 'reasons') },
-    { ...files, allow: of(items, 'global'), ...(theirs ? { managed: { ...theirs, files: theirs.files.map((f) => ({ ...f, allow: f.allow.filter((text) => of(items, 'managed').includes(text)) })) } } : {}) },
+    {
+      ...files,
+      allow: of(items, 'global'),
+      ...(files?.plugins ? { plugins: files.plugins.map((p) => ({ ...p, allow: items.filter((i) => pluginOf(i) === p.name).map((i) => i.text) })) } : {}),
+      ...(theirs ? { managed: { ...theirs, files: theirs.files.map((f) => ({ ...f, allow: f.allow.filter((text) => of(items, 'managed').includes(text)) })) } } : {}),
+    },
   );
-  const say = (items: Item[]) => ({
+  const say = (items: AllowRule[]) => ({
     by: items.every((i) => i.in === 'managed') ? ('organisation' as const) : ('rule' as const),
-    rule: items.map((i) => (i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : i.text)).join(', '),
+    rule: items.map((i) => (i.in === 'reasons' ? `always allowed: ${i.text}` : i.in === 'managed' ? `permissions.allow: ${i.text}` : ruleNamed(i.text, pluginOf(i) && `the plugin ${pluginOf(i)}`))).join(', '),
   });
   const many = { by: 'rule', rule: 'saved rules' } as const;
   if (enough([])) return null;

@@ -8,10 +8,9 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
-import { tilde } from '../platform';
+import { decidesIn } from '../flows';
+import { plain, textDiff, tilde } from '../platform';
 import { dayOf, digestOf, freeName, installedFilesPath, isMade, isPluginName, localFiles, localLayer, looksLikePlugin, madeAnew, movedPath, pluginData, PluginError, type PluginFiles, readInstalledFiles, readPackage, versionDir, versionsDir } from '../workspace';
-import { plain } from './plain';
-import { textDiff } from './text-diff';
 
 /** A file of the user's that an update meets */
 export interface Mine {
@@ -216,7 +215,7 @@ export function asInstalled(dir: string, name: string, hash: string): string {
   return fs.existsSync(kept) ? kept : path.join(dir, name);
 }
 
-/** The files an update changes, each with the difference of its text */
+/** The files an update changes, each with the difference of its text; first the flows that decide otherwise now */
 export async function fileChanges(from: string, to: string): Promise<PluginFileChange[]> {
   const [was, now] = [(await read(from)).files, (await read(to)).files];
   let left = MAX_LINES;
@@ -229,9 +228,12 @@ export async function fileChanges(from: string, to: string): Promise<PluginFileC
     const diff = kind === 'gone' ? undefined : left > 0 ? between(from, to, file, Math.min(left, MAX_FILE_LINES)) : undefined;
     left -= diff ? diff.split('\n').length : 0;
     const note = [program ? 'a program' : '', kind !== 'gone' && diff === undefined ? (left > 0 ? 'not text, or too long to show' : 'not shown: this update changes too much to show it all') : ''].filter(Boolean).join('; ');
-    out.push({ file: plain(file), kind, ...(diff ? { diff } : {}), ...(note ? { note } : {}) });
+    // (of a flow the review names who signs, what it may do and where it stops before the lines)
+    const [old, next] = /^flows\/[^/]+\.md$/i.test(file) && kind === 'changed' ? [textAt(from, file), textAt(to, file)] : [];
+    const decides = typeof old === 'string' && typeof next === 'string' ? decidesIn(old, next, file) : [];
+    out.push({ file: plain(file), kind, ...(decides.length ? { decides } : {}), ...(diff ? { diff } : {}), ...(note ? { note } : {}) });
   }
-  return out;
+  return [...out.filter((c) => c.decides), ...out.filter((c) => !c.decides)];
 }
 
 /** The files the user is asked about, with their change and the plugin's own */

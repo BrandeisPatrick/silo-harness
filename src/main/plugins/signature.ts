@@ -6,11 +6,10 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject,
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isRecord, readJson, safeGit, tilde } from '../platform';
+import { isRecord, plain, readJson, safeGit, tilde } from '../platform';
 import { policy } from '../config';
 import { PluginError, type PluginRecord, type PluginRecords, publicKey, signedBy } from '../workspace';
 import { copyPlugin, SIGNATURE } from './fetch';
-import { plain } from './plain';
 
 /** What is signed. The first line keeps a signature that the key gave to anything else from counting here */
 const statement = (hash: string): Buffer => Buffer.from(`silo plugin 1\n${hash}\n`);

@@ -37,6 +37,8 @@ export interface CommandResult {
   notice?: string;
   /** A notice card rendered from Markdown (the /report card) */
   card?: string;
+  /** With `card`: what stands under it behind a click, Markdown too */
+  fold?: { label: string; card: string };
   error?: string;
   /** Send this text as the user's message */
   send?: string;

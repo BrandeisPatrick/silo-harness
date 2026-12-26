@@ -37,7 +37,7 @@ export function follow(app: App, note: Note, run?: string): () => void {
   const began = (id: string, g: Going, origin?: string) => {
     if (g.told) return;
     g.told = true;
-    note({ event: 'run.start', ...about(id), run: g.run, parent: app.store.get(id)?.parentId, origin: origin ?? app.store.get(id)?.origin });
+    note({ event: 'run.start', ...about(id), run: g.run, plugin: app.store.get(id)?.flow?.plugin, parent: app.store.get(id)?.parentId, origin: origin ?? app.store.get(id)?.origin });
   };
 
   const onEvent = (id: string, ev: AgentEvent): void => {

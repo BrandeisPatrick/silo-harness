@@ -21,7 +21,7 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
                atomic JSON files (json-file.ts), secret masking and scrubbing (secrets.ts), keys in the macOS
                Keychain (keychain.ts), a sign-in's
                way back from the browser (oauth-callback.ts), the field checks settings are
-               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), two texts line by line (line-diff.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), where a path really is or would be made (real-place.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
+               validated with (checks.ts), frontmatter, the Trash, a file's bytes as text and back (text-file.ts), two texts line by line (line-diff.ts) and that as `diff -u` writes it (text-diff.ts), a text from elsewhere as it may be shown (plain.ts), git on a stranger's repository (safe-git.ts), MCP values (mcp-values.ts), the settings plugins ask for (plugin-options.ts), where a path really is or would be made (real-place.ts), which project a folder in a git worktree belongs to (worktree-path.ts), the websites the sandbox may reach (sites.ts); the way
                to the network, for every request the app makes: which proxy, for which host, and `offline` (network.ts), whose
                certificates count (network-tls.ts), the connections and `netFetch` (network-fetch.ts), what Git is told
                (network-git.ts), the words of what went wrong (network-words.ts); it imports nothing else in src/main
@@ -45,7 +45,7 @@ permissions/   auto-rules.ts (what always asks in Auto mode, protected paths, th
                (command-guard.ts over shell-words.ts (the words of a command), shell-line.ts (a whole line, read once), here-docs.ts and doc-use.ts (here-documents and what becomes of them), shell-values.ts (the line's own variables, within one budget), disk.ts (what is looked up on the disk for one decision), paths.ts, links.ts, read-only.ts and aws.ts; only-text.ts (words that are only text to a command); space-guard.ts and silo-guard.ts for the ways into another space and a person's signature), what a command does outside its folder (outward.ts, outward-places.ts), what a repository makes of a command that only reads (repo-programs.ts), rules.ts (permission rules),
                sandbox.ts and sandbox-profile.ts (the shell sandbox), the modes in order (modes.ts)
 tools/         the Tool contract (types.ts), the tool groups loaded when needed and load_tools (groups.ts, below), the
-               agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; file-change.ts, what a write or an edit changes, for its card and its row; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), a command while it runs and once it goes on alone (running.ts), long output saved to a file (saved-output.ts),
+               agent's own tools: files (fs.ts; find-text.ts, where the text of an edit is; text-kept.ts, the bytes an edit keeps; file-change.ts, what a write or an edit changes, for its card and its row; reads.ts, which files a session was given and as what, for the record of a flow; notebook.ts for Jupyter's, pdf.ts and the process that parses, pdf-child.ts, for PDFs; office-files.ts for read_file and documents.ts for write_document and edit_document over office/), the shell (shell.ts), a command while it runs and once it goes on alone (running.ts), long output saved to a file (saved-output.ts),
                plan, tasks, ask_user, next_step, the Terminal tabs (terminal.ts) and the PTYs behind them
                (terminal-manager.ts), and the dream's proposal tool names (proposals.ts)
 hooks/         user hooks: the `hooks` block and its checks (config.ts), matchers (match.ts), running a handler (run.ts), the
@@ -65,7 +65,7 @@ outputs/       what the agent hands the user: artifacts and the artifact:// serv
 browser/       the Browser pane's main-process side and the browser_* tools (below)
 config/        config.json and the settings files: the stored config and its normalising (config.ts), what a settings file may
                set and reading one (settings-file.ts), the layer they make (settings.ts), what a project's may set (project-scope.ts) and would change (project-changes.ts), what a plugin's may set (plugin-scope.ts: one line for each setting there is) and the layer theirs make under the user's (plugin-settings.ts), provider types (provider-presets.ts), what a model costs (prices.ts), the files' hooks (hooks-source.ts), an organisation's
-               file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), migrate.ts, Full
+               file and what it does not allow (managed-file.ts, managed.ts, policy.ts, policy-lists.ts, gates.ts, managed-schema.ts, below), which accounts may sign as what (signers.ts), migrate.ts, Full
                reset and Reset settings (reset.ts), the launch-order space-at-launch.ts, carry-over.ts and reset-at-launch.ts; setup.ts:
                setupSettings
 sessions/      sessions.ts (Session, SessionStore: the only place messages change; toMeta, toTranscript, planWaits, the Msg
@@ -142,7 +142,8 @@ dreaming/      dreams (below); setup.ts: setupDreaming
 flows/         several agents working together after a file (docs/flows.md): the reader (parse.ts, pure), the journal of a run
                (journal.ts) and what is worked out from it (state.ts, and next.ts: what comes next; both pure), one run (runner.ts),
                all of them (runs.ts), one step's session (step.ts) with what it is told (brief.ts, material.ts) and the tool it hands
-               over with (finish.ts), signatures (signature.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts),
+               over with (finish.ts), signatures (signature.ts), who may give one (signers.ts) and what others changed meanwhile (meanwhile.ts), limits.ts and clock.ts, the models looked at before the start (models.ts), the files and consent to them (files.ts,
+               consent.ts), what a changed file decides otherwise (change.ts, pure), which version of a plugin a run goes by (release.ts),
                the way to start one for everybody (service.ts), what Settings writes (edit.ts), /flow (commands.ts), flow_write and flow_start (tools.ts), the one
                message to the agent that started it (tell.ts; origin.ts and remote/app.js read its first line for the chat), a run for `silo run --flow` (unattended.ts), what is kept of one
                (record.ts, pure, from the journal alone; record-text.ts as Markdown; record-file.ts); setup.ts: setupFlows.
@@ -151,10 +152,11 @@ schedules/     scheduled tasks; flow-runs.ts: those that start a flow, whose sta
                app.service('flows')); setup.ts: setupSchedules, and setupPower (keep the Mac awake)
 plugins/       installing them (docs/plugins.md): what a link means (source.ts), fetching (fetch.ts), marketplaces (market.ts),
                who signed one (signature.ts), what is shown before installing (review.ts; sets.ts: what it sets beside what
-               holds; runs.ts: what its hooks and servers run; sent.ts: who is handed a secret), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts, text-diff.ts; moved.ts: those an update changed too),
+               holds; runs.ts: what its hooks and servers run; sent.ts: who is handed a secret), the plugins one needs (needs.ts), the files the user changed in an installed one and what an update makes of them (edits.ts; moved.ts: those an update changed too),
                install, update, rollback, settings, a yes to a value, and remove (service.ts; the silo command uses it too, one
                process after the other: lock.ts), what that prints (terminal.ts), and for the one who makes a plugin a folder to
-               start from (make.ts) and what is wrong with it, by file and line (check.ts, check-names.ts, check-models.ts, json-lines.ts);
+               start from (make.ts), or one made of what a project has (from-project.ts, from-settings.ts), and what is wrong with it, by file and line (check.ts,
+               check-names.ts, check-paths.ts with own-paths.ts: a path that leads to its file only where it was made, check-models.ts, json-lines.ts);
                setup.ts: setupPlugins. Reading an installed one is workspace/plugins.ts, below everything that uses its parts
 editors/       the agent's side of the Agent Client Protocol (docs/editors.md, below): the wire (connection.ts), the methods
                and the kept sessions (server.ts), one session's events and questions (session.ts), messages and tool calls in
@@ -631,7 +633,7 @@ server serves the viewer and the kit it needs by flat name, and the build copies
 in cascade order. The rest is twelve modules, one folder each with an `index.ts` front door, listed in their order:
 
 ```
-widgets/          popover.ts (menus and tooltips), whose.ts (This project, Yours, Plugins, Built in), confirm.ts (the in-app confirmation), diff.ts, file-card.ts (the compact
+widgets/          popover.ts (menus and tooltips), whose.ts (This project, Yours, Plugins, Built in), confirm.ts (the in-app confirmation), diff.ts, flow-change.ts (what is different in a changed flow), file-card.ts (the compact
                   card of a file: tile, title, "Document · MD", for documents and artifacts), tracked-text.ts (a Word
                   document's tracked changes in a diff), folder-row.ts, space-dialog.ts, card-keys.ts (when a key may answer a card),
                   shortcuts.ts (the shortcuts sheet), strip-fit.ts (how the strip shares its width: natural widths, shorter titles,

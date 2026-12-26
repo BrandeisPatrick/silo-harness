@@ -62,6 +62,22 @@ export function numberRows(rows: DiffRow[], startOld: number, startNew = startOl
   });
 }
 
+/** The rows of a difference as the main process writes it (text-diff.ts): "@@ line 4 @@", then lines that start with " ", "-" or "+" */
+export function diffRows(text: string): DiffRow[] {
+  const out: DiffRow[] = [];
+  let no = 1;
+  for (const line of text.split('\n')) {
+    const at = /^@@ line (\d+) @@$/.exec(line);
+    if (at) {
+      no = Number(at[1]);
+      if (out.length) out.push({ kind: 'ctx', text: '⋯' });
+    } else if (line.startsWith('-')) out.push({ kind: 'del', text: line.slice(1) });
+    else if (line.startsWith('+')) out.push({ kind: 'add', text: line.slice(1), no: no++ });
+    else out.push(line.startsWith(' ') ? { kind: 'ctx', text: line.slice(1), no: no++ } : { kind: 'ctx', text: line });
+  }
+  return out;
+}
+
 export function diffStats(rows: DiffRow[]): { added: number; removed: number } {
   let added = 0;
   let removed = 0;

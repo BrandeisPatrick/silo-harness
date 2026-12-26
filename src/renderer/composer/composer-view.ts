@@ -131,7 +131,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   const shown = (session: string): boolean => session === sessionId();
   const waitingPlan = (): PlanCard | null => (state.activePlan?.pending() ? state.activePlan : null);
   /** A line for the session's transcript: now, or when it is on screen again */
-  const say = (session: string, text: string, kind: 'notice' | 'error' | 'card'): void => bus.emit('notice', session, text, kind);
+  const say = (session: string, text: string, kind: 'notice' | 'error' | 'card', fold?: CommandResult['fold']): void => bus.emit('notice', session, text, kind, fold);
 
   /** Per session, the end of its line of messages: they go out in the order they were typed, and no session waits for another */
   const lines = new Map<string, Promise<unknown>>();
@@ -431,7 +431,7 @@ export function createComposerView(deps: ComposerViewDeps) {
       res = { error: cleanError(err) };
     }
     if (typeof res.notice === 'string' && res.notice) say(session, res.notice, 'notice');
-    if (typeof res.card === 'string' && res.card) say(session, res.card, 'card');
+    if (typeof res.card === 'string' && res.card) say(session, res.card, 'card', res.fold);
     if (typeof res.error === 'string' && res.error) say(session, res.error, 'error');
     if (typeof res.insert === 'string' && res.insert) drafts.giveBack(session, { id: messageId(), text: res.insert, attachments: [], createdAt: Date.now() });
     if (res.editTitle === true && shown(session)) startTitleEdit();
