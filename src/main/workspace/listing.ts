@@ -34,6 +34,13 @@ const SKIPPED = new Set([
   '.terraform', '.yarn', '.pnpm-store', 'Pods', 'DerivedData', '.DS_Store', 'Thumbs.db', 'desktop.ini',
 ]);
 
+/**
+ * What of git's own folder a run is not to change unseen, by its path in there: the settings and the hooks, also those of
+ * submodules. The rest changes with every commit; a folder is one that such a file may be in.
+ */
+const OF_GIT = /^(modules\/((?!(objects|refs|logs|lfs)\/)[^/]+\/)*)?(config|config\.worktree|info\/(attributes)?|hooks\/(.*(?<!\.sample))?)?$/;
+export const ofGit = (rel: string): boolean => OF_GIT.test(rel);
+
 /** Bigger files count by their size and time: a signature must not wait for gigabytes */
 const MAX_HASHED = 32 * 1024 * 1024;
 
@@ -46,14 +53,19 @@ export const contentHash = (data: Buffer | string): string => createHash('sha256
 /** In place of its hash: the file is not there */
 export const GONE = 'gone';
 
-/** What a file holds, in a few letters */
+/** A file that may be run now, or read by everybody, is not as it was. (An own word: the hash of a text alone is not enough to tell) */
+const withMode = (hash: string, { mode }: { mode: number }): string => `${hash} ${(mode & 0o777).toString(8)}`;
+/** Whether a file with this hash holds this text, whatever its mode */
+export const holds = (hash: string, text: string): boolean => hash.split(' ')[0] === text;
+
+/** What a file holds, in a few letters, and its mode */
 export function fileHash(file: string): string {
   try {
     const st = fs.lstatSync(file);
     if (st.isSymbolicLink()) return `link ${fs.readlinkSync(file)}`;
     if (!st.isFile()) return 'no file';
     if (st.size > MAX_HASHED) return `${st.size} ${st.mtimeMs}`;
-    return contentHash(fs.readFileSync(file));
+    return withMode(contentHash(fs.readFileSync(file)), st);
   } catch {
     return GONE;
   }
@@ -63,6 +75,8 @@ export function fileHash(file: string): string {
 function skipper(root: string, skip: string[]): (rel: string) => boolean {
   const own = new Set(skip.map((p) => path.relative(root, p)));
   return (rel) => {
+    const git = /(?:^|\/)\.git\/(.*)$/.exec(rel);
+    if (git) return !ofGit(git[1]);
     const plain = rel.replace(/\/$/, '');
     return SKIPPED.has(path.posix.basename(plain)) || plain === WORKTREES_DIR || plain.endsWith(`/${WORKTREES_DIR}`) || own.has(plain);
   };
@@ -166,7 +180,7 @@ export async function listFiles(root: string, entries: string[] | null, skip: st
       const away = st.isFile() && st.size > 0 && st.blocks === 0;
       const small = !away && (st.isSymbolicLink() || (st.size <= limits.hashed && total + st.size <= limits.total && Date.now() < until));
       if (small) total += st.size;
-      const hash = !small ? undefined : st.isSymbolicLink() ? `link ${await fs.promises.readlink(file)}` : contentHash(await fs.promises.readFile(file));
+      const hash = !small ? undefined : st.isSymbolicLink() ? `link ${await fs.promises.readlink(file)}` : withMode(contentHash(await fs.promises.readFile(file)), st);
       const stat = hash && Date.now() - st.ctimeMs < JUST_NOW ? '' : `${st.size} ${st.mtimeMs}${away ? '' : ` ${st.ctimeMs}`}`;
       files[rel] = hash ? [stat, hash] : [stat];
     } catch (err) {

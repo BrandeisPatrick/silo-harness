@@ -1,7 +1,8 @@
 // Which files of a project changed since a moment, commits made meanwhile included, and what they hold now: a flow
 // shows them to the person who signs, and a signature is for exactly these contents (flows/signature.ts). What was
 // already changed at that moment, and is as it was then, is not listed: it is somebody else's work. Git says it for the
-// files it follows; for those it ignores, and in a folder without git, a listing from that moment does (listing.ts).
+// files it follows, asked the right way (git-own.ts, which has its settings, hooks and branches too); for those it ignores,
+// and in a folder without git, a listing from that moment does (listing.ts).
 // What neither can say is put into words, for the person to read before they sign.
 
 import fs from 'node:fs';
@@ -10,6 +11,7 @@ import path from 'node:path';
 import { git, quiet } from '../machines';
 import { onMachine } from '../platform';
 import { gitChangedFiles, gitTop, textOf } from './changes';
+import { allChanged, gitsOwn, movedRefs, refsOf, wentMissing } from './git-own';
 import { contentHash, fileHash, GONE, type Listing, listFiles, touched } from './listing';
 
 export interface ProjectMark {
@@ -19,6 +21,12 @@ export interface ProjectMark {
   head?: string;
   /** The files already changed then, by their whole path, and the hash of what they held */
   dirty: Record<string, string>;
+  /** Not there although git has them, as in a sparse checkout (AllChanged.absent) */
+  absent?: string[];
+  /** Git's own settings and hooks, by their whole path, and the hash of each */
+  own?: Record<string, string>;
+  /** Where its branches and tags pointed */
+  refs?: Record<string, string>;
 }
 
 export interface Changed {
@@ -38,6 +46,8 @@ export interface Since {
   uncovered?: string;
   /** The folders, by their whole path, and files that were not looked at: `uncovered` names only the first of many */
   left?: string[];
+  /** Branches and tags that are new, moved or gone; what is on them was not looked at */
+  refs?: string[];
 }
 
 const hashOf = async (file: string): Promise<string> => {
@@ -52,8 +62,11 @@ export async function markProject(cwd: string, skip: string[] = []): Promise<{ m
   const listing = await listingOf(cwd, top, skip);
   if (!top) return { mark: { dirty: {} }, listing };
   const head = await quiet(['rev-parse', '--verify', 'HEAD'], top);
-  const files = await gitChangedFiles(top).catch(() => []);
-  return { mark: { top, ...(head ? { head } : {}), dirty: Object.fromEntries(await Promise.all(files.map(async (f) => [f.abs, await hashOf(f.abs)] as const))) }, listing };
+  const { files, absent } = await allChanged(top).catch(async () => ({ files: await gitChangedFiles(top).catch(() => []), absent: [] }));
+  return {
+    mark: { top, ...(head ? { head } : {}), dirty: Object.fromEntries(await Promise.all(files.map(async (f) => [f.abs, await hashOf(f.abs)] as const))), ...(absent.length ? { absent } : {}), own: await gitsOwn(top), refs: await refsOf(top) },
+    listing,
+  };
 }
 
 /** Why no listing is made of this folder: so much else changes in it that nobody could sign */
@@ -89,12 +102,16 @@ async function listingOf(cwd: string, top: string | null, skip: string[], before
 export const NAMED_LEFT = 10;
 const WHY: Record<Listing['left'][number][1], string> = { many: 'too many files to look at', time: 'looking at it took too long', unread: 'it cannot be read' };
 
+/** "a, b and c" */
+const list = (all: string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0]);
+/** The same, and of very many only how many more there are */
+const counted = (all: string[]): string => list(all.length > NAMED_LEFT ? [...all.slice(0, NAMED_LEFT - 1), `${all.length - NAMED_LEFT + 1} more`] : all);
+
 /** "in data/ and old/ (too many files to look at), and in private/ (it cannot be read)" */
 export function inWords(left: Listing['left']): string {
   const first = left.length > NAMED_LEFT ? left.slice(0, NAMED_LEFT - 1) : left;
   const rest = left.slice(first.length);
   const more = rest.length ? `${rest.length} more ${rest.every(([e]) => e.endsWith('/')) ? 'folders' : 'folders or files'}` : '';
-  const list = (all: string[]): string => (all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0]);
   const groups = (Object.keys(WHY) as (keyof typeof WHY)[]).map((why) => ({ why, all: first.filter((l) => l[1] === why).map(([e]) => (e === './' ? 'the top folder itself' : e)) })).filter((g) => g.all.length);
   // One reason for all of them goes for those that are only counted as well; of several, none is said of those
   const one = more && left.every((l) => l[1] === left[0][1]);
@@ -116,17 +133,25 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
   /** Of those only a listing knows: where git ignores it (Changed.ignored) */
   const ignored = new Map<string, string>();
   let uncovered = '';
+  let told = '';
+  let refs: string[] = [];
   const now = await gitTop(cwd).catch(() => null);
   const top = mark.top ?? now;
   const root = mark.top ?? cwd;
   if (top) {
     try {
       if (!now) throw new Error('no repository any more');
-      for (const f of await gitChangedFiles(top)) was.set(f.abs, !f.untracked && f.status !== 'added');
+      const all = await allChanged(top);
+      for (const f of all.files) was.set(f.abs, !f.untracked && f.status !== 'added');
+      for (const rel of wentMissing(mark.absent ?? [], all.absent)) was.set(path.join(top, rel), true);
+      if (all.unseen.length) told = `what changed in files git was told not to look at: ${counted(all.unseen)}`;
       const committed = mark.head ? lines(await git(['diff', '--name-status', '--no-renames', '-z', mark.head, 'HEAD', '--'], top)) : [];
       for (let i = 0; i < committed.length; i += 2) was.set(path.join(top, committed[i + 1]), committed[i] !== 'A');
       if (!mark.head && mark.top && (await quiet(['rev-parse', '--verify', 'HEAD'], top))) for (const rel of lines(await git(['ls-tree', '-r', '--name-only', '-z', 'HEAD'], top))) was.set(path.join(top, rel), false);
       for (const f of was.keys()) files.add(f);
+      // (this branch may have moved too: what its commits changed is in the files)
+      const here = committed.length || !mark.head ? await quiet(['symbolic-ref', 'HEAD'], top) : null;
+      if (mark.refs) refs = movedRefs(mark.refs, await refsOf(top), here ?? undefined);
     } catch {
       uncovered = `changes to files. ${now ? 'Git did not say which they are.' : 'The folder is no longer a git repository.'}`;
     }
@@ -148,7 +173,7 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
       ignored.set(file, folder ? path.join(root, folder) : '');
     }
     if (left.length) uncovered ||= unseen[0][0] ? `changes${mark.top ? ' that git does not tell of,' : ''} ${inWords(unseen)}.` : 'changes to files. The folder cannot be read.';
-  } else uncovered ||= `changes to files${top ? ' that git ignores' : ''}. ${whyNone(root) || 'What they were when the run began is not known.'}`;
+  } else uncovered ||= `changes to files${top ? ' that git ignores' : ''}${top && onMachine(root) ? ", and to git's settings and hooks there" : ''}. ${whyNone(root) || 'What they were when the run began is not known.'}`;
   const out: Changed[] = [];
   for (const f of [...files].sort()) {
     const hash = await hashOf(f);
@@ -157,5 +182,11 @@ export async function changedSince(cwd: string, mark: ProjectMark, listing?: Lis
     const before = f in mark.dirty ? mark.dirty[f] !== GONE : f in held || (was.get(f) ?? !later?.files[path.relative(root, f)]);
     out.push({ path: f, how: hash === GONE ? 'deleted' : before ? 'changed' : 'new', hash, ...(ignored.has(f) ? { ignored: ignored.get(f) } : {}) });
   }
-  return { files: out, ...(uncovered ? { uncovered: `Not covered: ${uncovered}` } : {}), ...(left.length ? { left } : {}) };
+  const own = mark.top && mark.own ? await gitsOwn(mark.top) : {};
+  for (const f of new Set([...Object.keys(mark.own ?? {}), ...Object.keys(own)])) {
+    const before = mark.own![f];
+    if (before !== own[f]) out.push({ path: f, how: !own[f] ? 'deleted' : before ? 'changed' : 'new', hash: own[f] ?? GONE });
+  }
+  const not = [uncovered, told && `${told}.`, refs.length ? `what is on branches and tags that are new, moved or gone since the run began: ${counted(refs)}.` : ''].filter(Boolean);
+  return { files: out.sort((a, b) => (a.path < b.path ? -1 : 1)), ...(not.length ? { uncovered: `Not covered: ${not.join(' Not covered either: ')}` } : {}), ...(left.length ? { left } : {}), ...(refs.length ? { refs } : {}) };
 }

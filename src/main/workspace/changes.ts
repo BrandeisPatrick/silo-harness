@@ -153,7 +153,7 @@ export async function gitInfo(cwd: string): Promise<GitInfo> {
   return info;
 }
 
-interface GitFile {
+export interface GitFile {
   abs: string;
   status: ChangeEntry['status'];
   untracked: boolean;

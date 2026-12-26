@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { FlowFileChange, FlowFiles, FlowLeftOut } from '../../shared/flows';
-import { type Changed, changedSince, contentHash, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
+import { type Changed, changedSince, contentHash, holds, type Listing, type markProject, NAMED_LEFT, type ProjectMark } from '../workspace';
 import type { AskWhy } from './journal';
 import { shownFor } from './material';
 import type { RunState } from './state';
@@ -138,15 +138,15 @@ function arranged(all: Changed[], cwd: string, edited: Set<string>): { all: List
  */
 export async function whatIsShown(state: RunState, step: string, why: AskWhy, o: { dir: string; edited: string[]; skip: string[]; out?: FlowLeftOut[] }): Promise<{ shown: Shown; all: Listed[] }> {
   const base = state.base ?? { dirty: {} };
-  const { files, uncovered, left = [] } = await changedSince(state.cwd, base, listingFor(o.dir, base), o.edited, o.skip);
+  const { files, uncovered, left = [], refs = [] } = await changedSince(state.cwd, base, listingFor(o.dir, base), o.edited, o.skip);
   const records = readJson<Record<string, string>>(path.join(o.dir, WRITTEN)) ?? {};
-  const found = files.filter((f) => records[f.path] !== f.hash);
+  const found = files.filter((f) => !records[f.path] || !holds(f.hash, records[f.path]));
   const follows = new Set(found.filter((f) => f.ignored === undefined).map((f) => named(state.cwd, f.path)));
   const out = (o.out ?? []).filter((x) => !follows.has(x.name));
   const isOut = new Set(out.map((x) => x.name));
   const changed = found.filter((f) => !isOut.has(named(state.cwd, f.path)));
   const { shows } = shownFor(state, step, why);
-  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? left : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : [])]));
+  const hash = sum(JSON.stringify([step, why, shows, changed.map((f) => [f.path, f.hash]), ...(left.length ? [...left, ...refs] : uncovered ? [uncovered] : []), ...(out.length ? [{ out: [...isOut].sort() }] : [])]));
   const { all, ...told } = arranged(changed, state.cwd, new Set(o.edited));
   const without = found.filter((f) => !changed.includes(f)).map((f): Listed => ({ name: named(state.cwd, f.path), how: f.how, ignored: true, out: true, sum: '' }));
   const unseen = left.map((f): Listed => ({ name: `${named(state.cwd, f) || '.'}${f.endsWith('/') ? '/' : ''}`, how: 'unseen', sum: '' }));

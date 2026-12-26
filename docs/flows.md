@@ -119,6 +119,8 @@ You sign what you were shown. If one of those files changes before you sign, you
 
 **Which files count.** All that changed since the run began: in a git repository also those git ignores, and in a folder without git too. Folders of installed packages and of caches (`node_modules`, `.venv`, `.cache` and the like) are left out, and so is what a command changed outside the project. When Silo cannot look at everything, a line above the buttons says what the signature does not cover: folders by their name and why, your home folder, or, on another machine, files that git ignores there. There is room for 10,000 files: those at the top come first, then the small folders, then the large ones, and one that no longer fits is left out whole. The record says it too.
 
+**What git keeps to itself.** Git does not tell of everything, so Silo looks itself. A file marked with `git update-index --skip-worktree` or `--assume-unchanged` is listed when it changed. So are `.git/config` and the hooks in `.git/hooks`, by their path. Without git, and for files git ignores, a changed file mode counts as a change. Branches and tags that are new, moved or gone are named in the line above the buttons; what is on them is not looked at. In a project on another machine Silo cannot look at the settings and hooks, and says so.
+
 You decide in the same way when a check still says no after its last round, or when a step says that it cannot be done.
 
 **A person signs, not an agent.** `--approve` and `--send-back` say no in a command that an agent, a step's `run:` line or a hook started ([how they know](reference.md#silo-run)). Sign in the window or in a terminal of your own.

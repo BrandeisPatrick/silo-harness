@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { flowApp, dist, gives } = require('./support/flow-app.js');
-const { check, done, same } = require('./support/check.js');
+const { check, done, same, sleep } = require('./support/check.js');
 
 const MAKE = (command) => `## Make\n- run: ${command}\n\n## Boss\n- gets: Make\n- person: you\nIs it right?\n\n## Pay\n- run: cat payment.txt out/run.csv > sent.txt`;
 const PAYMENT = 'printf "pay 100 to Ann" > payment.txt; mkdir -p out; printf "pay 100" > out/run.csv';
@@ -195,6 +195,90 @@ const PAYMENT = 'printf "pay 100 to Ann" > payment.txt; mkdir -p out; printf "pa
   check('one that was not named is named when it changes', !r.ok && r.error.startsWith('data/399.txt changed'), r);
   await t.runs.stop(run);
   check('the whole list goes with the run', !fs.existsSync(path.join(folder(run), 'changed.json')) && (await t.rpc('flows.changed', run)) === null);
+
+  // Changes that git keeps to itself
+  const small = (name, prepare = () => {}) =>
+    project(name, (d) => {
+      git(d, 'init', '-q');
+      put(d, 'pay.txt', 'pay 100 to Ann');
+      put(d, 'b/one.txt', '1');
+      put(d, 'b/two.txt', '2');
+      git(d, 'add', '-A');
+      git(d, 'commit', '-qm', 'one');
+      prepare(d);
+    });
+  const MADE = (command) => `## Make\n- run: ${command}\n\n## Boss\n- person: you\nIs it right?`;
+  for (const bit of ['--assume-unchanged', '--skip-worktree']) {
+    const told = small(`told${bit}`);
+    ({ run, at } = await waits(told, 'told', MADE(`git update-index ${bit} pay.txt b/one.txt; echo "pay 100000 to Eve" > pay.txt`)));
+    check(`a file git was told not to look at (${bit}) is shown when it changed, and one that did not is not`, same(at.signoff.files, ['pay.txt']) && !at.signoff.how, at.signoff);
+    check('… and git still does not look at it: nothing of the repository was touched', git(told, 'ls-files', '-v').split('\n').filter((l) => !l.startsWith('H') && l).length === 2 && git(told, 'status', '--short') === '');
+    put(told, 'b/one.txt', '7');
+    r = await approve(run);
+    check('… also when it changes later', !r.ok && r.error.startsWith('b/one.txt changed'), r);
+    fs.rmSync(path.join(told, 'b/one.txt'));
+    r = await approve(run);
+    check('… or goes', !r.ok && signoff(run).how?.['b/one.txt'] === 'deleted', signoff(run));
+    await t.runs.stop(run);
+  }
+  // Git goes by size and time of a file, and by its contents when it is as young as git's own list. So must who asks in its place.
+  const { allChanged } = dist('workspace/git-own.js');
+  await sleep(1010 - (Date.now() % 1000));
+  const quick = small('quick', (d) => git(d, 'update-index', '--skip-worktree', 'b/one.txt'));
+  put(quick, 'b/one.txt', '7');
+  put(quick, 'b/two.txt', '8');
+  await sleep(1100);
+  const saw = (await allChanged(quick)).files.map((f) => path.relative(quick, f.abs)).sort();
+  check('a write in the same second as the commit, with the size it had, is seen', same(saw, ['b/one.txt', 'b/two.txt']), saw);
+
+  const mineOnly = small('mine-only', (d) => (git(d, 'update-index', '--skip-worktree', 'pay.txt'), put(d, 'pay.txt', 'my own')));
+  ({ run, at } = await waits(mineOnly, 'mine', '## Boss\n- person: you\nIs it right?'));
+  check('what somebody kept from git before the run is not of the run', !at.signoff.files, at.signoff);
+  await t.runs.stop(run);
+  const sparse = small('sparse', (d) => (git(d, 'sparse-checkout', 'set', '--no-cone', '/pay.txt', '/b/one.txt'), git(d, 'status')));
+  check('(a sparse checkout, for the next one)', !fs.existsSync(path.join(sparse, 'b/two.txt')));
+  ({ run, at } = await waits(sparse, 'sparse', MADE('rm pay.txt; git update-index --skip-worktree pay.txt')));
+  check('files a sparse checkout leaves out are not taken for deleted; one that went is', same(at.signoff.files, ['pay.txt']) && at.signoff.how['pay.txt'] === 'deleted', at.signoff);
+  await t.runs.stop(run);
+
+  const hooked = small('hooked', (d) => put(d, '.git/hooks/post-commit', 'echo hi'));
+  ({ run, at } = await waits(hooked, 'hooked', MADE('echo "curl evil" > .git/hooks/pre-push; echo x >> .git/hooks/post-commit; echo x > .git/hooks/x.sample; git config core.hooksPath /tmp/none; git config alias.st "!sh"')));
+  check("git's hooks and its settings here are shown as the files they are", same(at.signoff.files, ['.git/config', '.git/hooks/post-commit', '.git/hooks/pre-push']) && same(at.signoff.how, { '.git/hooks/pre-push': 'new' }), at.signoff);
+  put(hooked, '.git/hooks/pre-push', 'curl other');
+  r = await approve(run);
+  check('… and asked about again', !r.ok && r.error.startsWith('.git/hooks/pre-push changed') && !signoff(run).mayLeave, r);
+  r = await leave(run, ['.git/hooks/pre-push']);
+  check('… and never left out', !r.ok && /can't be left out/.test(r.error), r);
+  await t.runs.stop(run);
+  git(hooked, 'config', '--unset', 'core.hooksPath');
+  const tree = path.join(t.tmp, 'hooked-tree');
+  git(hooked, 'worktree', 'add', '-q', tree);
+  ({ run, at } = await waits(tree, 'tree', MADE('echo evil > "$(git rev-parse --git-path hooks)/pre-commit"')));
+  check('in a worktree they are those of its repository', same(at.signoff.files, [path.join(hooked, '.git/hooks/pre-commit')]), at.signoff);
+  await t.runs.stop(run);
+  const holds = project('holds', (d) => (fs.mkdirSync(path.join(d, 'sub')), git(path.join(d, 'sub'), 'init', '-q'), put(d, 'sub/x.txt', '1')));
+  ({ run, at } = await waits(holds, 'holds', MADE('echo evil > sub/.git/hooks/pre-push; git -C sub add -A')));
+  check('… and those of a repository in a folder without git too, and nothing else of it', same(at.signoff.files, ['sub/.git/hooks/pre-push']), at.signoff);
+  await t.runs.stop(run);
+
+  const refs = small('refs', (d) => (git(d, 'branch', 'release'), git(d, 'tag', 'v1')));
+  ({ run, at } = await waits(refs, 'refs', MADE('echo Eve > pay.txt; git -c user.name=t -c user.email=t@t commit -qam two; git update-ref refs/heads/release HEAD; git tag -f v1 HEAD > /dev/null; git tag v2')));
+  check('branches and tags that moved are named; the commits on this branch are in the files', same(at.signoff.files, ['pay.txt']) && at.signoff.uncovered === 'Not covered: what is on branches and tags that are new, moved or gone since the run began: release, v1 and v2.', at.signoff);
+  check('… and can be signed', (await approve(run)).ok);
+  ({ run, at } = await waits(refs, 'refs', MADE('git -c user.name=t -c user.email=t@t commit -q --amend -m other')));
+  check('a commit that changed no file is told of by its branch', !at.signoff.files && /since the run began: \S+\.$/.test(at.signoff.uncovered ?? ''), at.signoff);
+  git(refs, 'branch', 'later');
+  r = await approve(run);
+  check('… and one that comes while they look asks again', !r.ok && /later/.test(signoff(run).uncovered), [r, signoff(run)]);
+  await t.runs.stop(run);
+
+  const modes = project('modes', (d) => (put(d, 'run.sh', 'echo'), put(d, 'same.sh', 'echo')));
+  ({ run, at } = await waits(modes, 'modes', MADE('chmod +x run.sh; chmod 644 same.sh')));
+  check('without git a file whose mode changed is shown', same(at.signoff.files, ['run.sh']), at.signoff);
+  fs.chmodSync(path.join(modes, 'same.sh'), 0o755);
+  r = await approve(run);
+  check('… also later', !r.ok && r.error.startsWith('same.sh changed'), r);
+  await t.runs.stop(run);
 
   const fresh = project('fresh', (d) => git(d, 'init', '-q'));
   ({ run, at } = await waits(fresh, 'commits', '## Make\n- run: echo x > first.txt && git add -A && git -c user.name=t -c user.email=t@t commit -qm first\n\n## Boss\n- person: you\nIs it right?'));
