@@ -231,7 +231,7 @@ These files may come from anyone. Each is taken apart in a process of its own, w
 - In Excel the formulas of the file have no result until Excel opens it and works them out: the old ones may be wrong. Until then the preview shows them as formulas, in grey.
 - Signed and protected files are refused. PowerPoint files can be read, not changed.
 
-Both tools ask as any write does: Accept edits, `Edit(…)` rules, protected paths, "read it first", Revert and Rewind hold for them. The card shows the text or the rows. The document's card under the reply opens a preview in the Browser pane, and has buttons for its own app and for Finder. The [Diff pane](#undoing-changes) compares the text of such a file, not its bytes, and draws tracked changes as Word does: what was added underlined, what was taken out struck through, with who did it when you point at it. A PDF is not compared; **Open preview** shows it.
+Both tools ask as any write does: Accept edits, `Edit(…)` rules, protected paths, "read it first", Revert and Rewind hold for them. The card shows the text or the rows. The document's card under the reply opens a preview in the Browser pane, and has buttons for its own app and for Finder. The [Diff pane](#undoing-changes) compares the text of such a file, not its bytes, and draws tracked changes as Word does: what was added underlined, what was taken out struck through; when several people changed it, pointing at a change says who. A PDF is not compared; **Open preview** shows it.
 
 ## Sessions
 

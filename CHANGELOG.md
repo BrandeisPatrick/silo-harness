@@ -94,7 +94,7 @@
 - **A way on without Ollama.** "Use another model" offers "Add a provider…" while only one is set up.
 - **Undo for documents.** A turn that changed a Word or Excel file or a flow has the card with Undo and Review too, and the question names exactly the files that go back ([details](docs/reference.md#undoing-changes)).
 - **The Context panel names each part once.** What is in one, such as each instructions file, opens under its own row instead of in a second list below ([details](docs/reference.md#context-and-compaction)).
-- **Documents are easy to tell apart.** The card of a document has its file name ("offer.docx", "offer.pdf") with the whole width for it. In the Diff pane a tracked change of a Word document is struck through or underlined, with who made it, and a PDF has "Open preview" ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **Documents are easy to tell apart.** The card of a document has its file name ("offer.docx", "offer.pdf") with the whole width for it. In the Diff pane a tracked change of a Word document is struck through or underlined, and a PDF has "Open preview" ([details](docs/reference.md#word-excel-and-powerpoint)).
 - **You can go on typing.** After "Always allow…", after Undo and after "Build it" the chat bar has the focus again; it was nowhere, and the next keys were lost.
 - **"Jump to latest" is there when you need it.** It comes as soon as you are more than a screen above the end, not only with new content.
 - **A search result opens at its text.** The conversation scrolls to the message or call the result quotes and marks the words for a moment, instead of opening at its end ([details](docs/reference.md#history)).
