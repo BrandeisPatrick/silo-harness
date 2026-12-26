@@ -169,7 +169,7 @@ macOS has dictation of its own, which needs no service: System Settings → Keyb
 | `/sessions [name]` | This session's parent, sub-sessions and forks; with a name, every session that matches it |
 | `/send <name or id>: <message>` | Send a message to another session |
 | `/rename [new name]` | Rename this session; alone, it makes the title in the top bar editable |
-| `/flow [name]` | Start a [flow](flows.md), with its answers as `week="week 51"`; alone, list the flows and their runs; `/flow stop [run]` ends one |
+| `/flow [name]` | Start a [flow](flows.md), with its answers as `week="week 51"`; alone, list the flows and their runs; `/flow pause [run]` holds one, `/flow end [run]` ends it |
 | `/schedules` | The scheduled tasks and their next run |
 | `/dream` | Dream now about this session's project (see Dreaming) |
 | `/prompt` | The system prompt as the model gets it, in a file, and what you changed of it ([configure.md](configure.md#the-system-prompt)) |
@@ -386,8 +386,8 @@ The Flow tab of the side pane (`⌘⇧F`) draws agents that work together, live:
 - **A flow** is one Markdown file that says which agents work together, in which order, and where you sign. The tab lists the flows this session can start. Click one to see its steps before anything runs, what it asks you for, where it stops and asks, and what may act outside the folder. **New flow** makes one to change, opens it and says where its file is. A mistake in the file is named with its line, and **Start** waits until it is fixed. A flow that came with a project or a plugin first shows line by line what it runs, and starts when you agree.
 - **While it runs** every step shows its state, who does it or the command it runs, one line of result and its time, over the time and cost of the whole run against their limits (tokens when a price is not known). An arrow at the right goes back to an earlier step, with how often it has been used: `1/3`. Click a step to open its session. A step that ran more than once, or once for each entry of a list, opens into those first. A command's session shows what it printed.
 - **Your signature.** The step that waits for you shows what you are signing: the results, and the changed files with a way to the Diff tab. **Approve**, or **Send back…** with a note on what should be different. When something changes before you answer, you see the new state first.
-- **When it stands still.** At a limit the run waits until you let it go on with more, or stop it. A step that is stuck says why: send it back with what it needs to know, or approve it as it is. After an error you can try again.
-- **When it is over** **Export** saves [its record](flows.md#the-record-of-a-run) where you say, as Markdown or JSON.
+- **When it stands still.** **Pause** holds a run that is at work, until you press **Go on**. At a limit it waits until you let it go on with more. **End run** ends one that stands still, and asks once. A step that is stuck says why: send it back with what it needs to know, or approve it as it is. After an error you can try again.
+- **When it is over** **Export** saves [its record](flows.md#the-record-of-a-run) where you say, as Markdown or JSON, and **Start again** opens the flow with the same answers.
 
 The arrow keys move between the steps, `↵` opens one, and `Tab` reaches everything.
 

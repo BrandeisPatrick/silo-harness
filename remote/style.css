@@ -474,7 +474,9 @@ a.chat-card:active { background: var(--hover); }
 /* ---------- What a flow waits with ---------- */
 .sign .sheet-panel { max-height: 92dvh; }
 .sign .sheet-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sign-step { margin: 0; padding: 0 20px 10px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; line-height: 18px; color: var(--text-400); }
+.sign-top { display: flex; align-items: baseline; gap: 12px; padding: 0 20px 10px; border-bottom: 1px solid var(--border-subtle); }
+.sign-top .sign-all { flex: none; margin: 0; padding: 6px 0; color: var(--text-400); }
+.sign-step { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--text-400); }
 .sign-body { flex: 1; min-height: 72px; padding: 14px 20px 20px; overflow-y: auto; overscroll-behavior: contain; font-size: 15px; line-height: 22px; color: var(--text-100); outline: none; }
 .sign-body:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
 .sign-result { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }

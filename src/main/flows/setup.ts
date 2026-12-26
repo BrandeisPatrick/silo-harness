@@ -115,6 +115,8 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
     const r = await flows.start({ sessionId: session, cwd: flows.cwdOf(session), name: id(name), answers, ...(agreed ? { agreed: id(agreed) } : {}) });
     return r.ok ? { ok: true, runId: r.runId } : { ok: false, error: r.error, ...(r.consent ? { consent: r.consent } : {}) };
   });
+  app.rpc.handle('flows.pause', (runId) => runs.pause(id(runId)));
+  app.rpc.handle('flows.answers', (runId) => runs.begunWith(id(runId))?.answers ?? null);
   app.rpc.handle('flows.stop', (runId) => runs.stop(id(runId)));
   app.rpc.handle('flows.resume', (runId, limits) => runs.resume(id(runId), limits));
   app.rpc.handle('flows.sign', (runId, a) => runs.sign(id(runId), { step: id(a?.step), hash: id(a?.hash), approve: a?.approve === true, note: typeof a?.note === 'string' ? a.note : '', ...(Array.isArray(a?.entries) ? { entries: a.entries.filter((n) => Number.isInteger(n) && n >= 0) } : {}) }));
@@ -193,7 +195,7 @@ export function setupFlows(app: App, opts: FlowsOptions = {}): Flows {
   runs.onRest((run) => {
     tell(run);
     const now: FlowRun = run.run();
-    if (now.state !== 'stopped') opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
+    if (now.state !== 'stopped' && !run.now.paused?.hand) opts.notify?.(now.sessionId, now.state === 'done' ? 'A flow is done' : 'A flow needs you', standingText(now));
   });
   app.events.on((_id, ev) => {
     if (untold.size && ev.type === 'run_end' && !ev.continued) setImmediate(() => [...untold].forEach(tell));

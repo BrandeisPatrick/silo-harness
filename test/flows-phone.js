@@ -159,6 +159,12 @@ function lists(base) {
   check('there it can be', (await t.sign(long, true)).ok === true);
   await t.until(long, 'done');
 
+  // ---------- Ended from the phone ----------
+  const ends = await t.start('ends', '## Look\n- person: you\nGood?');
+  await t.until(ends, 'waiting');
+  check('a run that waits can be ended from the phone too', (await post({ run: ends }, 'end-run')).ok === true && t.run(ends).state === 'stopped');
+  check('… and none that waits for nobody', (await post({ run: ends }, 'end-run')).status === 404 && (await post({ run: long }, 'end-run')).status === 404);
+
   check('a run there is not', (await get('signoff?run=../../x')).status === 404 && (await post({ run: 'none', step: 'x', hash: 'x', approve: true })).status === 404);
   const before = await fetch(`${base.replace(/[0-9a-f]{8}\/$/, '00000000/')}api/signoff?run=${run}`);
   check('without the link there is nothing', before.status === 404 && (await before.text()) === '');

@@ -1614,7 +1614,7 @@
     $('sign-note').value = '';
     $('sign-uncovered').hidden = $('sign-leave').hidden = true;
     signNews('');
-    sendingBack(false);
+    answering('');
     el.sign.hidden = false;
     el.sign.querySelector('.sheet-head .icon-btn').focus({ preventScroll: true });
     loadSign();
@@ -1637,8 +1637,9 @@
   /** Nothing waits here any more: the text stays to be read, without its buttons */
   function signOver(text) {
     sign.over = true;
+    sign.ending = false;
     signNews(text);
-    sendingBack(false);
+    answering('');
   }
 
   async function loadSign() {
@@ -1672,9 +1673,10 @@
     $('sign-uncovered').hidden = !s.uncovered;
     body.scrollTop = 0;
     signLeave(s);
+    mine.ending = false;
     signNews((again && !own) || s.mayLeave ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
     // (a note that was begun stays)
-    sendingBack(!$('sign-note').hidden);
+    answering($('sign-note').hidden ? '' : 'back');
   }
 
   /** Files git ignores: those a program keeps writing may be left out, and what was left out is said */
@@ -1741,19 +1743,28 @@
     return el;
   }
 
-  /** The two buttons, or the note with its own two */
-  function sendingBack(on) {
-    const back = on && !sign.over;
+  /** The two buttons; or, sending back, the note with its own two; or, ending the run, the question with its own two */
+  function answering(how) {
     const live = !!sign.shown && !sign.over;
-    $('sign-note').hidden = $('sign-cancel').hidden = $('sign-send').hidden = !back;
-    $('sign-back').hidden = back || !live;
-    $('sign-approve').hidden = back || !live || !!sign.shown.cut;
+    const what = live ? how : '';
+    const ending = what === 'end';
+    if (ending && !sign.ending) {
+      const n = $('sign-news');
+      sign.said = [n.hidden ? '' : n.textContent, n.classList.contains('wrong')];
+      signNews('End this run? It cannot go on after that. What its steps gave stays.');
+    } else if (!ending && sign.ending) signNews(...sign.said);
+    sign.ending = ending;
+    $('sign-note').hidden = what !== 'back';
+    $('sign-cancel').hidden = $('sign-send').hidden = !what;
+    $('sign-send').textContent = sign.ending ? 'End run' : 'Send back';
+    $('sign-back').hidden = $('sign-end').hidden = !!what || !live;
+    $('sign-approve').hidden = !!what || !live || !!sign.shown.cut;
     signSync();
   }
 
   function signSync() {
-    for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
-    $('sign-send').disabled = sign.busy || !$('sign-note').value.trim();
+    for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), $('sign-end'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
+    $('sign-send').disabled = sign.busy || (!sign.ending && !$('sign-note').value.trim());
     $('sign-note').readOnly = sign.busy;
   }
 
@@ -1782,6 +1793,23 @@
       if (err.status === 404) return signOver(err.message);
       signNews(err.message, true);
       if (err.status === 409) loadSign();
+    }
+  }
+
+  async function endRun() {
+    const mine = sign;
+    if (mine.busy) return;
+    mine.busy = true;
+    signSync();
+    try {
+      await api('end-run', { run: mine.run });
+      if (sign === mine) closeSign();
+    } catch (err) {
+      if (sign !== mine) return;
+      mine.busy = false;
+      if (err.status === 404) return signOver(err.message);
+      answering('');
+      signNews(err.message, true);
     }
   }
 
@@ -2005,14 +2033,19 @@
   el.sign.addEventListener('click', (e) => e.target.closest('[data-close]') && closeSign());
   $('sign-approve').addEventListener('click', () => giveSign(true));
   $('sign-back').addEventListener('click', () => {
-    sendingBack(true);
+    answering('back');
     $('sign-note').focus();
   });
-  $('sign-cancel').addEventListener('click', () => sendingBack(false));
+  $('sign-cancel').addEventListener('click', () => answering(''));
+  $('sign-end').addEventListener('click', () => {
+    answering('end');
+    $('sign-cancel').focus();
+  });
   $('sign-note').addEventListener('input', signSync);
   $('sign-foot').addEventListener('submit', (e) => {
     e.preventDefault();
-    giveSign(false);
+    if (sign && sign.ending) endRun();
+    else giveSign(false);
   });
   el.send.addEventListener('click', send);
   el.stop.addEventListener('click', () => S.current && api('stop', { session: S.current }).catch((err) => toast(err.message)));

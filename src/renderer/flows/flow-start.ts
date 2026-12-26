@@ -91,6 +91,8 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
   /** By name: what the user typed stays when the file changes under it */
   let answers: Record<string, string> = {};
   let name = '';
+  /** Counts the times the fields were filled in from outside */
+  let filled = 0;
 
   function field(ask: FlowInfo['asks'][number], at: number): HTMLElement {
     const id = `flow-ask-${at}`;
@@ -141,7 +143,7 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
       const n = mistakesOf(next);
       return [h('p', { class: n ? 'bad' : '' }, n ? `Fix ${n === 1 ? 'this' : `these ${n}`} in the file, then it can start.` : 'It can start. Look at this first.'), h('ul', {}, ...stops.map(line))];
     });
-    part('asks', JSON.stringify([name, next.asks]), () => next.asks.map(field));
+    part('asks', JSON.stringify([name, filled, next.asks]), () => next.asks.map(field));
     const facts = [held ? limitsText(held.limits) : '', held?.unheld ?? '', next.copy ? 'Works in a copy of the project, on a branch of its own.' : '', outsideText(next)].filter(Boolean);
     // What it runs says these too
     part('facts', consent ? '-' : facts.join('\n'), () => (consent ? [] : facts.map((f) => h('p', {}, f))));
@@ -152,6 +154,12 @@ export function createStartPage({ start, agree, cancel }: StartDeps) {
   return {
     el,
     draw,
+    /** The flow of this name is to be started once more, with these answers */
+    fill(flow: string, given: Record<string, string>): void {
+      name = flow;
+      answers = { ...given };
+      filled++;
+    },
     /** What it runs came on screen: the keyboard, and a screen reader, go there and not to its button */
     showConsent(): void {
       const box = el.firstElementChild as HTMLElement;

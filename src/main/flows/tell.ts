@@ -30,6 +30,8 @@ export function tellStarter(app: App, run: Runner, folder: string): boolean {
   const { now: state } = run;
   if (!state.tell) return true;
   if (!state.sessionId || !app.store.get(state.sessionId)) return true;
+  // (they paused it themselves: what comes of it is worth the one message)
+  if (state.paused?.hand) return true;
   // (behind a run that goes on, its attachment would be lost)
   if (app.runtime.isRunning(state.sessionId)) return false;
   const m = message(state, run.run(), folder);

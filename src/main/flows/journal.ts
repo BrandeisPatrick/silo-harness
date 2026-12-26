@@ -67,8 +67,8 @@ export type Fact =
   | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)
   /** A hook of the user's did not let a result pass, and its step had to put that right first */
   | ({ t: 'held'; session: string; why: string } & UnitId)
-  /** Nothing runs any more until the user says so */
-  | { t: 'pause'; reason: string; reached?: keyof FlowLimits }
+  /** Nothing runs any more until the user says so. `hand`: it was they who paused it */
+  | { t: 'pause'; reason: string; reached?: keyof FlowLimits; hand?: true; by?: string }
   | { t: 'resume'; limits?: FlowLimits; by?: string }
   /** From here on its steps work in another permission mode: the user said so */
   | { t: 'mode'; mode: PermissionMode }

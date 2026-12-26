@@ -287,6 +287,11 @@ export interface FlowsRpc {
    * user sees what it runs first, and the same call with that hash as `agreed` starts it.
    */
   'flows.start': (sessionId: string, name: string, answers: Record<string, string>, agreed?: string) => { ok: true; runId: string } | { ok: false; error: string; consent?: FlowConsent };
+  /** What is at work stops, and goes on where it was with flows.resume */
+  'flows.pause': (runId: string) => { ok: boolean; error?: string };
+  /** What the run was started with, to start the flow once more; null: it is not there any more */
+  'flows.answers': (runId: string) => Record<string, string> | null;
+  /** Ends the run: it cannot go on */
   'flows.stop': (runId: string) => { ok: boolean; error?: string };
   /** Goes on after a pause; `limits` are the new limits for the ones named (not what is added), the others stay */
   'flows.resume': (runId: string, limits?: FlowLimits) => { ok: boolean; error?: string };

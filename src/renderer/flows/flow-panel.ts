@@ -6,7 +6,7 @@ import type { FlowConsent, FlowFileChange, FlowInfo, FlowRun, FlowRunSummary, Fl
 import type { AgentEvent, SessionMeta, SessionStatus } from '../../shared/types';
 import { bus } from '../bus.js';
 import { copyWithFeedback, h } from '../dom.js';
-import { icon } from '../icons.js';
+import { icon, type IconName } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
 import { rpc } from '../rpc.js';
 import { openMenu } from '../widgets/index.js';
@@ -15,7 +15,7 @@ import { allSteps, type Card, type Entry, goOn, isOver, meters, needsYou, type P
 import { createSignForm } from './flow-sign.js';
 import { appFlows, type FlowMock, type FlowSource, mockFlows, type RecordFormat } from './flow-source.js';
 import { createFlowList, createStartPage, type Held, mistakesOf } from './flow-start.js';
-import { runName } from './run-names.js';
+import { endQuestion, runName } from './run-names.js';
 
 export interface FlowPaneDeps {
   root: HTMLElement;
@@ -26,6 +26,7 @@ export interface FlowPaneDeps {
   showDiff(): void;
   /** Something began that belongs here: the tab joins the strip, in the back */
   appear(): void;
+  confirm(o: { title: string; description?: string; confirmLabel: string; icon?: IconName }): Promise<boolean>;
   cleanError(err: unknown): string;
 }
 
@@ -35,7 +36,7 @@ type Done = { ok: boolean; error?: string };
 /** Events after which a session's card may look different */
 const TELLING = new Set<AgentEvent['type']>(['run_start', 'run_end', 'approval_request', 'approval_resolved', 'question_request', 'question_resolved', 'context', 'user_message']);
 
-export function createFlowPane({ root, tab, sessionId, statusOf, openSession, showDiff, appear, cleanError }: FlowPaneDeps) {
+export function createFlowPane({ root, tab, sessionId, statusOf, openSession, showDiff, appear, confirm, cleanError }: FlowPaneDeps) {
   let source: FlowSource = appFlows;
   let mock: FlowMock | null = null;
   let unfollow = (): void => {};
@@ -85,17 +86,17 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
   const words = h('span', { class: 'flow-words', role: 'status' });
   const openFile = button('btn sm', '', () => void act(() => source.open(session, view.at === 'flow' ? view.name : undefined), "Couldn't open the file"), `${icon('external-link', 14)}<span>Open file</span>`);
   const newFlow = button('btn sm', '', () => void makeFlow(), `${icon('plus', 14)}<span>New flow</span>`);
-  const stop = button('btn sm', 'Stop', () => stopRun());
+  const pause = button('btn sm', 'Pause', () => void pauseRun());
+  const end = button('btn sm flow-end', 'End run', () => void endRun());
   const exportBtn = button('btn sm', '', () => chooseExport(), `${icon('file-export', 14)}<span>Export</span>`);
   exportBtn.setAttribute('aria-haspopup', 'menu');
-  const again = button('btn sm', 'Start again', () => run && go({ at: 'flow', name: run.flow.name }));
+  const again = button('btn sm', 'Start again', () => void startAgain());
   const startBtn = button('btn sm flow-approve', 'Start', () => void startFlow());
-  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, stop, exportBtn, again, startBtn);
+  const head = h('div', { class: 'flow-head' }, back, title, words, h('span', { class: 'spacer' }), openFile, newFlow, end, pause, exportBtn, again, startBtn);
   const meterBox = h('div', { class: 'flow-meters' });
   const noticeText = h('p', { role: 'status' });
   const resume = button('btn sm flow-approve', '', () => run && void act(() => source.resume(run!.id, goOn(run!).limits), "Couldn't go on"));
-  const pausedStop = button('btn sm', 'Stop', () => stopRun());
-  const notice = h('div', { class: 'flow-notice' }, noticeText, h('div', { class: 'flow-actions' }, resume, pausedStop));
+  const notice = h('div', { class: 'flow-notice' }, noticeText, h('div', { class: 'flow-actions' }, resume));
   const failed = h('p', { class: 'flow-error', role: 'alert' });
   const list = createFlowList({ openFlow: (name) => go({ at: 'flow', name }), openRun: (id) => go({ at: 'run', id }), openTree: () => go({ at: 'tree' }) });
   const page = createStartPage({
@@ -303,8 +304,32 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     return r.ok;
   }
 
-  function stopRun(): void {
-    if (run) void act(() => source.stop(run!.id), "Couldn't stop it");
+  /** The button that was used is gone: the keyboard goes on from the one that has come */
+  function goOnFrom(b: HTMLButtonElement): void {
+    const at = document.activeElement as HTMLElement | null;
+    if ((!at || at === document.body || at.offsetParent === null) && b.offsetParent !== null) b.focus();
+  }
+
+  async function pauseRun(): Promise<void> {
+    const id = run?.id;
+    if (id && (await act(() => source.pause(id), "Couldn't pause it"))) goOnFrom(resume);
+  }
+
+  /** For good, so it is asked once */
+  async function endRun(): Promise<void> {
+    const r = run;
+    if (!r || !(await confirm(endQuestion(runName({ name: r.flow.name, about: r.about }))))) return;
+    if (await act(() => source.stop(r.id), "Couldn't end it")) goOnFrom(again);
+  }
+
+  /** The flow's page, with what this run was started with */
+  async function startAgain(): Promise<void> {
+    const r = run;
+    if (!r) return;
+    const answers = await source.answers(r.id).catch(() => null);
+    if (view.at !== 'run' || view.id !== r.id) return;
+    page.fill(r.flow.name, answers ?? {});
+    go({ at: 'flow', name: r.flow.name });
   }
 
   /** A new flow opens at once, with where its file is */
@@ -504,11 +529,12 @@ export function createFlowPane({ root, tab, sessionId, statusOf, openSession, sh
     text(emptyText, off ? 'Turned off by your organisation.' : 'A flow is a file that says which agents work together, in which order, and where you sign. Start one here and watch each step as it runs.');
     // It stands still and has nothing to sign: what it goes on with is under its name
     const still = !!shown && !shown.signoff && needsYou(shown.state) && shown.state !== 'waiting';
-    stop.hidden = !shown || over || still;
+    pause.hidden = shown?.state !== 'running';
+    end.hidden = !shown || over || !pause.hidden;
     again.hidden = exportBtn.hidden = !over;
     startBtn.hidden = !flow || !!consent;
     startBtn.disabled = busy || !!off || !flow || mistakesOf(flow) > 0;
-    stop.disabled = pausedStop.disabled = busy;
+    pause.disabled = end.disabled = busy;
     resume.disabled = busy || !!off;
 
     drawMeters(shown, now);

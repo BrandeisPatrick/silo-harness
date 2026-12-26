@@ -73,7 +73,7 @@ export function limitReached(state: RunState, ms: number): { reached: keyof Flow
         : limits.minutes !== undefined && minutes >= limits.minutes
           ? ['minutes', limitsText({ minutes: limits.minutes }), `${round(minutes)} min worked`]
           : null;
-  return hit ? { reached: hit[0], reason: `The limit of ${hit[1]} is reached (${hit[2]}). Raise it to go on, or stop.` } : null;
+  return hit ? { reached: hit[0], reason: `The limit of ${hit[1]} is reached (${hit[2]}). Raise it to go on, or end the run.` } : null;
 }
 
 /** Why these limits do not do, or null */

@@ -206,7 +206,7 @@ export class Runner {
     const move: Move | null = nextMove(state, this.clock.ms());
     if (!move) return false;
     if ('write' in move) {
-      if (move.write.t === 'pause') this.pause(move.write.reason, move.write.reached);
+      if (move.write.t === 'pause') this.pause(move.write.reason, { reached: move.write.reached });
       else this.write(move.write);
       return true;
     }
@@ -309,9 +309,9 @@ export class Runner {
       dear: (over) => {
         const theirs = over && limitIsTheirs(over.key, over.of);
         const spent = over?.text.replace(/^Stopped at the spending limit/, '') ?? '.';
-        this.pause(`"${step.step.name}" stopped at your ${theirs ? "organisation's " : ''}spending limit${spent} Go on, and it may use that much again; ${theirs ? `if that is too little, ask ${WHO} to raise it` : 'raise "limits" in settings.json first if that is too little'}; or stop the run.`);
+        this.pause(`"${step.step.name}" stopped at your ${theirs ? "organisation's " : ''}spending limit${spent} Go on, and it may use that much again; ${theirs ? `if that is too little, ask ${WHO} to raise it` : 'raise "limits" in settings.json first if that is too little'}; or end the run.`);
       },
-      stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or stop the run.`),
+      stopped: () => this.pause(`You stopped "${step.step.name}". Go on, and it takes up where it was; or end the run.`, { hand: true }),
       mayGoOn: () => {
         if (!limitReached(this.state, this.clock.ms())) return true;
         this.pauseAtLimit();
@@ -422,15 +422,31 @@ export class Runner {
 
   private pauseAtLimit(): void {
     const limit = limitReached(this.state, this.clock.ms());
-    if (limit) this.pause(limit.reason, limit.reached);
+    if (limit) this.pause(limit.reason, { reached: limit.reached });
   }
 
-  private pause(reason: string, reached?: keyof FlowLimits): void {
+  /** `hand`: the user did it, so nobody has to tell them */
+  private pause(reason: string, { reached, hand }: { reached?: keyof FlowLimits; hand?: true } = {}): void {
     if (this.over || this.state.paused || this.closed) return;
     // Written before the sessions end: what they did up to now is cut off, not failed
-    this.tryWrite({ t: 'pause', reason, ...(reached ? { reached } : {}) });
+    this.tryWrite({ t: 'pause', reason, ...(reached ? { reached } : {}), ...(hand ? { hand, ...this.by() } : {}) });
     this.letGo(true);
     this.host.changed(this);
+  }
+
+  /** The user holds what is at work, to go on with it later */
+  hold(): Answer {
+    if (this.over) return no('This run is over already.');
+    if (this.broken) return no(this.broken);
+    if (this.state.paused) return { ok: true };
+    const now = standing(this.state).state;
+    if (now !== 'running') return no(now === 'waiting' ? 'Nothing is at work: it waits for you.' : 'Nothing is at work in this run.');
+    const steps = [...new Set([...this.live.values()].map((s) => s.step.step))];
+    const of = (kind: 'agent' | 'command'): string => steps.filter((s) => (s.kind === 'command') === (kind === 'command')).map((s) => `"${s.name}"`).join(' and ');
+    const [agents, commands] = [of('agent'), of('command')];
+    const next = [...(agents ? [agents.includes(' and ') ? `${agents} take up where they were` : `${agents} takes up where it was`] : []), ...(commands ? [`the command of ${commands} runs again`] : [])].join(', and ');
+    this.pause(`You paused it. ${next ? `Go on, and ${next}.` : 'Go on when you like.'}`, { hand: true });
+    return this.broken ? no(this.broken) : { ok: true };
   }
 
   stop(): Answer {
@@ -585,7 +601,7 @@ export class Runner {
     try {
       if (risky) {
         const { step } = risky.step;
-        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or stop the run.` });
+        this.write({ t: 'pause', reason: `The app was closed in the middle of "${step.name}", which ${step.kind === 'command' ? 'runs a command' : 'acts outside'}. Look at what it did already. Go on, and ${step.kind === 'command' ? 'the command runs again' : 'it takes up where it was'}; or end the run.` });
         return;
       }
       for (const { step, unit } of cut) this.write({ t: 'cut', step: step.step.name, ...(unit.entry === undefined ? {} : { entry: unit.entry }) });

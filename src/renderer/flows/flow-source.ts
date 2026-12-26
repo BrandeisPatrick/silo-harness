@@ -16,7 +16,10 @@ export interface FlowSource {
   limits(sessionId: string, name: string): Answer<'flows.limits'>;
   run(runId: string): Answer<'flows.run'>;
   start(sessionId: string, name: string, answers: Record<string, string>, agreed?: string): Answer<'flows.start'>;
+  pause(runId: string): Answer<'flows.pause'>;
   stop(runId: string): Answer<'flows.stop'>;
+  /** What the run was started with */
+  answers(runId: string): Answer<'flows.answers'>;
   resume(runId: string, limits?: FlowLimits): Answer<'flows.resume'>;
   sign(runId: string, answer: Parameters<FlowsRpc['flows.sign']>[1]): Answer<'flows.sign'>;
   leaveOut(runId: string, answer: Parameters<FlowsRpc['flows.leaveOut']>[1]): Answer<'flows.leaveOut'>;
@@ -35,7 +38,9 @@ export const appFlows: FlowSource = {
   limits: (id, name) => rpc('flows.limits', id, name),
   run: (id) => rpc('flows.run', id),
   start: (id, name, answers, agreed) => rpc('flows.start', id, name, answers, agreed),
+  pause: (id) => rpc('flows.pause', id),
   stop: (id) => rpc('flows.stop', id),
+  answers: (id) => rpc('flows.answers', id),
   resume: (id, limits) => rpc('flows.resume', id, limits),
   sign: (id, answer) => rpc('flows.sign', id, answer),
   leaveOut: (id, answer) => rpc('flows.leaveOut', id, answer),
@@ -57,6 +62,8 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
   let onRun: (run: FlowRun) => void = () => {};
   let onChanged: () => void = () => {};
   const calls: [string, ...unknown[]][] = [];
+  /** What each run was started with */
+  const given = new Map<string, Record<string, string>>();
   /** The next answer that is not a yes (refuse) */
   let refusal: string | null = null;
   /** Every changed file of what waits for a signature */
@@ -101,9 +108,16 @@ export function mockFlows(flows: FlowInfo[], runs: FlowRun[]) {
         id: `run-${calls.length}`, flow, state: 'running', sessionId, cwd: '/tmp', startedAt: Date.now(), limits: flow.limits, spent: { usd: 0, tokens: 0, minutes: 0 }, loops: [],
         steps: flow.steps.flatMap((s) => [s, ...(s.steps ?? [])]).map((s, i) => ({ step: s.name, state: i ? 'todo' : 'running', round: i ? 0 : 1, startedAt: i ? undefined : Date.now(), sessions: [] })),
       };
+      given.set(run.id, answers);
       push(run);
       return { ok: true, runId: run.id };
     },
+    pause: async (id) => {
+      calls.push(['pause', id]);
+      const at = find(id)?.steps.find((s) => s.state === 'running')?.step;
+      return change(id, { state: 'paused', reason: `You paused it. ${at ? `Go on, and "${at}" takes up where it was.` : 'Go on when you like.'}` });
+    },
+    answers: async (id) => copy(given.get(id) ?? {}),
     stop: async (id) => (calls.push(['stop', id]), change(id, { state: 'stopped', endedAt: Date.now() })),
     resume: async (id, limits) => (calls.push(['resume', id, limits]), change(id, { state: 'running', reached: undefined, raise: undefined, reason: undefined, limits: { ...find(id)?.limits, ...limits } })),
     sign: async (id, answer) => {

@@ -81,7 +81,8 @@ export interface RunState {
   spent: Map<string, { tokens: number; usd?: number }>;
   /** Working time so far */
   ms: number;
-  paused?: { reason: string; reached?: keyof FlowLimits };
+  /** `hand`: the user did it themselves */
+  paused?: { reason: string; reached?: keyof FlowLimits; hand?: true };
   ask?: { step: string; why: AskWhy; since?: string } & Shown;
   /** A person's answer that the run has not acted on yet */
   verdict?: { step: string; why: AskWhy; approve: boolean; note?: string; entries?: number[] };
@@ -225,7 +226,7 @@ export function apply(state: RunState, e: Entry): void {
       state.ask = undefined;
       break;
     case 'pause':
-      state.paused = { reason: e.reason, ...(e.reached ? { reached: e.reached } : {}) };
+      state.paused = { reason: e.reason, ...(e.reached ? { reached: e.reached } : {}), ...(e.hand ? { hand: true } : {}) };
       // Nothing runs while it is paused
       for (const s of state.steps.values()) for (const u of s.units) if (u.state === 'running') cut(s, u);
       break;
@@ -387,7 +388,7 @@ export function standing(state: RunState): { state: FlowRunState; reason?: strin
     return { state: 'stuck', reason: shownFor(state, state.ask.step, state.ask.why).text };
   }
   const v = state.verdict;
-  if (v && !v.approve && v.why === 'sign' && !state.steps.get(v.step)?.step.back) return { state: 'stuck', reason: `"${v.step}" was sent back${v.note ? `: ${v.note.trim().replace(/\.$/, '')}` : ''}. The flow does not say which step does it again. Change what is needed yourself and go on to sign again, or stop.` };
+  if (v && !v.approve && v.why === 'sign' && !state.steps.get(v.step)?.step.back) return { state: 'stuck', reason: `"${v.step}" was sent back${v.note ? `: ${v.note.trim().replace(/\.$/, '')}` : ''}. The flow does not say which step does it again. Change what is needed yourself and go on to sign again, or end the run.` };
   const units = [...state.steps.values()].filter((s) => s.top === state.at).flatMap((s) => s.units.map((u) => ({ s, u })));
   const running = units.filter(({ u }) => u.state === 'running');
   if (running.length) return { state: running.every(({ u }) => u.waits) ? 'waiting' : 'running' };

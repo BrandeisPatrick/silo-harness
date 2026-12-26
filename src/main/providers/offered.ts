@@ -5,7 +5,7 @@ import type { ProviderCatalog } from '../../shared/providers';
 import type { AppConfig } from '../../shared/types';
 import { namedModel, providerNames } from '../config';
 import { didYouMean } from '../platform';
-import { providerCatalog, resolveProvider } from './providers';
+import { providerCatalog, resolveProvider, withModel } from './providers';
 
 /** How long a list is used again, and how long to wait for one: a sub-session or a flow waits for it too */
 const FRESH_MS = 10 * 60_000;
@@ -59,8 +59,9 @@ export function wrongModel(cfg: AppConfig, spec: string): { text: string; warnin
     return { text: `there is no provider "${provider}" here.${didYouMean(provider, names)} They are: ${names.join(', ')}.` };
   }
   const list = lists.get(keyOf(cfg, m.provider))?.got;
-  const { label, type, models } = resolveProvider(cfg, m.provider);
-  if (!list || list.unreachable || list.noKey || !(list.listed ? list.models : models).length) return null;
+  const { label, type, models, refused } = resolveProvider(withModel(cfg, m.provider, m.model), m.provider);
+  // (one an organisation does not allow: whoever starts something with it says that)
+  if (refused || !list || list.unreachable || list.noKey || !(list.listed ? list.models : models).length) return null;
   const ollama = type === 'ollama';
   const has = [...new Set([...list.models, ...models])];
   if (has.some((id) => sameModel(id, m.model, ollama))) return null;

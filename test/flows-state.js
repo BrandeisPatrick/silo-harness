@@ -272,7 +272,7 @@ const sign = '## Write\nx\n\n## Check\n- gets: Write\n- if not approved: back to
   const p = new Play('## A\nx\n\n## B\nx\n', { limits: { usd: 1, minutes: 10 } });
   p.go({ A: () => (p.add({ t: 'spent', session: 's1', tokens: 500, usd: 0.4 }), p.add({ t: 'spent', session: 's1', tokens: 900, usd: 1.25 }), { text: 'x' }) });
   let run = p.run();
-  check('at a limit no step starts, and the run says which one it is', run.state === 'paused' && run.reached === 'usd' && same(p.beganSteps(), ['A']) && run.reason === 'The limit of $1 is reached ($1.25 spent). Raise it to go on, or stop.', run.reason);
+  check('at a limit no step starts, and the run says which one it is', run.state === 'paused' && run.reached === 'usd' && same(p.beganSteps(), ['A']) && run.reason === 'The limit of $1 is reached ($1.25 spent). Raise it to go on, or end the run.', run.reason);
   check('the last figure of a session counts, and the step has it', same(run.spent, { usd: 1.25, tokens: 900, minutes: 0 }) && p.step('A').usd === 1.25, run.spent);
   check('and up to what it goes on', same(run.raise, { usd: 3 }), run.raise);
   p.add({ t: 'resume', limits: { usd: 3 } });

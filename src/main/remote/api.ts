@@ -55,7 +55,7 @@ export class Api {
   async handle(route: string, url: URL, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const method = req.method ?? 'GET';
     const get = ['state', 'transcript', 'signoff', 'changed'];
-    const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'leave-out', 'new'];
+    const post = ['send', 'stop', 'approve', 'answer', 'allow', 'plan', 'sign', 'leave-out', 'end-run', 'new'];
     if (!get.includes(route) && !post.includes(route)) return false;
     const wanted = get.includes(route) ? 'GET' : 'POST';
     if (method !== wanted) {
@@ -136,6 +136,13 @@ export class Api {
         const files = Array.isArray(body.files) ? body.files.slice(0, MAX_LEFT_OUT) : [];
         const r = await this.flows()!.leaveOut(run, { step: str(body, 'step'), hash: str(body, 'hash'), files: namedOnPage(files, this.waitsIn(run).signoff!), via: 'phone' });
         json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be left out.' });
+        break;
+      }
+      case 'end-run': {
+        // For good. Only one that waits here: the page has no other
+        const run = this.waitsIn(str(body, 'run'));
+        const r = this.flows()!.stop(run.id);
+        json(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { ok: false, error: r.error ?? 'It could not be ended.' });
         break;
       }
       case 'new': {

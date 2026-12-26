@@ -8,6 +8,9 @@ export type NamedRun = Pick<FlowRunSummary, 'id' | 'name' | 'about' | 'startedAt
 /** "claim · 1042" */
 export const runName = ({ name, about }: Pick<NamedRun, 'name' | 'about'>): string => (about ? `${name} · ${about}` : name);
 
+/** What is asked once before a run ends for good */
+export const endQuestion = (name: string) => ({ title: `End "${name}"?`, description: 'It cannot go on after that. What its steps gave stays, and so does what they changed in the project.', confirmLabel: 'End run', icon: 'flow' as const });
+
 /** "2:05 PM", or "Dec 24, 2:05 PM" when that was another day */
 function began(at: number, now: number): string {
   const d = new Date(at);

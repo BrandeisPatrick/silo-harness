@@ -305,9 +305,7 @@ export class Runs {
     const cfg = this.app.configIn(cwd);
     if (mode === 'plan') return { error: 'Plan mode is on, and nothing is done in it. Switch to another mode, then start the flow.' };
     const steps = allSteps(flow.steps);
-    const without = await noModelFor(cfg, flow);
-    if (without) return { error: without };
-    const no = this.notAllowed(flow, cwd, sessionId);
+    const no = this.notAllowed(flow, cwd, sessionId) ?? (await noModelFor(cfg, flow));
     if (no) return { error: no };
     if (flow.copy) {
       const why = await whyNoWorktree(cwd);
@@ -374,6 +372,10 @@ export class Runs {
   }
 
   private gone = (id: string): { ok: false; error: string } => no(runIds(this.root).includes(id) ? 'This run is over.' : 'There is no such run.');
+
+  pause(id: string): Answer {
+    return this.find(id)?.hold() ?? this.gone(id);
+  }
 
   stop(id: string): Answer {
     return this.find(id)?.stop() ?? this.gone(id);

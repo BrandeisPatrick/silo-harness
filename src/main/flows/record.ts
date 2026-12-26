@@ -281,7 +281,7 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
         happened(e, `A hook did not let the result of "${e.step}"${e.entry === undefined ? '' : `, entry ${e.entry + 1},`} pass: ${e.why}`);
         break;
       case 'pause':
-        happened(e, `It paused. ${e.reason}`);
+        happened(e, e.hand ? `It was paused${e.by ? `, ${e.by} said so` : ''}.` : `It paused. ${e.reason}`);
         break;
       case 'resume':
         happened(e, `It went on${e.by ? `, ${e.by} said so` : ''}${e.limits && Object.keys(e.limits).length ? `. Its limits from then on: ${limitsText({ ...state.limits, ...e.limits })}` : ''}.`);

@@ -9,7 +9,7 @@ import { cameWith, type FlowFile } from './files';
 import { mayStart } from './parse';
 import type { Flows } from './service';
 
-const USAGE = 'Usage: /flow, /flow <name> [answer=value …], /flow stop [run]';
+const USAGE = 'Usage: /flow, /flow <name> [answer=value …], /flow pause [run], /flow end [run]';
 
 /** 'week="the last one" side=buyer' and what is left over. A word with = that is no answer's name stays text. */
 export function splitAnswers(text: string, asks: readonly FlowAsk[]): { answers: Record<string, string>; rest: string } {
@@ -34,7 +34,7 @@ export function flowCommand(flows: Flows): Command {
       const bad = info.problems.filter((p) => !p.warning);
       return `- **${info.name}**: ${info.description || 'no description'}${info.asks.length ? ` Asks for: ${info.asks.map((a) => a.name).join(', ')}.` : ''}${info.source === 'project' ? '' : info.source === 'user' ? ' (yours)' : ' (from a plugin)'}${bad.length ? `\n  - Cannot start. ${problemLines({ ...info, problems: bad.slice(0, 3) }).join('\n  - ')}` : ''}`;
     };
-    return { card: [...(all.length ? ['**Flows**', '', ...all.map(row)] : []), ...(runs.length ? ['', '**Runs**', '', ...runs.map((r) => `- ${runLine(r)}`)] : []), '', '`/flow <name>` starts one, `/flow stop` ends a run.'].join('\n').trim() };
+    return { card: [...(all.length ? ['**Flows**', '', ...all.map(row)] : []), ...(runs.length ? ['', '**Runs**', '', ...runs.map((r) => `- ${runLine(r)}`)] : []), '', '`/flow <name>` starts one, `/flow pause` pauses a run, `/flow end` ends it.'].join('\n').trim() };
   };
 
   async function start(name: string, text: string, sessionId: string): Promise<CommandResult> {
@@ -60,24 +60,30 @@ export function flowCommand(flows: Flows): Command {
     };
   }
 
-  function stop(which: string): CommandResult {
-    const going = flows.runs.list().filter((r) => r.state !== 'done' && r.state !== 'stopped');
+  /** `end`: for good; else what is at work stops, to go on later */
+  function stop(which: string, end: boolean): CommandResult {
+    const going = flows.runs.list().filter((r) => (end ? r.state !== 'done' && r.state !== 'stopped' : r.state === 'running'));
     const hits = which ? going.filter((r) => r.id === which || r.name.toLowerCase() === which.toLowerCase()) : going;
-    if (!hits.length) return { notice: which ? `No run of "${which}" is going.` : 'No flow is running.' };
-    if (hits.length > 1) return { card: ['Which one?', '', ...hits.map((r) => `- ${runLine(r)}`), '', `\`/flow stop ${hits[0].id}\` stops the first.`].join('\n') };
+    if (!hits.length) return { notice: which ? `No run of "${which}" is ${end ? 'going' : 'at work'}.` : end ? 'No flow is running.' : 'No flow is at work.' };
+    if (hits.length > 1) return { card: ['Which one?', '', ...hits.map((r) => `- ${runLine(r)}`), '', `\`/flow ${end ? 'end' : 'pause'} ${hits[0].id}\` ${end ? 'ends' : 'pauses'} the first.`].join('\n') };
+    if (!end) {
+      const r = flows.runs.pause(hits[0].id);
+      return r.ok ? { notice: `Paused "${titleOf(hits[0])}"${hits[0].at ? ` at "${hits[0].at}"` : ''}. Go on with it in the Flow tab.` } : { error: r.error };
+    }
     const r = flows.runs.stop(hits[0].id);
-    return r.ok ? { notice: `Stopped "${titleOf(hits[0])}"${hits[0].at ? ` at "${hits[0].at}"` : ''}. What its steps gave is in ${flows.runs.folderOf(hits[0].id)}/results.` } : { error: r.error };
+    return r.ok ? { notice: `Ended "${titleOf(hits[0])}"${hits[0].at ? ` at "${hits[0].at}"` : ''}. What its steps gave is in ${flows.runs.folderOf(hits[0].id)}/results.` } : { error: r.error };
   }
 
   return {
     name: 'flow',
-    description: 'Start a flow (several agents working after a file), list them, or stop a run',
+    description: 'Start a flow (several agents working after a file), list them, or pause or end a run',
     source: 'app',
-    argsHint: '[name [answer=value …] | stop [run]]',
+    argsHint: '[name [answer=value …] | pause [run] | end [run]]',
     run: async (args, { sessionId }) => {
       const [, verb = '', rest = ''] = /^\s*(\S*)\s*([\s\S]*)$/.exec(args) ?? [];
       if (!verb || verb === 'list') return list(flows.cwdOf(sessionId));
-      if (verb === 'stop') return stop(rest.trim());
+      if (verb === 'pause') return stop(rest.trim(), false);
+      if (verb === 'end' || verb === 'stop') return stop(rest.trim(), true);
       if (verb === 'start') {
         const [, name = '', more = ''] = /^(\S*)\s*([\s\S]*)$/.exec(rest) ?? [];
         return name ? start(name, more, sessionId) : { error: USAGE };
