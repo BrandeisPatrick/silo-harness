@@ -41,6 +41,10 @@ const CODE = /\.(?:[cm]?[jt]sx?|json[c5]?|ya?ml|toml|ini|py|rb|go|rs|java|kt|swi
 const BY_ITSELF = /(?:^|\/)(?:\.git|\.husky|hooks|cron[^/]*|LaunchAgents|LaunchDaemons|\.(?:zsh|bash)[^/]*|\.profile|\.envrc)(?:\/|$)|^\/(?:etc|dev|proc)\//i;
 /** A command that changes what the names of others mean, or where their output goes */
 const HIDES = /^[({\s]*(?:(?:do|then|else|elif|if|while|until|!)\s+)*(?:[\w.-]+\s*\(\)|(?:function|alias|trap|enable|exec|eval|source|\.|coproc|hash|setopt|set)(?=\s|$)|(?:export\s+)?PATH=)|>\(|>&\s*(?:[3-9]|\$)/;
+/** $_ is the last word of the command before; ${!x} and zsh's ${(P)x} the variable that x names */
+const NAMED_ELSEWHERE = /\$(?:_\b|\{(?:_\}|[!(]))/;
+/** The end of a group or a loop, which may read for it: done < list */
+const GROUP_ENDS = /^(?:\}|\)|done|fi|esac)/;
 const unquoted = (text: string): string => text.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""');
 /** Messages: the words of git commit -m, gh pr create --body */
 const writesMessage = (argv: string[]): boolean => {
@@ -60,12 +64,13 @@ export class DocUse {
   private loops: boolean;
   /** Where the last group of a list ends that sends its output on */
   private groups = new Map<Placed[], number>();
+  private known = new Map<Placed, Use>();
 
   constructor(
     private all: Placed[],
     line: string,
   ) {
-    this.hides = all.some((c) => HIDES.test(unquoted(c.text)));
+    this.hides = NAMED_ELSEWHERE.test(line) || all.some((c) => HIDES.test(unquoted(c.text)));
     this.loops = /(?:^|[\s;|&({])(?:while|until|for|repeat|select)\s|[^&>]&(?![&>])/.test(line);
   }
 
@@ -79,6 +84,16 @@ export class DocUse {
   /** What becomes of what `by` prints, with all that reads it in turn */
   printed(by: Placed, deep = 0): Use {
     if (this.hides || deep > DEEP) return 'commands';
+    const had = this.known.get(by);
+    if (had) return had;
+    // (asked for again before it is known: one command gives it to the next and back)
+    this.known.set(by, 'commands');
+    const use = this.output(by, deep);
+    this.known.set(by, use);
+    return use;
+  }
+
+  private output(by: Placed, deep: number): Use {
     const { list, outer, as } = by.among;
     const files: string[] = [];
     let k = by.at;
@@ -90,7 +105,7 @@ export class DocUse {
     }
     // A group's output goes where the group's does: { cat …; } > run.sh, (cat …) | sh, for … done | sh
     if (this.sentOn(list) > k) return 'commands';
-    const uses: Use[] = files.length ? [this.inFiles(files, list.slice(by.at, k + 1))] : [];
+    const uses: Use[] = files.length ? [this.inFiles(files, list.slice(by.at, k + 1), deep)] : [];
     if (outer) uses.push(as === 'run' ? this.printed(outer, deep + 1) : this.asWords(outer, deep + 1));
     return worst(uses);
   }
@@ -99,7 +114,7 @@ export class DocUse {
     let last = this.groups.get(list);
     if (last === undefined) {
       last = -1;
-      for (const [i, c] of list.entries()) if (/^(?:\}|\)|done|fi|esac)/.test(c.text) && (c.writes.length || list[i + 1]?.op === '|')) last = i;
+      for (const [i, c] of list.entries()) if (GROUP_ENDS.test(c.text) && (c.writes.length || list[i + 1]?.op === '|')) last = i;
       this.groups.set(list, last);
     }
     return last;
@@ -131,18 +146,25 @@ export class DocUse {
     return worst(this.all.filter((c) => c !== by && uses.test(c.text)).map((c) => (writesMessage(c.argv) ? 'kept' : PRINT.has(c.prog) ? this.printed(c, deep + 1) : 'commands')));
   }
 
-  private inFiles(files: string[], by: Placed[]): Use {
+  private inFiles(files: string[], by: Placed[], deep: number): Use {
     if (this.all.length > MANY || files.some((f) => /[$`(*?[]/.test(f) || BY_ITSELF.test(f))) return 'commands';
     const own = new Set(by);
     for (let up = by[0].among.outer; up; up = up.among.outer) own.add(up);
     const last = by[by.length - 1].order;
-    const runs = this.all.filter((c) => !own.has(c) && (this.loops || c.order > last) && !(QUIET.has(c.prog) || (c.prog === 'git' && QUIET_GIT.has(c.argv[1] ?? ''))));
-    if (!runs.length) return 'kept';
     const names = files.map((f) => path.basename(f));
+    const later = this.all.filter((c) => !own.has(c) && (this.loops || c.order > last));
     // (a wildcard or a variable may be its name too)
-    const taken = runs.filter((c) => names.some((n) => c.text.includes(n)) || /[$*?[`]/.test(c.text));
-    if (!taken.length && files.every((f) => PROSE.test(f))) return 'kept';
-    return files.every((f) => PROSE.test(f) || CODE.test(f)) && taken.every((c) => READS_CODE.test(c.prog)) ? 'code' : 'commands';
+    const takes = (c: Placed): boolean => names.some((n) => c.text.includes(n)) || /[$*?[`]/.test(c.text);
+    const quiet = (c: Placed): boolean => QUIET.has(c.prog) || (c.prog === 'git' && QUIET_GIT.has(c.argv[1] ?? ''));
+    const uses: Use[] = [];
+    for (const c of later) {
+      // One that only shows it, or puts it into another file: then it is what becomes of that. A loop reads it (done < list)
+      if (quiet(c)) uses.push(!takes(c) || c.prog === 'git' ? 'kept' : GROUP_ENDS.test(c.text) ? 'commands' : this.printed(c, deep + 1));
+      else if (takes(c)) uses.push(READS_CODE.test(c.prog) && files.every((f) => PROSE.test(f) || CODE.test(f)) ? 'code' : 'commands');
+      else if (!files.every((f) => PROSE.test(f))) uses.push(files.every((f) => PROSE.test(f) || CODE.test(f)) ? 'code' : 'commands');
+      if (uses[uses.length - 1] === 'commands') break;
+    }
+    return worst(uses);
   }
 }
 

@@ -6,6 +6,7 @@
 import path from 'node:path';
 import { CONFIG_DIR_NAME, OLD_CONFIG_DIR_NAME, otherSpaces, spaceName, SPACES_DIR_NAME } from '../platform';
 import { onceEach } from './disk';
+import { namingWords } from './only-text';
 import { runsCode } from './doc-use';
 import { depthOf, emptied, expandHome, filesNamed, gitWords, leadingCd, lineFolders, type LineFolders, operands, placements, quotedIn, reachesSpace, realish, searchWalk } from './paths';
 import { codeOf } from './shell-line';
@@ -157,11 +158,12 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
   if (loose.some((v) => names.includes(v.toLowerCase()) || said.some((re) => re.test(v.toLowerCase())) || (placements(v, folders) ?? []).some((p) => reachesSpace(p) || holdsSpaces(p)))) return true;
   // (git's work tree, for each git command of the line)
   const trees = [...distinct].flatMap(({ lexed }) => lexed.words.flatMap((w) => /^GIT_WORK_TREE=(.+)$/s.exec(w)?.[1] ?? []));
-  return [...distinct].some(({ argv, prog, lexed }) => {
+  return [...distinct].some((c) => {
+    const { argv, prog, lexed } = c;
     const args = argv.slice(1);
     const told = [...toldTo(args), ...(prog === 'git' ? trees : [])].flatMap((d) => placements(d, folders) ?? []);
     const at: LineFolders = told.length ? { dirs: [...folders.dirs, ...told], unknown: folders.unknown } : folders;
-    for (const word of [...lexed.words, ...lexed.reads, ...lexed.writes]) {
+    for (const word of [...namingWords(c).words, ...lexed.reads, ...lexed.writes]) {
       if (said.some((re) => re.test(word.toLowerCase()))) return true;
       for (const p of pathsOf(word)) {
         const places = placements(p, at);
@@ -174,6 +176,6 @@ export function reachesOtherSpace(raw: string, cwd: string): boolean {
       const from = told.length ? { dirs: told, unknown: false } : inHere;
       if (walk.roots.some((r) => (placements(r, from) ?? []).flatMap(filesNamed).some((dir) => holdsOthers(dir, walk.depth)))) return true;
     }
-    return siloToo && siloReaches(lexed.words, prog, names, raw);
+    return siloToo && siloReaches(c, names);
   });
 }

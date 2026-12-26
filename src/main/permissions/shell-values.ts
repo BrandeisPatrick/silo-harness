@@ -243,11 +243,25 @@ export const spelledLine = kept((line: string): Spelled => {
   const values = lineValues(line);
   const budget: Budget = { left: WAYS_OF_ALL, without: new Set() };
   const out: Spelled = { commands: [], distinct: new Set(), ways: new Map(), loose: [] };
-  for (const simple of readLine(line).all) {
-    let ways = out.ways.get(simple.text);
-    if (!ways) out.ways.set(simple.text, (ways = spelled(simple.text, values, budget).map((w) => readNew(w))));
+  const { all } = readLine(line);
+  // What becomes of what a command prints is the whole line's to say, not that of one command alone
+  const shown = new Map<string, boolean>();
+  for (const { text, kept } of all) shown.set(text, kept && shown.get(text) !== false);
+  const own = new Set<string>();
+  for (const simple of all) {
+    if (out.ways.has(simple.text)) continue;
+    const ways = spelled(simple.text, values, budget).map((w) => readNew(w));
+    out.ways.set(simple.text, ways);
+    for (const c of ways.flatMap((w) => w.parts)) {
+      c.kept = shown.get(simple.text)!;
+      own.add(c.text);
+    }
+  }
+  for (const simple of all) {
+    const ways = out.ways.get(simple.text)!;
     if (!ways.length) out.commands.push(simple);
-    for (const w of ways) out.commands.push(...w.all);
+    // (one inside another has its own ways, and is not there again with each of the other's)
+    for (const w of ways) for (const c of w.all) if (w.parts.includes(c as Line['parts'][0]) || !own.has(c.text)) out.commands.push(w.parts.includes(c as Line['parts'][0]) ? c : { ...c, kept: false });
   }
   out.distinct = new Set(out.commands);
   out.loose = [...budget.without].flatMap((name) => [...(values.get(name)?.src ?? [])].flatMap((src) => lex(src).words));

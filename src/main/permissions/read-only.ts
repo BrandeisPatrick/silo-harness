@@ -94,7 +94,7 @@ export function sedScriptReadOnly(script: string): boolean {
 }
 
 /** True when an awk program text only reads: no system(), pipes, output redirection or getline, no other file or extension, no function called by a name it makes up. */
-function awkTextReadOnly(text: string): boolean {
+export function awkTextReadOnly(text: string): boolean {
   return !/system|\||>|getline|@\s*(load|include)\b|@\s*\w+\s*\(/.test(text);
 }
 

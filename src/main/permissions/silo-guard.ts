@@ -1,40 +1,67 @@
 // What a command does through the silo command itself, whose words name no path: work in another space (docs/spaces.md)
-// and sign for a person (docs/flows.md). By its text, as the rest of the guard: npx, a full path and node bin/silo.js are
-// it too, and so is its line in the text another program is given.
+// and sign for a person (docs/flows.md). The command counts where a program stands: first, or after what starts it (npx,
+// node bin/silo.js, a full path). `gh pr review --repo acme/silo --approve` is not it. Its line in the text another
+// program runs counts too, one that is only kept or looked for does not (only-text.ts).
 
 import path from 'node:path';
 import { spaceName } from '../platform';
-import { codeOf } from './shell-line';
+import { namingWords } from './only-text';
+import { operands } from './paths';
+import { codeOf, type Simple } from './shell-line';
 import { spelledLine } from './shell-values';
 
-const SILO = /^(silo|silo\.js|silo-harness|silo harness(\.app)?|electron)(@[\w.^~-]+)?$/i;
+const SILO = /^(?:npm:)?(silo|silo\.js|silo-harness|silo harness(\.app)?|electron)(@[\w.^~-]+)?$/i;
+const isSilo = (word: string): boolean => SILO.test(path.basename(word));
+/** What the command is told to do */
+const DOES = new Set(['run', 'acp', 'flow', 'provider', 'config', 'plugin', 'plugins', 'audit', 'usage', 'doctor', 'space', 'spaces']);
+/** What starts a program that is a word or a file after it, with its options that take a value and the words that may come between */
+const STARTS_SCRIPT = new Set(['node', 'nodejs', 'bun', 'deno', 'electron', 'tsx', 'ts-node']);
+const STARTS_PACKAGE = new Set(['npx', 'bunx', 'pnpx', 'npm', 'pnpm', 'yarn']);
+const TAKES_VALUE = ['--require', '--import', '--loader', '--experimental-loader', '--conditions', '--package', '--workspace', '--prefix', '--filter', '--title'];
+const BETWEEN = new Set(['run', 'run-script', 'exec', 'x', 'dlx']);
 /** A word nobody can read before the line runs: a variable the line does not set, a substitution */
 const open = (w: string): boolean => /[$`]/.test(w);
 
-/** What the silo command is given in a simple command, or null when it runs none */
-function siloArgs(words: string[]): string[] | null {
-  const at = words.findIndex((w) => SILO.test(path.basename(w)));
-  return at < 0 ? null : words.slice(at + 1);
+/** What the silo command is given in a simple command (`args`: its words but those that are only text), or null when it runs none */
+function siloArgs(prog: string, argv: string[], args: string[]): string[] | null {
+  if (isSilo(argv[0] ?? '')) return args;
+  if (prog === 'open') {
+    const app = args.findIndex(isSilo);
+    return app < 0 ? null : args.slice(app + 1);
+  }
+  if (STARTS_SCRIPT.has(prog) || STARTS_PACKAGE.has(prog)) {
+    const { ops } = operands(args, prog === 'npx' ? 'pw' : STARTS_SCRIPT.has(prog) ? 'rC' : 'w', TAKES_VALUE);
+    const script = BETWEEN.has(ops[0]) ? ops[1] : ops[0];
+    if (script !== undefined && isSilo(script)) return args.slice(args.indexOf(script) + 1);
+  }
+  // After a program that is not known here: silo, or a variable for it, and what it is told to do
+  const at = [argv[0] ?? '', ...args].findIndex((w, i, all) => (isSilo(w) || /^\$\{?\w+\}?$/.test(w)) && DOES.has(toldNext(all.slice(i + 1))));
+  return at < 0 ? null : args.slice(at);
 }
 
-/** Every value of an option: --space x, --space=x (the command takes the last one) */
-function valuesOf(args: string[], option: string): string[] {
-  return args.flatMap((a, i) => (a === option ? [args[i + 1] ?? ''] : a.startsWith(`${option}=`) ? [a.slice(option.length + 1)] : []));
+/** The first of some words that is no option of the silo command */
+function toldNext(words: string[]): string {
+  let i = 0;
+  while (words[i]?.startsWith('-')) i += words[i] === '--space' ? 2 : 1;
+  return words[i] ?? '';
 }
 
-/** Programs that print or keep the text they are given, and run none of it, unless the line hands it to a shell */
-const TEXT_PROGRAMS = new Set(['git', 'gh', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'echo', 'printf', 'sed', 'awk']);
-const onlyText = (prog: string, line: string): boolean => TEXT_PROGRAMS.has(prog) && !/\|\s*(?:\S*\/)?(?:sh|bash|zsh|dash|ksh|xargs)\b/.test(line);
+/** Every value of an option, and the word after it: --space x, --space=x (the command takes the last one) */
+function valuesOf(args: string[], option: string): { value: string; next: string }[] {
+  return args.flatMap((a, i) => (a === option ? [{ value: args[i + 1] ?? '', next: args[i + 2] ?? '' }] : a.startsWith(`${option}=`) ? [{ value: a.slice(option.length + 1), next: args[i + 1] ?? '' }] : []));
+}
 
 /**
  * True when a simple command works in another space than this process's, or in none from inside one, through the silo
  * command or its variable. `others`: the names of the spaces there are, in lower case, this one left out. (A name nobody
- * can read counts as another's.) `line`: the whole line it stands in.
+ * can read counts as another's.)
  */
-export function siloReaches(words: string[], prog: string, others: string[], line: string): boolean {
+export function siloReaches(c: Simple, others: string[]): boolean {
+  const { prog, argv } = c;
   const own = spaceName()?.toLowerCase();
   const foreign = (name: string): boolean => open(name) || (name !== '' && name.toLowerCase() !== own);
-  const args = siloArgs(words);
+  const { words, args: named } = namingWords(c);
+  const args = siloArgs(prog, argv, named);
   for (const w of words) {
     const m = /^SILO_SPACE=(.*)$/s.exec(w);
     if (m && (m[1].trim() ? foreign(m[1].trim()) : !!own)) return true;
@@ -42,18 +69,15 @@ export function siloReaches(words: string[], prog: string, others: string[], lin
   // Out of the space it is in, to what is yours
   if (own && words.some((w, i) => (w === 'SILO_SPACE' && (/^(-u|--unset|unset|-n)$/.test(words[i - 1] ?? '') || prog === 'unset')) || w === '-uSILO_SPACE' || w === '--unset=SILO_SPACE')) return true;
   if (args && own && words.some((w, i) => path.basename(w) === 'env' && words.slice(i + 1).some((a) => a === '-i' || a === '-' || a === '--ignore-environment'))) return true;
-  // (a commit message that names a space is only words)
-  if (onlyText(prog, line)) return false;
-  // (any program that is told to work in a space there is: a copy or another name of the command)
-  if (valuesOf(words, '--space').some((v) => (args ? foreign(v) : others.includes(v.toLowerCase())))) return true;
+  // (a program that is told to work in a space there is may be a copy of the command: ./x --space globex, or any that is
+  // told what silo is told. `cf target --space globex` is neither)
+  const copy = (argv[0] ?? '').includes('/') || open(argv[0] ?? '') || STARTS_SCRIPT.has(prog);
+  if (valuesOf(args ?? named, '--space').some(({ value, next }) => (args ? foreign(value) : others.includes(value.toLowerCase()) && (copy || DOES.has(next))))) return true;
   if (args) {
     if (args.some(open) && args.some((a) => others.includes(a.toLowerCase()))) return true;
     const pos = args.filter((a, i) => !a.startsWith('-') && !['--space', '--receipt'].includes(args[i - 1]));
-    if (/^spaces?$/.test(pos[0] ?? '')) {
-      const [, sub, ...names] = pos;
-      if (sub === undefined || sub === 'list') return others.length > 0;
-      if (sub !== 'new' && names.some(foreign)) return true;
-    }
+    // (the names of the spaces alone say nothing of what is in them)
+    if (/^spaces?$/.test(pos[0] ?? '') && !['new', 'list', undefined].includes(pos[1]) && pos.slice(2).some(foreign)) return true;
   }
   return words.some((w) => saysSpace(w, others));
 }
@@ -73,14 +97,15 @@ function saysSigns(text: string): boolean {
  * --send-back): what is signed there carries the user's name, and an agent has none to sign with.
  */
 export function signsForPerson(command: string): boolean {
-  return codeOf(command).some(saysSigns) || [...spelledLine(command).distinct].some(({ prog, lexed }) => {
-    const args = siloArgs(lexed.words);
+  if (codeOf(command).some(saysSigns)) return true;
+  return [...spelledLine(command).distinct].some((c) => {
+    const { words, args: named } = namingWords(c);
+    const args = siloArgs(c.prog, c.argv, named);
     if (args) {
       if (args.some((a) => /^--(approve|send-back)(=|$)/.test(a))) return true;
       // (a word that may be one of them: not the value of an option)
       if (args.some((a) => /^--resume(=|$)/.test(a)) && args.some((a, i) => /^(\$|`)/.test(a) && !/^--(?!json|stream|quiet|yes|sandbox)[a-z-]+$/.test(args[i - 1] ?? ''))) return true;
     }
-    if (onlyText(prog, command)) return false;
-    return lexed.words.some(saysSigns);
+    return words.some(saysSigns);
   });
 }

@@ -448,6 +448,15 @@ export interface Walk {
   values: Map<string, string[]>;
 }
 
+/** The words of grep, rg, ag and ack: the pattern comes first unless -e or -f gave it (rg --files lists, it takes none) */
+export function searchOperands(prog: string, args: string[]): { ops: string[]; values: Map<string, string[]>; given: boolean } {
+  const isGrep = prog.endsWith('grep');
+  const { ops, values } = isGrep
+    ? operands(args, 'efmABCdD', ['--regexp', '--file', '--max-count', '--context', '--after-context', '--before-context', '--directories', '--devices', '--include', '--exclude', '--exclude-dir', '--label', '--color', '--colour'])
+    : operands(args, prog === 'rg' ? 'ABCefgmMtTjEdr' : 'ABCGgmp', ['--regexp', '--file', '--glob', '--iglob', '--type', '--type-not', '--max-count', '--max-columns', '--threads', '--encoding', '--replace', '--max-depth', '--maxdepth', '--depth', '--context', '--after-context', '--before-context', '--color', '--colors', '--sort', '--sortr', '--type-add', '--path-to-ignore', '--ignore', '--ignore-dir', '--file-search-regex']);
+  return { ops, values, given: values.has('-e') || values.has('-f') || values.has('--regexp') || values.has('--file') || values.has('--files') || (!isGrep && prog !== 'rg' && values.has('-g')) };
+}
+
 /** What a simple command that searches walks: find, fd, and grep -r, rg, ag, ack; null for a grep that does not recurse, and any other */
 export function searchWalk(prog: string, args: string[]): Walk | null {
   switch (prog) {
@@ -475,15 +484,9 @@ export function searchWalk(prog: string, args: string[]): Walk | null {
     case 'rg':
     case 'ag':
     case 'ack': {
-      const isGrep = prog.endsWith('grep');
-      const { ops, values } = isGrep
-        ? operands(args, 'efmABCdD', ['--regexp', '--file', '--max-count', '--context', '--after-context', '--before-context', '--directories', '--devices', '--include', '--exclude', '--exclude-dir', '--label', '--color', '--colour'])
-        : operands(args, prog === 'rg' ? 'ABCefgmMtTjEdr' : 'ABCGgmp', ['--regexp', '--file', '--glob', '--iglob', '--type', '--type-not', '--max-count', '--max-columns', '--threads', '--encoding', '--replace', '--max-depth', '--maxdepth', '--depth', '--context', '--after-context', '--before-context', '--color', '--colors', '--sort', '--sortr', '--type-add', '--path-to-ignore', '--ignore', '--ignore-dir', '--file-search-regex']);
-      if (isGrep && !(values.has('-r') || values.has('-R') || values.has('--recursive') || values.has('--dereference-recursive') || (values.get('-d') ?? values.get('--directories') ?? []).includes('recurse'))) return null;
-      const depth = depthOf(values, ...(prog === 'rg' ? ['-d'] : []), '--max-depth', '--maxdepth', '--depth');
-      // the pattern comes first unless -e/-f gave it (rg --files lists, it takes no pattern)
-      const given = values.has('-e') || values.has('-f') || values.has('--regexp') || values.has('--file') || values.has('--files') || (!isGrep && prog !== 'rg' && values.has('-g'));
-      return { roots: given ? ops : ops.slice(1), depth, values };
+      const { ops, values, given } = searchOperands(prog, args);
+      if (prog.endsWith('grep') && !(values.has('-r') || values.has('-R') || values.has('--recursive') || values.has('--dereference-recursive') || (values.get('-d') ?? values.get('--directories') ?? []).includes('recurse'))) return null;
+      return { roots: given ? ops : ops.slice(1), depth: depthOf(values, ...(prog === 'rg' ? ['-d'] : []), '--max-depth', '--maxdepth', '--depth'), values };
     }
     default:
       return null;

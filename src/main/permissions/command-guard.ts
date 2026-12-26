@@ -9,20 +9,24 @@ import { isAwsRead } from './aws';
 import { BROAD_TARGETS, expandHome, gitWords, insideCwd, isSecretPath, lineFolders, pathArgsOutsideCwd, placements, privacyReason, protectedWrite, quotedIn, SCAN_REASON, scansHome, secretAt, segmentsHold, SIGN_REASON, SPACE_REASON, writesOutside, writesRuleFile, type LineFolders } from './paths';
 import { oneLook } from './disk';
 import { followsToSecret } from './links';
+import { namingWords } from './only-text';
 import { isReadOnlyCommand } from './read-only';
-import { codeOf, MAX_DEPTH, readLine, sudoInner } from './shell-line';
+import { codeOf, MAX_DEPTH, readLine, type Simple, sudoInner } from './shell-line';
 import { isLoose, spelledLine } from './shell-values';
 import { type Lexed, NULL_DEVICES } from './shell-words';
 import { signsForPerson } from './silo-guard';
 import { reachesOtherSpace } from './space-guard';
+
+/** The arguments of a command, without those that are only text to it: sed's script, a commit's message */
+const namedArgs = (c: Simple): string[] => namingWords(c).args;
 
 /** True when a shell command writes, moves or removes a file that holds permission rules (as far as its text shows). */
 export function commandWritesRuleFile(command: string, cwd: string): boolean {
   const raw = command.trim();
   const folders = lineFolders(raw, cwd);
   const { distinct, loose } = spelledLine(raw);
-  for (const { argv, prog, lexed } of distinct) {
-    for (const p of writtenOrLinked(prog, argv.slice(1), lexed)) {
+  for (const c of distinct) {
+    for (const p of writtenOrLinked(c.prog, namedArgs(c), c.lexed)) {
       if (!p || NULL_DEVICES.has(p)) continue;
       if (isLoose(p) && loose.some((v) => (placements(v, folders) ?? []).some((abs) => writesRuleFile(abs, cwd)))) return true;
       if ((placements(p, folders) ?? []).some((abs) => writesRuleFile(abs, cwd))) return true;
@@ -154,7 +158,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     if (judged.has(key)) continue;
     judged.add(key);
     const { argv, prog, lexed } = simple;
-    const args = argv.slice(1);
+    const args = prog === 'sed' ? namedArgs(simple) : argv.slice(1);
     const flags = args.filter((a) => a.startsWith('-'));
     const targets = args.filter((a) => !a.startsWith('-'));
     // a protected file written by a redirection, cp, mv, tee, sed -i, rm, dd of=, or linked to by ln, at every
@@ -227,7 +231,7 @@ function guardLine(raw: string, cwd: string, more: readonly string[], folders: L
     // Prints a key: echo $OPENAI_API_KEY (in single quotes it is only its name)
     if ((prog === 'echo' || prog === 'printf' || prog === 'print') && printsSecret(simple.text)) return 'reads secrets';
     if (prog === 'env' && !targets.length && !flags.length) return 'reads secrets';
-    if (!NO_READ_PROGRAMS.has(prog) && args.some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
+    if (!NO_READ_PROGRAMS.has(prog) && namedArgs(simple).some((a) => pathsIn(a).some((p) => secretAt(p, folders)))) return 'reads secrets';
     if (followsToSecret(prog, args, folders)) return 'reads secrets';
     if (prog === 'sed' && flags.some((f) => /^-[a-zA-Z]*i/.test(f) || f === '--in-place') && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';
     if (WRITE_PROGRAMS.has(prog) && pathArgsOutsideCwd(targets, cwd, more).length) return 'writes outside the working directory';

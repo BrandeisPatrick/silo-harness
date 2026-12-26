@@ -189,7 +189,8 @@ export function readNew(line: string): Line {
   const uses = new DocUse(every, line);
   const becomes = new Map<number, Use>();
   for (const node of every) {
-    if (['echo', 'printf', 'print'].includes(node.prog)) node.kept = uses.printed(node) === 'kept';
+    // (printf -v and print -z put it elsewhere)
+    if (['echo', 'printf', 'print'].includes(node.prog)) node.kept = !(node.prog !== 'echo' && /^-\w*[vzsSu]/.test(node.argv[1] ?? '')) && uses.printed(node) === 'kept';
     for (const n of node.lexed.docs) {
       const use = sure && taken[n].closed ? uses.read(node) : 'commands';
       if (becomes.get(n) !== 'commands') becomes.set(n, use);
