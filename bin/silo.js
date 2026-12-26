@@ -1633,7 +1633,9 @@ async function pluginCmd(sub, args, flags) {
       for (const text of lacked) if (!JSON_OUT) process.stderr.write(`silo: ${text}\n`);
       if (lacked.length) process.exitCode = 1;
       for (const n of got) if (!JSON_OUT) emit(`Installed ${n}, which your organisation requires.`);
-      const names = name ? [name] : had;
+      // (those they require first: what these need comes with them, in the version they want)
+      const first = new Set(svc.list().filter((p) => p.required && !p.neededBy).map((p) => p.name));
+      const names = name ? [name] : [...had].sort((a, b) => first.has(b) - first.has(a));
       if (!names.length && !got.length && !lacked.length) return emit('No plugins.', { updated: [] });
       const results = [];
       for (const n of names) {

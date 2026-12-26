@@ -4,10 +4,11 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PluginAnswers, PluginFetched, PluginInfo, PluginReview } from '../../shared/plugins';
+import type { PluginAnswers, PluginFetched, PluginInfo, PluginNeed, PluginReview } from '../../shared/plugins';
 import { gateRequired, policy, type RequiredPlugin } from '../config';
 import { isOffline, offlineWhy } from '../platform';
-import { PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
+import { installedPlugins, PluginError, type PluginRecord, pluginRefused, pluginsDir, readRecords, signedBy } from '../workspace';
+import { below, fits, needText } from './needs';
 import { Plugins as AnyPlugins } from './service';
 import { parseSource, type PluginSource, showSource } from './source';
 
@@ -43,14 +44,19 @@ const failed = new Map<string, string>();
 function lacks(r: RequiredPlugin, dir = pluginsDir()): string | null {
   const [name, record] = Object.entries(readRecords(dir)).find(([n, rec]) => isIt(r, n, rec)) ?? [];
   if (!name || !record || !atRef(r, record) || !fs.existsSync(path.join(dir, name))) return failed.get(JSON.stringify(r)) ?? 'It was not fetched yet ("silo plugin update" fetches it)';
-  return pluginRefused(record) ?? (record.enabled ? null : 'It is switched off');
+  const no = pluginRefused(record) ?? (record.enabled ? null : 'It is switched off');
+  if (no) return no;
+  const [need] = below(name, installedPlugins(dir)).missing;
+  if (!need) return null;
+  const why = failed.get(JSON.stringify(r));
+  return why && !why.includes(need) ? `${need} ${why}` : need;
 }
 gateRequired((r) => lacks(r));
 
 /** The installed plugins, with those an organisation requires kept as it says */
 export class Plugins extends AnyPlugins {
   /** What the reviews that are open would install, by token */
-  private readonly looks = new Map<string, Pick<PluginReview, 'name' | 'source'>>();
+  private readonly looks = new Map<string, Pick<PluginReview, 'name' | 'source' | 'version'>>();
   private bringing: Promise<boolean> = Promise.resolve(false);
 
   /** What requires this plugin, or null */
@@ -59,8 +65,18 @@ export class Plugins extends AnyPlugins {
     return (record && required().find((r) => isIt(r, name, record))) ?? null;
   }
 
+  /** What the required ones need, by name: which one does, and in which versions */
+  private needed(): Map<string, { by: string; need: PluginNeed }> {
+    const out = new Map<string, { by: string; need: PluginNeed }>();
+    if (!required().length) return out;
+    const there = installedPlugins(this.dir);
+    for (const { name: by } of there) if (this.entry(by)) for (const [name, need] of below(by, there).has) if (!out.has(name)) out.set(name, { by, need });
+    return out;
+  }
+
   override list(): PluginInfo[] {
-    return super.list().map((p) => (this.entry(p.name) ? { ...this.agreed(p), required: true } : p));
+    const needed = this.needed();
+    return super.list().map((p) => (this.entry(p.name) ? { ...this.agreed(p), required: true } : needed.has(p.name) ? { ...p, required: true, neededBy: needed.get(p.name)!.by } : p));
   }
 
   /** `p` with what the organisation said yes to marked as agreed: nobody here is asked about it */
@@ -70,7 +86,7 @@ export class Plugins extends AnyPlugins {
   }
 
   private look(r: PluginReview): PluginReview {
-    this.looks.set(r.token, { name: r.name, source: r.source });
+    this.looks.set(r.token, { name: r.name, source: r.source, version: r.version });
     return this.agreed(r);
   }
 
@@ -109,6 +125,8 @@ export class Plugins extends AnyPlugins {
     const entry = look && this.entry(look.name);
     const now = entry && (this.isBehind(entry, look.name) ? wanted(entry) : super.list().find((p) => p.name === look.name)!.source);
     if (entry && now !== look.source) throw new PluginError(`Your organisation requires the plugin ${look.name} from ${now}, so another one does not take its place.`);
+    const { by, need } = (!entry && look && this.needed().get(look.name)) || {};
+    if (by && need && !fits(need, look!.version)) throw new PluginError(`The plugin ${by}, which your organisation requires, needs ${needText(need)}, so ${look!.version || 'one without a version'} does not take its place.`);
     this.looks.delete(token);
     return super.install(token, values, entry ? { ...answers, agree: { ...answers.agree, [look.name]: [...(answers.agree?.[look.name] ?? []), ...entry.agreed] } } : answers);
   }
@@ -137,6 +155,8 @@ export class Plugins extends AnyPlugins {
 
   private mustKeep(name: string): void {
     if (this.entry(name)) throw new PluginError(`Your organisation requires the plugin ${name}, so it stays, and stays on.`);
+    const by = this.needed().get(name)?.by;
+    if (by) throw new PluginError(`The plugin ${by}, which your organisation requires, needs ${name}, so it stays, and stays on.`);
   }
 
   // ---------- Getting them ----------
@@ -184,7 +204,7 @@ export class Plugins extends AnyPlugins {
     const src = sourceOf(r);
     const there = () => Object.entries(readRecords(this.dir)).find(([n, rec]) => isIt(r, n, rec));
     const [name, record] = there() ?? [];
-    if (!name || !record || !atRef(r, record) || !isSigned(r, record) || !fs.existsSync(path.join(this.dir, name))) {
+    if (!name || !record || !atRef(r, record) || !isSigned(r, record) || !fs.existsSync(path.join(this.dir, name)) || this.canBring(name, record)) {
       if (src.kind === 'git' && isOffline() && !asked) throw new PluginError(`${offlineWhy()}. "silo plugin update" fetches it`);
       const review = await (waitMs ? this.within(waitMs, this.fetched(r)) : this.fetched(r));
       await super.install(review.token, {}, { agree: { [review.name]: r.agreed } });
@@ -192,7 +212,18 @@ export class Plugins extends AnyPlugins {
     const [now, rec] = there() ?? [];
     if (!now || !rec) throw new PluginError(`What is at ${showSource(src)} was installed under another name`);
     if (!rec.enabled) await super.setEnabled(now, true);
+    const under = below(now, installedPlugins(this.dir));
+    for (const n of under.has.keys()) if (!readRecords(this.dir)[n]?.enabled) await super.setEnabled(n, true);
+    const [short] = below(now, installedPlugins(this.dir)).missing;
+    if (short) throw new PluginError(short);
     for (const w of this.waits(r)) await super.agree(w.name, w.key, true);
+  }
+
+  /** Whether it needs a plugin that is not here, which its marketplace may have */
+  private canBring(name: string, record: PluginRecord): boolean {
+    const there = installedPlugins(this.dir);
+    // (what is there and off is put on, with nothing to fetch)
+    return !!record.pick && below(name, there.map((p) => ({ ...p, refused: undefined, record: { ...p.record, enabled: true } }))).missing.length > 0;
   }
 
   private async fetched(r: RequiredPlugin): Promise<PluginReview> {

@@ -139,6 +139,41 @@ const wipe = () => fs.rmSync(path.join(config, 'plugins'), { recursive: true, fo
   settingsLayer.load(testConfig());
   wipe();
 
+  // ---------- What a required one needs ----------
+  const kit = (guard, base, more = {}) => ({ '.claude-plugin/marketplace.json': { name: 'kit', owner: { name: 'Acme' }, plugins: [{ name: 'guard', source: './guard' }, { name: 'base', source: './base' }] }, 'guard/.claude-plugin/plugin.json': { name: 'guard', version: guard, dependencies: [{ name: 'base', version: `^${base}` }], ...more }, 'guard/skills/g/SKILL.md': '---\nname: g\ndescription: g\n---\ng', 'base/.claude-plugin/plugin.json': { name: 'base', version: base }, 'base/skills/b/SKILL.md': '---\nname: b\ndescription: b\n---\nb' });
+  repo('acme/kit', kit('1.0.0', '1.0.0'));
+  requires([{ source: 'acme/kit', name: 'guard' }], { failClosed: true });
+  check('what a required one needs comes with it, and is locked like it', (await get()) && one('base').version === '1.0.0' && one('base').required && one('base').neededBy === 'guard' && !one('guard').neededBy && !svc.due(), svc.list());
+  const KEEP_BASE = 'The plugin guard, which your organisation requires, needs base, so it stays, and stays on.';
+  check('… it is not switched off nor removed', (await no(svc.setEnabled('base', false))) === KEEP_BASE && (await no(svc.remove('base'))) === KEEP_BASE && one('base').enabled, await no(svc.remove('base')));
+  const byHand = (change) => {
+    const all = JSON.parse(fs.readFileSync(records, 'utf8'));
+    change(all.plugins);
+    fs.writeFileSync(records, JSON.stringify(all));
+  };
+  byHand((p) => (p.base.enabled = false));
+  check('… off by hand: no run starts, and the next start puts it on', /No run can start\. .*guard.*: It needs base \^1\.0\.0, which is off\.$/.test(policy.why('run') ?? '') && (await get()) && one('base').enabled && policy.why('run') === null, policy.why('run'));
+  byHand((p) => delete p.base);
+  fs.rmSync(path.join(pluginsDir(), 'base'), { recursive: true, force: true });
+  check('… taken away by hand: it is brought again', /needs the plugin base \^1\.0\.0, which is not installed/.test(policy.why('run') ?? '') && (await get()) && one('base')?.enabled && policy.why('run') === null, policy.why('run'));
+  repo('acme/kit', { 'base/.claude-plugin/plugin.json': { name: 'base', version: '2.0.0' } });
+  let next = await svc.check('base');
+  check('… a version of it that will not do does not take its place', /^The plugin guard, which your organisation requires, needs base \^1\.0\.0, so 2\.0\.0 does not take its place\.$/.test(await no(svc.install(next.token))) && one('base').version === '1.0.0', await no(svc.install(next.token)));
+  svc.cancel(next.token);
+  repo('acme/kit', kit('2.0.0', '2.0.0'));
+  next = await svc.check('guard');
+  await svc.install(next.token);
+  check('… and comes with the version that wants it', one('guard').version === '2.0.0' && one('base').version === '2.0.0' && !svc.due(), svc.list());
+  repo('acme/kit', kit('3.0.0', '2.0.0', { dependencies: ['base', 'elsewhere@others'] }));
+  next = await svc.check('guard');
+  await svc.install(next.token);
+  heard.length = 0;
+  await get();
+  check('one that its marketplace does not have: it says which, once', heard.length === 1 && /needs the plugin elsewhere, which is not installed: it is in the marketplace "others"\.$/.test(heard[0]) && /elsewhere/.test(policy.why('run') ?? ''), heard);
+  requires([{ source: 'acme/market', name: 'one' }]);
+  check('no longer needed: it is yours', !one('base').required && !(await no(svc.remove('base'))));
+  wipe();
+
   // ---------- The lists ----------
   org.write({ plugins: { required: [{ source: 'https://github.com/acme/tools' }] }, policy: { use: { plugin: { allow: ['github.com/safe/*'] } } } });
   heard.length = 0;

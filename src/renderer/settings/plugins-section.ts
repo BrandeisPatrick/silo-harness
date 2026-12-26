@@ -375,7 +375,7 @@ export function pluginsSection(ctx: Ctx): Section {
       });
     });
     sw.disabled = Boolean(p.required);
-    r.control.append(reveal, check, ...(p.required ? [lockButton('Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
+    r.control.append(reveal, check, ...(p.required ? [lockButton(p.neededBy ? `${p.neededBy}, which your organisation requires, needs it` : 'Your organisation requires it', '', () => ctx.show('developer', { row: 'file-managed' }))] : []), sw);
     labelControls(sw, r.titleId, r.descEl.id);
     r.el.classList.add('sp-skill', 'sp-plug');
     r.el.classList.toggle('sp-off', !p.enabled);

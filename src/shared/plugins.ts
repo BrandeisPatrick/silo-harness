@@ -164,6 +164,8 @@ export interface PluginInfo extends PluginFacts {
   refused?: string;
   /** The organisation requires it: it stays on, and here */
   required?: boolean;
+  /** … as this plugin, which it requires, needs it */
+  neededBy?: string;
   installedAt: number;
   updatedAt: number;
   /** Its folder */
