@@ -43,6 +43,7 @@ Plugins from a Git link, Silo on your ChatGPT plan, and work that goes on withou
 
 ### Security
 
+- **Quotes in comments and here-documents.** An apostrophe in a comment or in a `<<EOF` text (`# don't`) no longer hides the commands on the lines after it from the guard and your deny rules.
 - **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them.
 - **Tools a skill needs.** A skill's `allowed-tools` count only after you agree to the list on a card; "Skills" takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
 

@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { type Aside, asides, type Asides, docCommands } from './here-docs';
 
 /** A simple command and the operator before it ('' for the first; ';', '\n', '&&', '||', '|', '&'). */
 interface Part {
@@ -6,14 +7,66 @@ interface Part {
   op: string;
   /** Where its text starts in the line (just after the operator before it) */
   at: number;
+  /** A line of a here-document that is only kept (Reading.runs) */
+  text?: boolean;
+}
+
+/** How a line is read: with its here-documents and comments for what they are, and whether a shell may run those */
+interface Reading extends Asides {
+  runs: boolean;
+}
+/** As if there were none: a quote in one is a quote like any other */
+const PLAIN: Reading = { docs: false, comments: false, runs: false };
+const LINE: Reading = { docs: true, comments: true, runs: false };
+
+/** What the reader of a line has to know of its here-documents and comments */
+interface Marks {
+  /** Where one starts or ends: no quote and no bracket is open there */
+  resets: Set<number>;
+  /** … a here-document, whose text starts a command */
+  starts: Set<number>;
+  /** One inside $(…) or `…`, from where to where: passed over */
+  skips: Map<number, number>;
+  /** The here-documents that are only kept */
+  texts: { at: number; end: number }[];
+  /** The commands in here-documents that the shell runs while it reads them */
+  put: string[];
+  /** False when they stand too deep inside each other */
+  whole: boolean;
+}
+
+function marksOf(line: string, how: Reading): Marks {
+  const out: Marks = { resets: new Set(), starts: new Set(), skips: new Map(), texts: [], put: [], whole: true };
+  const add = (list: Aside[], from: number, depth: number): void => {
+    for (const { at, end, inside, doc } of list) {
+      if (inside) {
+        out.skips.set(from + at, from + end);
+        continue;
+      }
+      out.resets.add(from + at).add(from + end);
+      if (!doc) continue;
+      out.starts.add(from + at);
+      if (!doc.literal) out.put.push(...docCommands(doc.body, closingParen));
+      if (!how.runs) out.texts.push({ at: from + at, end: from + end });
+      else {
+        // (a script's shell knows comments)
+        const more = asides(doc.body, { docs: true, comments: true });
+        if (depth < MAX_DEPTH) add(more, from + at, depth + 1);
+        else if (more.some((a) => a.doc)) out.whole = false;
+      }
+    }
+  };
+  add(asides(line, how), 0, 0);
+  return out;
 }
 
 /**
- * Split a command line into simple commands on newlines, ;, &, &&, |, || (quote-aware, no heredoc parsing). The text
- * of $(…), <(…), >(…) and backticks stays inside its simple command; & and | that belong to a redirection (2>&1, &>f,
- * >|f) do not split.
+ * Split a command line into simple commands on newlines, ;, &, &&, |, || (quote-aware). The text of $(…), <(…), >(…) and
+ * backticks stays inside its simple command; & and | that belong to a redirection (2>&1, &>f, >|f) do not split. The
+ * lines of a here-document are read as commands too, whoever gets them; a quote in one ends with it.
  */
-export function splitParts(command: string): Part[] {
+export function splitParts(command: string, marks = marksOf(command, LINE)): Part[] {
+  const { resets, starts, skips } = marks;
   const parts: Part[] = [];
   let cur = '';
   let op = '';
@@ -28,13 +81,27 @@ export function splitParts(command: string): Part[] {
     at = i + 1;
   };
   for (; i < command.length; i++) {
+    const past = skips.get(i);
+    if (past !== undefined) {
+      cur += command.slice(i, past);
+      i = past - 1;
+      continue;
+    }
+    if (resets.has(i)) {
+      quote = null;
+      depth = 0;
+      if (cur.trim() && starts.has(i)) {
+        push('\n');
+        at = i;
+      }
+    }
     const c = command[i];
     if (quote === "'") {
       cur += c;
       if (c === "'") quote = null;
       continue;
     }
-    if (c === '\\' && i + 1 < command.length) {
+    if (c === '\\' && i + 1 < command.length && !resets.has(i + 1)) {
       cur += c + command[++i];
       continue;
     }
@@ -98,10 +165,16 @@ export function splitParts(command: string): Part[] {
     cur += c;
   }
   parts.push({ cmd: cur, op, at });
-  return parts.map((p) => ({ cmd: p.cmd.trim(), op: p.op, at: p.at })).filter((p) => p.cmd);
+  let k = 0;
+  return parts
+    .map((p) => {
+      while (k < marks.texts.length && marks.texts[k].end <= p.at) k++;
+      return { cmd: p.cmd.trim(), op: p.op, at: p.at, text: k < marks.texts.length && marks.texts[k].at <= p.at };
+    })
+    .filter((p) => p.cmd);
 }
 
-/** Split a command line into simple commands on newlines, ;, &, &&, |, || (quote-aware, no heredoc parsing). */
+/** Split a command line into simple commands on newlines, ;, &, &&, |, || (see splitParts). */
 export function splitCommands(command: string): string[] {
   return splitParts(command).map((p) => p.cmd);
 }
@@ -142,10 +215,15 @@ export function words(cmd: string): string[] {
 }
 
 /** Index of the ) that closes the ( at `open`, quote-aware; the end of the text when there is none. */
-function closingParen(s: string, open: number): number {
+function closingParen(s: string, open: number, skips?: Map<number, number>): number {
   let depth = 0;
   let quote: string | null = null;
   for (let i = open; i < s.length; i++) {
+    const past = skips?.get(i);
+    if (past !== undefined) {
+      i = past - 1;
+      continue;
+    }
     const c = s[i];
     if (quote === "'") {
       if (c === "'") quote = null;
@@ -171,19 +249,22 @@ function closingParen(s: string, open: number): number {
  * ${…@P}, ${!…} and zsh's ${(e)…}-style flags, which expand to code or to other variables. $((…)) arithmetic and
  * plain $VAR / ${VAR} are not substitutions here. Text in single quotes is literal.
  */
-export function substitutions(s: string): { inner: string[]; found: boolean } {
+export function substitutions(s: string, marks = marksOf(s, LINE)): { inner: string[]; found: boolean } {
+  const { resets, skips } = marks;
   const inner: string[] = [];
   let found = false;
   let dq = false;
   for (let i = 0; i < s.length; i++) {
+    if (resets.has(i)) dq = false;
     const c = s[i];
     if (c === '\\') {
-      i++;
+      if (!resets.has(i + 1)) i++;
       continue;
     }
     if (c === "'" && !dq) {
-      const end = s.indexOf("'", i + 1);
-      i = end < 0 ? s.length : end;
+      i++;
+      while (i < s.length && s[i] !== "'" && !resets.has(i)) i++;
+      if (s[i] !== "'") i--;
       continue;
     }
     if (c === '"') {
@@ -192,7 +273,7 @@ export function substitutions(s: string): { inner: string[]; found: boolean } {
     }
     if (c === '`') {
       let j = i + 1;
-      while (j < s.length && s[j] !== '`') j += s[j] === '\\' ? 2 : 1;
+      while (j < s.length && s[j] !== '`') j = skips.get(j) ?? j + (s[j] === '\\' ? 2 : 1);
       inner.push(s.slice(i + 1, j));
       found = true;
       i = j;
@@ -203,7 +284,7 @@ export function substitutions(s: string): { inner: string[]; found: boolean } {
         i += 2; // $(( arithmetic: its text is scanned on
         continue;
       }
-      const j = closingParen(s, i + 1);
+      const j = closingParen(s, i + 1, skips);
       inner.push(s.slice(i + 2, j));
       found = true;
       i = j;
@@ -216,7 +297,7 @@ export function substitutions(s: string): { inner: string[]; found: boolean } {
       continue;
     }
     if (!dq && (c === '<' || c === '>' || (c === '=' && (i === 0 || /\s/.test(s[i - 1])))) && s[i + 1] === '(') {
-      const j = closingParen(s, i + 1);
+      const j = closingParen(s, i + 1, skips);
       inner.push(s.slice(i + 2, j));
       found = true;
       i = j;
@@ -224,6 +305,9 @@ export function substitutions(s: string): { inner: string[]; found: boolean } {
   }
   return { inner, found };
 }
+
+/** Whether a line has a substitution, in any of the ways it may be read (simpleCommands) */
+export const substitutes = (line: string): boolean => [LINE, PLAIN].some((how) => substitutions(line, marksOf(line, how)).found);
 
 /** A simple command lexed: its words (quotes removed, redirections left out) and what it redirects into and from. */
 export interface Lexed {
@@ -453,20 +537,94 @@ interface Commands {
   whole: boolean;
 }
 
-function simpleCommands(command: string): Commands {
+function without(text: string, ranges: Iterable<readonly [number, number]>): string {
+  let out = '';
+  let from = 0;
+  for (const [at, end] of ranges) {
+    out += text.slice(from, at);
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+function readCommands(command: string, how: Reading): Commands {
   const out: Commands = { all: [], whole: true };
-  const walk = (text: string, depth: number) => {
-    const parts = splitParts(text);
+  const walk = (text: string, depth: number, how: Reading) => {
+    const marks = marksOf(text, how);
+    if (!marks.whole) out.whole = false;
+    const seen = new Set<string>();
+    const into = (inner: string[], how: Reading): void => {
+      if (inner.length && depth >= MAX_DEPTH) out.whole = false;
+      else for (const n of inner) walk(n, depth + 1, how);
+    };
+    const parts = splitParts(text, marks);
     for (const [k, p] of parts.entries()) {
       if (out.all.length >= MAX_COMMANDS) return void (out.whole = false);
       out.all.push(p.cmd);
-      const nested = [...substitutions(p.cmd).inner, ...nestedCommands(argvOf(p.cmd).argv, k > 0 && p.op === '|' ? parts[k - 1].cmd : null)];
-      if (nested.length && depth >= MAX_DEPTH) out.whole = false;
-      else for (const n of nested) walk(n, depth + 1);
+      const as = p.text ? PLAIN : how;
+      const own = marksOf(p.cmd, as);
+      // (and without those inside it, whose quotes would hide what comes after them: x=$(cat <<EOF …) > file)
+      if (own.skips.size) out.all.push(without(p.cmd, own.skips));
+      const { inner } = substitutions(p.cmd, own);
+      for (const n of inner) seen.add(n);
+      into(inner, as);
+      const nested = nestedCommands(argvOf(p.cmd).argv, k > 0 && p.op === '|' ? parts[k - 1].cmd : null);
+      const runs = as.runs || (as.docs && nested.some(mayRun));
+      into(nested, { ...as, runs });
+      // (the shell of sh -c knows comments, whatever the one around it does)
+      if (as.docs && !as.comments) into(nested, { ...as, runs, comments: true });
     }
+    into(marks.put.filter((n) => !seen.has(n)), how);
   };
-  walk(command.trim(), 0);
+  walk(command.trim(), 0, how);
   return out;
+}
+
+/** Programs that make no command of what they read, and start no file: a script in a here-document beside them stays a text */
+const KEEPS = new Set(['', 'cat', 'tee', 'echo', 'printf', 'head', 'tail', 'grep', 'rg', 'wc', 'sort', 'diff', 'ls', 'mkdir', 'cd', 'pwd', 'touch', 'true', 'false', 'test', '[', 'date', 'git', 'gh', 'python', 'python3', 'node', 'ruby', 'perl', 'php', 'psql', 'mysql', 'sqlite3', 'jq', 'awk', 'sed', 'for', 'done', 'fi', 'esac', '}']);
+/** Files no shell reads */
+const NO_SCRIPT = /\.(?:md|markdown|txt|rst|csv|tsv|html?|css|scss|svg|xml|[cm]?[jt]sx?|json[c5]?|ya?ml|toml|ini|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|m|cs|php|sql|graphql|proto|vue|svelte|tf)$/i;
+
+/** Whether something in the line may run a here-document of it as a shell does: then a comment in that hides nothing either */
+function mayRun(command: string): boolean {
+  const docs = asides(command, LINE).flatMap((a) => (a.doc ? [{ at: a.at, end: a.end, ...a.doc }] : []));
+  if (!docs.length) return false;
+  // The line without them, << and the name too; what stood before a << is known by where it is
+  const ranges = docs.flatMap((d) => [[d.from, d.to] as const, [d.at, d.end] as const]).sort((x, y) => x[0] - y[0]);
+  const rest = without(command, ranges);
+  if (/\bPATH=|(?:^|[\s/"'])\.(?:git|husky)\//.test(rest)) return true;
+  const programs = readCommands(rest, LINE).all.map((c) => commandArgv(c)[0] ?? '');
+  const others = programs.filter((p) => !KEEPS.has(p));
+  if (!others.length) return false;
+  if (others.some((p) => !/^[\w-]+$/.test(p) || SHELLS.has(p) || ['source', 'eval', 'alias', 'function'].includes(p))) return true;
+  // Another program may start a file of the line, or read one of them itself: not one that is plainly put into such a file
+  return !docs.every((d) => {
+    const row = command.slice(command.lastIndexOf('\n', d.from) + 1, d.at);
+    const [first] = splitParts(row, marksOf(row, PLAIN)).filter((p) => p.cmd.includes('<<'));
+    const { argv, writes } = commandShape(first?.cmd ?? '');
+    return KEEPS.has(argv[0] ?? '') && writes.length > 0 && writes.every((f) => NO_SCRIPT.test(f));
+  });
+}
+
+/**
+ * The commands of a line in every way it may be read: as the shell reads it, as a terminal tab's zsh does (a # starts no
+ * comment there), and with every quote for one, wherever it stands. One that any of them sees counts.
+ */
+function simpleCommands(command: string): Commands {
+  const out = readCommands(command, PLAIN);
+  const line = command.trim();
+  // (also in a text for sh -c)
+  const comments = line.includes('#');
+  const docs = line.includes('<<');
+  if (!comments && !docs) return out;
+  const runs = mayRun(line);
+  const ways = [readCommands(line, { ...LINE, runs }), ...(comments && docs ? [readCommands(line, { docs: true, comments: false, runs })] : []), out];
+  const all: string[] = [];
+  for (const w of ways) {
+    const known = new Set(all);
+    for (const c of w.all) if (!known.has(c)) all.push(c);
+  }
+  return { all, whole: ways.every((w) => w.whole) };
 }
 
 /**

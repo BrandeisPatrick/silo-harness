@@ -15,7 +15,7 @@ import path from 'node:path';
 import type { PermissionLists, StoredRules } from '../../shared/types';
 import { judgedCommand } from './paths';
 import { isReadOnlyCommand } from './read-only';
-import { allSimpleCommands, commandShape, lineCommands, readsWhole, substitutions, words } from './shell-words';
+import { allSimpleCommands, commandShape, lineCommands, readsWhole, substitutes, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
@@ -323,7 +323,7 @@ const RANK: Record<BashStrength, number> = { broad: 0, program: 1, pattern: 2, s
 export function opaqueCommand(command: string): boolean {
   const raw = command.trim();
   if (!raw) return true;
-  if (substitutions(raw).found) return true;
+  if (substitutes(raw)) return true;
   if (/(^|[^<])<<(?!<)/.test(raw)) return true;
   if (/(&&|\|\||\|)\s*$/.test(raw)) return true;
   if (!readsWhole(raw)) return true;
