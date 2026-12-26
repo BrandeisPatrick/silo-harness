@@ -292,13 +292,6 @@ async function launch(opts = {}) {
       await waitFor(`Boolean(document.querySelector(${q(selector)}))`, 10_000, `element ${selector}`);
       await evaluate(`document.querySelector(${q(selector)}).click()`);
     },
-    /** A real mouse click in the middle of the element: unlike click(), it moves the focus as the user's does. */
-    async press(selector) {
-      await waitFor(`Boolean(document.querySelector(${q(selector)})?.getClientRects().length)`, 10_000, `element ${selector}`);
-      const at = await evaluate(`(() => { const e = document.querySelector(${q(selector)}); e.scrollIntoView({ block: 'nearest' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...at });
-      for (const type of ['mousePressed', 'mouseReleased']) await cdp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
-    },
     /** Sets a text field's value the way typing would (fires input and change). */
     async fill(selector, value) {
       await waitFor(`Boolean(document.querySelector(${q(selector)}))`, 10_000, `element ${selector}`);

@@ -91,11 +91,11 @@ const { askUserReply } = require('../support/mock-model.js');
     await app.click('#pane-toggle');
 
     // ---- 3: Undo ----
-    await app.press('#messages > .turn-changes:last-of-type .undo');
+    await app.realClick(`document.querySelector('#messages > .turn-changes:last-of-type .undo')`);
     await app.waitFor(`document.querySelector('#confirm-dialog')?.open === true`, 5000, 'the question');
     await app.settle();
     await app.screenshot(path.join(shots, 'undo-ask.png'));
-    await app.press('#confirm-ok');
+    await app.realClick(`document.querySelector('#confirm-ok')`);
     await until(() => fs.readFileSync(file('README.md'), 'utf8') === '# Shop\n', 5000);
     check('3: the files are back, the turn before keeps its own', /0\.19/.test(fs.readFileSync(file('src/cart.js'), 'utf8')) && fs.readFileSync(file('README.md'), 'utf8') === '# Shop\n' && fs.existsSync(file('src/rates.json')));
     await app.settle();

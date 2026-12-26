@@ -283,7 +283,7 @@ function seed(profile) {
     check('… nor less than a screen above it', !(await jump()));
     await scrolled(1.5);
     check('… and from more than a screen on', await until(jump, 3000));
-    await app.press('#jump-latest');
+    await app.realClick(`document.querySelector('#jump-latest')`);
     await app.settle();
     const there = await app.evaluate(`(() => { const m = document.querySelector('#messages'); return { left: m.scrollHeight - m.scrollTop - m.clientHeight, focus: document.activeElement.id }; })()`);
     check('… it leads to the end, goes, and leaves the focus in the chat bar', there.left < 2 && !(await jump()) && there.focus === 'input', there);
