@@ -9,9 +9,9 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { dropSpaceKeys, REMOVED_SPACES, runningIn, spaceFolder, SpaceError, spacesDir, tempDir, trashItem, trashStandIn } from '../platform';
+import { dropSpaceKeys, REMOVED_SPACES, runningIn, spaceFolder, SpaceError, spacesDir, tempDir, trashItem, trashStandIn, writeJsonAtomic } from '../platform';
 import { formatBytes } from '../tools';
-import { secretsIn, spaceContents, type SpaceContents } from './contents';
+import { readRemoving, removingFile, secretsIn, spaceContents, type SpaceContents } from './contents';
 
 const TRASH_TOOL = '/usr/bin/trash';
 
@@ -58,20 +58,42 @@ function deleteSecrets(folder: string): string[] {
   });
 }
 
-/** Throws a SpaceError, and leaves the space where it is, when something secret of it could not be deleted */
+const both = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])];
+
+/**
+ * Throws a SpaceError, and leaves the space where it is, when something secret of it could not be deleted. What it had
+ * deleted by then is written down in the space, for the receipt of the try that finishes.
+ */
 export async function removeSpace(name: string, was: SpaceContents = spaceContents(name)): Promise<Receipt> {
   const problem = removeProblem(name);
   if (problem) throw new SpaceError(problem);
+  const first = readRemoving(name);
+  const gone = first && [...(was.gone?.keys ?? []), ...(was.gone?.signIns ?? [])];
+  const deleted = { keys: both(first?.keys ?? [], was.keys), signIns: both(first?.signIns ?? [], was.signIns) };
+  const list = (names: { keys: string[]; signIns: string[] }): void => writeJsonAtomic(removingFile(name), { at: first?.at ?? new Date().toISOString(), ...names }, { mode: 0o600 });
+  try {
+    list(deleted);
+  } catch (err) {
+    throw new SpaceError(`What is deleted could not be written down: ${err instanceof Error ? err.message : String(err)}. Nothing was removed.`);
+  }
+  /** Ends the try. On the list stays only what is gone: the rest may be deleted by hand, or used again, before the next */
+  const stop = (keys: string[], why: string): never => {
+    const signIns = spaceContents(name).signIns;
+    list({ keys, signIns: deleted.signIns.filter((s) => !signIns.includes(s)) });
+    throw new SpaceError(why);
+  };
   const again = `The space "${name}" is still there: run the same command again`;
-  if (!dropSpaceKeys(name).all) throw new SpaceError(`Not all of its keys could be deleted from the Keychain (is it locked?). They are the items named "Silo Harness (${name})" in Keychain Access. ${again} when the Keychain is open.`);
+  const dropped = dropSpaceKeys(name);
+  if (!dropped.all) stop(dropped.removed ? deleted.keys : (first?.keys ?? []), `Not all of its keys could be deleted from the Keychain (is it locked?). They are the items named "Silo Harness (${name})" in Keychain Access. ${again} when the Keychain is open.`);
   const left = deleteSecrets(spaceFolder(name));
-  if (left.length) throw new SpaceError(`Its sign-ins could not all be deleted: ${left.join(', ')}. ${again}.`);
+  if (left.length) stop(deleted.keys, `Its sign-ins could not all be deleted: ${left.join(', ')}. ${again}.`);
   // What sandboxed installs downloaded for its projects
   fs.rmSync(tempDir('cache', name), { recursive: true, force: true });
 
   const aside = path.join(spacesDir(), REMOVED_SPACES, `${name}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
   fs.mkdirSync(path.dirname(aside), { recursive: true, mode: 0o700 });
   fs.renameSync(spaceFolder(name), aside);
+  fs.rmSync(path.join(aside, 'data', path.basename(removingFile(name))), { force: true });
 
   let movedTo = 'the Trash';
   if (trashStandIn()) await trashItem(aside);
@@ -88,11 +110,12 @@ export async function removeSpace(name: string, was: SpaceContents = spaceConten
     auditDays: was.auditDays,
     usageDays: was.usageDays,
     settings: was.settings,
-    deleted: { keys: was.keys, signIns: was.signIns },
+    deleted,
     movedTo,
     notes: [
       'What is in the Trash is gone for good once the Trash is emptied.',
       ...(was.auditDays || was.usageDays ? ['Its audit log and usage totals went to the Trash with its folder.'] : []),
+      ...(gone?.length ? [`A first try, on ${first!.at.slice(0, 10)}, had already deleted ${gone.join(', ')}.`] : []),
       ...(was.keysInFiles ? [`${was.keysInFiles} ${was.keysInFiles === 1 ? 'key was' : 'keys were'} in its files, not in the Keychain, and went to the Trash with them.`] : []),
       'Projects in other folders of this computer were not touched, nor what model providers and other services keep.',
     ],

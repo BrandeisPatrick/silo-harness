@@ -1747,6 +1747,7 @@ function contentsLines(c) {
     ...(c.files ? [`its own files   ${c.files} in ${path.join(c.folder, 'Silo')}`] : []),
     `records         ${c.auditDays || c.usageDays ? `audit log of ${days(c.auditDays)}, usage totals of ${c.usageDays}` : 'none'}`,
     ...(c.auditDays ? [`                to keep the log: silo --space ${name} audit --json > ${name}-audit.json`] : []),
+    ...(c.gone ? [`deleted already ${[...c.gone.keys, ...c.gone.signIns].join(', ')} (a removal on ${c.gone.at.slice(0, 10)} that was not finished)`] : []),
   ];
 }
 
@@ -1771,7 +1772,9 @@ function openReceipt(file, folder) {
   const p = path.resolve(file);
   if (`${p}${path.sep}`.startsWith(`${folder}${path.sep}`)) fail('--receipt: that is inside the space, which goes to the Trash', 2);
   try {
-    return { file: p, fd: fs.openSync(p, 'wx', 0o600) };
+    // (one that a removal left empty when it was cut off is written now)
+    const left = fs.lstatSync(p, { throwIfNoEntry: false });
+    return { file: p, fd: fs.openSync(p, left?.isFile() && !left.size ? 'r+' : 'wx', 0o600) };
   } catch (err) {
     fail(err.code === 'EEXIST' ? `--receipt: ${p} is there already` : `--receipt: ${p} cannot be written (${err.message})`, 2);
   }

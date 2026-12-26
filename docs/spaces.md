@@ -82,7 +82,7 @@ silo --space acme audit --json > acme-audit.json
 silo --space acme usage --since 3650d --csv > acme-usage.csv
 ```
 
-**When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off.
+**When something cannot be deleted**, such as a key while the Keychain is locked, the command says so and ends with exit code 1. The space is still there: run the command again when the Keychain is open. The same holds for a removal that was cut off. What the first try had deleted is kept in a list until then, so the receipt of the second has all of it, and says which of it went when.
 
 The receipt says what was removed and when, as JSON a person can read. It also says what was not: your projects in other folders, and what model providers and other services keep. Your own audit log, the one outside every space, gets a line with your user name, the time and the receipt's SHA-256: `shasum -a 256 acme-removed.json` shows whether a receipt is the one that was written.
 
