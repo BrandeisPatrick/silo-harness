@@ -289,6 +289,13 @@ const js = (v) => JSON.stringify(v);
     await press('Send back…');
     check('Send back asks for a note first', (await ev(`document.activeElement.tagName`)) === 'TEXTAREA' && (await press('Send back')) === 'disabled');
     await app.fill('#flow-pane .flow-back textarea', 'Keep the old rounding');
+    // What others changed meanwhile: named apart, also when it comes while the same is on screen
+    const mine = { files: ['letters/letter-1042.txt'], how: { 'letters/letter-1042.txt': 'new' } };
+    await push(at('signing', { signoff: signoff('h2c', mine) }));
+    const box = await text('.flow-sign');
+    await push(at('signing', { signoff: signoff('h2c', { ...mine, others: [{ by: 'claim · 1043', files: ['letters/letter-1043.txt'] }, { by: 'claim · 1044 and claim · 1045', files: ['results.xlsx', 'letters/letter-1044.txt', 'a.txt', 'b.txt', 'c.txt'], more: 12 }] }) }));
+    check('what others changed stands apart, by whose it is, and nothing says that what is signed changed', !/Changed meanwhile/.test(box) && /1 changed file\b/.test(await text('.flow-files')) && !/1043/.test(await text('.flow-files')) && /^Changed meanwhile by claim · 1043: letters\/letter-1043\.txt\s+Changed meanwhile by claim · 1044 and claim · 1045: results\.xlsx, letters\/letter-1044\.txt, a\.txt, b\.txt and 13 more\s+You don't sign for these\.$/.test(await text('.flow-others')) && !(await drawnWell()).length, [await text('.flow-others'), await drawnWell()]);
+    await shoot('10f-others', '.flow-sign > .flow-actions');
     await push(at('signing', { signoff: signoff('h2', { files: ['src/cart.ts', 'src/late-change.ts'] }), spent: { usd: 4.95, tokens: 1, minutes: 23 } }));
     check('an event leaves the note and the cursor alone', (await ev(`document.activeElement.value`)) === 'Keep the old rounding');
     await shoot('11-send-back');

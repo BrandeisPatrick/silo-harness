@@ -16,7 +16,7 @@ import { Journal, newRunId, readJournal, runIds, runsFolder } from './journal';
 import { removeOver } from './kept';
 import { limitsFor } from './limits';
 import { allSteps, mayStart } from './parse';
-import { type Answer, type LeaveOut, Runner, type RunnerHost, type Signature } from './runner';
+import { type Answer, type LeaveOut, Runner, type RunnerHost, type RunNamed, type Signature } from './runner';
 import { keepBase, localUser } from './signature';
 import { replay, runOf, summaryOf } from './state';
 import { modelOfSpec, prepareStep } from './step';
@@ -112,6 +112,7 @@ export class Runs {
       root: this.root,
       now: opts.now ?? Date.now,
       who: opts.who ?? localUser,
+      named: (id) => this.named(id),
       mayStart: () => app.runtime.running().length < places(),
       changed: (run) => {
         for (const cb of [...this.listeners]) cb(run);
@@ -233,14 +234,20 @@ export class Runs {
   }
 
   /** The flow a run is of and what the run is about (FlowRun), without opening anything */
-  named(id: string): { name: string; about?: string } | null {
+  named(id: string): RunNamed | null {
     const state = this.going.get(id)?.now ?? replay(readJournal(this.folderOf(id)));
     const about = state && aboutOf(state.flow, state.words);
-    return state && { name: state.flow.name, ...(about ? { about } : {}) };
+    return state && { name: state.flow.name, ...(about ? { about } : {}), startedAt: state.startedAt };
   }
 
   run(id: string): FlowRun | null {
     this.awake();
+    return this.peek(id);
+  }
+
+  /** The same for who looks at it now (Runner.look) */
+  looked(id: string): FlowRun | null {
+    void this.find(id)?.look().catch((err: unknown) => console.warn('[flows] could not look at what waits:', err));
     return this.peek(id);
   }
 

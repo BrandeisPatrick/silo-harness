@@ -3,7 +3,7 @@
 // user account. Pure.
 
 import { createHash } from 'node:crypto';
-import type { FlowLimits, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
+import type { FlowLimits, FlowOthers, FlowRunState, FlowStep, FlowStepState } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { BASH_TOOLS, modeWords } from '../permissions';
 import { scrub } from '../platform';
@@ -75,6 +75,8 @@ export interface RecordAnswer {
   left?: number;
   /** Files git ignores that whoever signed left out: what is in them is not signed for */
   leftOut?: { file: string; at: string; by?: string; via?: 'phone' }[];
+  /** Files that another run of a flow, or another session, wrote meanwhile, by whose they are: not signed for either */
+  others?: FlowOthers[];
   /** Which changes to files it does not cover, and why; not there when it covers all of them (but see `proves`) */
   uncovered?: string;
   /** Of the results and changed files that were shown, of the names in `leftOut` and of `uncovered` */
@@ -144,6 +146,7 @@ const PROVES = [
   'The silo command takes no signature from a command of an agent, which it knows by the variable SILO_AGENT_SESSION. A program that takes the variable away is not noticed, nor is a script that an agent starts in a terminal the person opened on another machine or in a shell other than zsh, bash or sh.',
   'An answer on a phone came over the link of the phone page. It has the same name, whoever had the link.',
   'A signature is for what its hash stands for: the results and changed files that were on the screen. Had one of them changed before the answer, it would have been asked again.',
+  'Files that another run of a flow, or another session of the app, wrote meanwhile are named beside it and are not part of it. That they are another\'s is told from what each session wrote with its own file tools. A file this run touched as well, or a program did, is part of it.',
   'It does not cover what a command changed outside the project, or in folders of installed packages and of caches (node_modules, .venv, .cache and the like). What else it does not cover stands beside it.',
   'Where a … stands in place of a key or a password, the app knew it and left it out.',
   'The file is not sealed. Whoever has it can change it, so keep it where that would be noticed.',
@@ -261,6 +264,8 @@ export function recordOf(entries: readonly Entry[], raw: string, made: { now: nu
       case 'signed': {
         const last = signatures.at(-1);
         if (last?.step !== e.step || last.answer !== 'not answered') break;
+        if (e.others) last.others = e.others;
+        if (!last.others?.length) delete last.others;
         Object.assign(last, { answer: e.approve ? 'approved' : 'sent back', at: stamp(e.at), ...(e.by ? { by: e.by } : {}), ...(e.via ? { via: e.via } : {}), ...(e.note ? { note: e.note } : {}), ...(e.entries ? { entries: e.entries.map((n) => n + 1) } : {}) });
         break;
       }

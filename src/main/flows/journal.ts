@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import type { FlowInfo, FlowLimits } from '../../shared/flows';
+import type { FlowInfo, FlowLimits, FlowOthers } from '../../shared/flows';
 import type { PermissionMode } from '../../shared/types';
 import { isRecord } from '../platform';
 import type { Base, Shown } from './signature';
@@ -60,7 +60,8 @@ export type Fact =
   | { t: 'go'; from: string; back?: GoBack }
   /** A person is asked: to sign, or what to do now that a loop ran out or a step is stuck. `since`: what changed after they were shown it before */
   | ({ t: 'ask'; step: string; why: AskWhy; since?: string } & Shown)
-  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone' }
+  /** `others`: the files that were others' by then, when they are not those that were shown */
+  | { t: 'signed'; step: string; hash: string; approve: boolean; note?: string; entries?: number[]; by?: string; via?: 'phone'; others?: FlowOthers[] }
   /** Something a step was not allowed to do, and something it did outside this computer or may have (every `run:` command): for the record (record.ts) */
   | ({ t: 'refused'; session: string; why: string } & Did & UnitId)
   | ({ t: 'acted'; session: string; how: 'ok' | 'failed' | 'cut'; exit?: number } & Did & UnitId)

@@ -3,16 +3,17 @@
 // anywhere goes on from its journal. Nothing here asks a model what to do.
 
 import path from 'node:path';
-import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowRun } from '../../shared/flows';
+import type { FlowFileChange, FlowLeftOut, FlowLimits, FlowOthers, FlowRun } from '../../shared/flows';
 import type { AgentEvent, SessionStatus } from '../../shared/types';
 import { limitIsTheirs } from '../agent';
 import { type App, type AuditService, makeWorktree } from '../app';
 import { policy, WHO } from '../config';
 import { markProject } from '../workspace';
-import { titleIn } from './about';
+import { beganAt, titleIn, titleOf } from './about';
 import { WorkClock } from './clock';
 import { type AskWhy, type Fact, Journal, readJournal } from './journal';
 import { badLimits, limitReached } from './limits';
+import type { Others } from './meanwhile';
 import { outText } from './material';
 import { type Move, nextMove, type Start } from './next';
 import { changedOf, dropListing, keepBase, keepChanged, type Listed, mayLeave, named, type Shown, whatChanged, whatElseChanged, whatIsShown } from './signature';
@@ -34,18 +35,29 @@ export interface Signature {
 /** All the files that are left out of what is signed (FlowsRpc['flows.leaveOut']) */
 export type LeaveOut = Pick<Signature, 'step' | 'hash' | 'via'> & { files: string[] };
 
+/** What a run is called, and when it began */
+export interface RunNamed {
+  name: string;
+  about?: string;
+  startedAt: number;
+}
+
 export interface RunnerHost {
   app: App;
   root: string;
   now(): number;
   /** The user account the app runs in */
   who(): string;
+  /** What another run is called */
+  named(run: string): RunNamed | null;
   /** Whether one more session may start */
   mayStart(): boolean;
   changed(run: Runner): void;
 }
 
 const no = (error: string): Answer => ({ ok: false, error });
+/** What waits is looked at again this often at most */
+const LOOK_MS = 3000;
 const MEANWHILE = 'Something changed while you answered. Look at it again.';
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -68,6 +80,9 @@ export class Runner {
   private broken = '';
   /** A limit was reached in the middle of a step, which may still hand over what it has */
   private atLimit = false;
+  /** What others changed by now, for what waits with this hash (look) */
+  private beside: { hash: string; others?: FlowOthers[] } | null = null;
+  private lookedAt = 0;
 
   constructor(
     private readonly host: RunnerHost,
@@ -100,6 +115,7 @@ export class Runner {
   run(): FlowRun {
     const run = runOf(this.state);
     const minutes = Math.round(this.clock.ms() / 600) / 100;
+    if (run.signoff && this.beside?.hash === run.signoff.hash) run.signoff.others = this.beside.others;
     return { ...run, spent: { ...run.spent, minutes }, ...(this.broken && !this.over ? { state: 'paused' as const, reason: this.broken } : {}) };
   }
 
@@ -325,7 +341,19 @@ export class Runner {
   }
 
   private shown(step: string, why: AskWhy, out = this.state.steps.get(step)?.leftOut): Promise<{ shown: Shown; all: Listed[] }> {
-    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out });
+    return whatIsShown(this.state, step, why, { dir: this.dir, edited: this.edited(), skip: [this.host.app.userData], out, others: this.others });
+  }
+
+  /** Who else works in the project */
+  private get others(): Others {
+    const { store } = this.host.app;
+    const mine = titleIn(this.state);
+    const titled = (run: string): string => {
+      const r = this.host.named(run);
+      const title = r ? titleOf(r) : '';
+      return r && (!r.about || title === mine) ? `${title} · ${beganAt(r.startedAt)}` : title;
+    };
+    return { get: (id) => store.get(id), all: () => store.all(), titleOf: titled };
   }
 
   private ask(step: string, why: AskWhy, { shown, all }: { shown: Shown; all: Listed[] }, since?: string): void {
@@ -337,6 +365,24 @@ export class Runner {
   changed(): FlowFileChange[] | null {
     const { ask } = this.state;
     return (ask && changedOf(this.dir, ask.hash)?.map(({ sum: _, ...f }) => f)) ?? null;
+  }
+
+  /**
+   * Somebody has what waits for a signature before them: what others changed since they were asked is named beside it.
+   * What there is to sign stays as it was shown; whether that is still so is looked at when they sign.
+   */
+  async look(): Promise<void> {
+    const { epoch } = this;
+    const { ask } = this.state;
+    if (!ask || this.broken || this.host.now() - this.lookedAt < LOOK_MS) return;
+    this.lookedAt = this.host.now();
+    const now = await this.shown(ask.step, ask.why);
+    if (epoch !== this.epoch || this.state.ask !== ask || now.shown.hash !== ask.hash) return;
+    const before = this.beside?.hash === ask.hash ? this.beside.others : ask.others;
+    if (JSON.stringify(before) === JSON.stringify(now.shown.others)) return;
+    this.beside = { hash: ask.hash, others: now.shown.others };
+    keepChanged(this.dir, now.shown, now.all);
+    this.host.changed(this);
   }
 
   /** Files the steps' own tools changed, whether git knows them or not */
@@ -471,7 +517,9 @@ export class Runner {
       const may = mayLeave(was, now.all);
       return this.askAgain(ask, { ...now, shown: { ...now.shown, ...(may.length ? { mayLeave: may } : {}) } }, whatChanged(ask, was, now.shown, now.all));
     }
-    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}) }));
+    // (what stood apart may be more by now: nobody signs for it, and the record is to say so)
+    const others = JSON.stringify(now.shown.others) === JSON.stringify(ask.others) ? undefined : (now.shown.others ?? []);
+    const failed = this.wrote(() => this.write({ t: 'signed', step: ask.step, hash: ask.hash, approve: answer.approve, ...(note ? { note } : {}), ...(!answer.approve && answer.entries?.length ? { entries: answer.entries } : {}), ...this.by(), ...(answer.via ? { via: answer.via } : {}), ...(others ? { others } : {}) }));
     if (failed) return failed;
     this.host.app.service<AuditService>('audit')?.note({ event: 'flow.sign', run: state.id, folder: state.cwd, session: state.sessionId, target: `${titleIn(state)}: ${ask.step}`, change: answer.approve ? 'approved' : 'sent back', value: ask.hash, from: answer.via });
     this.pump();

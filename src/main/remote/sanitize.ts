@@ -134,6 +134,7 @@ const toldFiles = (s: FlowFiles): FlowFiles => ({
   ...(s.left ? { left: s.left } : {}),
   ...(s.out ? { out: s.out.map(({ name, at }) => ({ name: tilde(name), at })) } : {}),
   ...(s.mayLeave ? { mayLeave: s.mayLeave.map((f) => tilde(f)) } : {}),
+  ...(s.others ? { others: s.others.map((x) => ({ ...x, files: x.files.map((f) => tilde(f)) })) } : {}),
 });
 
 /** So many lines a phone gets of the whole list */

@@ -100,6 +100,7 @@ function answerText(a: RecordAnswer): string {
     ...(a.folders ?? []).map((x) => `${code(x.folder)}: ${x.files} files git ignores, changed`),
     a.more ? `… and ${a.more} more changed files, which the page only counted. The hash covers them` : '',
     ...(a.leftOut ?? []).map((x) => `Left out${x.by ? ` by ${line(x.by)}` : ''}, ${when(x.at)}${x.via ? `, on a ${x.via}` : ''}: ${code(x.file)}. Git ignores it, and the signature does not cover what is in it`),
+    ...(a.others ?? []).map((x) => `Changed meanwhile by ${line(x.by)}, and not signed for: ${x.files.map(code).join(', ')}${x.more ? ` and ${x.more} more` : ''}`),
     a.uncovered ? line(a.uncovered) : '',
     `Hash of what was shown: ${a.hash}`,
     a.at ? `Answer: ${a.answer}${a.by ? `, by ${line(a.by)}` : ''}, ${when(a.at)}${a.via ? `, on a ${a.via}` : ''}` : '',

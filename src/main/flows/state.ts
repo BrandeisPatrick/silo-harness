@@ -67,6 +67,8 @@ export interface RunState {
   limits: FlowLimits;
   mode?: PermissionMode;
   base?: Base;
+  /** When `base` had been looked at */
+  baseAt: number;
   worktree?: { path: string; branch: string };
   startedAt: number;
   endedAt?: number;
@@ -120,6 +122,7 @@ export function replay(entries: readonly Entry[]): RunState | null {
     limits: first.limits,
     ...(first.mode ? { mode: first.mode } : {}),
     ...(first.base ? { base: first.base } : {}),
+    baseAt: first.at,
     ...(first.tell ? { tell: true } : {}),
     startedAt: first.at,
     at: 0,
@@ -147,6 +150,7 @@ export function apply(state: RunState, e: Entry): void {
       state.cwd = e.cwd;
       state.worktree = { path: e.path, branch: e.branch };
       state.base = e.base;
+      state.baseAt = e.at;
       break;
     case 'open':
       open(state, step!, e.at);

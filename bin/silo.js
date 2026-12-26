@@ -1185,6 +1185,7 @@ function flowSummary(r) {
     ...(r.record ? [`The record of the run: ${r.record}`] : []),
     ...(r.worktree ? [`It worked in ${r.worktree.path}, on the branch ${r.worktree.branch}.`] : []),
     ...changedLines(r.waits),
+    ...(r.waits?.others ?? []).map((x) => `Changed meanwhile by ${x.by}, so not signed for: ${x.files.join(', ')}${x.more ? ` and ${x.more.toLocaleString('en-US')} more` : ''}`),
     ...(r.waits?.out ? [`Left out, so not signed for: ${r.waits.out.map((x) => x.name).join(', ')}`] : []),
     ...(r.waits?.uncovered ? [r.waits.uncovered] : []),
     ...refusedLines(r.refused),

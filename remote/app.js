@@ -1578,6 +1578,8 @@
   const SETTLE_MS = 700;
   /** Changed files named at once */
   const SIGN_FILES = 20;
+  /** Of each of the others that changed some meanwhile */
+  const OTHERS_FILES = 6;
 
   /** The open sheet: the run, what is shown (null while it loads), whether an answer is on its way */
   let sign = null;
@@ -1665,6 +1667,7 @@
     for (const x of s.shows) body.append(h('section', 'sign-result', `<h3>${esc(x.title)}</h3><div class="md">${markdown(x.markdown)}</div>`));
     const files = signFiles(s, mine);
     if (files) body.append(files);
+    if (s.others) body.append(signOthers(s.others));
     $('sign-uncovered').textContent = s.uncovered || '';
     $('sign-uncovered').hidden = !s.uncovered;
     body.scrollTop = 0;
@@ -1697,6 +1700,15 @@
     }
   }
 
+  /** What others changed meanwhile, by whose it is: nothing they sign for */
+  function signOthers(others) {
+    const line = ({ by, files, more = 0 }) => {
+      const rest = Math.max(0, files.length - OTHERS_FILES) + more;
+      return `<p><span>Changed meanwhile by ${esc(by)}:</span> ${esc(files.slice(0, OTHERS_FILES).join(', '))}${rest ? ` and ${rest.toLocaleString('en-US')} more` : ''}</p>`;
+    };
+    return h('section', 'sign-result sign-others', `${others.slice(0, SIGN_FILES).map(line).join('')}<p><span>You don't sign for these.</span></p>`);
+  }
+
   /** The changed files, those that matter most first; the whole list when it is asked for */
   function signFiles(s, mine) {
     const { files = [], how = {}, folders = [], more = 0, left = 0 } = s;
@@ -1718,7 +1730,7 @@
       all.disabled = true;
       try {
         const r = await api('changed?run=' + encodeURIComponent(mine.run));
-        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.out ? 'left out' : f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
+        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.out ? 'left out' : f.by ? `by ${f.by}` : f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
         all.remove();
       } catch (err) {
         all.disabled = false;

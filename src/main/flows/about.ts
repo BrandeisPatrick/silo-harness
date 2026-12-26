@@ -22,6 +22,13 @@ export function aboutOf(flow: Pick<FlowInfo, 'asks'>, answers: Record<string, st
   return clip(said.filter(Boolean).slice(0, ANSWERS).join(', '), WHOLE) || undefined;
 }
 
+/** "2026-12-26 14:05", for a run that has nothing else to tell it by */
+export function beganAt(time: number): string {
+  const d = new Date(time);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
 /** "claim · 1042": a run by its name */
 export const titleOf = ({ name, about }: { name: string; about?: string }): string => (about ? `${name} · ${about}` : name);
 /** The same of a run as its journal has it */
