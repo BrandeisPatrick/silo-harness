@@ -57,7 +57,7 @@
 - **Keep things as long as you want.** `retention` in your settings.json moves old sessions to the trash and removes old runs and days of the audit log; what runs or waits for you stays ([details](docs/records.md#how-long-things-are-kept)).
 - **Sub-sessions and custom agents in `silo run` and in your editor.** A script's run and an editor's thread start them as the app does, and wait for what they report; `silo run --agent <name>` runs as one of your agents ([details](docs/reference.md#silo-run)).
 - **Word, Excel and PowerPoint.** The agent reads these files with their comments, tracked changes and formulas, and a preview of them opens beside the chat ([details](docs/reference.md#word-excel-and-powerpoint)).
-- **Documents it writes.** It makes Word, Excel and PDF files, also from your own template, and changes a contract as tracked changes in your name ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **Documents it writes.** It makes Word, Excel and PDF files, also from your own template, and changes a contract as tracked changes in your name. The card says how many places change, whether a file is replaced and whether it is open in Word ([details](docs/reference.md#word-excel-and-powerpoint)).
 - **What changed in a document.** The Diff pane compares the text of a Word, Excel or PowerPoint file, and Revert brings the file back ([details](docs/reference.md#undoing-changes)).
 - **Two skills for reports and numbers.** `/source-report` writes a report with a numbered list of its sources, and `/check-spreadsheet` looks for what is wrong in a workbook ([details](docs/skills.md#writing-a-good-skill)).
 
@@ -77,6 +77,7 @@
 - **Plugins you changed.** An update keeps the plugin files you edited, shows the text of what it changes, and one click goes back to the version before ([details](docs/plugins.md#updating-turning-off-removing)).
 - **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
 - **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
+- **Undo for large files.** A changed file of up to 50 MB can be brought back, before it was 2 MB. One that is larger goes to the Trash first, and the card says so ([details](docs/reference.md#undoing-changes)).
 
 ### Fixed
 

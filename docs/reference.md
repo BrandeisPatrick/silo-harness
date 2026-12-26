@@ -213,23 +213,37 @@ Every tool offered is described to the model in every request, so the tools come
 
 **Reading.** Name the file, drop it on the chat bar or mention it with `@`. The agent gets its text:
 
-- **Word** (`.docx`, `.docm`, templates): headings, lists with the numbers Word shows, tables, footnotes, headers and footers, comments with their author. A tracked change is marked as one: `{++added++}(Ann Lee)`, `{--taken out--}(Ben Ng)`. Hidden text is marked as hidden.
+- **Word** (`.docx`, `.docm`, templates): headings, lists with the numbers Word shows, tables, footnotes, headers and footers, comments with their author. A tracked change is marked as one: `{++added++}(Ann Lee)`, `{--taken out--}(Ben Ng)`. Hidden text is marked as hidden, struck-out text as `~~struck out~~`, a box as ☐ or ☑, and how a Japanese word is said stands behind it in brackets.
 - **Excel** (`.xlsx`, `.xlsm`, templates): one sheet at a time, each cell with its address, the value it shows and its formula (`E2: 234.00 (=C2*D2)`), dates as dates. It is told which other sheets there are, and reads a large one in ranges (`A1:F200`). `.csv` and `.tsv` files stay lines of text, or come as cells when it asks for a range.
-- **PowerPoint** (`.pptx`, `.pptm`, `.ppsx`, templates): slide by slide, with the notes, tables and the numbers of charts.
+- **PowerPoint** (`.pptx`, `.pptm`, `.ppsx`, templates): slide by slide, with the notes, tables, the numbers of charts and what is struck out.
 
 A picture in such a file is named in the text (`[image 1: logo.png]`); a model that takes images can look at it, with "Send browser screenshots" on in Settings. Files of the old formats (`.doc`, `.xls`, `.ppt`), locked ones and `.xlsb` are not read: the agent says so and asks for a copy it can read.
 
 These files may come from anyone. Each is taken apart in a process of its own, with limits on its size (100 MB), on what it unpacks to and on time (one minute), and without your keys. Macros are never run, only named; links to other files and to the web are named and not followed.
 
-**Writing.** `write_document` makes a `.docx` or a `.pdf` from the agent's Markdown (headings, lists, tables, links, footnotes, pictures of your disk, page numbers) and an `.xlsx` from rows, with numbers and dates as such, formulas, number formats, column widths and a head that stays in view. A PDF is printed by the app, so `silo run` and an editor's agent panel have none and say so.
+**Writing.** `write_document` makes a `.docx` or a `.pdf` from the agent's Markdown (headings, lists, tables, links, footnotes, pictures of your disk, page numbers) and an `.xlsx` from rows, with numbers and dates as such, formulas, number formats, column widths and a head that stays in view. It writes over a document only when the agent has read all of it, every sheet and every page; the card then says what goes ("Replaces the file: 3 sheets, one hidden"). A PDF is printed by the app, so `silo run` and an editor's agent panel have none and say so.
 
 **Your own template.** Say which `.docx` or `.xlsx` to use: its styles, header, footer and logo stay. Text such as `{{customer}}` in it, also in the header, is filled in, and `{{content}}` marks where the text goes; without that mark the text replaces the one in the template. A `{{name}}` that nothing was given for stays, and the agent is told.
 
-**Changing one that is there.** `edit_document` changes the text you asked about, or cells, and leaves the rest of the file as it is.
+**Changing one that is there.** `edit_document` changes the text you asked about, or cells, and leaves the rest of the file as it is. The card says how many places change when it is more than one.
 
-- In Word the change is a **tracked change** in your name (the name of your Mac account), to accept or reject in Word. Say so when you want it changed at once.
-- In Excel the formulas of the file have no result until Excel opens it and works them out: the old ones may be wrong. Until then the preview shows them as formulas, in grey.
-- Signed and protected files are refused. PowerPoint files can be read, not changed.
+In Word:
+
+- The change is a **tracked change** in your name (the name of your Mac account), to accept or reject in Word. Say so when you want it changed at once.
+- The document is read back before it is written. If it does not say what the change should give, nothing is written, and the agent is told.
+- Page breaks, footnotes and pictures beside the words stay, and so does what somebody else inserted or deleted.
+- A field that shows data of the document gets its data changed too. A field that is locked stays as it is.
+- After a word was changed everywhere, the agent is told where the file still has the old one: a comment, the name of a picture, the properties of the file, a workbook inside of it. It matters when a name has to go.
+
+In Excel:
+
+- The results of formulas that depend on a changed cell go, since they may be wrong now; the others stay. Excel works everything out when it opens the file. Until then the preview shows a formula without a result in grey.
+- A formula that Excel could not read is refused, and the agent is told what is wrong with it. One that asks the web, another program or another workbook is refused too.
+- A number in quotes is written as a number, but not in a cell formatted as text, nor when it is more likely a name (`0049`, `+49 30 1234`).
+
+Signed and protected files are refused. PowerPoint files can be read, not changed.
+
+**When the file is open in Word, Excel or LibreOffice** the card says so: saving it there would undo the agent's change. Close it there without saving, then open it again.
 
 Both tools ask as any write does: Accept edits, `Edit(…)` rules, protected paths, "read it first", Revert and Rewind hold for them. The card shows the text or the rows. The document's card under the reply opens a preview in the Browser pane, and has buttons for its own app and for Finder. The [Diff pane](#undoing-changes) compares the text of such a file, not its bytes.
 

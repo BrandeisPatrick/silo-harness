@@ -123,7 +123,7 @@ const lostOf = (ctx: ToolContext, key: string, size = 0): string => ctx.lostNote
 const openWarning = (app: string): string => (app ? `Open in ${app}: saving it there would undo this change.` : '');
 const tellOpen = (app: string): string => (app ? `The file is open in ${app}. Tell the user to close it there without saving and to open it again, or this change is lost.` : '');
 
-const CELL = 'a number, true, null (empty), "=SUM(B2:B9)", a date as "2026-03-04", or text';
+const CELL = 'a number, true, null (empty), "=SUM(B2:B9)", a date as "2026-03-04", or text (\'42 keeps a number as text)';
 
 export const writeDocument: Tool = {
   name: 'write_document',

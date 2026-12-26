@@ -26,9 +26,12 @@ platform/      a leaf: where data lives (paths.ts; space.ts: the space the proce
 office/        Word, Excel and PowerPoint files, with nothing but Node: the zip (zip.ts) and XML (xml.ts) they are made
                of, reading (docx-read.ts, xlsx-read.ts, pptx-read.ts, csv.ts; parts.ts is what they share, cells.ts
                numbers, dates and addresses), a page to look at (preview.ts), writing (markdown.ts, docx-write.ts,
-               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing (docx-edit.ts,
-               xlsx-write.ts). The files come from strangers, so whatever opens one runs in a process of its own
-               (child.ts, which run.ts starts with limits and without the app's environment)
+               xlsx-write.ts, html.ts for a PDF; package.ts, the parts of the file) and changing: docx-edit.ts, with
+               docx-check.ts (reads the text back before it is written), docx-fields.ts (forms and the data behind
+               them) and docx-copies.ts (where the same words stand twice); xlsx-edit.ts, with formulas.ts (takes a
+               formula apart), functions.ts (Excel's own) and recalc.ts (which results may be wrong now). The files
+               come from strangers, so whatever opens one runs in a process of its own (child.ts, which run.ts starts
+               with limits and without the app's environment)
 machines/      other machines over SSH, for a session whose folder is on one (platform/machine-path.ts: the folder as one string,
                /ssh:<host>:<path>, which finds nothing locally by itself): the connection and commands (ssh.ts), files over SFTP
                (sftp.ts), `diskOf(path)`: the same few file operations here and there (disk.ts), opening a folder there (open.ts);
