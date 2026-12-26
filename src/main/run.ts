@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentEvent, AppConfig, PermissionMode, RefusedAction, RunEndReason, SessionGoal, SiloFlowEvent, SiloFlowOptions, SiloFlowResult, SiloRunEvent, SiloRunOptions, SiloRunResult } from '../shared/types';
-import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, unpricedNote } from './agent';
+import { changesText, checkedBy, limitText, MAX_GOAL_CHARS, newGoal, overLimit, raiseIt, Refusals, unpricedNote } from './agent';
 import type { AppHost, SubagentsService } from './app';
 import { agreedInCopy, type CopyOf, normalizeConfig, policy, readStoredConfig, rulesAsIn, settingsLayer } from './config';
 import { CHANGED, changedOf, commandRuns, commandUser, drive, findCommandRun, FlowError, flowNamed, KEEP_FLOW_RUNS, lockRun, modeOfRun, newCommandRun, nextStep, readRecord, recordAs, recordedRun, type RecordFormat, toAgree, toldFiles, writeRecord } from './flows';
@@ -282,17 +282,11 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   const sessionsDir = host?.keep ?? path.join(runsDir(o.dataDir), run);
   fs.mkdirSync(sessionsDir, { recursive: true, mode: 0o700 });
 
-  const refused: RefusedAction[] = [];
   /** Which sub-session an event is of; nothing for the run's own */
   const below = (sid: string): { session?: string } => (sid === id ? {} : { session: sid });
-  const refuse = (sid: string, r: RefusedAction, callId?: string) => {
-    // (an edit's card names the whole path; the caller knows the folder)
-    if (EDIT_TOOLS.has(r.tool)) r = { ...r, action: r.action.replace(`${tilde(cwd)}/`, '') };
-    if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
-    onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r, ...below(sid) });
-  };
+  const refusals = new Refusals({ cwd, line: callLine, tell: (sid, r, callId) => onEvent({ type: 'refused', ...(callId ? { id: callId } : {}), ...r, ...below(sid) }) });
   if (o.secrets === false) keepSecretsFromCommands();
-  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, again: again(o, host?.of), mcp: o.mcp, unattended: refuse, of: host?.of, audit: { source: host ? 'silo cases' : 'silo run', run, project: host?.of.dir, copy: o.audit } });
+  const app = headlessApp({ dataDir: o.dataDir, appRoot: o.appRoot, version: o.version, sessionsDir, config: cfg, again: again(o, host?.of), mcp: o.mcp, unattended: refusals.note, of: host?.of, audit: { source: host ? 'silo cases' : 'silo run', run, project: host?.of.dir, copy: o.audit } });
   if (host) host.ready(app);
   else tidyRecords(app);
   cfg = app.config();
@@ -356,6 +350,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
   };
   app.events.on((sid, ev) => {
     const own = sid === id;
+    refusals.heard(sid, ev);
     switch (ev.type) {
       case 'run_start':
         if (!own) told(sid, 'running');
@@ -374,9 +369,6 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
         break;
       case 'tool_end':
         onEvent({ type: 'tool_end', id: ev.id, name: ev.name, ok: ev.ok, ms: ev.durationMs ?? 0, output: clip(ev.result, MAX_OUTPUT), ...below(sid) });
-        break;
-      case 'auto_blocked':
-        refuse(sid, { tool: ev.block.name, action: ev.block.what, reason: ev.block.reason }, ev.block.id);
         break;
       case 'plan_proposed':
         if (own) plan = ev.plan.markdown;
@@ -482,7 +474,7 @@ export async function runSilo(o: SiloRunOptions, tell: (ev: SiloRunEvent) => voi
     reason,
     ...info,
     changed: changedFiles(turns).map((f) => inFolder(cwd, f)).sort(),
-    refused,
+    refused: refusals.all,
     seconds: Math.round((Date.now() - started) / 100) / 10,
     modelCalls: sum((p) => p.modelCalls),
     toolCalls: sum((p) => p.toolCalls),
@@ -590,7 +582,14 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
   let app: ReturnType<typeof headlessApp> | undefined;
   let timer: NodeJS.Timeout | undefined;
   let onStop = () => {};
-  const refused: RefusedAction[] = [];
+  const refusals = new Refusals({
+    cwd,
+    line: callLine,
+    tell: (sid, r) => {
+      const step = app?.store.get(sid)?.flow?.step;
+      onEvent({ type: 'refused', ...(step ? { step } : {}), ...r });
+    },
+  });
   try {
     const run = o.resume ? findCommandRun(root, o.resume, cwd) : newCommandRun(root, mostRuns(cfg, KEEP_FLOW_RUNS));
     dir = path.join(root, run);
@@ -606,12 +605,9 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       mcp: o.mcp,
       of: host?.of,
       audit: { source: host ? 'silo cases' : 'silo run', run, project: host?.of.dir, copy: o.audit },
-      unattended: (id, r) => {
-        const step = app?.store.get(id)?.flow?.step;
-        if (!refused.some((x) => x.tool === r.tool && x.action === r.action)) refused.push(r);
-        onEvent({ type: 'refused', ...(step ? { step } : {}), ...r });
-      },
+      unattended: refusals.note,
     });
+    app.events.on((sid, ev) => refusals.heard(sid, ev));
     const flows = setupFlows(app, { root, who: () => who });
     if (host) host.ready(app);
     else tidyRecords(app);
@@ -693,7 +689,7 @@ export async function runFlow(o: SiloFlowOptions, tell: (ev: SiloFlowEvent) => v
       steps: now.steps.map((s) => ({ step: s.step, state: s.state, round: s.round, ...(s.note ? { note: s.note } : {}) })),
       spent: now.spent,
       ...(now.worktree ? { worktree: now.worktree } : {}),
-      refused,
+      refused: refusals.all,
       results: path.join(dir, 'results'),
       ...(o.record && !unwritten ? { record: o.record } : {}),
     });

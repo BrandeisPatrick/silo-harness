@@ -107,6 +107,7 @@
 
 ### Fixed
 
+- **`refused` of `silo run --json` has everything that was refused,** with by whom and why: a deny rule, your organisation and its list of websites, a hook, Plan mode, a flow's step. It had only what nobody was there to allow, and the text called the others failed, or ok ([details](docs/reference.md#silo-run)).
 - **Why a try did not run** is on the page of `silo cases --report` too when a part of the case had held by then ([details](docs/cases.md#the-command)).
 - **What a group came to, in a case.** `expect: Second look: approved` counts where steps run side by side, as it does in the flow, and one of them can be named; so does a command that nobody waits for a verdict of ([details](docs/cases.md#the-file)).
 - **The plugin's name.** Settings → Flows said "Comes with the plugin claim", which is the flow's name; it names the plugin now.

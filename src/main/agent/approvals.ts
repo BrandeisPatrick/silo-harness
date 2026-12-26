@@ -427,7 +427,7 @@ function decideCall(host: ApprovalsHost, name: string, detail: string, target: s
  * let it through. Auto mode learns nothing from it: the user said neither yes nor no.
  */
 function refuseUnattended(host: ApprovalsHost, name: string, detail: string, reason: string | null, callId?: string, allow: string[] = []): ApprovalResult {
-  const action: RefusedAction = { tool: name, action: actionLine(name, undefined, detail), ...(reason ? { reason } : {}), ...(allow.length ? { allow } : {}) };
+  const action: RefusedAction = { tool: name, action: actionLine(name, undefined, detail), by: 'nobody', ...(reason ? { reason } : {}), ...(allow.length ? { allow } : {}) };
   host.refusedLast = { ...(callId ? { callId } : {}), action };
   host.opts.unattended?.(action, callId);
   return { ok: false, message: UNATTENDED, by: 'unattended' };

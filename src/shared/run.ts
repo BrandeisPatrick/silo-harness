@@ -1,16 +1,22 @@
 import type { RunEndReason } from './events';
 import type { FlowFiles, FlowRun } from './flows';
 import type { PermissionMode } from './permissions';
+import type { DecidedBy } from './records';
 
 // A run without the window (`silo run`): what it is asked for, what it says on the way and what it hands back. The
 // result and the events are printed by --json and --stream, so scripts read them: a field may be added, not changed.
 
-/** An action that was not run because it needs the user's answer, and nobody is there to give one */
+/** An action that was not run, since something or somebody said no to it */
 export interface RefusedAction {
   tool: string;
   /** On one line: the command, "edit src/a.ts", "tool on server" */
   action: string;
-  /** Why it asks, when a rule says so ("uses sudo"), or why Auto mode's check blocked it */
+  /** Who said no, in the words of the audit log. nobody: it needs the user's answer, and nobody is there to give one */
+  by: Exclude<DecidedBy, 'stop'>;
+  /** The rule's text, or the organisation's key and entry; the hook, as Settings → Hooks lists it */
+  rule?: string;
+  hook?: string;
+  /** Why it asks, when a rule says so ("uses sudo"); else why it was refused, as the agent was told */
   reason?: string;
   /** The permission rules that would have let it run (checked against the rules that refused it) */
   allow?: string[];

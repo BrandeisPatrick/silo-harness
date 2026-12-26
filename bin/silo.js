@@ -1115,14 +1115,25 @@ function runSummary(r) {
   return [...lines, ...refusedLines(r.refused)].join('\n');
 }
 
-/** Lines for the actions nobody was there to allow, with the rules that would */
-function refusedLines(refused) {
-  if (!refused.length) return [];
-  const rules = [...new Set(refused.flatMap((x) => x.allow || []))];
+/** Who refused it, and why */
+const REFUSED_BY = {
+  organisation: (x) => `your organisation: ${x.rule ?? x.reason ?? `the hook ${x.hook}`}`,
+  rule: (x) => `the rule ${x.rule}`,
+  hook: (x) => `a hook: ${x.reason ?? x.hook}`,
+  check: (x) => `Auto mode's check: ${x.reason}`,
+  settings: () => 'the tool is turned off in the settings',
+};
+
+/** Lines for the actions nobody was there to allow, with the rules that would; then for those that something said no to */
+function refusedLines(all) {
+  const open = all.filter((x) => x.by === 'nobody');
+  const closed = all.filter((x) => x.by !== 'nobody');
+  const rules = [...new Set(open.flatMap((x) => x.allow || []))];
+  const line = (x, why) => `  ${x.action}${why ? ` (${why})` : ''}`;
   return [
-    `${some(refused.length, 'action was', 'actions were')} refused, since nobody was there to allow ${refused.length === 1 ? 'it' : 'them'}:`,
-    ...refused.map((x) => `  ${x.action}${x.reason ? ` (${x.reason})` : ''}`),
+    ...(open.length ? [`${some(open.length, 'action was', 'actions were')} refused, since nobody was there to allow ${open.length === 1 ? 'it' : 'them'}:`, ...open.map((x) => line(x, x.reason))] : []),
     ...(rules.length ? [`To allow next time: ${rules.map((x) => `--allow "${x}"`).join(' ')}`] : []),
+    ...(closed.length ? [`${some(closed.length, 'action was', 'actions were')} refused:`, ...closed.map((x) => line(x, REFUSED_BY[x.by]?.(x) ?? x.reason))] : []),
   ];
 }
 
