@@ -104,6 +104,7 @@ const PLACES = {
   'platform/space.ts': ['data home outer temp tmp user', PLACE],
   'platform/trash.ts': ['tmp', GONE],
   'platform/worktree-path.ts': ['tool', 'a name inside a project'],
+  'plugins/from-project.ts': ['home tool', 'the folders of the project it is given, and no path into the home folder goes along: the same in a space'],
   'plugins/market.ts': ['tool', 'a name inside a plugin\'s repository'],
   'plugins/sets.ts': ['config', MOVES],
   'plugins/signature.ts': ['tmp', GONE],

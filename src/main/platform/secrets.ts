@@ -47,6 +47,8 @@ const SECRET_PATTERNS: [RegExp, string][] = [
   [/\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{16,}/, 'a GitHub token'],
   [/\bxox[abprs]-[A-Za-z0-9-]{10,}/, 'a Slack token'],
   [/\bAKIA[0-9A-Z]{16}\b/, 'an AWS access key'],
+  [/\bBearer\s+[A-Za-z0-9\-._~+/]{16,}/, 'a bearer token'],
+  [/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}/, 'a sign-in token'],
   [/\b(?:api[_-]?key|secret|token|password|passwd)\b["']?\s*[:=]\s*["']?[A-Za-z0-9_\-./+]{12,}/i, 'a key, token or password'],
   [/:\/\/[^/\s:@]+:[^/\s@]+@/, 'a URL with a password in it'],
 ];

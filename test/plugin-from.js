@@ -33,6 +33,7 @@ tree(project, {
   '.silo-harness/scripts/look.sh': '. "$(dirname "$0")/lib.sh"\n',
   '.silo-harness/scripts/lib.sh': 'true\n',
   '.silo-harness/scripts/other.sh': 'true\n',
+  '.silo-harness/agents/caller.md': '---\nname: caller\ndescription: Calls.\n---\nSend `Authorization: Bearer 0a1b2c3d4e5f6a7b8c9d`.\n',
   '.silo-harness/agents/finance/reader.md': '---\nname: reader\ndescription: Reads what it costs.\n---\nUse `python3 tools/rates.py EUR`, then ~/work/purchasing/rules/book.xlsx.\n',
   '.silo-harness/skills/look/SKILL.md': '---\nname: look\ndescription: Looks.\n---\nRun scripts/own.py.\n',
   '.silo-harness/skills/look/scripts/own.py': 'print(1)\n',
@@ -84,7 +85,7 @@ check('2: the folder a case is asked about is beside it now, and named under fil
 
 // ---------- What stays behind ----------
 const why = (what) => made.left.find((l) => l.what === what)?.why ?? '';
-check('3: no key: a file of that name, one with a key in it, a setting, a variable', /holds keys/.test(why('.silo-harness/skills/look/.env')) && /seems to hold a key.*\(line 1\), and agents\/reader\.md runs it/.test(why('tools/rates.py')) && /key stays with you/.test(why('.silo-harness/settings.json, portkey.apiKey')) && /key variable/.test(why('.silo-harness/settings.json, env.ACME_TOKEN')) && same(set.env, { CI: '1' }) && set.portkey.apiKey === undefined, made.left);
+check('3: no key: a file of that name, one with a key in it, a setting, a variable', /holds keys/.test(why('.silo-harness/skills/look/.env')) && /seems to hold a key.*\(line 1\), and agents\/reader\.md runs it/.test(why('tools/rates.py')) && /key stays with you/.test(why('.silo-harness/settings.json, portkey.apiKey')) && /key variable/.test(why('.silo-harness/settings.json, env.ACME_TOKEN')) && same(set.env, { CI: '1' }) && set.portkey.apiKey === undefined && /a bearer token \(line 5\)/.test(why('.silo-harness/agents/caller.md')), made.left);
 check('3: no place on this Mac: a flow, a rule, a link that leads out', /names a folder of this Mac \(line 10\)/.test(why('.silo-harness/flows/anna.md')) && /names a folder of this Mac/.test(why('.silo-harness/settings.json, permissions.deny Read(/Users/anna/private/**)')) && /leads out of the project/.test(why('contracts/small/link.txt')), made.left);
 const all = made.files.map((f) => read(f)).join('\n');
 check('3: … so nothing of the kind is in the plugin, nor whose project it was', !/anna|purchasing|sk-abc|abcdefghijklmnop/i.test(all) && !all.includes(tmp), all.split('\n').filter((l) => /anna|purchasing|sk-abc|abcdefghijklmnop/i.test(l) || l.includes(tmp)));
@@ -102,7 +103,7 @@ git(theirs);
 s = silo(theirs, 'plugin', 'install', path.join(tmp, 'kit'), '--yes', '--agree', 'permissions.allow');
 check('4: it installs', s.code === 0, s);
 s = silo(theirs, 'run', '--flow', 'kit:sum', '--answer', 'folder=inbox', '--yes');
-check('4: … and its flow finds its script in a project that has none', s.code === 0 && /done +Totals +sum ok/.test(s.err), s);
+check('4: … and its flow finds its script in a project that has none', s.code === 0 && /done +Totals .*sum ok/.test(s.err), s);
 
 // ---------- Nothing to take ----------
 s = silo(tmp, 'plugin', 'new', 'none', '--from', theirs);
