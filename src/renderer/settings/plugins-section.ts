@@ -427,7 +427,7 @@ export function pluginsSection(ctx: Ctx): Section {
     detail.append(
       h('div', { class: 'sp-plug-origin' }, [originLine(p), p.author && `by ${p.author}`].filter(Boolean).join(' · ')),
       ...(p.description ? [h('div', { class: 'sp-plug-about' }, p.description)] : []),
-      ...(p.local ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
+      ...(p.local && !p.unused ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Yours in place of its own: ${p.local.files.join(', ')}`), revealButton(p.local.dir, 'Reveal your files'))] : []),
       ...(p.kept ? [h('div', { class: 'sp-plug-kept' }, h('span', {}, `Files of yours an update replaced: ${tilde(p.kept)}`), revealButton(p.kept, 'Reveal these files'))] : []),
       ...partsList(p),
       ...sets,
@@ -439,6 +439,8 @@ export function pluginsSection(ctx: Ctx): Section {
     if (done?.name === p.name) r.el.append(h('div', { class: 'sp-plug-done', tabindex: '-1', role: 'status' }, h('span', {}, done.text), done.back ? rollback() : null));
     r.el.append(detail);
     if (p.problems.length) r.problem(p.problems.join('\n'));
+    // (seen without opening the row: what the user wrote is not what runs)
+    if (p.unused) r.el.append(h('div', { class: 'sp-plug-kept' }, h('span', {}, `Your organisation allows it only as it was signed, so what you changed in it is not used: ${p.unused.join(', ')}`), revealButton(p.local?.dir ?? p.dir, 'Reveal your files')));
     if (p.refused) ctx.refuse(r, p.refused);
     r.el.classList.add('sp-expandable');
     r.el.querySelector('.sp-row-text')!.addEventListener('click', () => {

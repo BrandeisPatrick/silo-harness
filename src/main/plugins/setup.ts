@@ -63,7 +63,11 @@ export function setupPlugins(app: AppHost): Plugins {
     app.push('config:changed', app.windowConfig());
   };
   const brought = () => void bring().catch((err: unknown) => console.warn('[plugins] what your organisation requires:', err));
-  const off = policy.onChange(brought);
+  const off = policy.onChange(() => {
+    // (what is allowed is another now: each row says so)
+    app.push('plugins:changed', svc.list());
+    brought();
+  });
   const again = setInterval(brought, RETRY_MS);
   again.unref();
   brought();

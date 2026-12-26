@@ -1576,8 +1576,8 @@ async function pluginCmd(sub, args, flags) {
   try {
     if (sub === 'list') {
       if (name) fail('plugin list takes no arguments', 2);
-      const plugins = svc.list();
-      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins: JSON_OUT ? await svc.report() : plugins });
+      const plugins = await svc.report();
+      return emit(plugins.length ? listText(plugins) : 'No plugins. Add one: silo plugin install <link>', { plugins });
     }
     if (sub === 'new') {
       only(1, 'one folder');

@@ -64,6 +64,7 @@ It shows the same review and asks the same things, one by one. An open app picks
 | `signed` | the public `key` its files are [signed](#signing-one) with, and `by`, what its marketplace calls that key; absent when nobody signed them |
 | `changed` | files in its own folder that are not as installed; `null` when that cannot be told |
 | `local` | your own files that are used in place of the plugin's |
+| `unused` | your own files, over it or in its folder, that are not used, as your organisation allows it only [as it was signed](enterprise.md#plugins-we-signed) |
 | `state` | `on`, `off`, or `refused` by your organisation (`refused` says why) |
 | `yes` | what needed a yes and has it: `key`, `value`, and `by`, whose it is (`you`: the user of that machine) |
 | `waits` | what has none yet, so it is not used: `key`, `value`, and `asks`, why it needs one |
@@ -165,7 +166,7 @@ This writes `.silo-signature.json` into the folder: your public key, and an Ed25
 - **An update has to keep the key.** Once a signed version is installed, one without that signature is refused, `--yes` or not: whoever gets into the repository does not have the key. With a new key, remove the plugin and install it again.
 - **An organisation** can allow only what [its own keys](enterprise.md#plugins-we-signed) signed.
 - **What a marketplace adds** to a plugin in its own list is in no signature, so such a plugin counts as not signed.
-- **What it does not say:** that the plugin is harmless, or the newest. A lost key cannot be called back. Your own files over a plugin's are not in the signature.
+- **What it does not say:** that the plugin is harmless, or the newest. A lost key cannot be called back. Your own files over a plugin's are not in the signature: `silo plugin list` names those you changed in its folder, and where [your organisation](enterprise.md#plugins-we-signed) goes by the signature they are not used.
 
 ### The open format
 

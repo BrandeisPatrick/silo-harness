@@ -1,7 +1,7 @@
 // What the silo command prints of plugins: the installed ones, what a fetched one holds before it is installed, and
 // what a check found (bin/silo.js asks the questions). First what runs, in full, then what needs a yes, then the rest.
 
-import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginPart, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
+import type { PluginEdit, PluginFacts, PluginFileChange, PluginInfo, PluginPart, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { tilde } from '../platform';
 import { type PluginCheck, findingText } from './check';
 
@@ -96,8 +96,18 @@ export function reviewText(r: PluginReview): string {
   return [...r.brings.map((b) => `${factsText(b)}\n\n--- needed by ${r.name}:\n`), factsText(r)].join('\n');
 }
 
+/** What of the user's files is in use over a plugin's, or why it is not */
+function yoursText(p: PluginReport): string[] {
+  if (p.unused) return [`${AS_SIGNED}: ${p.unused.join(', ')}`];
+  return [
+    ...(p.local ? [`Yours over its files: ${p.local.files.join(', ')} (${tilde(p.local.dir)})`] : []),
+    ...(p.changed?.length ? [`Changed in its own folder${p.signed ? ', so no longer as it was signed' : ''}: ${p.changed.join(', ')}`] : []),
+  ];
+}
+const AS_SIGNED = 'Your organisation allows it only as it was signed, so what you changed in it is not used';
+
 /** The installed plugins, a line each, and under it what of yours stands above it, what waits and what is wrong */
-export function listText(plugins: PluginInfo[]): string {
+export function listText(plugins: PluginReport[]): string {
   const from = (p: PluginInfo) => [p.source, p.commit].filter(Boolean).join(' · ');
   const wide = (of: (p: PluginInfo) => string) => Math.max(0, ...plugins.map((p) => of(p).length));
   return plugins
@@ -105,8 +115,9 @@ export function listText(plugins: PluginInfo[]): string {
       const waits = [...new Set(p.sets.filter((s) => s.asks && !s.agreed && !s.waits).map((s) => s.key))];
       const mine = [...new Set(p.sets.filter((s) => s.yours).map((s) => s.key))];
       return [
-        `${p.name.padEnd(wide((x) => x.name))}  ${p.enabled ? 'on ' : 'off'}  ${p.version.padEnd(wide((x) => x.version))}  ${from(p).padEnd(wide(from))}  ${partsLine(p)}`,
-        ...(p.local ? [`Yours over its files: ${p.local.files.join(', ')} (${tilde(p.local.dir)})`] : []),
+        `${p.name.padEnd(wide((x) => x.name))}  ${p.state === 'on' ? 'on ' : 'off'}  ${p.version.padEnd(wide((x) => x.version))}  ${from(p).padEnd(wide(from))}  ${partsLine(p)}`,
+        ...(p.refused ? [`Off: ${p.refused}`] : []),
+        ...yoursText(p),
         ...(mine.length ? [`Yours over its settings: ${mine.join(', ')}`] : []),
         ...(waits.length ? [`Not used until you say yes: ${waits.join(', ')} (silo plugin agree ${p.name})`] : []),
         ...(p.before ? [`Kept beside it: ${[p.before.version, p.before.commit].filter(Boolean).join(' · ') || 'another version'} (silo plugin rollback ${p.name})`] : []),

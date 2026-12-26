@@ -9,7 +9,7 @@ import path from 'node:path';
 import type { PluginAnswers, PluginCatalog, PluginFacts, PluginFetched, PluginInfo, PluginReport, PluginReview, PluginSet, PluginSetting } from '../../shared/plugins';
 import { agreeTo, belowPlugin, policy, type SettingsLayer } from '../config';
 import { checkOption, dropSecret, keepSecret, keptFor, type KeptOptions, keychainName, namesKey, type OptionValues, tilde, unsetOptions } from '../platform';
-import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, signedBy, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
+import { entryBrings, type InstalledPlugin, installedPlugins, isPluginName, layLocal, LOCAL, localFiles, localLayer, looksLikePlugin, onlySigned, pluginData, PluginError, type PluginPackage, type PluginRecord, pluginRefused, pluginsDir, type PluginVersion, readInstalledFiles, readPackage, readRecords, secretsIn, signedBy, versionDir, writeInstalledFiles, writeRecords } from '../workspace';
 import { asInstalled, changedIn, copyFiles, dropEmpty, editsOf, type Edits, editsShown, editsText, fileChanges, forgetFiles, keptOf, placeFor, read } from './edits';
 import { copyPlugin, type Fetched, fetchSource, folderIn, SIGNATURE } from './fetch';
 import { alone } from './lock';
@@ -95,10 +95,12 @@ export class Plugins {
         problems: [...facts.problems, ...wants(p)],
         hash: p.record.hash,
         enabled: p.record.enabled,
-        ...(pluginRefused(p.record) ? { refused: pluginRefused(p.record)! } : {}),
+        ...(p.refused ? { refused: p.refused } : {}),
         installedAt: p.record.installedAt,
         updatedAt: p.record.updatedAt,
-        dir: p.root,
+        // (its own folder, also while the copy as it came is used)
+        dir: p.unused ? path.join(this.dir, p.name) : p.root,
+        ...(p.unused ? { unused: p.unused.map(plain) } : {}),
         kept: keptOf(this.dir, p.name),
         ...(files.length ? { local: { dir: localLayer(this.dir, p.name), files: files.map(plain) } } : {}),
         ...(before && fs.existsSync(versionDir(this.dir, p.name, before.hash)) ? { before: { version: plain(before.version), commit: (before.commit ?? '').slice(0, 7), hash: before.hash, updatedAt: before.updatedAt } } : {}),
@@ -213,7 +215,7 @@ export class Plugins {
         fs.renameSync(s.copy, root);
         const pkg = { ...readPackage(root, { entry: s.record.entry, fallback: s.name }), name: s.name };
         const before = !same ? undefined : old.hash === s.record.hash ? old.before : this.versionOf(s.name, old);
-        const yes = agreeTo({ root, data: pluginData(s.name, this.dir), pkg, local: localLayer(this.dir, s.name), record: { options, hash: s.record.hash, agreed: agreed ?? (same ? old.agreed : undefined) } }, belowPlugin({ name: s.name, pkg }, this.on()), answers.agree?.[s.name] ?? []);
+        const yes = agreeTo({ root, data: pluginData(s.name, this.dir), pkg, local: this.over(s.name, s.record), record: { options, hash: s.record.hash, agreed: agreed ?? (same ? old.agreed : undefined) } }, belowPlugin({ name: s.name, pkg }, this.on()), answers.agree?.[s.name] ?? []);
         record = {
           ...s.record,
           installedAt: same ? old.installedAt : now,
@@ -322,6 +324,11 @@ export class Plugins {
     } catch {
       return null;
     }
+  }
+
+  /** The user's own files that will lie over a plugin; undefined where they do not count */
+  private over(name: string, record: Staged['record']): string | undefined {
+    return onlySigned(record) ? undefined : localLayer(this.dir, name);
   }
 
   private on(): InstalledPlugin[] {
@@ -680,7 +687,7 @@ export class Plugins {
       return { name: x.name, root: x.copy, data: pluginData(x.name, this.dir), pkg: x.pkg, record: { installedAt: 0, updatedAt: 0, ...x.record, enabled: had?.enabled ?? true, ...(had && sameOrigin(had, x.record) ? { options: this.given(x), agreed: had.agreed } : {}) } };
     };
     const after = [...installed.filter((p) => !s.brings.some((b) => b.name === p.name)), ...s.brings.map(will)];
-    const shown = (p: InstalledPlugin, there = installed) => this.facts({ ...p, local: localLayer(this.dir, p.name) }, there, installed);
+    const shown = (p: InstalledPlugin, there = installed) => this.facts({ ...p, local: this.over(p.name, p.record) }, there, installed);
     const asks = <T extends Pick<PluginFacts, 'sets'>>(x: Staged, of: T): T => ({ ...of, sets: [...this.sent(x), ...of.sets] });
     const facts = shown(will(s), after);
     const now = installed.find((p) => p.name === s.name);

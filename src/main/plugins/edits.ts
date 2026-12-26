@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginEdit, PluginFileChange } from '../../shared/plugins';
 import { tilde } from '../platform';
-import { digestOf, installedFilesPath, isPluginName, localFiles, localLayer, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
+import { digestOf, installedFilesPath, isMade, isPluginName, localFiles, localLayer, madeAnew, PluginError, type PluginFiles, readInstalledFiles, versionDir } from '../workspace';
 import { plain } from './plain';
 import { textDiff } from './text-diff';
 
@@ -32,8 +32,6 @@ export interface Edits {
   link?: string;
 }
 
-/** What a run or an install puts there, not the user */
-const MADE = new Set(['node_modules', '__pycache__', '.venv']);
 const MAX_NAMED = 6;
 
 /**
@@ -43,7 +41,6 @@ const MAX_NAMED = 6;
 export async function read(root: string, known?: PluginFiles): Promise<{ files: PluginFiles; hash: string }> {
   const files: PluginFiles = {};
   const all = createHash('sha256');
-  const own = known && Object.keys(known);
   const walk = async (dir: string, rel: string): Promise<void> => {
     for (const name of (await fs.promises.readdir(dir)).sort()) {
       if (name === '.git' || name === '.DS_Store') continue;
@@ -51,7 +48,7 @@ export async function read(root: string, known?: PluginFiles): Promise<{ files: 
       const r = rel ? `${rel}/${name}` : name;
       const st = await fs.promises.lstat(at);
       if (st.isDirectory()) {
-        if (!own || !MADE.has(name) || own.some((f) => f.startsWith(`${r}/`))) await walk(at, r);
+        if (!known || !isMade(known, r)) await walk(at, r);
       } else if (st.isSymbolicLink()) {
         files[r] = `link ${await fs.promises.readlink(at)}`;
         all.update(files[r]);
@@ -69,8 +66,6 @@ export async function read(root: string, known?: PluginFiles): Promise<{ files: 
 export function forgetFiles(dir: string, name: string): void {
   fs.rmSync(installedFilesPath(dir, name), { force: true });
 }
-
-const madeAnew = (was: PluginFiles, f: string): boolean => !Object.hasOwn(was, f) && f.split('/').some((part) => MADE.has(part));
 
 /** The files of the plugin's folder that are not as they were installed, or null when that cannot be told */
 export async function changedIn(dir: string, name: string, hash: string): Promise<string[] | null> {

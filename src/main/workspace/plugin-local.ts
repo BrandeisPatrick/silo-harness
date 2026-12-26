@@ -5,6 +5,9 @@
 //
 // <plugins>/.files/<plugin>.json has what each file was when it was installed, and which of yours lie over them. A file
 // that is neither is one you changed in the plugin's folder itself: it is left alone, and the next update asks about it.
+//
+// Where an organisation allows a plugin only for who signed it, nothing of yours counts, and nothing of yours is touched
+// either: a folder that is not as it came is passed by, and the kept copy is used in its place (asSigned).
 
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -48,6 +51,12 @@ export function writeInstalledFiles(dir: string, name: string, files: InstalledF
 /** What is in a file, and whether it is a program */
 export const digestOf = (data: Buffer, mode: number): string => `${(mode & 0o111) !== 0 ? 'x' : '-'}${createHash('sha256').update(data).digest('hex')}`;
 
+/** What a run or an install puts there, not the user */
+const MADE = new Set(['node_modules', '__pycache__', '.venv']);
+export const madeAnew = (was: PluginFiles, f: string): boolean => !Object.hasOwn(was, f) && f.split('/').some((part) => MADE.has(part));
+/** A folder of such things that nobody has to look into */
+export const isMade = (was: PluginFiles, folder: string): boolean => MADE.has(path.basename(folder)) && !Object.keys(was).some((f) => f.startsWith(`${folder}/`));
+
 function digestAt(file: string): string | undefined {
   const st = fs.lstatSync(file, { throwIfNoEntry: false });
   return st?.isFile() ? digestOf(fs.readFileSync(file), st.mode) : undefined;
@@ -75,6 +84,65 @@ export function localFiles(dir: string, name: string): { file: string; stamp: st
     /* no layer */
   }
   return out;
+}
+
+interface Signed {
+  /** The folder that is as it was installed: the plugin's own, or the kept copy; null when there is none */
+  root: string | null;
+  /** The files of yours that lie over it or in it, and are not used */
+  unused: string[];
+}
+
+/** How long a look at a folder holds: it is asked for several times in each step of a run */
+const LOOK_MS = 1000;
+type Digests = Map<string, { stamp: string; digest: string }>;
+const looks = new Map<string, { hash: string; at: number; digests: Digests; found: Signed }>();
+
+/** The files of a folder that are not what was installed. A file is read again only when it changed since. */
+function otherFiles(root: string, was: PluginFiles, digests: Digests): string[] {
+  const now = new Set<string>();
+  const other: string[] = [];
+  const walk = (rel: string): void => {
+    for (const e of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) {
+      if (e.name === '.git' || e.name === '.DS_Store') continue;
+      const f = rel ? `${rel}/${e.name}` : e.name;
+      const at = path.join(root, f);
+      if (e.isDirectory()) {
+        if (!isMade(was, f)) walk(f);
+        continue;
+      }
+      const st = fs.lstatSync(at);
+      const stamp = `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}`;
+      const known = digests.get(f);
+      const digest = known?.stamp === stamp ? known.digest : st.isSymbolicLink() ? `link ${fs.readlinkSync(at)}` : st.isFile() ? digestOf(fs.readFileSync(at), st.mode) : 'no file';
+      digests.set(f, { stamp, digest });
+      now.add(f);
+      if (digest !== was[f] && !madeAnew(was, f)) other.push(f);
+    }
+  };
+  walk('');
+  return [...other, ...Object.keys(was).filter((f) => !now.has(f))];
+}
+
+/** Where a plugin is as it was signed: nothing of yours over it, and its own files as they came. `hash`: that of the copy that is installed. */
+export function asSigned(dir: string, name: string, hash: string): Signed {
+  const folder = path.join(dir, name);
+  const known = looks.get(folder);
+  if (known?.hash === hash && Date.now() - known.at < LOOK_MS) return known.found;
+  const digests: Digests = known?.hash === hash ? known.digests : new Map();
+  const was = readInstalledFiles(dir, name);
+  const copy = versionDir(dir, name, hash);
+  let other: string[] | null = null;
+  try {
+    // (a link in its place leads to a folder of somebody's, and what was installed may not be written down)
+    if (was?.hash === hash && fs.lstatSync(folder).isDirectory()) other = otherFiles(folder, was.files, digests);
+  } catch (err) {
+    console.warn(`[plugins] ${folder} cannot be read:`, err instanceof Error ? err.message : err);
+  }
+  const unused = [...new Set([...localFiles(dir, name).map((f) => f.file), ...(other ?? [])])].sort();
+  const found = { root: other?.length === 0 ? folder : fs.existsSync(copy) ? copy : null, unused };
+  looks.set(folder, { hash, at: Date.now(), digests, found });
+  return found;
 }
 
 /** Copies one file over another, whole or not at all */

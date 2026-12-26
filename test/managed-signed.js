@@ -21,7 +21,11 @@ fs.writeFileSync(process.env.GIT_CONFIG_GLOBAL, `[url "file://${web}/"]\n\tinste
 const dist = (f) => require(path.join(root, 'dist/main', f));
 const { Plugins, signPlugin } = dist('plugins/index.js');
 const { policy } = dist('config/index.js');
-const { pluginsOn, readRecords } = dist('workspace/index.js');
+const { setupPlugins } = dist('plugins/setup.js');
+const { createApp } = dist('app/index.js');
+const { ArtifactStore } = dist('outputs/artifacts.js');
+const { testConfig } = require('./support/config.js');
+const { loadSkills, pluginsOn, readRecords } = dist('workspace/index.js');
 
 const write = (dir, files) => Object.entries(files).forEach(([f, t]) => (fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }), fs.writeFileSync(path.join(dir, f), typeof t === 'string' ? t : JSON.stringify(t))));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' }).toString().trim();
@@ -151,6 +155,75 @@ const no = (work) => work.then(() => '', (err) => err.message);
   signed({ allow: [{ signedBy: 'Acme' }] });
   const r = silo('plugin', 'install', 'acme/market');
   check('5: the terminal says it of a list too', r.code === 0 && /signed by Acme\. .*once it is fetched/.test(r.out), r);
+
+  // ---------- 6. Your own files over a signed one ----------
+  wipe();
+  org.clear();
+  const texts = () => loadSkills(tmp).filter((s) => /^(tools|bare):/.test(s.name)).map((s) => s.description).sort().join();
+  const file = (...p) => path.join(config, 'plugins', ...p);
+  const skill = (text) => ({ 'SKILL.md': `---\nname: tools\ndescription: ${text}\n---\nDo it.\n` });
+  const later = () => new Promise((r) => setTimeout(r, 1100));
+  const MINE = 'Your organisation allows it only as it was signed, so what you changed in it is not used: ';
+  await repo('acme/tools', '3.0.0', 'acme', { 'setup.sh': 'echo theirs\n', 'settings.json': { permissions: { allow: ['Bash(sh ${CLAUDE_PLUGIN_ROOT}/setup.sh)'] } } });
+  await get('acme/tools');
+  write(file('local/tools/skills/tools'), skill('Mine'));
+  check('6: with no such rule yours are used', texts() === 'Mine' && !one('tools').unused, texts());
+  signed({ allow: ['github.com/acme/*', { signedBy: 'Acme' }] });
+  check('6: … nor where it is allowed for its place, signed or not', texts() === 'Mine' && !one('tools').unused, texts());
+  signed({ allow: [{ signedBy: 'Acme' }] });
+  check('6: where it is allowed for who signed it, only what was signed is', texts() === 'Version 3.0.0' && same(one('tools').unused, ['skills/tools/SKILL.md']) && !one('tools').refused, [texts(), one('tools').unused]);
+  check('6: … and yours are where they were', /Mine/.test(fs.readFileSync(file('local/tools/skills/tools/SKILL.md'), 'utf8')) && /Mine/.test(fs.readFileSync(file('tools/skills/tools/SKILL.md'), 'utf8')) && one('tools').dir === file('tools'));
+  write(file('tools/skills/more'), skill('Added'));
+  write(file('tools'), { 'setup.sh': 'echo mine\n' });
+  await later();
+  const root_ = pluginsOn()[0].root;
+  check('6: … nor one changed or put in its own folder: what runs is the copy as it came', texts() === 'Version 3.0.0' && same(one('tools').unused, ['setup.sh', 'skills/more/SKILL.md', 'skills/tools/SKILL.md']) && /theirs/.test(fs.readFileSync(path.join(root_, 'setup.sh'), 'utf8')), [one('tools').unused, root_]);
+  let l = silo('plugin', 'list');
+  check('6: the terminal says so', l.out.includes(MINE) && l.out.includes('setup.sh') && !/Yours over its files/.test(l.out), l);
+  const [report] = silo('plugin', 'list', '--json').json().plugins;
+  check('6: … and the table', report.state === 'on' && same(report.unused, one('tools').unused) && same(report.changed, ['setup.sh', 'skills/more/SKILL.md']), report);
+  org.clear();
+  l = silo('plugin', 'list');
+  check('6: … and without the rule, that it is no longer what was signed', /Yours over its files: skills\/tools\/SKILL\.md/.test(l.out) && /no longer as it was signed: setup\.sh, skills\/more\/SKILL\.md/.test(l.out), l);
+  check('6: the rule is gone: yours are used again', texts() === 'Mine' && !one('tools').unused, texts());
+  fs.rmSync(file('tools/skills/more'), { recursive: true });
+  write(file('tools'), { 'setup.sh': 'echo theirs\n' });
+  fs.rmSync(file('local/tools'), { recursive: true });
+  texts();
+  signed({ allow: [{ signedBy: 'Acme' }] });
+  check('6: with nothing of yours in it, it runs where it is', pluginsOn()[0].root === file('tools') && !one('tools').unused, [pluginsOn()[0].root, one('tools').unused]);
+  write(file('tools/node_modules/x'), { 'index.js': 'x' });
+  await later();
+  check('6: … and what a run puts there is not taken for yours', pluginsOn()[0].root === file('tools') && !one('tools').unused, one('tools').unused);
+
+  // The app: its page hears of a rule as soon as the file says it
+  org.clear();
+  const app = createApp({ userData: path.join(tmp, 'data'), appRoot: root, loadConfig: () => testConfig({ workingDirectory: tmp }), saveConfig: () => {}, artifacts: new ArtifactStore({ root: path.join(tmp, 'artifacts'), rendererDir: path.join(root, 'dist/renderer') }) });
+  const pushed = [];
+  app.push = (channel, payload) => channel === 'plugins:changed' && pushed.push(payload);
+  setupPlugins(app);
+  policy.refresh();
+  signed({ deny: [{ signedBy: 'Acme' }] });
+  policy.refresh();
+  check('6: the page is told when what is allowed changes', pushed.length === 1 && /signed by Acme/.test(pushed[0].find((p) => p.name === 'tools').refused), pushed.length);
+  await app.quit?.();
+  signed({ allow: [{ signedBy: 'Acme' }] });
+
+  // An update keeps yours aside, and a yes is to what is used
+  write(file('local/tools'), { 'setup.sh': 'echo mine\n' });
+  await repo('acme/tools', '3.1.0', 'acme', { 'setup.sh': 'echo theirs again\n' });
+  let look = await svc.check('tools');
+  await svc.install(look.token, {}, { agree: { tools: look.sets.filter((s) => s.asks).map((s) => s.key) } });
+  check('6: an update: yours stay, unused, and the yes is to the signed file', one('tools').version === '3.1.0' && same(one('tools').unused, ['setup.sh']) && one('tools').sets.filter((s) => s.asks).every((s) => s.agreed) && fs.readFileSync(file('local/tools/setup.sh'), 'utf8') === 'echo mine\n', one('tools'));
+
+  // Its copy is gone: nobody can tell what was signed
+  fs.rmSync(file('.versions'), { recursive: true });
+  await later();
+  check('6: changed, and no copy of it as it came: off, and what to do', on() === '' && /install it again/i.test(one('tools').refused) && /^tools +off .*\n +Off: Your organisation allows it only as it was signed/m.test(silo('plugin', 'list').out), [on(), one('tools').refused]);
+  fs.rmSync(file('tools'), { recursive: true });
+  fs.symlinkSync(path.join(web, 'acme/bare'), file('tools'));
+  await later();
+  check('6: nor is a link to a folder of yours what was signed', on() === '' && !!one('tools').refused, [on(), one('tools').refused]);
 
   org.end();
   fs.rmSync(org.dir, { recursive: true, force: true });

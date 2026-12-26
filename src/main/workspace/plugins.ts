@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { PluginNeed, PluginOption } from '../../shared/plugins';
 import { configDir, fillForModel, isRecord, keptFor, type KeptOptions, keychainName, type OptionValues, readJson, readOptions, remember, secretValue, writeJsonAtomic } from '../platform';
-import { layLocal } from './plugin-local';
+import { asSigned, layLocal } from './plugin-local';
 import { PROMPT_PARTS } from './prompt-names';
 
 /** What the app keeps of an installed plugin (<config folder>/plugins/.installed.json) */
@@ -95,6 +95,10 @@ export interface InstalledPlugin {
   data: string;
   record: PluginRecord;
   pkg: PluginPackage;
+  /** Why the organisation does not allow it: nothing of it is used, on or not */
+  refused?: string;
+  /** Files of yours over it or in it that do not count, as it is allowed only for who signed it: `root` is then the copy as it came */
+  unused?: string[];
 }
 
 /** What its skills and agents are read from; the record is there once it is installed */
@@ -197,9 +201,11 @@ const packages = new Map<string, { key: string; pkg: PluginPackage }>();
 export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
   const out: InstalledPlugin[] = [];
   for (const [name, record] of Object.entries(readRecords(dir)).sort(([a], [b]) => a.localeCompare(b))) {
-    const root = real(path.join(dir, name));
+    const signed = onlySigned(record) ? asSigned(dir, name, record.hash) : null;
+    const root = real(signed?.root ?? path.join(dir, name));
     const rev = `${record.hash}:${record.updatedAt}`;
-    const key = `${rev}\n${layLocal(dir, name, rev)}`;
+    const key = `${rev}\n${signed ? '' : layLocal(dir, name, rev)}`;
+    const refused = pluginRefused(record) ?? (signed && !signed.root ? NOT_AS_SIGNED : null);
     let known = packages.get(root);
     if (!known || known.key !== key || !fs.existsSync(root)) {
       try {
@@ -212,7 +218,7 @@ export function installedPlugins(dir = pluginsDir()): InstalledPlugin[] {
     const { options } = known.pkg;
     const secrets = secretsIn(options, record);
     for (const of of [{ options: record.options, secrets }, record.before]) for (const key of of?.secrets ?? []) if (!keychainName(of?.options?.[key])) remember(of?.options?.[key]);
-    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg });
+    out.push({ name, root, data: pluginData(name, dir), record: { ...record, options: keptFor(options, { options: record.options, secrets }), secrets }, pkg: known.pkg, ...(refused ? { refused } : {}), ...(signed?.unused.length ? { unused: signed.unused } : {}) });
   }
   return out;
 }
@@ -240,9 +246,14 @@ export function pluginRefused(r: Pick<PluginRecord, 'source' | 'entry'> & Partia
   return null;
 }
 
+const NOT_AS_SIGNED = 'Your organisation allows it only as it was signed. Its files here are not those, and there is no copy of them: remove it and install it again.';
+
+/** Whether it is allowed for who signed it alone: then only the signed files are */
+export const onlySigned = (r: Parameters<typeof pluginRefused>[0]): boolean => r.signed !== undefined && !pluginRefused(r) && pluginRefused({ ...r, signed: undefined }) !== null;
+
 /** The plugins that are on */
 export function pluginsOn(dir = pluginsDir()): InstalledPlugin[] {
-  return installedPlugins(dir).filter((p) => p.record.enabled && !pluginRefused(p.record));
+  return installedPlugins(dir).filter((p) => p.record.enabled && !p.refused);
 }
 
 /** Plugins in the order they build on each other: one that others need comes before them, and the rest by name */

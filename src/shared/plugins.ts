@@ -170,6 +170,8 @@ export interface PluginInfo extends PluginFacts {
   kept?: string;
   /** Your own files over the plugin's, and the folder they are in */
   local?: { dir: string; files: string[] };
+  /** The files of yours over it or in it that are not used: the organisation allows it only as it was signed */
+  unused?: string[];
   /** The version before, which it can go back to */
   before?: { version: string; commit: string; hash: string; updatedAt: number };
 }
