@@ -139,6 +139,7 @@ const fakeApp = {
   tools: { register: () => () => {}, list: () => [] },
   prompt: { add: () => () => {} },
   commands: { register: () => () => {}, list: () => [] },
+  parts: { register: () => () => {} },
   provide: () => () => {},
   service: () => undefined,
   onQuit: (fn) => quits.push(fn),

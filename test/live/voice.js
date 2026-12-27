@@ -40,7 +40,7 @@ const allowed = async () => {
   const [target] = await (await fetch(`http://127.0.0.1:${inspectPort}/json/list`)).json();
   await evalAt(target.webSocketDebuggerUrl, `(() => { const s = process.mainModule.require('electron').systemPreferences; s.getMediaAccessStatus = () => 'granted'; s.askForMediaAccess = async () => true; return s.getMediaAccessStatus('microphone'); })()`);
 };
-const mics = (file) => [`--inspect=${inspectPort}`, ...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(Boolean), '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${file}`];
+const mics = (file) => [`--inspect=${inspectPort}`, ...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(Boolean), '--use-fake-device-for-media-stream', '--disable-features=AudioServiceSandbox', `--use-file-for-fake-audio-capture=${file}`];
 
 (async () => {
   const shots = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-shots-'));

@@ -107,16 +107,17 @@ link('../home', path.join(project, 'all'));
   write(path.join(tree, 'node_modules/tls/test/a/key.pem'), '');
   check("a package's test key is no reason to ask", guard('cat **/*.js', tree) === null && guard("prettier --check '**/*' x", path.join(tree, 'node_modules')) === null && guard('cat **/*.pem', tree) === 'reads secrets');
   check('… and those that do not, or walk another folder, go on as before', !not(stays).length, not(stays));
-  const onMac = (c) => {
+  const on = (platform, c) => {
     const real = Object.getOwnPropertyDescriptor(process, 'platform');
-    Object.defineProperty(process, 'platform', { ...real, value: 'darwin' });
+    Object.defineProperty(process, 'platform', { ...real, value: platform });
     try {
       return guard(c, tree);
     } finally {
       Object.defineProperty(process, 'platform', real);
     }
   };
-  check("a Mac's cp -r follows them too, unlike its cp -R and Linux's", onMac('cp -r src /tmp/x') === 'reads secrets' && [onMac('cp -R src x'), onMac('cp -a src x'), onMac('cp -rP src x'), guard('cp -r src x', tree)].every((r) => r !== 'reads secrets'));
+  const onMac = (c) => on('darwin', c);
+  check("a Mac's cp -r follows them too, unlike its cp -R and Linux's", onMac('cp -r src /tmp/x') === 'reads secrets' && [onMac('cp -R src x'), onMac('cp -a src x'), onMac('cp -rP src x'), on('linux', 'cp -r src x')].every((r) => r !== 'reads secrets'));
   fs.rmSync(path.join(tree, 'src/deep/er/notes.md'));
   link('../../../home/.docker', path.join(tree, 'src/deep/setup'));
   check('a link to a folder that holds one', !all(walks).length && !not(named).length, [all(walks), not(named)]);

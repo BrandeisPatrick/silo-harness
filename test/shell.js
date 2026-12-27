@@ -184,7 +184,7 @@ const alive = (pid) => {
   check('timeout missing: says to use timeout_ms', noTimeout.content.endsWith("[macOS has no timeout: use this tool's timeout_ms]\n[exit code: 127]"), noTimeout.content);
   const gnu = await bash.run({ command: 'print -u2 "zsh:1: command not found: gtimeout"; exit 127' }, ctx());
   check('gtimeout missing: the same', gnu.content.includes("[macOS has no timeout: use this tool's timeout_ms]"), gnu.content);
-  const nostart = await bash.run({ command: 'echo hi' }, { cwd: path.join(cwd, 'no-such-folder'), approve: async () => ({ ok: true }) });
+  const nostart = await bash.run({ command: 'echo hi' }, { ...ctx(), cwd: path.join(cwd, 'no-such-folder'), approve: async () => ({ ok: true }) });
   check('could not start: says so', /^\[exit code: could not start \(.+\)\]$/.test(nostart.content), nostart.content);
   const signalled = await bash.run({ command: 'kill -9 $$' }, ctx());
   check('killed by a signal: names it', /\[exit code: killed \(SIGKILL\)\]$/.test(signalled.content), signalled.content);
@@ -197,7 +197,7 @@ const alive = (pid) => {
     fs.mkdirSync(path.join(cwd, 'sub', 'deeper'), { recursive: true });
     fs.writeFileSync(path.join(cwd, 'sub', 'f.txt'), 'made-up sub file\n');
     const seen = [];
-    const at = (ok = true) => ({ cwd, approve: async (name, detail) => (seen.push([name, detail]), ok ? { ok: true } : { ok: false, message: 'Not permitted: test' }) });
+    const at = (ok = true) => ({ ...ctx(), approve: async (name, detail) => (seen.push([name, detail]), ok ? { ok: true } : { ok: false, message: 'Not permitted: test' }) });
     const out = (r) => r.content.replace(/\n?\[exit code: \d+\]$/, '').trim();
     let r = await bash.run({ command: 'pwd -P && cat f.txt', path: 'sub' }, at());
     check('path: the command runs in that folder', out(r) === `${path.join(real, 'sub')}\nmade-up sub file`, r.content);

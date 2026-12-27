@@ -269,7 +269,7 @@ const silo = (args, { env = {}, input } = {}) => {
   const keptDay = write(path.join(keptLogs, 'gone-2026-12-01', '2026-12-01.jsonl'), '{}\n');
   await new Promise((r) => setTimeout(r, 1100));
   for (const [where, run] of [['acme', (fn) => inSpace('acme', fn)], ['outside', (fn) => fn()]]) {
-    const free = run(() => [`cat ${keptDay}`, `ls ${keptLogs}`, `grep -r x ${P.outerDataDir()}/audit`, 'silo audit --removed gone', 'silo audit --removed=gone --json'].filter((c) => guardCommand(c, project) !== SPACE_REASON));
+    const free = run(() => [`cat "${keptDay}"`, `ls "${keptLogs}"`, `grep -r x "${P.outerDataDir()}/audit"`, 'silo audit --removed gone', 'silo audit --removed=gone --json'].filter((c) => guardCommand(c, project) !== SPACE_REASON));
     check(`${where}: the audit log of a removed space is reached as a space is`, !free.length && run(() => guardCommand('silo audit --from 7d', project)) === null && run(() => sandboxGuardPaths(project)).secretPaths.some((p) => keptDay.startsWith(p)), free);
   }
   fs.rmSync(keptLogs, { recursive: true });

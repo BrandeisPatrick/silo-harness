@@ -23,7 +23,14 @@ exports.authority = (name = 'Grid Internal CA') => {
       const id = `c${++n}`;
       openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', at(`${id}.key`), '-out', at(`${id}.csr`), '-subj', `/CN=${cn}`);
       fs.writeFileSync(at(`${id}.ext`), `subjectAltName=${names.join(',')}\n`);
-      openssl('x509', '-req', '-in', at(`${id}.csr`), '-CA', at('ca.pem'), '-CAkey', at('ca.key'), '-CAcreateserial', '-out', at(`${id}.pem`), '-extfile', at(`${id}.ext`), '-days', String(days));
+      const signed = (...until) => openssl('x509', '-req', '-in', at(`${id}.csr`), '-CA', at('ca.pem'), '-CAkey', at('ca.key'), '-CAcreateserial', '-out', at(`${id}.pem`), '-extfile', at(`${id}.ext`), ...until);
+      try {
+        signed('-days', String(days));
+      } catch (err) {
+        // OpenSSL 4 takes no days below 0, and older ones no dates
+        if (days >= 0) throw err;
+        signed('-not_before', '20200101000000Z', '-not_after', '20200102000000Z');
+      }
       return { cert: at(`${id}.pem`), key: at(`${id}.key`) };
     },
   };

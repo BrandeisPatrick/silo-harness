@@ -41,7 +41,7 @@ const js = (v) => JSON.stringify(v);
     await app.realClick(`${card}.querySelector('.more')`);
     await app.waitFor(`document.querySelector('.scope-menu')`, 3000, 'the menu');
     const items = await ev(`[...document.querySelectorAll('.scope-menu [role^="menuitem"]')].map((m) => m.textContent.trim())`);
-    check('… and has its answer after the usual two', items.length === 3 && /^Always allow what release-notes asks for/.test(items[2]) && /^Allow make for this session/.test(items[0]), items);
+    check('… and has its answer after the usual two', items.length === 3 && /^Always allow what release-notes asks for/.test(items[2]) && /^Allow exactly this command for this session/.test(items[0]), items);
     await app.settle();
     await app.screenshotThemes(path.join(shots, 'skill-tools-card'));
     await cardSeen();
