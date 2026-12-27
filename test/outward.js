@@ -8,7 +8,8 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { actsOutward } = require(path.join(projectDir, 'dist', 'main', 'permissions', 'index.js'));
 const { check, done } = require('./support/check.js');
 
-const cwd = '/home/someone/project';
+// (on a Mac /home is the automounter's, and each look into it takes a tenth of a second)
+const cwd = process.platform === 'darwin' ? '/Users/someone/project' : '/home/someone/project';
 const outward = (...list) => list.forEach((c) => check(`acts outside: ${c}`, !!actsOutward(c, cwd), actsOutward(c, cwd)));
 const stays = (...list) => list.forEach((c) => check(`stays here: ${c}`, actsOutward(c, cwd) === null, actsOutward(c, cwd)));
 
