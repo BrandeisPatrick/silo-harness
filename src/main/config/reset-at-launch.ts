@@ -1,4 +1,4 @@
-// Runs when index.ts loads, right after carry-over.ts and before any other module reads the data folder: carries out
+// Runs when index.ts loads, after carry-over.ts and one-window.ts and before any other module reads the data folder: carries out
 // a reset the last instance asked for (reset.ts). What goes is moved aside here and sent to the Trash once the app is
 // ready (finishReset in index.ts).
 // Nothing here may keep the app from starting: on any error the mark goes, the app starts as usual and says so once.

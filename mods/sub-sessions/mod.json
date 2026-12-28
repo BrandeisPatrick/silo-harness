@@ -9,6 +9,6 @@
   "icon": "git-branch",
   "permissions": ["session:read", "session:control"],
   "contributes": {
-    "views": [{ "id": "main", "title": "Sub-sessions", "entry": "panel.html", "seat": "rail", "order": 45 }]
+    "views": [{ "id": "main", "title": "Sub-sessions", "entry": "panel.html", "seat": "rail", "order": 45, "startsEmpty": true }]
   }
 }

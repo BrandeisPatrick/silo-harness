@@ -127,6 +127,8 @@ async function readyPage(hello = HELLO) {
     const cases = [
       ['ui.setBadge(v)', () => p.h.ui.setBadge(3), 'ui.setBadge', { badge: 3 }, null],
       ['ui.setBadge() clears', () => p.h.ui.setBadge(), 'ui.setBadge', { badge: null }, null],
+      ['ui.setEmpty(v)', () => p.h.ui.setEmpty(false), 'ui.setEmpty', { empty: false }, null],
+      ['ui.setEmpty()', () => p.h.ui.setEmpty(), 'ui.setEmpty', { empty: true }, null],
       ['ui.setTitle', () => p.h.ui.setTitle('T'), 'ui.setTitle', { title: 'T' }, null],
       ['ui.toast(text, {kind})', () => p.h.ui.toast('hi', { kind: 'error' }), 'ui.toast', { text: 'hi', kind: 'error' }, null],
       ['ui.toast(text) leaves kind out', () => p.h.ui.toast('hi'), 'ui.toast', { text: 'hi' }, null],
@@ -471,6 +473,30 @@ async function readyPage(hello = HELLO) {
     check('h-md: a failed copy shows a toast and does not flip', toast.method === 'ui.toast' && toast.params.kind === 'error' && /clipboard busy/.test(toast.params.text) && !t2.btn.classList.contains('copied'), toast);
   }
 
+  // --- tools: harness.tools.on registers, the agent calls, the page answers ----------------------------------
+  {
+    const p = await readyPage(Object.assign({}, HELLO, { view: { id: 'w', seat: 'worker', title: 'W' }, granted: ['tools'] }));
+    const seen = [];
+    p.h.tools.on('count_words', async (input, call) => { seen.push([input, call]); return { words: input.text.split(' ').length }; });
+    await flush();
+    const sub = p.sent.find((m) => m.method === 'tools.subscribe');
+    check('tools.on: registers the tool with the host', sub && same(sub.params, { tools: ['count_words'] }), sub);
+    p.reply(sub.id, null);
+    p.deliver({ jsonrpc: '2.0', id: 'tool-1', method: 'tool', params: { tool: 'count_words', input: { text: 'a b' }, sessionId: 's1' } });
+    await flush();
+    await flush();
+    check('tool request: the handler gets the input and the session, and its value is the result', same(seen, [[{ text: 'a b' }, { sessionId: 's1' }]]) && same(p.sent.find((m) => m.id === 'tool-1'), { jsonrpc: '2.0', id: 'tool-1', result: { words: 2 } }), p.sent.at(-1));
+    p.h.tools.on('fails', () => { throw new Error('broken tool'); });
+    p.deliver({ jsonrpc: '2.0', id: 'tool-2', method: 'tool', params: { tool: 'fails' } });
+    await flush();
+    check('tool request: a handler that throws answers with an error', /broken tool/.test(p.sent.find((m) => m.id === 'tool-2')?.error?.message), p.sent.at(-1));
+    p.deliver({ jsonrpc: '2.0', id: 'tool-3', method: 'tool', params: { tool: 'other' } });
+    await flush();
+    check('tool request: one the page does not answer is an error, not silence', p.sent.find((m) => m.id === 'tool-3')?.error?.code === 4004);
+    p.h.tools.off('count_words');
+    await flush();
+    check('tools.off: unregisters', same(p.sent.find((m) => m.method === 'tools.unsubscribe')?.params, { tools: ['count_words'] }));
+  }
   // --- hooks: harness.hooks.on registers, the host asks, the page answers ------------------------------------
   {
     const p = await readyPage(Object.assign({}, HELLO, { view: { id: 'w', seat: 'worker', title: 'W' }, granted: ['hooks'] }));
@@ -861,6 +887,16 @@ async function readyPage(hello = HELLO) {
     check('rules: an unknown permission is a warning, not an error', warns.some((p) => p.level === 'warning' && /telepathy/.test(p.message)) && !warns.some((p) => p.level === 'error'));
     const reserved = validateManifest(Object.assign({}, good, { contributes: { views: [{ id: 'm', title: 'M', entry: 'panel.html', seat: 'status' }] } }), { folder: 'word-count' });
     check('rules: a reserved seat is a warning', reserved.some((p) => p.level === 'warning' && /reserved/.test(p.message)) && !reserved.some((p) => p.level === 'error'));
+  }
+
+  // The hook events the playground and the guide know are those the app fires
+  {
+    const { HOOK_EVENTS } = require(path.join(ROOT, 'dist/main/hooks/config.js'));
+    const asked = { protocol: 1, id: 'watcher', name: 'Watcher', version: '0.1.0', permissions: ['hooks'], contributes: { views: [{ id: 'main', title: 'W', entry: 'panel.html', seat: 'worker' }], hooks: [...HOOK_EVENTS] } };
+    const unknown = validateManifest(asked, { folder: 'watcher' }).filter((p) => /hook event/.test(p.message)).map((p) => p.message);
+    check('the playground knows every hook event', unknown.length === 0, unknown);
+    const list = /Events the app fires: ([^.]*)\./.exec(fs.readFileSync(path.join(ROOT, 'skills/create-mod/reference.md'), 'utf8'))?.[1].match(/\w+/g) ?? [];
+    check("the create-mod guide lists them, too", same(list, [...HOOK_EVENTS]), list);
   }
 
   // The words a mod author and a bundled page read name the Settings pages as they are now

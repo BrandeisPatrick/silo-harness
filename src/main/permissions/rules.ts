@@ -4,17 +4,23 @@
 //   Bash(npm run test:*)   Bash(git * main)   Bash(npm test)   Bash
 //   Read(~/notes/**)  Edit(//tmp/scratch.txt)  Edit(src/**)  Write
 //   WebFetch(domain:example.com)  WebSearch  mcp__github  mcp__github__get_issue  session_spawn (ask and deny only)
+//   session_spawn(Explore)  skill(deploy)  mcp__github__delete_*  (ask and deny only)
 //
 // Deny and ask settle a call before anything else (agent.ts prepareTool, ruleVerdict below): deny refuses in every
 // mode, ask shows a card in every mode. Allow rules only widen what permissions.ts decideApproval already lets run:
 // they never cover a protected path, sudo, a home-folder scan, a browser card or Plan mode.
 
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { PermissionLists, StoredRules } from '../../shared/types';
-import { judgedCommand } from './paths';
-import { allSimpleCommands, commandShape, lineCommands, substitutions, words } from './shell-words';
+import { homes, realPlace, tilde } from '../platform';
+import type { FileRules, StoredRules } from '../../shared/types';
+import { fromClaude } from './claude-rules';
+import { gitWords, judgedCommand } from './paths';
+import { cdStays, namesMore, needsNone, offerKey, offerOf, onlyCounts, plainVariables, turned, wholeText } from './rule-offer';
+import { readLine, type Simple } from './shell-line';
+import { trimmed } from './shell-quotes';
+import { spelledLine } from './shell-values';
+import { NULL_DEVICES, programName, substitutions, words } from './shell-words';
 import { escapeRegex } from './sandbox-profile';
 
 export type RuleListName = 'allow' | 'ask' | 'deny';
@@ -25,8 +31,8 @@ export type BashStrength = 'broad' | 'program' | 'pattern' | 'strong' | 'exact';
 
 type BashSpec =
   | { type: 'any' }
-  | { type: 'exact'; text: string }
-  | { type: 'pattern'; re: RegExp; bare: string | null; strong: boolean; program: string | null; firstWild: boolean };
+  | { type: 'exact'; text: string; first: string }
+  | { type: 'pattern'; matches: (text: string) => boolean; bare: string | null; strong: boolean; program: string | null; firstWild: boolean; first?: string };
 
 interface PathPattern {
   anchor: 'abs' | 'home' | 'cwd';
@@ -35,28 +41,56 @@ interface PathPattern {
   re: RegExp;
   /** Has *, ? or [ */
   wild: boolean;
+  /** It matches at any depth below its anchor */
+  floating: boolean;
   /** Anchored at //, ~/ or / with a first segment that has no wildcard */
   anchoredLiteral: boolean;
 }
 
-export type Rule = { text: string; list: RuleListName } & (
+/** `file`: where a rule that is not yours is from: the project's own settings.json, one of Claude Code's or an organisation's managed settings, or "the plugin <name>", with that name in `plugin` */
+export type Rule = { text: string; list: RuleListName; file?: string; plugin?: string } & (
   | { kind: 'bash'; spec: BashSpec }
   | { kind: 'path'; tool: 'Read' | 'Edit'; pattern: PathPattern | null }
   | { kind: 'webfetch'; domain: string | null }
   | { kind: 'websearch' }
-  | { kind: 'mcp'; server: string; tool: string | null }
-  | { kind: 'tool'; name: string }
+  | { kind: 'mcp'; server: string; tool: string | null; like?: (name: string) => boolean }
+  | { kind: 'tool'; name: string; only?: (given: string) => boolean }
 );
+
+export type PathRule = Rule & { kind: 'path' };
 
 export const BASH_TOOLS: ReadonlySet<string> = new Set(['bash', 'terminal_run']);
 export const READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'grep', 'glob', 'list_directory']);
-export const EDIT_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file']);
+/** (all of them name the file they write as `path`) */
+export const EDIT_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file', 'write_document', 'edit_document']);
+
+/** The tools whose rule may name what they start: the argument that says which */
+const STARTS: Record<string, string> = { session_spawn: 'agent', skill: 'name' };
 
 const DOCS = 'see docs/reference.md#permission-rules';
 
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** A literal piece of a Bash rule as a command is matched: quotes taken out as the command's words are, spaces collapsed */
 const literal = (s: string): string => s.replace(/\s+/g, ' ').replace(/["']/g, '');
+
+/**
+ * A text with * for any run of characters, given as the pieces between them: the first begins it, the last ends it, and
+ * the others are found in turn. (A regular expression with many .* can take minutes, and a repository may hold rules.)
+ */
+function wildcard(pieces: string[]): (text: string) => boolean {
+  const [first, last] = [pieces[0], pieces[pieces.length - 1]];
+  return (text) => {
+    const end = text.length - last.length;
+    if (end < first.length || !text.startsWith(first) || !text.endsWith(last)) return false;
+    let at = first.length;
+    for (const piece of pieces.slice(1, -1)) {
+      const i = text.indexOf(piece, at);
+      if (i < 0 || i + piece.length > end) return false;
+      at = i + piece.length;
+    }
+    return true;
+  };
+}
 
 function parseBash(spec: string): BashSpec | string {
   let s = spec.trim();
@@ -70,22 +104,21 @@ function parseBash(spec: string): BashSpec | string {
   }
   if (!s.includes('*')) {
     const text = words(s).join(' ');
-    return text ? { type: 'exact', text } : 'an empty command';
+    return text ? { type: 'exact', text, first: text.split(' ')[0] } : 'an empty command';
   }
   const tokens = norm(s).split(' ');
   const lead = tokens.findIndex((t) => t.includes('*'));
   const firstWild = lead === 0;
   const parts = norm(s).split('*');
-  const re = new RegExp(`^${parts.map((p) => escapeRegex(literal(p))).join('.*')}$`, 's');
   // A trailing ` *` that is the only wildcard also matches the bare command: Bash(ls *) matches `ls`
   const stars = (s.match(/\*/g) ?? []).length;
   const bare = stars === 1 && norm(s).endsWith(' *') ? literal(norm(s).slice(0, -2)) : null;
   const program = tokens.length === 2 && tokens[1] === '*' && !tokens[0].includes('*') ? literal(tokens[0]) : null;
-  return { type: 'pattern', re, bare, strong: lead >= 2, program, firstWild };
+  return { type: 'pattern', matches: wildcard(parts.map(literal)), bare, strong: lead >= 2, program, firstWild, first: firstWild ? undefined : literal(tokens[0]) };
 }
 
 /** A gitignore-style glob as a regular expression over a path relative to its anchor. */
-function globSource(g: string): string | null {
+export function globSource(g: string): string | null {
   let out = '';
   for (let i = 0; i < g.length; i++) {
     const c = g[i];
@@ -123,7 +156,7 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   else if (s.startsWith('~')) return 'only ~/ is understood, not ~user';
   else if (s.startsWith('/')) [anchor, rest] = ['cwd', s.slice(1)];
   else [anchor, rest] = ['cwd', s.startsWith('./') ? s.slice(2) : s];
-  rest = rest.replace(/\/+$/, '').replace(/\/{2,}/g, '/');
+  rest = rest.replace(/(?<!\/)\/+$/, '').replace(/\/{2,}/g, '/');
   if (rest.split('/').some((seg) => seg === '..' || seg === '.')) return 'no . or .. segments; use // or ~/ for a path outside the project';
   const src = globSource(rest);
   if (src === null) return 'an unclosed [ in the pattern';
@@ -133,8 +166,11 @@ function parsePath(spec: string, list: RuleListName): PathPattern | string {
   const re = rest ? new RegExp(`^${floating ? '(?:.*/)?' : ''}${src}$`, 's') : /^.*$/s;
   const first = rest.split('/')[0] ?? '';
   const anchoredLiteral = (anchor !== 'cwd' || s.startsWith('/')) && !!first && !/[*?[]/.test(first);
-  return { anchor, rest, re, wild, anchoredLiteral };
+  return { anchor, rest, re, wild, floating, anchoredLiteral };
 }
+
+/** A skill's or an agent's name as a rule compares it */
+const named = (s: string): string => s.trim().replace(/^\//, '').toLowerCase();
 
 function parseDomain(spec: string): { domain: string } | { error: string } {
   const m = /^\s*domain\s*:\s*(\S+)\s*$/.exec(spec);
@@ -159,6 +195,9 @@ export function parseRule(raw: unknown, list: RuleListName): { rule: Rule } | { 
   if (tool.startsWith('mcp__')) {
     if (spec !== undefined) return { error: 'an MCP rule takes no (…): write mcp__server or mcp__server__tool' };
     const mm = /^mcp__(.+?)(?:__(.+))?$/.exec(tool);
+    // One that forbids or asks may say several at once (mcp__*, mcp__github__delete_*); one that allows names its server
+    const several = mm && (mm[1].includes('*') || (mm[2] !== '*' && mm[2]?.includes('*')));
+    if (several && list !== 'allow') return { rule: { ...base, kind: 'mcp', server: mm[1], tool: mm[2] ?? null, like: wildcard((mm[2] || tool.endsWith('*') ? tool : `${tool}__*`).split('*')) } };
     if (!mm || !mm[1] || mm[1].includes('*')) return { error: 'write mcp__server or mcp__server__tool' };
     const t = mm[2] === '*' ? null : mm[2] ?? null;
     if (t?.includes('*')) return { error: 'only mcp__server__* takes a wildcard' };
@@ -193,10 +232,22 @@ export function parseRule(raw: unknown, list: RuleListName): { rule: Rule } | { 
   }
   if (/^[a-z][a-z0-9_]*$/.test(tool)) {
     if (list === 'allow') return { error: 'allow rules take Bash, Read, Edit, Write or mcp__…; a tool name may ask or deny' };
-    if (spec !== undefined) return { error: `${tool} takes no (…)` };
-    return { rule: { ...base, kind: 'tool', name: tool } };
+    if (spec === undefined) return { rule: { ...base, kind: 'tool', name: tool } };
+    if (!STARTS[tool]) return { error: `${tool} takes no (…)` };
+    // What it is given to work on is no part of the name: skill(deploy *) is every use of deploy
+    const name = named(spec).replace(/\s*:?\*$/, (end) => (/^[\s:]/.test(end) ? '' : end));
+    if (!name || /\s/.test(name)) return { error: `write ${tool}(name)` };
+    return { rule: { ...base, kind: 'tool', name: tool, only: name.includes('*') ? wildcard(name.split('*')) : (given) => given === name } };
   }
   return { error: `unknown tool ${tool}; ${DOCS}` };
+}
+
+/** A rule of one of Claude Code's own files: read by what its tool is called here, and named as the file has it */
+export function parseClaudeRule(raw: unknown, list: RuleListName): ReturnType<typeof parseRule> {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  const here = text ? fromClaude(text) : { text };
+  const r = 'error' in here ? here : parseRule(typeof raw === 'string' ? here.text : raw, list);
+  return 'rule' in r ? { rule: { ...r.rule, text } } : r;
 }
 
 // ---------- The rule sets ----------
@@ -206,7 +257,8 @@ export interface InvalidRule {
   list: RuleListName;
   text: string;
   error: string;
-  source: 'project' | 'global';
+  /** project: what you saved for it; global: your settings.json; file: the project's own settings.json, or one of Claude Code's; managed: an organisation's */
+  source: 'project' | 'global' | 'file' | 'managed';
 }
 
 export interface CompiledRules {
@@ -258,27 +310,41 @@ export function normalizeStoredRules(stored: StoredRules | undefined): StoredRul
 const cache = new WeakMap<object, WeakMap<object, CompiledRules>>();
 const NONE = {};
 
-/** The project's rules and the global ones (the user's settings.json), parsed. Cached per pair of objects. */
-export function compileRules(stored: StoredRules | undefined, global?: PermissionLists): CompiledRules {
+/**
+ * The project's rules and those of the settings files (the user's, the ask and deny rules of the project's own, and an
+ * organisation's), parsed. Where only an organisation's allow rules count (managed.only) the others that allow are left
+ * out, the saved reasons too; what asks or refuses holds whoever wrote it. Cached per pair of objects.
+ */
+export function compileRules(stored: StoredRules | undefined, global?: FileRules): CompiledRules {
   const a = (stored ?? NONE) as object;
   const b = (global ?? NONE) as object;
   const hit = cache.get(a)?.get(b);
   if (hit) return hit;
   const out: CompiledRules = { allow: [], ask: [], deny: [], reasons: [], invalid: [] };
   const lists = storedLists(stored);
-  const add = (list: RuleListName, texts: string[], source: InvalidRule['source']) => {
+  const add = (list: RuleListName, texts: string[], source: InvalidRule['source'], from: Pick<Rule, 'file' | 'plugin'> = {}, parse = parseRule) => {
     for (const t of texts) {
-      const r = parseRule(t, list);
-      if ('rule' in r) out[list].push(r.rule);
+      const r = parse(t, list);
+      if ('rule' in r) out[list].push({ ...r.rule, ...from });
       else out.invalid.push({ list, text: t, error: r.error, source });
     }
   };
-  for (const list of RULE_LISTS) add(list, lists[list], 'project');
-  // Old names the grammar cannot hold: a program or server rule as before
-  for (const p of lists.programs ?? []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', re: /^(?!)$/, bare: null, strong: false, program: p, firstWild: false } });
-  for (const m of lists.mcp ?? []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
-  out.reasons = lists.reasons;
-  if (global) for (const list of RULE_LISTS) add(list, strings((global as Record<string, unknown>)[list]), 'global');
+  const theirs = global?.managed?.files ?? [];
+  // (first: where a rule of yours says the same, theirs is the one that is named)
+  for (const m of theirs) for (const list of ['deny', 'ask'] as const) add(list, m[list], 'managed', { file: m.file });
+  const only = global?.managed?.only === true;
+  const mine = only ? RULE_LISTS.filter((l) => l !== 'allow') : RULE_LISTS;
+  for (const list of mine) add(list, lists[list], 'project');
+  // What a card saved of a program (`npm test`, rule-offer.ts), and old names the grammar cannot hold
+  for (const p of (!only && lists.programs) || []) out.allow.push({ text: `Bash(${p}:*)`, list: 'allow', kind: 'bash', spec: { type: 'pattern', matches: () => false, bare: null, strong: false, program: p, firstWild: false } });
+  for (const m of (!only && lists.mcp) || []) out.allow.push({ text: `mcp__${m}`, list: 'allow', kind: 'mcp', server: m, tool: null });
+  out.reasons = only ? [] : lists.reasons;
+  if (global) for (const list of mine) add(list, strings(global[list]), 'global');
+  const own = global?.project;
+  if (own) for (const list of ['deny', 'ask'] as const) add(list, own[list], 'file', { file: own.file });
+  for (const c of global?.claude ?? []) for (const list of ['deny', 'ask'] as const) add(list, c[list], 'file', { file: c.file }, parseClaudeRule);
+  for (const p of global?.plugins ?? []) for (const list of mine) add(list, p[list], 'global', { file: `the plugin ${p.name}`, plugin: p.name });
+  for (const m of theirs) add('allow', m.allow, 'managed', { file: m.file });
   let inner = cache.get(a);
   if (!inner) cache.set(a, (inner = new WeakMap()));
   inner.set(b, out);
@@ -287,21 +353,40 @@ export function compileRules(stored: StoredRules | undefined, global?: Permissio
 
 // ---------- Bash ----------
 
-/** What a Bash rule is matched against: the program and its arguments, quotes taken out, one space apart. */
-function matchTexts(simple: string, deny: boolean): { texts: string[]; assigns: boolean; program: string; writes: string[] } {
-  const { argv, assigns, writes } = commandShape(simple);
-  const text = argv.join(' ');
-  const texts = [text];
-  // Deny and ask also see /bin/rm as rm
-  if (deny && argv[0] && argv[0].includes('/')) texts.push([path.basename(argv[0]), ...argv.slice(1)].join(' '));
-  return { texts, assigns, program: path.basename(argv[0] ?? ''), writes };
+interface Matched {
+  /** The program and its arguments, one space apart: in each way the rule may name them */
+  ways: string[][];
+  assigns: boolean;
+  program: string;
+  writes: string[];
 }
 
-function bashSpecMatches(spec: BashSpec, texts: string[], program: string): boolean {
+/** What a Bash rule is matched against: the program and its arguments, quotes taken out, one space apart. */
+function matchTexts({ argv, assigns, lexed, spread, bare }: Simple, deny: boolean): Matched {
+  const writes = lexed.writes.filter((t) => !NULL_DEVICES.has(t));
+  const ways = [argv];
+  if (deny) {
+    // Deny and ask also see `git {push,-f}` as git push -f, `git push$x` and `git -C . push` as git push, and /bin/rm as rm
+    if (spread) ways.push(spread);
+    if (bare) ways.push(bare);
+    for (const w of [...ways]) {
+      if (programName(w[0]) !== 'git') continue;
+      const { sub, rest, before } = gitWords(w);
+      if (before.length && sub) ways.push([w[0], sub, ...rest]);
+    }
+    for (const w of [...ways]) if (w[0]?.includes('/')) ways.push([path.basename(w[0]), ...w.slice(1)]);
+  }
+  return { ways, assigns, program: path.basename(argv[0] ?? ''), writes };
+}
+
+/** `deny`: a rule that refuses or asks, for which a Mac's RM is rm */
+function bashSpecMatches(spec: BashSpec, { ways, program }: Matched, deny: boolean): boolean {
   if (spec.type === 'any') return true;
+  const same = (name: string | undefined): name is string => name !== undefined && deny && programName(name) === programName(program) && !name.includes('/');
+  const texts = [...ways, ...(spec.first !== program && same(spec.first) ? ways.map((w) => [spec.first!, ...w.slice(1)]) : [])].map((w) => w.join(' '));
   if (spec.type === 'exact') return texts.includes(spec.text);
-  if (spec.program !== null && program === spec.program) return true;
-  return texts.some((t) => spec.re.test(t) || (spec.bare !== null && t === spec.bare));
+  if (spec.program !== null && (program === spec.program || same(spec.program))) return true;
+  return texts.some((t) => spec.matches(t) || (spec.bare !== null && t === spec.bare));
 }
 
 function strengthOf(rule: Rule & { kind: 'bash' }): BashStrength {
@@ -320,21 +405,22 @@ const RANK: Record<BashStrength, number> = { broad: 0, program: 1, pattern: 2, s
  * nothing after it, or more commands than the parser follows.
  */
 export function opaqueCommand(command: string): boolean {
-  const raw = command.trim();
-  if (!raw) return true;
-  if (substitutions(raw).found) return true;
-  if (/(^|[^<])<<(?!<)/.test(raw)) return true;
-  if (/(&&|\|\||\|)\s*$/.test(raw)) return true;
-  const all = allSimpleCommands(raw);
-  if (all.length >= 200) return true;
-  return all.some((s) => path.basename(commandShape(s).argv[0] ?? '') === 'eval');
+  const raw = trimmed(command);
+  if (!raw || /(&&|\|\||\|)\s*$/.test(raw)) return true;
+  const { commands, unread } = readLine(raw);
+  if (unread) return true;
+  return commands.some((c) => c.prog === 'eval' || c.lexed.docs.length > 0 || substitutions(c.text).found);
 }
 
 export interface BashAllow {
-  /** Every command the line runs is covered by an allow rule or a program the session allowed */
+  /** The parts no rule covers, which only read, with the line's `cd`s and variables: the caller must find nothing to ask about in them */
+  reads: string;
+  /** Every command the line runs is covered by an allow rule or a program the session allowed, or only reads (`npm test | tail`) */
   covered: boolean;
   /** Every command matched a rule that names more than the program (or an exact command), with no redirection into a file: it also covers the guard's soft reasons */
   strong: boolean;
+  /** …or an answer on a card that did (`kubectl apply`): it covers the reasons that are about the sub-command itself */
+  named: boolean;
   /** …and each by an exact command (what a "reads secrets" command needs) */
   exact: boolean;
   /** A command was covered only by bare Bash or a rule that starts with a wildcard (Auto mode still checks) */
@@ -342,66 +428,94 @@ export interface BashAllow {
 }
 
 /**
- * What the allow rules (and the programs the user allowed for the session) say about a shell command: every command
- * it runs (those inside sh -c, xargs and find -exec included) must be covered. A command the parser cannot see
- * through is covered by the session's programs alone, as before rules had patterns.
+ * What the allow rules (and what the user allowed for the session: a program, or an offer of rule-offer.ts by its key)
+ * say about a shell command: every command it runs (those inside sh -c, xargs and find -exec included) must be covered,
+ * but one that only reads, which runs without asking on its own too when the guard has nothing to say about it, and a
+ * `cd` within the folders the session works in (`at`). The guard gives one reason for a whole line,
+ * so `git push; cat ~/.ssh/id_rsa` reads as a push: `reads` is for judging those parts alone. A command the parser cannot see
+ * through is covered by what was allowed for the session alone, as before rules had patterns.
  */
-export function bashAllow(command: string, rules: CompiledRules, sessionProgram: (p: string) => boolean): BashAllow {
-  const none: BashAllow = { covered: false, strong: false, exact: false, broad: false };
-  const raw = command.trim();
-  const simples = allSimpleCommands(raw);
+export function bashAllow(command: string, rules: CompiledRules, sessionAllows: (p: string) => boolean, at?: { cwd: string; folders?: readonly string[] }): BashAllow {
+  const none: BashAllow = { covered: false, strong: false, named: false, exact: false, broad: false, reads: '' };
+  const raw = trimmed(command);
+  const line = readLine(raw);
+  const simples = line.commands;
   if (!simples.length) return none;
-  const allows = rules.allow.filter((r): r is Rule & { kind: 'bash' } => r.kind === 'bash');
-  if (opaqueCommand(raw)) {
-    const programs = simples.map((s) => path.basename(commandShape(s).argv[0] ?? '')).filter(Boolean);
-    return { ...none, covered: programs.length > 0 && programs.every(sessionProgram) };
-  }
+  const opaque = opaqueCommand(raw);
+  const allows = opaque ? [] : rules.allow.filter((r): r is Rule & { kind: 'bash' } => r.kind === 'bash');
+  const stays = !!at && /\bcd\b/.test(raw) && cdStays(raw, at.cwd, at.folders);
+  const other = turned(line);
+  const offered = (simple: Simple): string | null => {
+    const o = other ? null : offerOf(simple, raw);
+    return o && offerKey(o);
+  };
+  const bySession = (key: string | null, program: string) => sessionAllows(program) || (key !== null && key !== program && sessionAllows(key));
   let strong = true;
+  let named = true;
   let exact = true;
   let broad = false;
+  let readOnly = 0;
+  const reads: string[] = [];
   for (const simple of simples) {
     const m = matchTexts(simple, false);
-    if (!m.program) continue;
+    if (!m.program) {
+      // A variable set on its own (S=x; …) is no rule's either; what is read with it is judged with it
+      readOnly++;
+      if (m.assigns) reads.push(simple.text);
+      continue;
+    }
+    // (arithmetic runs nothing when no text in the line could be put into it as a command)
+    if (onlyCounts(simple, raw)) {
+      readOnly++;
+      continue;
+    }
+    if (m.program === 'cd') reads.push(simple.text);
     let best: BashStrength | null = null;
+    // A whole-program rule matches past any leading VAR=value, as it always did; others past those that change nothing
+    // (CI=1 npm test), and an exact one that names the variable itself
+    const plain = !m.assigns || plainVariables(simple);
+    const whole = wholeText(simple);
+    const key = offered(simple);
+    let card = false;
     for (const r of allows) {
-      // Only a whole-program rule (what "Always allow git" saves) matches past a leading VAR=value, as it always did
-      if (m.assigns && !(r.spec.type === 'pattern' && r.spec.program !== null)) continue;
-      if (!bashSpecMatches(r.spec, m.texts, m.program)) continue;
+      if (r.spec.type === 'pattern' && r.spec.program !== null && r.spec.program === key) {
+        card = card || namesMore(key);
+        best ??= 'program';
+      }
+      const past = plain || (r.spec.type === 'pattern' && r.spec.program !== null) || (r.spec.type === 'exact' && r.spec.text === whole);
+      if (!past || !(bashSpecMatches(r.spec, m, false) || (r.spec.type === 'exact' && r.spec.text === whole))) continue;
       const s = strengthOf(r);
       if (best === null || RANK[s] > RANK[best]) best = s;
     }
-    const bySession = sessionProgram(m.program);
-    if (best === null && !bySession) return none;
+    const session = bySession(key, m.program);
+    if (best === null && !session) {
+      if (!needsNone(simple, raw, stays)) return none;
+      readOnly++;
+      if (m.program !== 'cd') reads.push(simple.text);
+      exact = false;
+      continue;
+    }
     if (best === null || RANK[best] < RANK.strong || m.writes.length) strong = false;
+    if (m.writes.length || !(card || (best !== null && RANK[best] >= RANK.strong) || (key !== null && namesMore(key) && sessionAllows(key)))) named = false;
     if (best !== 'exact' || m.writes.length) exact = false;
-    if (!bySession && best === 'broad') broad = true;
+    if (!session && best === 'broad') broad = true;
   }
-  return { covered: true, strong, exact: exact && strong, broad };
+  // (a line that only reads is no rule's: the caller lets it run, or asks what it reads)
+  if (readOnly === simples.length) return none;
+  if (opaque) return { ...none, covered: true, reads: reads.join(' && ') };
+  return { covered: true, strong, named, exact: exact && strong, broad, reads: readOnly ? reads.join(' && ') : '' };
 }
 
 // ---------- Paths ----------
 
-/** The real path of `p`, or of its nearest existing folder with the rest appended (a file not written yet). */
-export function realPath(p: string): string {
-  let cur = p;
-  const rest: string[] = [];
-  for (let i = 0; i < 64; i++) {
-    try {
-      return path.join(fs.realpathSync(cur), ...rest.reverse());
-    } catch {
-      const up = path.dirname(cur);
-      if (up === cur) return p;
-      rest.push(path.basename(cur));
-      cur = up;
-    }
-  }
-  return p;
-}
+/** Where a path really is, or would be made (platform/real-place.ts) */
+export const realPath = realPlace;
 
 export const expandHome = (p: string): string => p.replace(/^~(?=$|\/)/, os.homedir());
 
-function anchorBase(p: PathPattern, cwd: string): string {
-  return p.anchor === 'abs' ? '/' : p.anchor === 'home' ? os.homedir() : path.resolve(cwd);
+/** Where a pattern starts. `~` in a rule that asks or denies is the home folder of each machine; one that allows is about this one */
+function anchorBases(p: PathPattern, cwd: string, list: RuleListName): string[] {
+  return p.anchor === 'abs' ? ['/'] : p.anchor === 'home' ? (list === 'allow' ? [os.homedir()] : homes()) : [path.resolve(cwd)];
 }
 
 function underBase(pattern: PathPattern, base: string, file: string): boolean {
@@ -415,12 +529,12 @@ function underBase(pattern: PathPattern, base: string, file: string): boolean {
   return false;
 }
 
-/** One path against a pattern: at the anchor as written and at its real location (/tmp is /private/tmp). */
-function pathMatches(pattern: PathPattern, cwd: string, file: string): boolean {
-  const base = anchorBase(pattern, cwd);
-  const bases = [...new Set([base, realPath(base)])];
-  return bases.some((b) => underBase(pattern, b, file));
-}
+/** Those, each as written and at its real location (/tmp is /private/tmp) */
+const basesOf = (p: PathPattern, cwd: string, list: RuleListName): string[] => [...new Set(anchorBases(p, cwd, list).flatMap((base) => [base, realPath(base)]))];
+export const ruleBases = (r: PathRule, cwd: string): string[] => (r.pattern ? basesOf(r.pattern, cwd, r.list) : ['/']);
+
+/** One path against a pattern, from each place it starts at */
+const pathMatches = (pattern: PathPattern, cwd: string, file: string, list: RuleListName): boolean => basesOf(pattern, cwd, list).some((b) => underBase(pattern, b, file));
 
 /**
  * A path rule against the path a tool will use and its real path (a symlink): allow needs both to match, ask and
@@ -430,7 +544,7 @@ export function pathRuleMatches(rule: Rule & { kind: 'path' }, target: string, c
   if (!rule.pattern) return true;
   const requested = path.resolve(cwd, expandHome(target));
   const real = realPath(requested);
-  const m = (f: string) => pathMatches(rule.pattern!, cwd, f);
+  const m = (f: string) => pathMatches(rule.pattern!, cwd, f, rule.list);
   return rule.list === 'allow' ? m(requested) && m(real) : m(requested) || m(real);
 }
 
@@ -453,7 +567,7 @@ export function pathAllow(tool: 'Read' | 'Edit', target: string, cwd: string, ru
   for (const r of rules.allow) {
     if (r.kind !== 'path' || r.tool !== tool) continue;
     for (const [file, out] of [[requested, req], [real, rea]] as const) {
-      if (r.pattern && !pathMatches(r.pattern, cwd, file)) continue;
+      if (r.pattern && !pathMatches(r.pattern, cwd, file, 'allow')) continue;
       out.any = true;
       if (r.pattern?.anchoredLiteral) out.anchored = true;
       if (r.pattern && !r.pattern.wild) out.exact = true;
@@ -466,6 +580,7 @@ export function pathAllow(tool: 'Read' | 'Edit', target: string, cwd: string, ru
 
 /** An MCP rule against a tool name (mcp__server__tool) and the server it belongs to. */
 export function mcpRuleMatches(rule: Rule & { kind: 'mcp' }, name: string, server?: string): boolean {
+  if (rule.like) return rule.like(name);
   if (rule.tool !== null) return name === `mcp__${rule.server}__${rule.tool}`;
   return name.startsWith(`mcp__${rule.server}__`) || (!!server && server === rule.server);
 }
@@ -484,7 +599,11 @@ export function domainMatches(pattern: string, host: string): boolean {
 export interface RuleVerdict {
   list: 'deny' | 'ask';
   rule: string;
+  /** The project's own settings.json, when the rule is from there */
+  file?: string;
 }
+
+export const verdictOf = (r: Rule): RuleVerdict => ({ list: r.list as RuleVerdict['list'], rule: r.text, ...(r.file ? { file: r.file } : {}) });
 
 const argString = (args: unknown, key: string): string | undefined => {
   const v = args && typeof args === 'object' ? (args as Record<string, unknown>)[key] : undefined;
@@ -503,7 +622,7 @@ function hostOf(url: string | undefined): string | null {
 function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, server?: string): boolean {
   switch (rule.kind) {
     case 'tool':
-      return rule.name === name;
+      return rule.name === name && (!rule.only || rule.only(named(argString(args, STARTS[name]) ?? '')));
     case 'websearch':
       return name === 'web_search';
     case 'webfetch': {
@@ -530,11 +649,11 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
       const command = judgedCommand(name, args, cwd) ?? '';
       if (rule.spec.type === 'any') return true;
       // deny and ask look through sudo and doas too (sudo -u root rm x is rm x); allow rules do not
-      for (const simple of lineCommands(command.trim())) {
-        const m = matchTexts(simple, true);
-        if (bashSpecMatches(rule.spec, m.texts, m.program)) return true;
-      }
-      return false;
+      const { all, unread } = readLine(command);
+      // (one that cannot be read is matched as the widest rule would: deny and ask apply)
+      if (unread) return true;
+      // (as it stands, and with the line's own variables put in: g=git; $g push)
+      return [...new Set([...all, ...spelledLine(command).distinct])].some((simple) => bashSpecMatches(rule.spec, matchTexts(simple, true), true));
     }
   }
 }
@@ -545,21 +664,96 @@ function ruleMatchesCall(rule: Rule, name: string, args: unknown, cwd: string, s
  */
 export function ruleVerdict(rules: CompiledRules, name: string, args: unknown, cwd: string, server?: string): RuleVerdict | null {
   for (const list of ['deny', 'ask'] as const) {
-    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return { list, rule: r.text };
+    for (const r of rules[list]) if (ruleMatchesCall(r, name, args, cwd, server)) return verdictOf(r);
   }
   return null;
 }
 
-/** What the model reads when a deny rule refuses a call */
-export function deniedByRule(rule: string): string {
-  return `Not permitted: the user's deny rule ${rule} refuses this. Do not retry it or work around it; continue with other work, or ask the user.`;
+/** Whether a rule counts for every call of this tool, whatever it is given ("Bash", "Read", "mcp__github") */
+function isWhole(r: Rule, name: string, server?: string): boolean {
+  switch (r.kind) {
+    case 'bash':
+      return r.spec.type === 'any' && BASH_TOOLS.has(name);
+    case 'path':
+      // (a Read rule that denies refuses writes too)
+      return r.pattern === null && (EDIT_TOOLS.has(name) ? r.tool === 'Edit' || r.list === 'deny' : r.tool === 'Read' && READ_TOOLS.has(name));
+    case 'webfetch':
+      return name === 'web_fetch' && (r.domain === null || r.domain === '*');
+    default:
+      return ruleMatchesCall(r, name, null, '/', server);
+  }
+}
+
+/** The deny rule that refuses every call of this tool, or null. */
+export function refusesWhole(rules: CompiledRules, name: string, server?: string): (Omit<RuleVerdict, 'list'> & Pick<Rule, 'plugin'>) | null {
+  const r = rules.deny.find((x) => isWhole(x, name, server));
+  return r ? { rule: r.text, ...(r.file ? { file: r.file } : {}), ...(r.plugin ? { plugin: r.plugin } : {}) } : null;
+}
+
+/** What the rules say of a tool, for its row in Settings: the first that counts for every call, and how many name it at all */
+export function rulesOfTool(rules: CompiledRules, name: string, server?: string): { whole?: { list: RuleListName; rule: string; file?: string }; count: number } {
+  const all = RULE_LISTS.flatMap((l) => rules[l]);
+  const names = (r: Rule): boolean => {
+    if (r.kind === 'bash') return BASH_TOOLS.has(name);
+    if (r.kind === 'path') return EDIT_TOOLS.has(name) ? r.tool === 'Edit' || r.list === 'deny' : r.tool === 'Read' && READ_TOOLS.has(name);
+    if (r.kind === 'webfetch') return name === 'web_fetch';
+    return isWhole(r, name, server);
+  };
+  const w = all.find((r) => isWhole(r, name, server));
+  return { ...(w ? { whole: { list: w.list, rule: w.text, ...(w.file ? { file: w.file } : {}) } } : {}), count: all.filter(names).length };
+}
+
+/** What the model reads when a deny rule refuses a call. `file`: where the rule is from, when it is not yours (Rule.file). */
+export function deniedByRule(rule: string, file?: string): string {
+  return `Not permitted: ${file ? `the deny rule ${rule} in ${tilde(file)}` : `the user's deny rule ${rule}`} refuses this. Do not retry it or work around it; continue with other work, or ask the user.`;
+}
+
+/** Why a card comes up for a call an ask rule matches */
+export function askedByRule(rule: string, file?: string): string {
+  return file ? `it matches the ask rule ${rule} in ${tilde(file)}` : `it matches your ask rule ${rule}`;
+}
+
+/** The most a project's file may hold in one list, and in one rule */
+const FILE_RULES = 500;
+const FILE_RULE_LENGTH = 300;
+const FILE_WILDCARDS = 4;
+
+/**
+ * The ask or deny list of a project's own settings.json (or, with parseClaudeRule, of its .claude/settings.json): the rules to use, and a line on each one left out. The file is
+ * someone else's text and holds before you trust it: a rule stays on one line, since the agent reads it in a refusal,
+ * and is short, with few wildcards for a path, so that no rule takes long to match.
+ */
+export function fileRules(list: 'ask' | 'deny', given: unknown[], parse = parseRule): { rules: string[]; problems: { at: number; message: string }[] } {
+  const rules: string[] = [];
+  const problems: { at: number; message: string }[] = [];
+  given.forEach((g, at) => {
+    const r = parse(g, list);
+    let message = 'error' in r ? r.error : null;
+    if ('rule' in r) {
+      const { rule } = r;
+      if (rules.length >= FILE_RULES) message = `only the first ${FILE_RULES} rules of a project's list are used`;
+      else if (rule.text.length > FILE_RULE_LENGTH) message = `longer than ${FILE_RULE_LENGTH} characters`;
+      else if (/[\x00-\x1f\x7f\u2028\u2029]/.test(rule.text)) message = 'a rule is one line of text';
+      else if (rule.kind === 'path' && (rule.text.match(/\*+/g)?.length ?? 0) > FILE_WILDCARDS) message = `more than ${FILE_WILDCARDS} wildcards`;
+      else rules.push(rule.text);
+    }
+    if (message) problems.push({ at, message });
+  });
+  return { rules, problems };
 }
 
 /** The rule strings an "Always allow … in this project" answer saves */
 export function cardRules(kind: 'program' | 'edits' | 'mcp', values: string[]): { allow: string[]; programs: string[]; mcp: string[] } {
   const out = { allow: [] as string[], programs: [] as string[], mcp: [] as string[] };
   if (kind === 'edits') out.allow.push('Edit');
-  else if (kind === 'program') for (const p of values) (PLAIN_PROGRAM.test(p) ? out.allow : out.programs).push(PLAIN_PROGRAM.test(p) ? `Bash(${p}:*)` : p);
-  else for (const s of values) (/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? out.allow : out.mcp).push(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? `mcp__${s}` : s);
+  // (`npm test` stays with the programs: one click opens what the card named and none of the guard's reasons, where a rule
+  // somebody wrote by hand means every word of it. `=make` is that very command)
+  else if (kind === 'program') {
+    for (const p of values) {
+      if (p.startsWith('=')) out.allow.push(`Bash(${p.slice(1)})`);
+      else if (PLAIN_PROGRAM.test(p)) out.allow.push(`Bash(${p}:*)`);
+      else out.programs.push(p);
+    }
+  } else for (const s of values) (/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? out.allow : out.mcp).push(/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(s) && !s.includes('__') ? `mcp__${s}` : s);
   return out;
 }

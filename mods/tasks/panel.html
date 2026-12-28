@@ -66,6 +66,7 @@
       li.append(g, title);
       rows.appendChild(li);
     }
+    harness.ui.setEmpty(!list.length);
     harness.ui.setBadge(list.length ? `${done}/${list.length}` : null);
   }
 

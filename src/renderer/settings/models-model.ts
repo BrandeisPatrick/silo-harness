@@ -13,7 +13,7 @@ export type StateTone = 'ok' | 'warn' | 'danger' | 'neutral';
 
 export interface ProviderStatus {
   tone: StateTone;
-  /** One word or two: "Ready", "No key", "Not reachable", "Key refused", "Error", "Checking…" */
+  /** One word or two: "Ready", "No key", "Not reachable", "Key refused", "Signed out", "Error", "Checking…" */
   word: string;
   /** Why, in plain words, when it is not Ready ('' when ready or still checking) */
   reason: string;
@@ -21,20 +21,23 @@ export interface ProviderStatus {
 
 /** A provider's status (the dot and the word beside the Provider picker), from its view and its list of models. */
 export function providerStatus(p: ProviderView, cat: ProviderCatalog | null | undefined): ProviderStatus {
+  if (p.chatgpt && p.chatgpt.state !== 'ready') return { tone: 'warn', word: p.chatgpt.state === 'not-allowed' ? 'Not allowed' : 'Signed out', reason: '' };
   if (p.key === 'missing' || cat?.noKey) {
     const reason = p.keyEditable ? 'Paste its key under API key.' : `Set ${p.keySource || 'its key variable'} in your environment.`;
     return { tone: 'warn', word: 'No key', reason };
   }
+  // Not ready while a run would only say that no model is set
+  const ready: ProviderStatus = p.model ? { tone: 'ok', word: 'Ready', reason: '' } : { tone: 'warn', word: 'Choose a model', reason: '' };
   if (!cat) return { tone: 'neutral', word: 'Checking…', reason: '' };
   if (cat.unreachable) return { tone: 'danger', word: 'Not reachable', reason: cat.error ?? `Could not reach ${p.label} at ${p.baseURL}.` };
   if (!cat.listed) {
     const why = cat.error ?? 'It gave no list of models.';
     if (/refused the key|HTTP 40[13]\b/.test(why)) return { tone: 'danger', word: 'Key refused', reason: why };
     // A service without a list of models still answers: the model is typed
-    if (/no list of models|HTTP 404\b/.test(why)) return { tone: 'ok', word: 'Ready', reason: '' };
+    if (/no list of models|HTTP 404\b/.test(why)) return ready;
     return { tone: 'danger', word: 'Error', reason: why };
   }
-  return { tone: 'ok', word: 'Ready', reason: '' };
+  return ready;
 }
 
 /**
@@ -66,10 +69,16 @@ export function keyFromWords(p: Pick<ProviderView, 'key' | 'keyFrom'>): string {
       return 'Saved in your settings';
     case 'settings':
       return 'Saved in your settings.json';
+    case 'keychain':
+      return 'Saved in your Keychain';
     case 'shell':
       return 'From your shell';
     case 'project':
       return "From this project's settings.json";
+    case 'command':
+      return 'Key from a command';
+    case 'managed':
+      return 'Set by your organisation';
     default:
       return '';
   }
@@ -186,7 +195,15 @@ export interface CheckChoice {
   label: string;
   /** The optgroup: "Through Gateway" */
   group?: string;
+  /** Why the organisation does not allow it */
+  refused?: string;
 }
+
+/** Why an organisation does not allow a model of a provider's, or nothing */
+type Refused = (model: string) => string | undefined;
+
+/** What says so for a provider: its address is not allowed, or the model */
+export const refusedModel = (p: Pick<ProviderView, 'refused' | 'refusedModels'>, cat?: ProviderCatalog): Refused => (id) => p.refused ?? cat?.refused?.[id] ?? p.refusedModels?.[id];
 
 /** A provider as the check's select lists it: its models, and whether it can be used (it has its key). */
 export interface CheckGroup {
@@ -194,6 +211,7 @@ export interface CheckGroup {
   label: string;
   models: string[];
   usable: boolean;
+  refused?: Refused;
 }
 
 /**
@@ -204,12 +222,79 @@ export function checkChoices(groups: CheckGroup[], current: string): CheckChoice
   const out: CheckChoice[] = [{ value: '', label: 'Same as the session' }];
   for (const g of groups) {
     if (!g.usable) continue;
-    for (const m of [...new Set(g.models.map((x) => String(x ?? '').trim()).filter(Boolean))]) out.push({ value: `${g.name}:${m}`, label: m, group: `Through ${g.label}` });
+    for (const m of [...new Set(g.models.map((x) => String(x ?? '').trim()).filter(Boolean))]) {
+      const refused = g.refused?.(m);
+      out.push({ value: `${g.name}:${m}`, label: m, group: `Through ${g.label}`, ...(refused ? { refused } : {}) });
+    }
   }
   const cur = String(current ?? '').trim();
   if (cur && !out.some((c) => c.value === cur)) out.push({ value: cur, label: `${cur} (your setting)` });
   return out;
 }
+
+// ---------- Settings → Agents: the model of a custom agent ----------
+
+export interface AgentModelGroup {
+  name: string;
+  label: string;
+  models: string[];
+  refused?: Refused;
+}
+
+/** AppConfig.agentModels' word for "the model of the session that starts it" */
+export const INHERIT = 'inherit';
+export const SESSION = 'Same as the session';
+const namesModel = (model: string): boolean => !!model && model.toLowerCase() !== INHERIT;
+
+/**
+ * What the picker of an agent lists: its file's model ('' as the value: nothing is stored), "Same as the session", then
+ * every provider's models as "<provider>:<model>". `file`: the model its file asks for; `picked`: what is stored.
+ */
+export function agentModelChoices(file: string, picked: string, groups: AgentModelGroup[], query = ''): { items: { value: string; label: string; title?: string; note?: string; off?: string }[]; more: number } {
+  const top = namesModel(file) ? [{ value: '', label: file, note: 'Its file' }, { value: INHERIT, label: SESSION }] : [{ value: '', label: SESSION }];
+  const all = groups.flatMap((g) => [...new Set(g.models)].map((m) => ({ value: `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, ...(g.refused?.(m) ? { note: 'Not allowed', off: g.refused(m) } : { note: g.label }) })));
+  const hits = all.filter((c) => matchesModel(`${c.title}`, query));
+  const items = [...top.filter((c) => matchesModel(c.label, query)), ...hits.slice(0, MATCHES_SHOWN)].map((c) => (c.value === picked ? { ...c, note: 'In use' } : c));
+  return { items, more: Math.max(0, hits.length - MATCHES_SHOWN) };
+}
+
+const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'];
+
+/**
+ * What an agent's form lists for the model of its file: that of the session, the families of Claude where a provider
+ * has one, the one it names now, then every provider's models, and last what was typed when it is none of them. A
+ * project's file names a model without a provider: it may not choose one for whoever opens the project.
+ */
+export function fileModelChoices(now: string, groups: AgentModelGroup[], query: string, project: boolean): { items: { value: string; label: string; title?: string; note?: string; off?: string }[]; more: number } {
+  const ids = groups.flatMap((g) => g.models.map((m) => m.toLowerCase()));
+  const families = FAMILIES.filter((f) => f === now.toLowerCase() || ids.some((m) => m.includes('claude') && m.includes(f)));
+  const all = groups.flatMap((g) => g.models.map((m) => ({ value: project ? m : `${g.name}:${m}`, label: cutId(m, 38), title: `${m} through ${g.label}`, ...(g.refused?.(m) ? { note: 'Not allowed', off: g.refused(m) } : { note: g.label }) })));
+  const listed = [...new Map(all.map((c) => [c.value, c])).values()];
+  const known = new Set(['', ...families, ...listed.map((c) => c.value)]);
+  const top = [{ value: '', label: SESSION }, ...families.map((f) => ({ value: f, label: f, note: 'The newest one' })), ...(known.has(now) ? [] : [{ value: now, label: cutId(now, 38), title: now }])];
+  const hits = listed.filter((c) => matchesModel(c.title, query));
+  const q = query.trim();
+  const items = [...top.filter((c) => matchesModel(c.label, query)), ...hits.slice(0, MATCHES_SHOWN)].map((c) => (c.value === now ? { ...c, note: 'In use' } : c));
+  if (q && !/\s/.test(q) && !items.some((c) => c.value === q)) items.push({ value: q, label: q, note: 'As typed' });
+  return { items, more: Math.max(0, hits.length - MATCHES_SHOWN) };
+}
+
+/** The model of a file as another kind of file would name it: a project's without the provider */
+export function modelForScope(model: string, providers: Iterable<string>, project: boolean): string {
+  const provider = project ? [...providers].find((n) => model.startsWith(`${n}:`)) : undefined;
+  return provider ? model.slice(provider.length + 1) : model;
+}
+
+/** What the picker's button says */
+export function agentModelWords(file: string, picked: string, labels: ReadonlyMap<string, string>): { label: string; title: string } {
+  if (picked === INHERIT) return { label: SESSION, title: 'The model of the session that starts it' };
+  if (!picked) return namesModel(file) ? { label: file, title: `${file}, as its file says` } : { label: SESSION, title: 'The model of the session that starts it' };
+  const provider = [...labels.keys()].find((n) => picked.startsWith(`${n}:`));
+  const model = provider ? picked.slice(provider.length + 1) : picked;
+  return { label: model, title: provider ? `${model} through ${labels.get(provider)}` : `${picked}: its provider is not there any more` };
+}
+
+// ---------- Settings → Models: the safety check ----------
 
 /** What the check runs on now (CheckModelInfo), as the row says it. */
 export interface CheckModelView {

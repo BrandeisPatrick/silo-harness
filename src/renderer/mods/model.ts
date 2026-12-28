@@ -16,6 +16,7 @@ export const PERMISSION_WORDS: Record<ModPermission, string> = {
   remote: 'Turn remote control on or off',
   network: 'Reach the internet',
   hooks: "Watch and block the agent's actions",
+  tools: 'Give the agent tools, and see what it hands them',
 };
 
 export function permissionWords(p: string): string {
@@ -27,7 +28,7 @@ export const SEAT_WORDS: Record<ModSeat, string> = {
   tab: 'a tab in the side pane',
   composer: 'a strip above the composer',
   background: 'a background behind the window',
-  worker: 'a hidden page that handles its hooks',
+  worker: 'a hidden page that handles its hooks and tools',
 };
 
 export const LOOK_WORDS: Record<ModLookTarget, string> = {
@@ -134,7 +135,7 @@ export function lookTabOf(tab: ModTab): LookTabInfo | null {
   return LOOK_TABS.find((t) => t.tab === tab) ?? null;
 }
 
-export const SOURCE_WORDS: Record<ModInfo['scope'], string> = { bundled: 'Built-in', user: 'Yours', project: 'This project' };
+export const SOURCE_WORDS: Record<ModInfo['scope'], string> = { bundled: 'Built-in', user: 'Yours', plugin: 'From a plugin', project: 'This project' };
 
 /** One version a look tab offers: Default, your picture (backgrounds), or a part of a mod. */
 export interface LookVersion {
@@ -242,12 +243,6 @@ export function modChip(m: Pick<ModInfo, 'state' | 'problems'>): { label: string
   return null;
 }
 
-export const MOD_GROUPS: { scope: ModInfo['scope']; title: string }[] = [
-  { scope: 'bundled', title: 'Built-in' },
-  { scope: 'user', title: 'Yours' },
-  { scope: 'project', title: 'This project' },
-];
-
 /**
  * What turning a mod's switch on (or resuming it) grants, as lines for the confirmation, and the warnings that go with
  * them. Its looks are not part of it: they ask at their first Use (useSheet).
@@ -275,9 +270,4 @@ export function useSheet(m: Pick<ModInfo, 'state' | 'manifest' | 'wants' | 'appr
 
 export function validModId(id: string): boolean {
   return /^[a-z][a-z0-9-]{1,39}$/.test(id);
-}
-
-/** A built-in icon name a manifest may use, else null (an SVG file in the mod is shown as an image instead). */
-export function modIconFile(icon: string | undefined): string | null {
-  return icon && /\.svg$/i.test(icon) && !icon.includes('..') ? icon : null;
 }

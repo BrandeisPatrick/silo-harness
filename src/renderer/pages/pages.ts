@@ -1,6 +1,6 @@
-// Pages in the main column: Scheduled tasks and Dreaming, each a list and a page per task or project, in place of
+// Pages in the main column: Customize, a list, with Cases behind one of its rows, and Scheduled tasks and Dreaming, each a list and a page per task or project, in place of
 // the session on screen (the sidebar stays, its row shows selected). Choosing a session, starting one or a
-// notification's session closes the page; ⌘[ goes back a page. The page modules (scheduled-page.ts,
+// notification's session closes the page; ⌘[ goes back a page. The page modules (customize-page.ts, scheduled-page.ts,
 // dreaming-page.ts) fill the column; this file is the host: the route, the top bar's breadcrumb, the history, focus.
 
 import { h } from '../dom.js';
@@ -9,15 +9,17 @@ import { bus } from '../bus.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widgets/index.js';
 
 export type PageRoute =
+  | { page: 'customize'; scope?: 'user' | 'project' }
+  | { page: 'cases'; name?: string }
   | { page: 'scheduled'; tab?: 'yours' | 'templates' }
   | { page: 'task'; id: string }
   | { page: 'dreaming'; tab?: 'projects' | 'suggestions' }
   | { page: 'project'; cwd: string };
 
 /** The sidebar row a page belongs to */
-export type PageNav = 'scheduled' | 'dreaming';
+export type PageNav = 'customize' | 'scheduled' | 'dreaming';
 
-export const navOf = (r: PageRoute): PageNav => (r.page === 'scheduled' || r.page === 'task' ? 'scheduled' : 'dreaming');
+export const navOf = (r: PageRoute): PageNav => (r.page === 'customize' || r.page === 'cases' ? 'customize' : r.page === 'scheduled' || r.page === 'task' ? 'scheduled' : 'dreaming');
 
 export interface Crumbs {
   /** The list the page belongs to ("Scheduled tasks") */
@@ -263,6 +265,18 @@ export function banner(text: string | Node, opts: { icon?: Parameters<typeof ico
   const el = h('div', { class: 'pg-banner', role: 'note', ...(opts.id ? { id: opts.id } : {}) }, h('span', { class: 'pg-banner-icon', html: icon(opts.icon ?? 'info', 16) }), h('span', { class: 'pg-banner-text' }, text));
   if (opts.action) el.append(opts.action);
   return el;
+}
+
+/** What a list shows in place of rows: an icon, what is so, a sentence, and what to do about it */
+export function emptyPage(id: string, glyph: Parameters<typeof icon>[0], title: string, text: string, ...actions: HTMLElement[]): HTMLElement {
+  return h(
+    'div',
+    { class: 'pg-empty', id },
+    h('span', { class: 'pg-empty-icon', html: icon(glyph, 20) }),
+    h('h2', { class: 'pg-empty-title' }, title),
+    h('p', { class: 'pg-empty-text' }, text),
+    actions.length ? h('div', { class: 'pg-empty-actions' }, ...actions) : null,
+  );
 }
 
 /** Re-renders `root` with `fn`, keeping the focus on the element with the same data-focus key (or id). */

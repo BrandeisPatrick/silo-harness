@@ -23,10 +23,20 @@ const { check, done } = require('./support/check.js');
   // --- sections ---------------------------------------------------------------
   const nav = m.SECTIONS.filter((s) => !s.searchOnly);
   const groups = [0, 1, 2].map((g) => nav.filter((s) => s.group === g).map((s) => s.id).join());
-  check('eleven pages in three groups in the navigation', nav.length === 11 && groups.join(' | ') === 'general,model,permissions,appearance | browser,remote,mods,mcp,skills | history,developer', groups);
-  check('Scheduled and Dreaming are pages now, not sections; a search-only Pages section stands for them', !m.SECTIONS.some((s) => s.id === 'scheduled' || s.id === 'dreaming') && m.SECTIONS.filter((s) => s.searchOnly).map((s) => s.id).join() === 'pages' && !m.isSectionId('pages') && !m.isSectionId('scheduled') && JSON.stringify(m.PAGE_SECTIONS) === JSON.stringify(['scheduled', 'dreaming']));
-  check('Context, Configuration files, Hooks and About are pages no more', ['context', 'files', 'hooks', 'about'].every((id) => !m.isSectionId(id)));
-  check('… and each lands where its rows are now', JSON.stringify(['context', 'files', 'hooks', 'about'].map((t) => m.landingFor(t))) === JSON.stringify([{ section: 'model', row: 'autoCompact' }, { section: 'developer', row: 'file-user' }, { section: 'developer', row: 'hooks-open' }, { section: 'developer', row: 'cli' }]), ['context', 'files', 'hooks', 'about'].map((t) => m.landingFor(t)));
+  check('eighteen pages in three groups in the navigation', nav.length === 18 && groups.join(' | ') === 'general,model,instructions,tools,permissions,appearance | browser,remote,plugins,mods,mcp,skills,agents,flows,hooks | usage,history,developer', groups);
+  check('Customize, Scheduled and Dreaming are pages, not sections; a search-only Pages section stands for them', !m.SECTIONS.some((s) => s.id === 'scheduled' || s.id === 'dreaming') && m.SECTIONS.filter((s) => s.searchOnly).map((s) => s.id).join() === 'pages' && !m.isSectionId('pages') && !m.isSectionId('scheduled') && JSON.stringify(m.PAGE_SECTIONS) === JSON.stringify(['customize', 'scheduled', 'dreaming']));
+  check('Context, Configuration files and About are pages no more', ['context', 'files', 'about'].every((id) => !m.isSectionId(id)));
+  check('… and each lands where its rows are now', JSON.stringify(['context', 'files', 'about'].map((t) => m.landingFor(t))) === JSON.stringify([{ section: 'model', row: 'autoCompact' }, { section: 'developer', row: 'file-user' }, { section: 'developer', row: 'cli' }]), ['context', 'files', 'about'].map((t) => m.landingFor(t)));
+  // --- hooks -------------------------------------------------------------------
+  const mainHooks = require(path.join(projectDir, 'dist/main/hooks/config.js'));
+  check('Hooks lists the events the app fires, in their order; "Only for" where a matcher filters', JSON.stringify(m.HOOK_EVENTS.map((e) => e.event)) === JSON.stringify(mainHooks.HOOK_EVENTS) && m.HOOK_EVENTS.every((e) => !e.only || mainHooks.MATCHER_EVENTS.has(e.event)) && m.HOOK_EVENTS.filter((e) => /^(Pre|Post)ToolUse/.test(e.event)).every((e) => e.only));
+  const entry = { name: 'x', event: 'PreToolUse', matcher: 'Bash', type: 'command', command: './a.sh', timeout: 600, source: 'user', sourceLabel: '/u/settings.json' };
+  check('a hook\'s line: when, for what, whose file; the usual is not said', m.hookEntryLine(entry) === 'Before a tool runs · for Bash · /u/settings.json' && m.hookEntryLine({ ...entry, matcher: '*', if: 'Bash(rm *)', timeout: 5, onFailure: 'block', source: 'plugin', sourceLabel: 'guard' }) === 'Before a tool runs · if Bash(rm *) · blocks when it fails · 5 s · the plugin guard', m.hookEntryLine(entry));
+  const ranAt = (more) => m.hookResult({ at: 0, decision: '', ...more }, 5 * 60_000);
+  check('how its last run went', ranAt({}).text === 'nothing to say, 5 min ago' && ranAt({ decision: 'block' }).text === 'stopped it, 5 min ago' && ranAt({ decision: 'error', stderr: 'no such file' }).text === 'it failed: no such file, 5 min ago' && ranAt({ decision: 'error' }).bad && !ranAt({ decision: 'deny' }).bad);
+  const used = (u) => ({ calls: 4, unpriced: 0, input: 900, cacheRead: 0, cacheWrite: 0, output: 100, usd: 1234.5, ...u });
+  check('Usage: tokens short, dollars, and what has no price', ['1K tokens', '1.2M tokens', '12 tokens'].join() === [used({}), used({ cacheRead: 1_200_000 }), used({ input: 2, output: 10 })].map(m.usageTokens).join() && ['$1,234.50', '<$0.01', '$0.00', '$1,234.50 + 1 call without a price', 'No price known'].join('|') === [used({}), used({ usd: 0.001 }), used({ usd: 0 }), used({ unpriced: 1 }), used({ unpriced: 4, usd: 0 })].map(m.usageCost).join('|'));
+
   check('section ids are recognised', m.isSectionId('mods') && m.isSectionId('developer') && !m.isSectionId('nope'));
   check('old targets map to sections', m.sectionForTarget('mcp-section') === 'mcp' && m.sectionForTarget('rules-section') === 'permissions' && m.sectionForTarget('mods') === 'mods');
   check('a field id is not a section (the page looks it up)', m.sectionForTarget('ollama-baseURL') === null);
@@ -41,15 +51,30 @@ const { check, done } = require('./support/check.js');
   check('nonsense matches nothing', !m.matchesQuery(['Theme', 'System follows'], 'zqxv'));
   check('punctuation splits words', m.matchesQuery(['settings.json file'], 'json'));
 
+  // --- the way to the network ---------------------------------------------------
+  {
+    const st = (over) => ({ proxy: null, from: '', noProxy: [], offline: false, ...over });
+    const lines = [st({}), st({ from: 'network.proxy' }), st({ proxy: 'http://p.test:8080', from: 'HTTPS_PROXY', noProxy: ['a', 'b', 'c', 'd', 'e'] }), st({ proxy: 'http://p.test:8080', from: 'macOS' })].map((s) => m.proxyLine(s));
+    check('the proxy in effect, in a line', JSON.stringify(lines) === JSON.stringify(['None. A company’s goes in network.proxy.', 'None, whatever the environment and macOS say (network.proxy)', 'http://p.test:8080 (HTTPS_PROXY), not for a, b, c and 2 more', 'http://p.test:8080 (macOS). For MCP servers and commands, set network.proxy.']), lines);
+    const r = (over) => m.reachLine({ kind: 'model', name: 'x', host: 'a.test', ok: true, ms: 40, ...over }, 'http://p.test:8080');
+    const reach = [r({ via: 'http://p.test:8080' }), r({ ms: 1240, via: 'http://q.test:1', issuer: 'Example CA' }), r({ skipped: 'updates are off', ok: false, ms: 0 })];
+    check('a connection that was tried, in a line: another proxy than the usual one is said', JSON.stringify(reach) === JSON.stringify(['a.test · 40 ms', 'a.test · 1.2 s · through http://q.test:1 · certificate from Example CA', 'a.test · updates are off']), reach);
+  }
+
   // --- validators ---------------------------------------------------------------
   let p = m.parseInteger('0', 1, 500);
-  check('max tool turns 0 is refused', !p.ok && /from 1 to 500/.test(p.error), p);
+  check('0 model calls a request are refused', !p.ok && /from 1 to 500/.test(p.error), p);
   p = m.parseInteger('abc', 2048, 1048576);
   check('"abc" is not a number', !p.ok && /whole number/.test(p.error), p);
   p = m.parseInteger('16,384', 2048, 1048576);
   check('thousands separators are allowed', p.ok && p.value === 16384, p);
+  const { SUBAGENT_LIMITS } = require(path.join(projectDir, 'dist/main/config/index.js'));
+  check("the page's limits on sub-sessions are the main process's", JSON.stringify(m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]).sort()) === JSON.stringify(Object.entries(SUBAGENT_LIMITS).map(([k, l]) => [k, l.most]).sort()), m.SUB_SESSION_LIMITS.map((l) => [l.key, l.most]));
   check('decimals are refused for whole numbers', !m.parseInteger('12.5', 1, 100).ok);
   check('an empty number is refused', !m.parseInteger(' ', 1, 100).ok);
+  const each = (parse, texts) => texts.map((t) => ((r) => (r.ok ? r.value : r.error))(parse(t)));
+  check('a spending limit: dollars, nothing for none, and never 0', JSON.stringify(each(m.parseDollars, ['5', '$2.50', ' '])) === '[5,2.5,null]' && each(m.parseDollars, ['0', '-1', 'five', '1.234']).every((x) => /amount above 0/.test(x)), each(m.parseDollars, ['5', '$2.50', '0']));
+  check('a limit of tokens: as people write them', JSON.stringify(each(m.parseTokens, ['4,000,000', '500k', '1.5M', ''])) === '[4000000,500000,1500000,null]' && each(m.parseTokens, ['0', 'many']).every((x) => /number of tokens/.test(x)), each(m.parseTokens, ['4,000,000', '500k', '1.5M', '']));
   p = m.parseUrl('http://localhost:11434/v1/');
   check('a URL keeps its path without the trailing slash', p.ok && p.value === 'http://localhost:11434/v1', p);
   check('a URL needs http(s)', !m.parseUrl('ftp://x').ok && !m.parseUrl('localhost:11434').ok && !m.parseUrl('').ok);
@@ -76,7 +101,18 @@ const { check, done } = require('./support/check.js');
   check('… a background says so', /draws behind the whole window/.test(m.useSheet({ state: 'off', manifest: { name: 'B' }, wants: [] }, 'background').warnings[0]));
   check('a mod id from a name', m.deriveModId('Word count!') === 'word-count' && m.deriveModId('9 lives') === 'lives' && m.deriveModId('x') === 'x-mod' && m.deriveModId('') === '');
   check('mod ids are validated like the manifest', m.validModId('word-count') && !m.validModId('Word') && !m.validModId('a') && !m.validModId('1abc'));
-  check('an SVG icon file is used as is; names and paths out are not', m.modIconFile('icon.svg') === 'icon.svg' && m.modIconFile('gauge') === null && m.modIconFile('../x.svg') === null);
+
+  // --- The one line of a row ----------------------------------------------------------
+  check('the first sentence of a description', m.firstSentence('Reviews code. Use it after an edit.') === 'Reviews code.' && m.firstSentence(' Uses v1.2\nof it ') === 'Uses v1.2 of it' && m.firstSentence('') === '');
+  const { settingName } = await import(`data:text/javascript,${encodeURIComponent(fs.readFileSync(path.join(projectDir, 'dist/renderer/settings/setting-names.js'), 'utf8'))}`);
+  const limits = [...fs.readFileSync(path.join(projectDir, 'src/renderer/settings/config-sections.ts'), 'utf8').matchAll(/title: '([^']+)'.*field: '(limits\.\w+)'/g)].map((x) => [x[1], settingName(x[2])]);
+  check("the limits have the names of their rows, in a plugin's settings too", settingName('maxTurns') === m.MODEL_CALLS && limits.length === 2 && limits.every(([title, name]) => title === name), limits);
+  const plug = (sets, settings = []) => m.waitsFor({ sets: sets.map((x) => ({ after: '1', ...x })), settings }).join(' · ');
+  const token = { title: 'Your token', secret: true, required: false };
+  check('a plugin that is all set waits for nothing, nor for a key nothing asks for', plug([], [token]) === '' && plug([{ key: 'theme' }, { key: 'model', asks: 'x', agreed: true }], [{ ...token, set: true }]) === '');
+  check('… each setting counts once, and the empty key its provider asks for', plug([{ key: 'permissions.allow', asks: 'x' }, { key: 'permissions.allow', asks: 'x' }, { key: 'providers.acme', asks: 'x', after: 'type: openai\napiKey: your setting "Your token"' }], [token]) === '2 settings wait for your yes · Your token is empty');
+  check('… and the one a setting waits for', plug([{ key: 'env.URL', asks: 'x', waits: true }], [{ title: 'Gateway', required: false }]) === '1 setting waits for your yes · Gateway is empty');
+  check('… one alone, one it cannot do without, and several', plug([{ key: 'model', asks: 'x' }], [{ title: 'Region', required: false }]) === '1 setting waits for your yes' && plug([], [{ ...token, required: true }]) === 'Your token is empty' && plug([], [{ title: 'A', required: true }, { title: 'B', required: true }, { title: 'C', required: true, default: 1 }]) === '2 of its own settings are empty');
 
   // --- settings.json state chip -------------------------------------------------------
   const f = (o) => ({ scope: 'project', path: '/p', exists: true, applied: false, trusted: false, keys: [], invalid: [], ...o });
@@ -198,6 +234,8 @@ const { check, done } = require('./support/check.js');
     // The status beside the Provider picker: one word, the reason only when not ready
     let st = M.providerStatus(view(), cat());
     check('status: ready', st.word === 'Ready' && st.tone === 'ok' && st.reason === '', st);
+    st = M.providerStatus(view({ model: '' }), cat());
+    check('status: without a model it is not ready, also where the service lists none', st.word === 'Choose a model' && st.tone === 'warn' && M.providerStatus(view({ model: '' }), cat({ listed: false, error: 'Gateway has no list of models at http://x/v1/models (HTTP 404).' })).word === 'Choose a model', st);
     st = M.providerStatus(view({ key: 'missing', keyEditable: true }), null);
     check('status: no key, and where it goes', st.word === 'No key' && st.tone === 'warn' && st.reason === 'Paste its key under API key.', st);
     st = M.providerStatus(view({ name: 'groq', builtIn: false, key: 'missing', keySource: 'GROQ_API_KEY', label: 'Groq' }), cat({ noKey: true, listed: false }));
@@ -293,6 +331,24 @@ const { check, done } = require('./support/check.js');
     cc = M.checkChoices(groups, 'claude-haiku-5-5');
     check('check choices: a value set by hand that is none of them stays, as it is', cc.at(-1).value === 'claude-haiku-5-5' && /your setting/.test(cc.at(-1).label) && cc.filter((c) => c.value === 'claude-haiku-5-5').length === 1);
     check('check choices: a chosen model that is listed is not added twice', M.checkChoices(groups, 'ollama:qwen3:8b').filter((c) => c.value === 'ollama:qwen3:8b').length === 1);
+    // Settings → Agents: the model of an agent
+    const lists = [{ name: 'gw', label: 'Gateway', models: ['anthropic/claude-haiku-5.5', 'openai/gpt-x'] }, { name: 'ollama', label: 'Ollama', models: ['qwen3:8b'] }];
+    const orgs = [{ name: 'acme', label: 'Acme', usable: true, models: ['ok-1', 'no-1'], refused: (id) => (id === 'no-1' ? 'Your organisation does not allow the model no-1.' : undefined) }];
+    cc = M.checkChoices(orgs, '');
+    check('check choices: a model an organisation does not allow stays there, with the reason', cc.length === 3 && !cc[1].refused && /organisation/.test(cc[2].refused), cc);
+    const oc = M.agentModelChoices('inherit', '', orgs).items;
+    check('agent model: … grey here too', oc.length === 3 && !oc[1].off && /organisation/.test(oc[2].off) && oc[2].note === 'Not allowed', oc);
+    const ac = M.agentModelChoices('haiku', '', lists);
+    check('agent model: what its file asks for first, marked as in use, then the session\'s, then every model', JSON.stringify(ac.items.map((c) => c.value)) === JSON.stringify(['', 'inherit', 'gw:anthropic/claude-haiku-5.5', 'gw:openai/gpt-x', 'ollama:qwen3:8b']) && ac.items[0].label === 'haiku' && ac.items[0].note === 'In use' && ac.more === 0, ac);
+    check('agent model: a file that names none has one way to say so', JSON.stringify(M.agentModelChoices('inherit', '', lists).items.slice(0, 2).map((c) => c.value)) === JSON.stringify(['', 'gw:anthropic/claude-haiku-5.5']) && M.agentModelChoices('', '', []).items[0].label === 'Same as the session');
+    check('agent model: the picked one is marked; typing narrows, by provider too', M.agentModelChoices('haiku', 'ollama:qwen3:8b', lists).items.at(-1).note === 'In use' && M.agentModelChoices('haiku', '', lists, 'ollama').items.map((c) => c.value).join() === 'ollama:qwen3:8b');
+    const labels = new Map(lists.map((g) => [g.name, g.label]));
+    check('agent model: the button', M.agentModelWords('haiku', '', labels).label === 'haiku' && M.agentModelWords('haiku', 'inherit', labels).label === 'Same as the session' && M.agentModelWords('', 'ollama:qwen3:8b', labels).label === 'qwen3:8b' && /not there any more/.test(M.agentModelWords('', 'gone:x', labels).title));
+    const fm = (now, project = false, q = '') => M.fileModelChoices(now, lists, q, project).items;
+    check('the model of a file: the session, the families there are, then every model by its provider', JSON.stringify(fm('').map((c) => c.value)) === JSON.stringify(['', 'haiku', 'gw:anthropic/claude-haiku-5.5', 'gw:openai/gpt-x', 'ollama:qwen3:8b']) && fm('')[0].note === 'In use');
+    check('… one it names that nobody lists stays; a project names no provider', fm('sonnet').some((c) => c.value === 'sonnet' && c.note === 'In use') && fm('my-own').some((c) => c.value === 'my-own') && JSON.stringify(fm('', true).map((c) => c.value).slice(2)) === JSON.stringify(['anthropic/claude-haiku-5.5', 'openai/gpt-x', 'qwen3:8b']));
+    check('… what is typed can be taken when it is none of them', JSON.stringify(fm('', false, 'gw:new-one').map((c) => [c.value, c.note])) === JSON.stringify([['gw:new-one', 'As typed']]) && fm('', false, 'haiku').at(-1).note !== 'As typed');
+    check('… and loses its provider for a project', M.modelForScope('ollama:qwen3:8b', ['gw', 'ollama'], true) === 'qwen3:8b' && M.modelForScope('ollama:qwen3:8b', ['gw', 'ollama'], false) === 'ollama:qwen3:8b' && M.modelForScope('qwen3:8b', ['gw'], true) === 'qwen3:8b');
     // What the check runs on, in words
     check('check words: automatic', M.checkModelWords({ spec: '', none: false, automatic: true, providerLabel: 'Anthropic', model: 'claude-haiku-5-5', testCount: 24 }) === 'Runs on Claude Haiku 5.5 through Anthropic, automatic.');
     check('check words: the session’s own model', M.checkModelWords({ spec: '', none: false, automatic: false, providerLabel: 'Gateway', model: '@anthropic/claude-opus-5-5', testCount: 24 }) === "Runs on Claude Opus 5.5 through Gateway, the session's model.");

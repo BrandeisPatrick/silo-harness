@@ -10,12 +10,19 @@ export const HOOK_EVENTS: readonly HookEvent[] = [
   'SessionStart',
   'UserPromptSubmit',
   'PreToolUse',
+  'PermissionRequest',
+  'PermissionDenied',
+  'SafetyCheck',
   'PostToolUse',
   'PostToolUseFailure',
   'Notification',
   'Stop',
+  'SubagentStart',
   'SubagentStop',
+  'TaskCompleted',
+  'GoalCheck',
   'PreCompact',
+  'Compact',
   'PostCompact',
   'SessionEnd',
 ];
@@ -24,13 +31,9 @@ export const HOOK_EVENTS: readonly HookEvent[] = [
 export const OTHER_CLAUDE_EVENTS: readonly string[] = [
   'Setup',
   'UserPromptExpansion',
-  'PermissionRequest',
-  'PermissionDenied',
   'PostToolBatch',
   'MessageDisplay',
-  'SubagentStart',
   'TaskCreated',
-  'TaskCompleted',
   'StopFailure',
   'TeammateIdle',
   'InstructionsLoaded',
@@ -47,16 +50,16 @@ export const OTHER_CLAUDE_EVENTS: readonly string[] = [
 ];
 
 /** Events whose matcher filters something; on the others a matcher is ignored, as in Claude Code. */
-export const MATCHER_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'SubagentStop', 'PreCompact', 'PostCompact']);
+export const MATCHER_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'SubagentStart', 'SubagentStop', 'PreCompact', 'Compact', 'PostCompact']);
 
 /** Events whose handlers may use `if` (a permission rule on the tool call); elsewhere a handler with `if` never runs. */
-export const TOOL_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PostToolUse', 'PostToolUseFailure']);
+export const TOOL_EVENTS: ReadonlySet<HookEvent> = new Set<HookEvent>(['PreToolUse', 'PermissionRequest', 'PermissionDenied', 'SafetyCheck', 'PostToolUse', 'PostToolUseFailure']);
 
 export const isHookEvent = (s: unknown): s is HookEvent => typeof s === 'string' && (HOOK_EVENTS as readonly string[]).includes(s);
 
-/** Seconds, as Claude Code: 600 for command and http hooks, 30 on UserPromptSubmit. */
+/** Seconds, as Claude Code: 600 for command and http hooks, 30 on UserPromptSubmit. A safety check gets what the model's gets. */
 export function defaultTimeout(event: HookEvent): number {
-  return event === 'UserPromptSubmit' ? 30 : 600;
+  return event === 'UserPromptSubmit' ? 30 : event === 'SafetyCheck' ? 60 : 600;
 }
 
 /** SessionEnd hooks share this budget (ms); a longer timeout set on one raises it, up to 60 s. */
@@ -120,6 +123,11 @@ export function matcherProblem(m: string): string | null {
 export function handlerLabel(h: HookHandler): string {
   if (h.type === 'http') return h.url;
   return h.args?.length ? [h.command, ...h.args].join(' ') : h.command;
+}
+
+/** What a hook is called in `hooksOff`, readable since it may stand in a file: "PreToolUse(Bash) ./check.sh" */
+export function hookName(event: HookEvent, matcher: string, label: string): string {
+  return `${event}${matcher && matcher !== '*' && MATCHER_EVENTS.has(event) ? `(${matcher})` : ''} ${label}`;
 }
 
 /** Same handler, for running it once when several files define it. */
@@ -196,6 +204,14 @@ function validateHandler(h: unknown, at: string, bad: (key: string, message: str
     if (h.onFailure !== 'continue' && h.onFailure !== 'block') no('onFailure', `expected "continue" or "block"`);
     else common.onFailure = h.onFailure;
   }
+  // The same by another name, and the stricter of the two when a handler says both
+  if (h.failClosed !== undefined) {
+    if (typeof h.failClosed !== 'boolean') no('failClosed', `expected true or false, got ${kind(h.failClosed)}`);
+    else if (h.failClosed) {
+      if (common.onFailure === 'continue') bad(`${at}.onFailure`, 'says "continue", and failClosed says to block; it blocks');
+      common.onFailure = 'block';
+    }
+  }
   if (h.if !== undefined) {
     if (typeof h.if !== 'string' || !h.if.trim()) no('if', 'expected one permission rule, e.g. "Bash(git *)" or "Edit(*.ts)"');
     else if (!/^[A-Za-z0-9_.\-]+(\(.*\))?$/s.test(h.if.trim())) no('if', `"${h.if}" is not a permission rule; write Tool or Tool(pattern), e.g. "Bash(rm *)"`);
@@ -242,10 +258,11 @@ function validateHandler(h: unknown, at: string, bad: (key: string, message: str
 /** The JSON Schema of the `hooks` key (docs/settings.schema.json). */
 export function hooksSchema(): JsonSchema {
   const common = {
-    timeout: { type: 'number', minimum: 0, description: 'Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit).' },
+    timeout: { type: 'number', minimum: 0, description: 'Seconds before the hook is cancelled (default 600; 30 on UserPromptSubmit, 60 on SafetyCheck).' },
     if: { type: 'string', description: 'Tool events only: one permission rule, e.g. "Bash(git *)" or "Edit(*.ts)". The handler runs only when the tool call matches it.' },
     statusMessage: { type: 'string', description: 'Shown in the status line while the hook runs.' },
     onFailure: { enum: ['continue', 'block'], description: 'Whether the action goes ahead when the hook fails, times out or cannot start (default "continue").' },
+    failClosed: { type: 'boolean', description: 'true: a hook that fails, times out or cannot start refuses the action, or withholds what a tool call returned. The same as onFailure "block".' },
   };
   const handler = {
     type: 'object',

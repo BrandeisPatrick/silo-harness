@@ -11,10 +11,12 @@ import type { SessionMeta } from './session';
  *   message.append    { index, message }            a message was added at `index` (the exact chat message)
  *   messages.truncate { length, removed }            a rewind cut the conversation back to `length` messages
  *   messages.replace  { reason, messages, removed }  a compaction or a prune replaced the conversation
+ *                     (in a fork both also say how many messages are its source's now: seedLength)
  *   snapshot          { messages }                   the session file was saved with this many messages
  *
  * Everything else is context for people and tools:
- *   session.created { title, cwd, origin, parentId?, forkedFrom?, seedLength? } · session.renamed { title }
+ *   session.created { title, cwd, origin, parentId?, forkedFrom?, seedLength?, model?, mode?, agent? } · session.renamed { title }
+ *   session.model { model } · session.mode { mode }  the session was given one of its own
  *   session.deleted {} · session.restored {} · session.merged { from, title } · session.forked { from, seedLength }
  *   run.start { origin, from?, timing?, model?, provider?, mode?, sandbox?, thinking?, app? } (RunInfo)
  *   run.end { reason, text?, continued?, result? } (RunResult: times, counts, tokens, per model, dollars)
@@ -41,10 +43,10 @@ import type { SessionMeta } from './session';
  */
 /**
  * What a counted model call was for: the agent's turn, Auto mode's safety check, the session's title, a compaction
- * summary, a merge summary, a mod's call. A usage record with no `for` (written before the field was added, when only the agent's
+ * summary, a merge summary, a mod's call, the check of the session's goal. A usage record with no `for` (written before the field was added, when only the agent's
  * turns had one) is a turn.
  */
-export type CallPurpose = 'turn' | 'check' | 'title' | 'compaction' | 'merge' | 'mod';
+export type CallPurpose = 'turn' | 'check' | 'title' | 'compaction' | 'merge' | 'mod' | 'goal' | 'commit' | 'judge';
 
 /** A usage record's data: one counted model call, numbers, the model's id and what it was for. Never text. */
 export interface CallRecord {

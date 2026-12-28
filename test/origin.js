@@ -40,6 +40,10 @@ const { check, done } = require('./support/check.js');
   u = unframe('session', note('done', 'Fine.', odd));
   check('a title with quotes, brackets and parentheses does not confuse it', u.text === 'Fine.' && u.note === 'finished a turn', u);
 
+  const { goneText } = require(path.join(projectDir, 'dist/main/subagents/messages.js'));
+  u = unframe('session', goneText(odd));
+  check('a sub-session deleted at work: said in the same line', u.sender === odd.title && u.note === 'it was deleted' && u.text === '(no reply text)', u);
+
   // ---------- a message from another session ----------
   u = unframe('session', `${messageHead(child, 'sub-session')}\nThe replay is done: 429s only for one client.`);
   check('a message shows its text only', u.text === 'The replay is done: 429s only for one client.' && u.note === undefined, u);
@@ -64,6 +68,12 @@ const { check, done } = require('./support/check.js');
   check('a merged summary is not a notice', appNotice('command', child.id, mergedText(child.title, 'r')) === null && appNotice('command', 'sessions', mergedText(child.title, 'r')) === null);
   check('nor is a message from a session, or a line of several lines', appNotice('session', 'sessions', paused) === null && appNotice('command', 'sessions', '[a\nb]') === null);
 
+  // ---------- a command that ended ----------
+  const { commandEndText } = require(path.join(projectDir, 'dist/main/agent/command-ends.js'));
+  const over = commandEndText('tab-2', { command: 'npm run build -- "a]b"\n  --all', output: '[done]\nok', exitCode: 1, elapsedMs: 200_400 });
+  check('a command that ended: its first line as a quiet notice, not what it printed', appNotice('terminal', 'tab-2', over) === 'Terminal tab-2: "npm run build -- "a]b" --all" ended with exit code 1 after 3 min 20 s', appNotice('terminal', 'tab-2', over));
+  check('the model gets the output too', over.endsWith(']\n[done]\nok') && commandEndText('tab-1', { command: 'true', output: '', exitCode: 0, elapsedMs: 9000 }) === '[Terminal tab-1: "true" ended with exit code 0 after 9 s]\n(it printed nothing)', over);
+
   // ---------- a merged summary ----------
   u = unframe('command', mergedText(child.title, '## What it did\n\n- Replayed an hour of traffic.'));
   check('a merge shows the summary only', u.text === '## What it did\n\n- Replayed an hour of traffic.', u);
@@ -87,6 +97,46 @@ const { check, done } = require('./support/check.js');
   const digest = buildDigest({ cwd: '/p', mode: 'approve', lookFor: { skills: true, mods: false, memory: true }, sessions: [], existing: { skills: [], mods: [], instructions: [] }, budget: 100000 }).text;
   u = unframe('dream', digest);
   check('a dream\'s digest shows without its frame and the line that asks for the review', u.text.startsWith('Look for: skills, memory (mods turned off by the user).') && !/\[Dream\]|Review these sessions/.test(u.text), u.text.slice(0, 120));
+
+  // ---------- "Keep fixing until green" on a pull request's card ----------
+  const { keepFixingMessage, fixMessage } = require(path.join(projectDir, 'dist/main/outputs/chat-cards/failed-checks.js'));
+  const failed = { ref: { owner: 'acme', repo: 'api', number: 128, url: 'https://github.com/acme/api/pull/128' }, broken: 1, total: 6 };
+  u = unframe('checks', keepFixingMessage(failed, '/tmp/x.txt', 2, 3));
+  check('a message about failed checks shows as the Fix button sends it, the try in the label', u.text === fixMessage(failed, '/tmp/x.txt') && u.note === 'try 2 of 3', u);
+
+  // ---------- The check of the session's goal (/goal) ----------
+  const { goalMessage, resumeMessage, newGoal } = require(path.join(projectDir, 'dist/main/agent/goal.js'));
+  const goal = { ...newGoal('npm test passes\n\nand the linter is clean'), checks: 3 };
+  u = unframe('goal', goalMessage(goal, '2 tests fail [api].'));
+  check('a goal check shows what it said, its number in the label', u.text === 'Not met yet: 2 tests fail [api].' && u.note === 'check 3', u);
+  u = unframe('goal', goalMessage({ ...goal, check: 'npm test' }, 'npm test ended with exit code 1.\n\nThe end of its output:\n```\n2 failed\n```'));
+  check('… and with a command the end of its output', u.text === 'Not met yet: npm test ended with exit code 1.\n\nThe end of its output:\n```\n2 failed\n```' && u.note === 'check 3', u);
+  u = unframe('goal', resumeMessage(goal));
+  check('a goal the user resumed', u.text === 'Go on with the goal.' && u.note === undefined, u);
+
+  // ---------- what the agent that started a flow hears of the run ----------
+  const { tellStarter } = require(path.join(projectDir, 'dist/main/flows/tell.js'));
+  const news = (over = {}) => {
+    let sent;
+    const run = { id: '20261226-060643-36aca9', flow: { name: 'claim', steps: [] }, about: '1042', state: 'waiting', spent: { tokens: 1200, minutes: 3, usd: 0.41 }, signoff: { step: 'Sign', person: 'claims lead' }, steps: [], ...over };
+    const state = { id: run.id, flow: run.flow, tell: true, sessionId: 's1', words: {}, results: new Map(), steps: [], done: [] };
+    tellStarter({ store: { get: () => ({}) }, runtime: { isRunning: () => false, send: (_id, text) => ((sent = text), { ok: true }) } }, { now: state, run: () => run, told: () => {} }, { folderOf: () => '/x/flows/r1' });
+    return sent;
+  };
+  u = unframe('flow', news());
+  check('a flow that waits: the run by its name, and what for, in a line', u.sender === 'claim · 1042' && u.note === 'waits for you: Sign' && u.run === '20261226-060643-36aca9', u);
+  check('… which opens to the whole text, with the name the tab has', u.text.startsWith('"claim · 1042" waits for a signature on "Sign" (claims lead).') && u.text.includes('Only the user can answer it, in the Flow tab.') && !/\[Flow|Flows panel/.test(u.text), u.text);
+  for (const [state, words] of [['done', 'is done'], ['stuck', 'is stuck'], ['paused', 'is paused'], ['failed', 'ended in an error'], ['stopped', 'was stopped']]) {
+    u = unframe('flow', news({ state, signoff: undefined, reason: '"Check" does not approve.' }));
+    check(`… one that ${words}`, u.sender === 'claim · 1042' && u.note === words, u);
+  }
+  u = unframe('flow', news({ state: 'stuck', about: 'the "red" one (2)' }));
+  check('… with quotes in its name, and a question where it is stuck', u.sender === 'claim · the "red" one (2)' && u.note === 'is stuck', u);
+  u = unframe('flow', '[Flow "claim", run 20261226-060643-36aca9] "claim" waits for a signature on "Sign" (claims lead).\n\nOnly the user can answer it, in the Flows panel. You hear of this run only once.');
+  check('… and one an older version sent, without what it was started with', u.sender === 'claim' && u.note === 'waits for you: Sign', u);
+  u = unframe('flow', '[Flow "claim", run r-1] Something new.');
+  check('… words nobody knows yet: the name and the text', u.sender === 'claim' && u.note === undefined && u.run === 'r-1' && u.text === 'Something new.', u);
+  check("a step's own message is not news of a run", unframe('flow', '[Flow "claim", step "Write"] Look.').run === undefined);
 
   // ---------- the phone page reads every frame above the same way ----------
   const page = fs.readFileSync(path.join(projectDir, 'remote/app.js'), 'utf8');

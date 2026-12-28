@@ -1,6 +1,8 @@
 // The providers feature's contract with the window (src/main/providers/setup.ts): the models a provider offers,
 // choosing one, its effort, a quick test, and the command-line tool's row in Settings → General. Types only.
 
+import type { SettingOwner } from './settings-info';
+
 export interface ProviderTestInfo {
   ok: boolean;
   name: string;
@@ -29,6 +31,8 @@ export interface ProviderCatalog {
   unreachable?: boolean;
   /** Why it could not list, in plain words, never with the key */
   error?: string;
+  /** Models of the list the organisation that manages this copy does not allow, each with the sentence that says so */
+  refused?: Record<string, string>;
 }
 
 /** The `silo` command and its link on the PATH. */
@@ -80,7 +84,27 @@ export interface AddProviderResult {
   note?: string;
 }
 
+/** The ChatGPT accounts whose plan can pay for model calls (src/main/providers/chatgpt.ts), without their tokens */
+export interface ChatGptAccounts {
+  /** `label`: the email, numbered when two accounts share one */
+  accounts: { id: string; label: string; signedIn: boolean }[];
+  active?: string;
+  /** The active account: ready; signed in without allowing its plan; signed out; or its session ended by itself */
+  state: 'ready' | 'not-allowed' | 'signed-out' | 'ended';
+}
+
 export interface ProvidersRpc {
+  /**
+   * "Continue with ChatGPT": signs in in the user's browser and puts the plan in use (`another`: with an account not
+   * known here yet). `welcome`: the first time, when the window says that requests now use the plan
+   */
+  'chatgpt.signIn': (another?: boolean) => { welcome: boolean };
+  /** Gives up the sign-in under way */
+  'chatgpt.cancel': () => void;
+  /** Signs the active account out; `told` is false when OpenAI could not be reached to end the session */
+  'chatgpt.signOut': () => { told: boolean };
+  /** Another signed-in account's plan pays from now on */
+  'chatgpt.use': (id: string) => void;
   /** The models a provider offers (its own list, then what the service lists); rejects with a plain reason */
   'providers.models': (name: string) => string[];
   /** Sets the model of a provider (any of them) and returns nothing; the window follows config:changed */
@@ -91,6 +115,8 @@ export interface ProvidersRpc {
   'providers.setKey': (name: string, key: string) => void;
   /** Removes the key the app keeps for a provider (never one from your shell or a project) */
   'providers.removeKey': (name: string) => void;
+  /** Moves every key your own files hold to the macOS Keychain (platform/keychain.ts) */
+  'providers.moveKeys': () => { moved: number };
   /** The types Add provider offers */
   'providers.presets': () => ProviderPresetInfo[];
   /** Adds a provider to your settings.json (with its key) and puts it in use */
@@ -99,10 +125,18 @@ export interface ProvidersRpc {
   'providers.remove': (name: string) => void;
   /** Sets the reasoning effort of a named provider (null: none, the model's default); the window follows config:changed */
   'providers.setEffort': (name: string, level: EffortLevel | null) => void;
+  /** Gives a session its own model; it applies from the session's next message. The window follows config:changed */
+  'sessions.setModel': (id: string, provider: string, model: string) => void;
+  /** Sets a session's reasoning effort (null: the model's default), from its next model request on */
+  'sessions.setEffort': (id: string, level: EffortLevel | null) => void;
+  /** New sessions start with this session's provider, model and effort ("Use for new sessions") */
+  'sessions.useForNew': (id: string) => void;
   /** What a provider offers, with why it could not list; never rejects */
   'providers.catalog': (name: string) => ProviderCatalog;
   /** One tiny chat completion through a provider (default: the one in use), to its model or to `model` */
   'providers.test': (name?: string, model?: string) => ProviderTestInfo;
+  /** What starts Ollama on this computer: 'ollama' from the PATH, else the path of the one inside its app; null: not installed */
+  'ollama.program': () => string | null;
   'cli.status': () => CliStatus;
   /** Links ~/.local/bin/silo to the command (no administrator password needed) */
   'cli.install': () => CliStatus;
@@ -116,7 +150,7 @@ export interface ProvidersRpc {
 export type ProviderKind = string;
 
 /** What kind of service a named provider is: each type is a preset with its base URL, key variable and headers. */
-export type ProviderType = 'openrouter' | 'portkey' | 'openai' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'lmstudio' | 'openai-compatible';
+export type ProviderType = 'openrouter' | 'portkey' | 'openai' | 'anthropic' | 'groq' | 'deepseek' | 'together' | 'ollama' | 'lmstudio' | 'chatgpt' | 'openai-compatible';
 
 /**
  * A named provider (AppConfig.providers[name], or "providers" in settings.json). Only `type` is required; the rest
@@ -132,6 +166,8 @@ export interface NamedProviderConfig {
   apiKey?: string;
   /** The environment variable that holds the key (default: the preset's, e.g. OPENROUTER_API_KEY) */
   apiKeyEnv?: string;
+  /** A shell command that prints the key, or JSON with the key and when it ends (the user's own files only) */
+  keyCommand?: string;
   /** The model to run */
   model?: string;
   /** Models to offer in the picker */
@@ -191,11 +227,11 @@ export interface ProviderView {
   /** Names of the extra headers (never their values) */
   headers: string[];
   /** The settings file that defines it, when one does (its fields are read-only in Settings) */
-  owner?: 'user' | 'project';
+  owner?: SettingOwner;
   /** The last four characters of a key that is set and long enough to keep them hidden (12 or more); never more */
   keyTail?: string;
-  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, your shell, a project's settings.json */
-  keyFrom?: 'app' | 'settings' | 'shell' | 'project';
+  /** Where the key in effect comes from: the app's settings (config.json), your settings.json, the macOS Keychain, your shell, a project's settings.json, a command (keyCommand), an organisation's settings */
+  keyFrom?: 'app' | 'settings' | 'keychain' | 'shell' | 'project' | 'command' | 'managed';
   /** A key typed in Settings → Models can be saved for it (in your own files) */
   keyEditable?: boolean;
   /** The key in effect is kept in your own files, so Settings → Models can remove it */
@@ -204,17 +240,31 @@ export interface ProviderView {
   removable?: boolean;
   /** Why it cannot be used as it is (no key, no model, no base URL), in plain words */
   error?: string;
+  /** Why the organisation that manages this copy does not allow this service */
+  refused?: string;
+  /** … or some of its own models, by id */
+  refusedModels?: Record<string, string>;
   /** The effort pill; absent where the model or the service takes no effort setting */
   effort?: EffortInfo;
   /** True when its requests go to Anthropic's own Messages API, where the thinking setting applies */
   native?: boolean;
+  /** Type chatgpt: its accounts (no key: it signs in) */
+  chatgpt?: ChatGptAccounts;
+  /** What the service calls its models, by id, where that is not the id */
+  modelNames?: Record<string, string>;
 }
 
 export interface ProvidersView {
-  /** The provider in use (config.provider), resolved */
+  /** The app's provider (config.provider), resolved: what new sessions start with */
   active: ProviderView;
   /** The built-in ones first, then the named ones in file order */
   all: ProviderView[];
+  /** The provider of the session on screen with the session's own model and effort; absent while it follows `active` */
+  session?: ProviderView;
+  /** Keys can be kept in the macOS Keychain, so one in a file can be moved there */
+  keychain?: boolean;
+  /** The organisation that manages this copy does not allow OpenAI's service for ChatGPT plans: it is not offered */
+  noChatGpt?: boolean;
 }
 
 export interface OllamaConfig {
@@ -253,6 +303,10 @@ export interface ModelPrice {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  /** A one-hour cache write (default: cacheWrite); of the table's prices, no settings file has it */
+  cacheWrite1h?: number;
+  /** The prices of a request whose prompt is over `over` tokens, for a model that costs more past a length */
+  long?: { over: number; input: number; output: number; cacheRead?: number; cacheWrite?: number; cacheWrite1h?: number };
 }
 
 /** AppConfig.webSearch: the provider, its key (a secret, masked in the window) and SearXNG's address. */

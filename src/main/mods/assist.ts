@@ -6,6 +6,7 @@ import { hasFeatureParts, hasLookParts } from './manifest';
 import type { CommandInfo, CommandResult } from '../../shared/types';
 import type { Tool } from '../tools';
 import type { ModRegistry } from './registry';
+import { modServerName, runsFreely } from './tools';
 
 const RUNTIME_SHOWN = 5;
 
@@ -60,6 +61,11 @@ function describeMod(m: ModInfo, layout?: Partial<ModLayout>): string {
     for (const l of looks) lines.push(`- ${l.id}: "${l.title}" for the ${l.target === 'composer' ? 'chat bar (@scope #chatbar)' : 'conversation (@scope #messages)'}, ${l.styles.join(', ')}${chosen?.[l.target] === `${m.key}/${l.id}` ? ' · active' : ''}`);
   }
   if (m.manifest?.contributes?.commands?.length) lines.push(`Commands: ${m.manifest.contributes.commands.map((c) => `/${c.name}`).join(', ')}`);
+  const tools = m.manifest?.contributes?.tools ?? [];
+  if (tools.length) {
+    lines.push(`Tools for the agent (server ${modServerName(m)}; load them with load_tools once the mod is on):`);
+    for (const t of tools) lines.push(`- mcp__${modServerName(m)}__${t.name}${runsFreely(t, m) ? ' · runs without a card' : t.readOnly ? ' · asks first, though it only reads: the mod may reach the internet or change something' : ' · asks first'}`);
+  }
   if (runtime.length) {
     lines.push(`Errors its pages reported (latest ${Math.min(RUNTIME_SHOWN, runtime.length)} of ${runtime.length}):`);
     for (const p of runtime.slice(-RUNTIME_SHOWN)) lines.push(`- ${p.view ? `[${p.view}] ` : ''}${p.message}`);
@@ -92,7 +98,7 @@ export function modCheckText(registry: ModRegistry, id?: string, layout?: Partia
   const describe = (m: ModInfo) => describeMod(m, layout);
   const all = registry.scan();
   const roots = registry.roots();
-  const where = roots.filter((r) => r.scope !== 'bundled').map((r) => `${r.scope}: ${r.dir}/<id>/`).join('; ');
+  const where = roots.filter((r) => r.scope === 'user' || r.scope === 'project').map((r) => `${r.scope}: ${r.dir}/<id>/`).join('; ');
   if (id) {
     const found = all.filter((m) => m.id === id || m.key === id);
     if (!found.length) return `No mod with the id "${id}". Mods are folders named by their id containing a mod.json (${where}). Write the folder, then call mod_check again.`;

@@ -4,7 +4,7 @@
 // exit line on its row (ask mode); and a second session messages the first.
 // Each row must read like the file and shell rows ("Sub-session Load-test the limiter … started"), never a raw tool
 // name with JSON; an answered approval card leaves no line of its own, its answer ("Allowed once", "Denied") is in the
-// call's row, and the call folds to one line that says what it did ("Started a sub-session").
+// call's row, and the call folds to one line that names it ("Started Load-test the limiter").
 // In ask mode (cards for sub-sessions, schedules and the message to an unrelated session), then switched to bypass,
 // where a schedule still asks (sub-sessions and messages in bypass, without a card: test/session-messages.js; the rows
 // themselves read the same in every mode: test/tool-labels.js). Everything it makes lives in the rig's throwaway
@@ -46,7 +46,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
       if (!el) return null;
       const t = (s) => (el.querySelector(s)?.textContent ?? '').replace(/\\s+/g, ' ').trim();
       const g = el.closest('.tool-group');
-      return { verb: t('.tool-verb'), arg: t('.tool-arg'), argTitle: el.querySelector('.tool-arg')?.getAttribute('title') ?? '', meta: t('.tool-meta'), done: !el.querySelector('.tool-status.spin'), body: (el.querySelector('.tool-body')?.textContent ?? '').replace(/\\s+/g, ' ').trim(), decision: t('.tool-decision'), line: g ? g.querySelector(':scope > summary .group-verb').textContent : null };
+      return { verb: t('.tool-verb'), arg: t('.tool-arg'), argTitle: el.querySelector('.tool-arg')?.getAttribute('title') ?? '', meta: t('.tool-meta'), done: !el.querySelector('.tool-status.spin'), body: (el.querySelector('.tool-body')?.textContent ?? '').replace(/\\s+/g, ' ').trim(), decision: t('.tool-decision'), line: g ? ['.group-verb', '.group-arg'].map((q) => g.querySelector(':scope > summary ' + q).textContent.trim()).filter(Boolean).join(' ') : null };
     })()`);
 
   /**
@@ -104,7 +104,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     // ---- sub-sessions ----
     const TITLE = 'Load-test the limiter';
     let s = await step('session_spawn', { title: TITLE, prompt: 'Load-test the new rate limiter and report the 429 rate.' }, { answer: 'allow', shot: 'ask-1-spawn-card' });
-    expectRow('session_spawn', s.row, TITLE, 'started', 'Started a sub-session');
+    expectRow('session_spawn', s.row, TITLE, 'started', `Started ${TITLE}`);
     check(tag('session_spawn: the brief shows in the body'), /Load-test the new rate limiter/.test(s.row.body), s.row.body.slice(0, 200));
     record('session_spawn', s.row, s.card);
     check(tag('session_spawn card: title names the sub-session'), s.card.title.includes(`“${TITLE}”`), s.card.title);
@@ -152,7 +152,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     const sid = list[0].id;
 
     s = await step('schedule_create', { name: 'Hourly ping', prompt: 'Say hi.', every_minutes: 60 }, { answer: 'deny' });
-    expectRow('schedule_create (denied)', s.row, 'Hourly ping · every hour', 'denied', 'Denied a schedule');
+    expectRow('schedule_create (denied)', s.row, 'Hourly ping · every hour', 'denied', 'Schedule Hourly ping · every hour');
     check(tag('schedule_create denied: the row says Denied'), s.card.decided === 'Denied', s.card.decided);
     record('schedule_create (denied)', s.row, s.card);
 
@@ -184,7 +184,7 @@ const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
     // ---- a shell command that times out: its row still says how it ended ----
     await step('bash', { command: 'sleep 5', timeout_ms: 1000 }, { answer: 'allow' });
     const row = norm(await app.evaluate(`[...document.querySelectorAll('#messages .tool[data-tool="bash"]')].pop()?.textContent ?? ''`));
-    check(tag('bash timed out: the row still shows how the command ended'), /exit killed \(timeout after/.test(row), row);
+    check(tag('bash timed out: the row still shows how the command ended'), /^Bashsleep 5timed out · /.test(row), row);
 
     await light();
     // Each turn folded under its header and each call is one folded line; open both to show the rows

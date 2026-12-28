@@ -34,6 +34,7 @@
   async function render() {
     $('root').hidden = !plan;
     $('empty').hidden = !!plan;
+    harness.ui.setEmpty(!plan);
     if (!plan) { harness.ui.setBadge(null); renderedFor = null; return; }
     $('title').textContent = plan.title || 'Plan';
     const st = STATUS[plan.status] || [plan.status || '', ''];
@@ -62,6 +63,9 @@
     $('more').hidden = !tall;
     $('more').textContent = expanded ? 'Show less' : 'Show all';
   }
+
+  // The section has no size while it is hidden or collapsed: measured again when it has one
+  window.addEventListener('resize', () => { if (plan) layout(); });
 
   $('more').onclick = () => { expanded = !expanded; layout(); };
 

@@ -21,10 +21,13 @@
     stop: $('stop'),
     statusText: $('status-text'),
     queue: $('queue'),
+    goal: $('goal'),
     tasks: $('tasks'),
     toast: $('toast'),
     sheet: $('sheet'),
     list: $('session-list'),
+    waits: $('waits'),
+    sign: $('sign'),
   };
 
   // ---------------------------------------------------------------------------------------------------------------
@@ -45,6 +48,8 @@
     buffered: [],
     loadId: 0,
     queue: [],
+    /** Runs of flows that wait for a person: { run, flow, step, why, hash } */
+    flows: [],
     dead: false,
   };
 
@@ -71,6 +76,7 @@
   }
 
   const ICONS = {
+    target: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>',
     chevron: '<path d="m9 18 6-6-6-6"/>',
     check: '<path d="M20 6 9 17l-5-5"/>',
     x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -79,6 +85,7 @@
     shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
     globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
     plan: '<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    flow: '<rect x="3" y="3" width="9" height="7" rx="2"/><rect x="12" y="14" width="9" height="7" rx="2"/><path d="M7.5 10v4.5a3 3 0 0 0 3 3H12"/>',
     list: '<path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/>',
     think: '<path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.6 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.6 1.5"/><path d="M18 18a4 4 0 0 0 2-7.46"/><path d="M6 18a4 4 0 0 1-2-7.46"/><path d="M6 18a4 4 0 0 0 6 2 4 4 0 0 0 6-2"/>',
   };
@@ -313,19 +320,27 @@
   // Transcript pieces
   // ---------------------------------------------------------------------------------------------------------------
 
-  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming' };
+  const ORIGIN_LABEL = { remote: 'Sent from this device', schedule: 'From a schedule', session: 'From another session', mod: 'From a mod', command: 'From a command', dream: 'From dreaming', checks: 'Keep fixing until green', goal: 'Goal', flow: 'From a flow' };
 
   // A sub-session's report, a message from another session, a merged summary, a scheduled prompt and a dream's digest
   // reach the conversation inside a frame written for the model (the sender's id, which tools to use next). The page
   // shows what was said, as the desktop window does: these are the patterns of src/renderer/origin.ts there, and
   // test/origin.js and test/live/remote-page.js run the frames the app really writes through both.
   const FRAME = {
-    report: /^\[Sub-session "([\s\S]*?)" \([\w-]+\) finished a turn: ([^\]\n]+)\]\n([\s\S]*?)\n\nNext: read more with session_read[^\n]*$/,
+    report: /^\[Sub-session "([\s\S]*?)" \([\w-]+\) finished a turn: ([^\]\n]+)\]\n([\s\S]*?)\n\nNext: [^\n]*$/,
     message: /^\[Message from (?:another session|session "([\s\S]*?)" \([\w-]+\))[^\]\n]*\]\n([\s\S]*)$/,
     merged: /^\[Merged from "[\s\S]*?"\]\n\n([\s\S]*)$/,
     scheduled: /^\[Scheduled task "[\s\S]*?" \([^\n]*\)\. This message was sent automatically[^\n]*\]\n[^\n]*\n\n([\s\S]*)$/,
     dream: /^\[Dream\] [^\n]*\n[^\n]*\n([\s\S]*)$/,
+    ended: /^\[(Terminal [\w-]+: "[^\n]*" ended with exit code [^\n]*)\]\n/,
+    checks: /^\[Keep fixing until green, (try \d+ of \d+)\.[^\]\n]*\]\n([\s\S]*)$/,
+    flow: /^\[Flow "([^\n]*?)", run ([\w-]+)(?: and \d+ more)?\] ([\s\S]*)$/,
+    many: /^(\d+ runs[^\n]*)\.\n/,
+    stands: /^"([^\n]*?)" (?:waits for a signature on "([^\n]*?)" \(|(is done|waits for you|paused|stuck|ended in an error|stopped)\b)/,
+    goal: /^\[Goal (?:(check \d+)|resumed)\.[^\]\n]*\]\n([\s\S]*?)\n\nKeep working until the goal holds\.[\s\S]*$/,
   };
+
+  const STANDS_WORDS = { paused: 'is paused', stuck: 'is stuck', stopped: 'was stopped' };
 
   function unframe(origin, text) {
     const raw = String(text == null ? '' : text);
@@ -339,6 +354,13 @@
       if ((m = FRAME.scheduled.exec(raw))) return { text: m[1].trim() };
     } else if (origin === 'dream') {
       if ((m = FRAME.dream.exec(raw))) return { text: m[1].trim() };
+    } else if (origin === 'checks') {
+      if ((m = FRAME.checks.exec(raw))) return { text: m[2].trim(), note: m[1] };
+    } else if (origin === 'goal') {
+      if ((m = FRAME.goal.exec(raw))) return { text: m[2].trim(), note: m[1] };
+    } else if (origin === 'flow') {
+      const st = (m = FRAME.flow.exec(raw)) && FRAME.stands.exec(m[3]);
+      if (m) return { text: m[3].trim(), note: st ? (st[2] ? `waits for you: ${st[2]}` : STANDS_WORDS[st[3]] || st[3]) : (FRAME.many.exec(m[3]) || [])[1], sender: st ? st[1] : m[1], run: m[2] };
     }
     return { text: raw };
   }
@@ -369,7 +391,9 @@
       const link = e.target.closest('.sm-link');
       if (!link) return;
       e.preventDefault();
-      switchTo(link.dataset.session);
+      const waits = S.flows.find((w) => w.run === link.dataset.run);
+      if (waits) openSign(waits);
+      else if (link.dataset.session) switchTo(link.dataset.session);
     });
     return { d, words, body };
   }
@@ -381,6 +405,24 @@
     if (shown.note && shown.note !== 'finished a turn') words.append(` · ${shown.note}`);
     body.append(h('div', 'md', markdown(shown.text)));
     return d;
+  }
+
+  /** How a flow this session's agent started stands (tell.ts): "Flow claim · 1042 waits for you: Sign". While it waits, the name opens what is to be signed. */
+  function flowNewsEl(shown) {
+    const { d, words, body } = lineEl('received');
+    const name = h('button');
+    name.type = 'button';
+    name.textContent = shown.sender;
+    name.dataset.run = shown.run;
+    linkRun(name);
+    words.append('Flow ', name, shown.note ? ` ${shown.note}` : '');
+    body.append(h('div', 'md', markdown(shown.text)));
+    return d;
+  }
+
+  function linkRun(name) {
+    name.disabled = !S.flows.some((w) => w.run === name.dataset.run);
+    name.className = name.disabled ? 'sm-name' : 'sm-link';
   }
 
   /** session_send: "Messaging B…", then "Messaged B" or "Message to B not sent"; opens to the message and the outcome */
@@ -415,9 +457,12 @@
 
   function userEl(text, images, origin, from) {
     if (origin === 'session') return receivedEl(text, from);
+    const news = origin === 'flow' ? unframe(origin, text) : null;
+    if (news && news.run) return flowNewsEl(news);
     // The app's own line about other sessions (an exchange paused, src/renderer/origin.ts appNotice): a quiet note
     const notice = origin === 'command' && from === 'sessions' ? /^\[([^\n]*)\]$/.exec(String(text == null ? '' : text).trim()) : null;
     if (notice) return note(notice[1]);
+    if (origin === 'terminal') return note((FRAME.ended.exec(String(text == null ? '' : text)) || [, 'A command ended'])[1]);
     const wrap = h('div', 'msg user');
     const bubble = h('div', 'bubble');
     const shown = unframe(origin, text);
@@ -432,7 +477,7 @@
     const title = from && sessionName(from) !== from ? sessionName(from) : '';
     if (origin === 'session') notes.push(`${title ? `From session ${title}` : ORIGIN_LABEL.session}${shown.note ? ` · ${shown.note}` : ''}`);
     else if (origin === 'command' && title) notes.push(`Merged from ${title}`);
-    else if (origin && ORIGIN_LABEL[origin]) notes.push(ORIGIN_LABEL[origin]);
+    else if (origin && ORIGIN_LABEL[origin]) notes.push(`${ORIGIN_LABEL[origin]}${shown.note ? ` · ${shown.note}` : ''}`);
     if (notes.length) wrap.append(h('div', 'from', esc(notes.join(' · '))));
     return wrap;
   }
@@ -452,7 +497,7 @@
   const PR_RE = /https?:\/\/(?:www\.)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100})\/pull\/(\d{1,9})(?!\d)/gi;
   const MAX_PR_CARDS = 3;
   const GH_PR = /(?:^|[\s;&|(])(?:[\w./~-]*\/)?gh\s+pr\s+(?:create|view|new|ready|merge|reopen|edit|status)\b/;
-  const DOC_LABELS = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT' };
+  const DOC_LABELS = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT', docx: 'DOCX', xlsx: 'XLSX', csv: 'CSV', tsv: 'TSV' };
   const NOT_DOCS = /^(requirements[\w.-]*|constraints|robots|cmakelists|llms)\.txt$/i;
   // A project's own files (README.md, CHANGELOG.md, CLAUDE.md, …) get no card: the agent keeps them as part of the work
   const PROJECT_FILES = new Set(['readme', 'changelog', 'changes', 'history', 'news', 'contributing', 'license', 'licence', 'notice', 'copying', 'authors', 'contributors', 'code_of_conduct', 'security', 'support', 'third_party_notices', 'claude', 'agents', 'gemini', 'copilot-instructions', 'pull_request_template']);
@@ -494,9 +539,9 @@
     return [];
   }
 
-  /** The document a write_file made: { name, title, label }, or null */
+  /** The document a write_file or write_document made, or an edit_document changed: { name, title, label }, or null */
   function toolDoc(name, args, result, ok) {
-    if (name !== 'write_file' || !ok || /^\s*Error\b/.test(String(result || ''))) return null;
+    if (!['write_file', 'write_document', 'edit_document'].includes(name) || !ok || /^\s*Error\b/.test(String(result || ''))) return null;
     const p = String(parseArgs(args).path || '').trim();
     const file = p.split(/[\\/]/).pop() || '';
     const dot = file.lastIndexOf('.');
@@ -570,7 +615,9 @@
     const line = (k) => s(k).split('\n')[0];
     switch (name) {
       case 'read_file': return ['Read', s('path'), true];
+      case 'write_document':
       case 'write_file': return ['Write', s('path'), true];
+      case 'edit_document':
       case 'edit_file': return ['Edit', s('path'), true];
       case 'list_directory': return ['List', s('path') || '.', true];
       case 'glob': return ['Glob', s('pattern'), true];
@@ -582,7 +629,7 @@
       case 'update_tasks': return ['Tasks', '', false];
       case 'create_artifact': return ['Artifact', s('title'), false];
       case 'show_image': return ['Show image', s('path').split(/[\\/]/).pop() || '', true];
-      case 'session_spawn': return ['Sub-session', s('title'), false];
+      case 'session_spawn': return ['Sub-session', [s('title'), s('agent')].filter(Boolean).join(' · '), false];
       case 'session_send': return ['Message', s('to') ? 'to ' + sessionName(s('to')) : '', false];
       case 'session_list': return ['Sessions', s('query'), false];
       case 'session_read': return ['Read session', sessionName(s('id')), false];
@@ -634,8 +681,38 @@
     return name === 'bash' || /^-?\d+$/.test(code) ? code : null;
   }
 
+  /**
+   * What a write or an edit does to its file (FileChange in src/shared/workspace.ts), as the desktop draws it: whole lines
+   * with the file's numbers, and in words what they do not say. A new file's lines, once written, are the call's own.
+   */
+  function changeEl(change, content) {
+    const box = h('div', 'change');
+    const hunks = change.hunks.length || change.kind !== 'new' || !content ? change.hunks : [{ old: 1, new: 1, lines: content.replace(/\n$/, '').split('\n').slice(0, 400).map((l) => '+' + l) }];
+    const rows = [];
+    let next = 0;
+    for (const x of hunks) {
+      if (next && x.new > next) rows.push(`<div class="cl gap"><span></span><span></span><span>${x.new - next} unchanged line${x.new - next === 1 ? '' : 's'}</span></div>`);
+      let from = x.old;
+      next = x.new;
+      for (const l of x.lines) {
+        const cls = l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : '';
+        rows.push(`<div class="cl ${cls}"><span class="cl-no">${cls === 'del' ? from : next}</span><span>${cls ? (cls === 'add' ? '+' : '−') : ''}</span><span class="cl-text">${esc(l.slice(1))}</span></div>`);
+        if (cls !== 'add') from++;
+        if (cls !== 'del') next++;
+      }
+    }
+    if (rows.length) box.append(h('div', 'out diff', rows.join('')));
+    const say = change.unshown ? `The file is ${change.unshown === 'large' ? 'too large' : 'not text'}, so what changes in it cannot be shown.`
+      : change.cut ? `${change.cut} more changed line${change.cut === 1 ? '' : 's'}: see them on your Mac.`
+      : change.added || change.removed ? (change.ends ? 'Its line ends change too.' : '')
+      : change.ends ? 'Only its line ends change.' : change.kind === 'new' ? 'An empty file.' : 'Nothing in the file changes.';
+    if (say) box.append(h('p', 'card-why', esc(say)));
+    return box;
+  }
+  const changeStat = (c) => (c.added || !c.removed ? `<span class="git-add">+${c.added}</span>` : '') + (c.removed ? ` <span class="git-del">−${c.removed}</span>` : '');
+
   /** A one-line tool row; expands to the command and the result. ok: true/false, or undefined while it runs. */
-  function toolEl(name, args, result, ok) {
+  function toolEl(name, args, result, ok, change) {
     if (name === 'session_send') return sendEl(args, result, ok);
     const a = parseArgs(args);
     const [verb, arg, mono, server] = toolLabel(name, a);
@@ -648,16 +725,16 @@
       `<span class="tool-arg${mono ? ' mono' : ''}">${esc(arg)}</span>` +
       `<span class="tool-meta">${server ? esc(server) : ''}</span>`;
     d.append(sum);
-    d._tool = { name, args: a, result, ok };
+    d._tool = { name, args: a, result, ok, change };
     d.addEventListener('toggle', () => d.open && fillTool(d));
-    setToolState(d, result, ok);
+    setToolState(d, result, ok, change);
     return d;
   }
 
-  function setToolState(d, result, ok) {
+  function setToolState(d, result, ok, change) {
     if (d._send) return setSendState(d, result, ok);
-    d._tool.result = result;
-    d._tool.ok = ok;
+    Object.assign(d._tool, { result, ok, change });
+    if (change && !change.unshown) d.querySelector('.tool-meta').innerHTML = changeStat(change);
     const st = d.querySelector('.tool-status');
     if (ok === undefined) {
       st.className = 'tool-status';
@@ -665,10 +742,13 @@
     } else {
       // A command that ran but exited non-zero failed too, as on the desktop: a red mark and "exit N".
       const code = ok ? failedExit(d._tool.name, result) : null;
-      const bad = !ok || code !== null;
+      // (stopped with its run: that is no failure)
+      const stopped = code !== null && /^stopped/.test(code);
+      const bad = !ok || (code !== null && !stopped);
       d._tool.bad = bad;
       st.className = 'tool-status' + (bad ? ' err' : '');
-      st.innerHTML = icon(bad ? 'x' : 'check', 14);
+      st.innerHTML = icon(bad || stopped ? 'x' : 'check', 14);
+      if (stopped) d.querySelector('.tool-meta').textContent = 'stopped';
       if (bad) {
         const meta = d.querySelector('.tool-meta');
         meta.className = 'tool-meta err';
@@ -687,8 +767,9 @@
     body.textContent = '';
     const cmd = typeof t.args.command === 'string' ? t.args.command : '';
     if (cmd) body.append(h('pre', 'out', `<span class="label">Command</span>${esc(cmd)}`));
-    else if (t.name === 'edit_file' || t.name === 'write_file' || !Object.keys(t.args).length) {
-      /* the path is in the row; the result says what happened */
+    else if (/^(edit|write)_(file|document)$/.test(t.name) || !Object.keys(t.args).length) {
+      // (the path is in the row; the result says what happened)
+      if (t.change) body.append(changeEl(t.change, t.args.content));
     } else body.append(h('pre', 'out', `<span class="label">Input</span>${esc(JSON.stringify(t.args, null, 2))}`));
     if (t.ok === undefined) body.append(h('pre', 'out', '<span class="label">Running…</span>'));
     else body.append(h('pre', 'out' + (t.bad ? ' error' : ''), esc(t.result || '(no output)')));
@@ -712,14 +793,16 @@
     }
   }
 
-  function approvalTitle(name, detail) {
+  function approvalTitle(name, detail, change) {
     if (name === 'bash' || name === 'terminal_run') return 'Run this command?';
     if (name === 'session_send') {
       const to = /^Send to session "(.*)" \([^()\n]+\):/.exec(detail || '');
       return to ? `Send a message to “${to[1]}”?` : 'Send a message to another session?';
     }
-    if (name === 'write_file') return 'Write this file?';
-    if (name === 'edit_file') return 'Make this edit?';
+    const file = change && (detail || '').split('\n')[0].split('/').pop();
+    if (file) return `${change.kind === 'edit' ? 'Edit' : change.kind === 'overwrite' ? 'Overwrite' : 'Write'} ${file}?`;
+    if (name === 'write_file' || name === 'write_document') return 'Write this file?';
+    if (name === 'edit_file' || name === 'edit_document') return 'Make this edit?';
     const mcp = /^mcp__(.+?)__(.+)$/.exec(name);
     if (mcp) return `Use ${mcp[2]} from ${mcp[1]}?`;
     return `Allow ${name}?`;
@@ -752,9 +835,9 @@
     const sessionLabel = typeof ev.alwaysLabel === 'string' ? ev.alwaysLabel.trim() : 'Allow for this session';
     card.innerHTML =
       `<div class="card-head"><span class="card-icon">${icon(browser ? 'globe' : 'shield', 16)}</span><div class="card-heading">` +
-      `<span class="card-kicker">Waiting for you</span><span class="card-title">${esc(browser ? browser.title : approvalTitle(ev.name, ev.detail))}</span></div></div>` +
+      `<span class="card-kicker">Waiting for you</span><span class="card-title">${esc(browser ? browser.title : approvalTitle(ev.name, ev.detail, ev.change))}</span></div></div>` +
       (ev.reason ? `<div class="card-reason">${icon('alert', 14)}<span>${esc(ev.reason[0].toUpperCase() + ev.reason.slice(1))}</span></div>` : '') +
-      `<div class="card-body">${browser ? browserBody(ev) : `<pre class="out">${esc(ev.detail || '')}</pre>`}</div>` +
+      `<div class="card-body">${browser ? browserBody(ev) : ev.change && !ev.change.unshown ? `<p class="card-path">${esc((ev.detail || '').split('\n')[0])} ${changeStat(ev.change)}</p>${changeEl(ev.change).innerHTML}` : `<pre class="out">${esc(ev.detail || '')}</pre>${ev.change ? changeEl(ev.change).innerHTML : ''}`}${ev.once ? `<p class="card-why">${esc(ev.once)}</p>` : ''}</div>` +
       `<div class="card-actions">` +
       `<button type="button" class="btn" data-a="deny">Deny</button>` +
       (sessionLabel ? `<button type="button" class="btn" data-a="session">${esc(sessionLabel)}</button>` : '') +
@@ -1073,7 +1156,7 @@
     switch (item.role) {
       case 'user': return userEl(item.text, item.images, item.origin, item.from);
       case 'assistant': return assistantEl(item.text);
-      case 'tool': return toolEl(item.name, item.args, item.result, item.ok);
+      case 'tool': return toolEl(item.name, item.args, item.result, item.ok, item.change);
       case 'plan': {
         const card = planEl(item.plan);
         if (item.plan.id) V.plans.set(item.plan.id, card);
@@ -1084,6 +1167,7 @@
       case 'compaction': return h('div', 'divider', 'Earlier messages summarised');
       case 'auto_blocked': return blockedEl(item.block, item.block.allowed ? 'allowed' : item.allowable ? 'allow' : null);
       case 'next_step': return nextStepEl(item.step, item.chosen, false);
+      case 'note': return note(item.text, item.level === 'error' ? 'error' : '');
       default: return null;
     }
   }
@@ -1311,12 +1395,12 @@
             append(card);
             break;
           }
-          append(toolEl(ev.name, args, ev.result, ev.ok));
+          append(toolEl(ev.name, args, ev.result, ev.ok, ev.change));
           break;
         }
         const row = V.tools.get(ev.id);
         if (row) {
-          setToolState(row, ev.result, ev.ok);
+          setToolState(row, ev.result, ev.ok, ev.change);
           V.tools.delete(ev.id);
         }
         noteTool(ev.name, row ? row._tool.args : null, ev.result, ev.ok);
@@ -1426,8 +1510,7 @@
         }
         // Cut by "Send now" on the Mac: the next run starts at once with that message, so no "Stopped"
         if (ev.continued) break;
-        if (ev.reason === 'aborted') append(note('Stopped'));
-        else if (ev.reason === 'max_turns') append(note('Stopped at the step limit'));
+        if (ev.message && ev.reason !== 'error') append(note(ev.message));
         setRunning(false);
         break;
     }
@@ -1443,9 +1526,9 @@
     const st = (meta && meta.status) || {};
     if (st.attention) return 'waiting';
     if (st.running) return 'running';
-    return 'idle';
+    return st.failed ? 'failed' : 'idle';
   }
-  const STATE_LABEL = { waiting: 'Waiting for you', running: 'Running', idle: 'Idle' };
+  const STATE_LABEL = { waiting: 'Waiting for you', running: 'Running', failed: 'Stopped on an error', idle: 'Idle' };
 
   function upsertSession(meta) {
     const i = S.sessions.findIndex((s) => s.id === meta.id);
@@ -1476,11 +1559,17 @@
     el.title.textContent = meta ? meta.title : S.current ? 'Session' : 'Silo Harness';
     document.title = meta ? `${meta.title} · Silo Harness` : 'Silo Harness';
     let state = stateOf(meta);
-    if (state === 'idle' && S.running) state = 'running';
+    if (state !== 'waiting' && S.running) state = 'running';
+    renderGoal(meta && meta.goal);
     el.mark.className = 'mark ' + state;
     el.mark.setAttribute('aria-label', STATE_LABEL[state]);
-    el.statusText.innerHTML = state === 'running' ? '<span class="spinner sm"></span>' : state === 'waiting' ? 'Waiting for you' : '';
+    el.statusText.innerHTML = state === 'running' ? '<span class="spinner sm"></span>' : state === 'waiting' ? 'Waiting for you' : state === 'failed' ? STATE_LABEL.failed : '';
     if (state === 'running') el.statusText.append(V.retry || 'Working…');
+    // The session's own model, else the app's. "@anthropic/claude-sonnet-5" → "claude-sonnet-5": the gateway prefix
+    // costs width and says little on a phone.
+    const model = String((meta && meta.model && meta.model.model) || S.model || '');
+    el.model.textContent = model.replace(/^@[^/]+\//, '');
+    el.model.title = model;
   }
 
   function renderSheet() {
@@ -1488,6 +1577,20 @@
     const list = [...S.sessions];
     if (S.localMeta && !list.some((s) => s.id === S.localMeta.id)) list.unshift(S.localMeta);
     if (!list.length) el.list.append(h('li', 'session-empty', 'No sessions yet.'));
+    // What waits for the reader comes first
+    const names = flowNames();
+    for (const w of S.flows) {
+      const li = h('li');
+      const b = h('button');
+      b.type = 'button';
+      b.append(markEl('waiting'), h('span', 's-main', `<span class="s-title">${esc(names.get(w.run))}</span><span class="s-sub"><span class="waiting">${waitWords(w)}</span>${esc(w.step)}</span>`), h('span', 'badge', 'Flow'));
+      b.addEventListener('click', () => {
+        closeSheet();
+        openSign(w);
+      });
+      li.append(b);
+      el.list.append(li);
+    }
     for (const s of list) {
       const li = h('li');
       const b = h('button');
@@ -1521,6 +1624,286 @@
   function closeSheet() {
     el.sheet.hidden = true;
     if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  // Flows that wait for a person: a line over the message box, and a sheet with the whole text to sign. The answer
+  // names what was shown (its hash); when that changed meanwhile, the new text is shown and nothing was signed.
+  // ---------------------------------------------------------------------------------------------------------------
+
+  /** "claim · 1042", as the window names a run; two that would be called the same say when they began too */
+  const flowName = (w) => (w.about ? `${w.flow} · ${w.about}` : w.flow);
+  function flowNames() {
+    const twice = (w) => S.flows.filter((x) => flowName(x) === flowName(w)).length > 1;
+    const day = (d) => (d.toDateString() === new Date().toDateString() ? {} : { month: 'short', day: 'numeric' });
+    const began = (d) => d.toLocaleString(undefined, { ...day(d), hour: 'numeric', minute: '2-digit' });
+    return new Map(S.flows.map((w) => [w.run, twice(w) ? `${flowName(w)} · ${began(new Date(w.startedAt))}` : flowName(w)]));
+  }
+  const waitWords = (w) => (w.why ? 'Needs a decision' : 'Waits for your signature');
+  /** After the text changed under the finger, a tap meant for what stood there before is not taken */
+  const SETTLE_MS = 700;
+  /** Changed files named at once */
+  const SIGN_FILES = 20;
+  /** Of each of the others that changed some meanwhile */
+  const OTHERS_FILES = 6;
+
+  /** The open sheet: the run, what is shown (null while it loads), whether an answer is on its way */
+  let sign = null;
+
+  function onFlows(list) {
+    S.flows = list;
+    renderWaits();
+    for (const name of document.querySelectorAll('.session-msg [data-run]')) linkRun(name);
+    if (!el.sheet.hidden) renderSheet();
+    if (!sign || sign.busy) return;
+    const now = list.find((w) => w.run === sign.run);
+    if (!now) signOver('This was answered on your Mac.');
+    else if (sign.shown && now.hash !== sign.shown.hash) loadSign();
+  }
+
+  function renderWaits() {
+    const [first, ...more] = S.flows;
+    el.waits.hidden = !first;
+    el.waits.textContent = '';
+    if (!first) return;
+    const b = h('button', '', `${icon('flow', 15)}<b>${esc(more.length ? `${more.length + 1} flows` : flowName(first))}</b><span class="what">${more.length ? 'wait for you' : waitWords(first).toLowerCase()}</span><span class="chev">${icon('chevron', 14)}</span>`);
+    b.type = 'button';
+    b.addEventListener('click', () => (more.length ? openSheet() : openSign(first)));
+    el.waits.append(b);
+  }
+
+  function openSign(w) {
+    lastFocus = document.activeElement;
+    sign = { run: w.run, shown: null, busy: false, over: false, at: 0 };
+    $('sign-title').textContent = flowNames().get(w.run) ?? flowName(w);
+    $('sign-step').textContent = `${w.step} · ${waitWords(w).toLowerCase()}`;
+    $('sign-body').innerHTML = '<span class="spinner sm"></span>';
+    $('sign-note').value = '';
+    $('sign-uncovered').hidden = $('sign-leave').hidden = true;
+    signNews('');
+    answering('');
+    el.sign.hidden = false;
+    el.sign.querySelector('.sheet-head .icon-btn').focus({ preventScroll: true });
+    loadSign();
+  }
+
+  function closeSign() {
+    if (!sign) return;
+    sign = null;
+    el.sign.hidden = true;
+    if (lastFocus && lastFocus.isConnected) lastFocus.focus({ preventScroll: true });
+  }
+
+  function signNews(text, wrong) {
+    const n = $('sign-news');
+    n.textContent = text;
+    n.hidden = !text;
+    n.classList.toggle('wrong', !!wrong);
+  }
+
+  /** Nothing waits here any more: the text stays to be read, without its buttons */
+  function signOver(text) {
+    sign.over = true;
+    sign.ending = false;
+    signNews(text);
+    answering('');
+  }
+
+  async function loadSign() {
+    const mine = sign;
+    let s;
+    try {
+      s = await api('signoff?run=' + encodeURIComponent(mine.run));
+    } catch (err) {
+      if (sign !== mine) return;
+      if (err.status === 404) return signOver(err.message);
+      if (!mine.shown) $('sign-body').textContent = '';
+      return signNews(err.message, true);
+    }
+    if (sign !== mine) return;
+    if (mine.shown && mine.shown.hash === s.hash) {
+      // (who may sign it may have changed, and that is no news of what there is to sign)
+      if (mine.shown.mayNot !== s.mayNot) {
+        mine.shown = s;
+        signWho(s);
+        answering($('sign-note').hidden ? '' : 'back');
+      }
+      return;
+    }
+    const again = !!mine.shown;
+    const names = (x) => ((x && x.out) || []).map((f) => f.name).join('\0');
+    // Nothing is new in it but what they left out themselves
+    const own = again && !s.since && names(mine.shown) !== names(s);
+    mine.shown = s;
+    mine.over = false;
+    mine.at = again ? performance.now() : 0;
+    $('sign-step').textContent = `${s.step} · ${s.why || s.person === 'you' ? waitWords(s).toLowerCase() : `for ${s.person} to sign`}`;
+    const body = $('sign-body');
+    body.textContent = '';
+    if (s.text.trim()) body.append(h('div', 'md', markdown(s.text)));
+    for (const x of s.shows) body.append(h('section', 'sign-result', `<h3>${esc(x.title)}</h3><div class="md">${markdown(x.markdown)}</div>`));
+    const files = signFiles(s, mine);
+    if (files) body.append(files);
+    if (s.others) body.append(signOthers(s.others));
+    signWho(s);
+    body.scrollTop = 0;
+    mine.ending = false;
+    signNews((again && !own) || s.mayLeave ? `${s.since || 'Something changed'} since you looked, so this is new. Read it before you sign.` : s.cut ? 'This is too long to show all of it here. Approve it on your Mac.' : '');
+    // (a note that was begun stays)
+    answering($('sign-note').hidden ? '' : 'back');
+  }
+
+  /** They signed it in the run this one goes on from (src/renderer/flows/run-names.ts has the same words) */
+  const signedBefore = ({ by, at, done }) =>
+    `${by || 'Somebody'} signed this in the run before, ${new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. It is asked again, since the flow has changed.${done ? ` Done after that, and not done again: ${done.join(', ')}.` : ''}`;
+
+  /** The last to read above the buttons: who signed before, what the run went on without, what is not covered, and who has to sign */
+  function signWho(s) {
+    const last = [s.before && signedBefore(s.before), ...(s.through || []), s.flowNow, s.uncovered, s.twice, s.mayNot].filter(Boolean);
+    $('sign-uncovered').innerHTML = last.map((x) => `<span>${esc(x)}</span>`).join('');
+    $('sign-uncovered').hidden = !last.length;
+    signLeave(s);
+  }
+
+  /** Files git ignores: those a program keeps writing may be left out, and what was left out is said */
+  function signLeave(s) {
+    const el = $('sign-leave');
+    const out = (s.out || []).map((x) => x.name);
+    const may = (!s.mayNot && s.mayLeave) || [];
+    el.textContent = '';
+    el.hidden = !out.length && !may.length;
+    const button = (text, files) => {
+      const b = h('button', 'sign-all', esc(text));
+      b.type = 'button';
+      b.addEventListener('click', () => giveSign(null, files));
+      el.append(b);
+    };
+    if (may.length) {
+      el.append(`Git ignores ${may.length === 1 ? 'this file' : 'these files'}. If a program keeps writing there, sign without it:`);
+      for (const f of may) button(`Leave out ${f}`, [...out, f]);
+    }
+    if (out.length) {
+      el.append(h('div', '', esc(`Left out: ${out.join(', ')}. You don't sign for what is in ${out.length === 1 ? 'it' : 'them'}, and the record says so.`)));
+      if (!s.mayNot) button(`Sign with ${out.length === 1 ? 'it' : 'them'} after all`, []);
+    }
+  }
+
+  /** What others changed meanwhile, by whose it is: nothing they sign for */
+  function signOthers(others) {
+    const line = ({ by, files, more = 0 }) => {
+      const rest = Math.max(0, files.length - OTHERS_FILES) + more;
+      return `<p><span>Changed meanwhile by ${esc(by)}:</span> ${esc(files.slice(0, OTHERS_FILES).join(', '))}${rest ? ` and ${rest.toLocaleString('en-US')} more` : ''}</p>`;
+    };
+    return h('section', 'sign-result sign-others', `${others.slice(0, SIGN_FILES).map(line).join('')}<p><span>You don't sign for these.</span></p>`);
+  }
+
+  /** The changed files, those that matter most first; the whole list when it is asked for */
+  function signFiles(s, mine) {
+    const { files = [], how = {}, folders = [], more = 0, left = 0 } = s;
+    const total = files.length + folders.reduce((n, x) => n + x.files, 0) + more;
+    if (!total && !left) return null;
+    const count = (n) => n.toLocaleString('en-US');
+    const line = (name, ...words) => `<li>${esc(name)}${words.filter(Boolean).length ? ` <span>${esc(words.filter(Boolean).join(', '))}</span>` : ''}</li>`;
+    const first = files.slice(0, SIGN_FILES);
+    const rest = files.length - first.length + more;
+    const el = h('section', 'sign-result', `<h3>${total === 1 ? '1 changed file' : `${count(total)} changed files`}</h3><ul class="sign-files">${[
+      ...first.map((f) => line(f, how[f])),
+      ...folders.map((x) => line(x.folder, `${count(x.files)} files git ignores, changed`)),
+      ...(rest ? [`<li><span>and ${count(rest)} more</span></li>`] : []),
+    ].join('')}</ul>`);
+    if (!rest && !folders.length && !left) return el;
+    const all = h('button', 'sign-all', 'Show all');
+    all.type = 'button';
+    all.addEventListener('click', async () => {
+      all.disabled = true;
+      try {
+        const r = await api('changed?run=' + encodeURIComponent(mine.run));
+        el.querySelector('ul').innerHTML = r.files.map((f) => line(f.name, f.how === 'unseen' ? 'not looked at' : f.how === 'changed' ? '' : f.how, f.out ? 'left out' : f.by ? `by ${f.by}` : f.ignored && 'git ignores it')).join('') + (r.more ? `<li><span>and ${count(r.more)} more, which your Mac shows</span></li>` : '');
+        all.remove();
+      } catch (err) {
+        all.disabled = false;
+        if (sign === mine) signNews(err.message, true);
+      }
+    });
+    el.append(all);
+    return el;
+  }
+
+  /** The two buttons; or, sending back, the note with its own two; or, ending the run, the question with its own two */
+  function answering(how) {
+    const live = !!sign.shown && !sign.over;
+    const what = live ? how : '';
+    const ending = what === 'end';
+    if (ending && !sign.ending) {
+      const n = $('sign-news');
+      sign.said = [n.hidden ? '' : n.textContent, n.classList.contains('wrong')];
+      signNews('End this run? It cannot go on after that. What its steps gave stays.');
+    } else if (!ending && sign.ending) signNews(...sign.said);
+    sign.ending = ending;
+    $('sign-note').hidden = what !== 'back';
+    $('sign-cancel').hidden = $('sign-send').hidden = !what;
+    // What could not be done is not signed: the same two answers, by what they do here
+    const undone = !!sign.shown && sign.shown.why === 'stuck';
+    const them = undone && sign.shown.shows.length > 1;
+    $('sign-back').textContent = undone ? `Try ${them ? 'these ' : ''}again…` : 'Send back…';
+    $('sign-approve').textContent = undone ? `Go on without ${them ? 'them' : 'it'}` : 'Approve';
+    $('sign-note').placeholder = undone ? `What ${them ? 'they need' : 'it needs'} to know, if anything` : 'What should be different?';
+    $('sign-note').setAttribute('aria-label', $('sign-note').placeholder);
+    $('sign-send').textContent = sign.ending ? 'End run' : undone ? 'Try again' : 'Send back';
+    $('sign-back').hidden = $('sign-end').hidden = !!what || !live;
+    $('sign-approve').hidden = !!what || !live || !!sign.shown.cut || !!sign.shown.mayNot;
+    signSync();
+  }
+
+  function signSync() {
+    for (const b of [$('sign-back'), $('sign-approve'), $('sign-cancel'), $('sign-end'), ...$('sign-leave').querySelectorAll('button')]) b.disabled = sign.busy;
+    $('sign-send').disabled = sign.busy || (!sign.ending && sign.shown?.why !== 'stuck' && !$('sign-note').value.trim());
+    $('sign-note').readOnly = sign.busy;
+  }
+
+  /** `files`: no answer yet, but these are to be left out of what is signed */
+  async function giveSign(approve, files) {
+    const mine = sign;
+    if (!mine || !mine.shown || mine.busy || mine.over || performance.now() - mine.at < SETTLE_MS) return;
+    const { step, hash } = mine.shown;
+    mine.busy = true;
+    signNews('');
+    signSync();
+    try {
+      if (files) {
+        await api('leave-out', { run: mine.run, step, hash, files });
+        if (sign !== mine) return;
+        mine.busy = false;
+        signSync();
+        return loadSign();
+      }
+      await api('sign', { run: mine.run, step, hash, approve, ...(approve ? {} : { note: $('sign-note').value.trim() }) });
+      if (sign === mine) closeSign();
+    } catch (err) {
+      if (sign !== mine) return;
+      mine.busy = false;
+      signSync();
+      if (err.status === 404) return signOver(err.message);
+      signNews(err.message, true);
+      if (err.status === 409) loadSign();
+    }
+  }
+
+  async function endRun() {
+    const mine = sign;
+    if (mine.busy) return;
+    mine.busy = true;
+    signSync();
+    try {
+      await api('end-run', { run: mine.run });
+      if (sign === mine) closeSign();
+    } catch (err) {
+      if (sign !== mine) return;
+      mine.busy = false;
+      if (err.status === 404) return signOver(err.message);
+      answering('');
+      signNews(err.message, true);
+    }
   }
 
   function switchTo(id) {
@@ -1581,6 +1964,23 @@
       el.queue.append(row);
     }
     el.queue.hidden = !S.queue.length;
+  }
+
+  const GOAL_TITLE = { active: 'Goal', paused: 'Goal paused', met: 'Goal met', impossible: 'Goal cannot be met', limit: 'Goal stopped at its limit' };
+
+  /** The session's goal (/goal in the window), as the strip over the Mac's chat bar says it; a message resumes a paused one */
+  function renderGoal(goal) {
+    const open = el.goal.querySelector('details')?.open ?? false;
+    el.goal.hidden = !goal;
+    el.goal.textContent = '';
+    if (!goal) return;
+    const d = h('details');
+    d.open = open;
+    const count = goal.checks ? `${goal.checks} check${goal.checks === 1 ? '' : 's'}` : '';
+    d.innerHTML = `<summary class="${esc(goal.state)}">${icon(goal.state === 'met' ? 'check' : 'target', 15)}<b>${GOAL_TITLE[goal.state] || 'Goal'}</b><span class="what">${esc(goal.condition)}</span><span class="count">${count}</span></summary>`;
+    const news = [goal.waiting === 'sessions' ? 'Waiting for its sub-sessions.' : goal.waiting === 'plan' ? 'Waiting for your answer to the plan.' : '', goal.state === 'paused' ? goal.paused : '', goal.reason ? `Last check: ${goal.reason}` : ''].filter(Boolean);
+    d.append(...[goal.condition, ...(goal.check ? [`Checked with: ${goal.check}`] : []), ...news].map((text) => Object.assign(h('p'), { textContent: text })));
+    el.goal.append(d);
   }
 
   function renderTasks(tasks) {
@@ -1662,6 +2062,7 @@
     });
     es.addEventListener('agent', (e) => onAgent(JSON.parse(e.data)));
     es.addEventListener('sessions', (e) => onSessions(JSON.parse(e.data)));
+    es.addEventListener('flows', (e) => onFlows(JSON.parse(e.data)));
     es.addEventListener('error', () => {
       es.close();
       es = null;
@@ -1679,9 +2080,7 @@
       const st = await api('state');
       S.sessions = st.sessions;
       S.foreground = st.foreground;
-      // "@anthropic/claude-sonnet-5" → "claude-sonnet-5": the gateway prefix costs width and says little on a phone.
-      el.model.textContent = String(st.model || '').replace(/^@[^/]+\//, '');
-      el.model.title = st.model || '';
+      S.model = st.model || '';
       if (!S.current || (!st.sessions.some((s) => s.id === S.current) && !(S.localMeta && S.localMeta.id === S.current))) {
         const fromHash = decodeURIComponent(location.hash.slice(1));
         S.current = (fromHash && st.sessions.some((s) => s.id === fromHash) && fromHash) || st.foreground || (st.sessions[0] && st.sessions[0].id) || '';
@@ -1707,6 +2106,7 @@
     el.model.hidden = true;
     $('open-sessions').hidden = true;
     closeSheet();
+    closeSign();
     document.querySelector('.composer-wrap').hidden = true;
     updateSend();
   }
@@ -1718,7 +2118,28 @@
   $('open-sessions').addEventListener('click', openSheet);
   $('new-session').addEventListener('click', newSession);
   el.sheet.addEventListener('click', (e) => e.target.closest('[data-close]') && closeSheet());
-  document.addEventListener('keydown', (e) => e.key === 'Escape' && !el.sheet.hidden && closeSheet());
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (!el.sheet.hidden) closeSheet();
+    else closeSign();
+  });
+  el.sign.addEventListener('click', (e) => e.target.closest('[data-close]') && closeSign());
+  $('sign-approve').addEventListener('click', () => giveSign(true));
+  $('sign-back').addEventListener('click', () => {
+    answering('back');
+    $('sign-note').focus();
+  });
+  $('sign-cancel').addEventListener('click', () => answering(''));
+  $('sign-end').addEventListener('click', () => {
+    answering('end');
+    $('sign-cancel').focus();
+  });
+  $('sign-note').addEventListener('input', signSync);
+  $('sign-foot').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (sign && sign.ending) endRun();
+    else giveSign(false);
+  });
   el.send.addEventListener('click', send);
   el.stop.addEventListener('click', () => S.current && api('stop', { session: S.current }).catch((err) => toast(err.message)));
   el.input.addEventListener('input', () => {

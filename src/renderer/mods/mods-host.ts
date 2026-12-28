@@ -5,9 +5,9 @@
 
 import type { AgentEvent, AppConfig, SessionMeta } from '../../shared/types';
 import type { ModInfo, ModLayout, ModLookTarget, ModRpcRequest, ModSeat, ModTheme, ModCaller } from '../../shared/mods';
-import type { ModHookRequest } from '../../shared/hooks';
 import { bus } from '../bus.js';
 import { onPush, rpc } from '../rpc.js';
+import { askFrames } from './ask-frames.js';
 import { cleanError, escapeHtml, writeClipboard } from '../dom.js';
 import { icon, isIconName, type IconName } from '../icons.js';
 import { renderMarkdown } from '../markdown.js';
@@ -20,6 +20,7 @@ import {
   ERR,
   HELLO_TIMEOUT_MS,
   RAIL_DEFAULT,
+  railFits,
   activeBackground,
   askLines,
   backgroundRef,
@@ -29,9 +30,7 @@ import {
   eventsFromAgent,
   frameHeight,
   frameSrc,
-  hookViewOrder,
   iconSource,
-  isEmptyHookResult,
   pointerFraction,
   isHttpUrl,
   isWindowMethod,
@@ -78,6 +77,8 @@ export interface ModsHostDeps {
   paneTabsChanged(): void;
   /** The rail opened, closed or changed width: keep the side pane and the native browser view where they belong */
   paneLayoutChanged(): void;
+  /** The rail is asked for where it has no room: the pane goes, and the sidebar when that is not enough. `false`: it is closed */
+  makeRoom(asked: boolean): void;
   /** Shows or hides the native browser view as the pane and the dialogs say */
   syncBrowserView(): void;
   /** For __oc_debug.mods.browser(): what was last sent to the native browser view */
@@ -126,6 +127,8 @@ interface Frame {
   subs: Set<string>;
   /** Hook events it registered a handler for (harness.hooks.on) */
   hooks: Set<string>;
+  /** Tools it answers (harness.tools.on) */
+  tools: Set<string>;
   timer: number | undefined;
   /** The rev it was made for */
   sig: string;
@@ -145,6 +148,8 @@ interface Slot {
   next: Frame | null;
   title: string;
   badge: string | null;
+  /** rail: the view has nothing to show now, so its section is not there (ui.setEmpty) */
+  empty?: boolean;
   height: number;
   failedEl: HTMLElement | null;
   /** Events waiting for the view to subscribe (a command that opened it) */
@@ -188,6 +193,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
   const railSections = $('mod-rail-sections');
   const railEdge = $('mod-rail-edge');
   const railToggle = $<HTMLButtonElement>('rail-toggle');
+  const mainEl = document.querySelector<HTMLElement>('.main');
   const moreBtn = $<HTMLButtonElement>('mods-more');
   const strip = $('mod-strip');
   const bgLayer = $('mod-background');
@@ -470,10 +476,9 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       return;
     }
     const m = e.data as ModRpcRequest | null;
-    // A frame's answer to a hook request the host sent it
+    // A frame's answer to a request the host sent it
     if (isObj(m) && m.jsonrpc === '2.0' && m.method === undefined && (typeof m.id === 'string' || typeof m.id === 'number')) {
-      const waiting = hookCalls.get(`${f.id}:${m.id}`);
-      if (waiting) waiting(m as unknown as { result?: unknown; error?: { message?: unknown } });
+      pageAnswered(f.id, m.id, m as unknown as { result?: unknown; error?: { message?: unknown } });
       return;
     }
     if (!isObj(m) || m.jsonrpc !== '2.0' || typeof m.method !== 'string' || m.method === 'event') return;
@@ -546,6 +551,18 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         }
         return null;
       }
+      case 'tools.subscribe':
+      case 'tools.unsubscribe': {
+        const names = p.tools;
+        const own = (mod.manifest?.contributes?.tools ?? []).map((t) => t.name);
+        if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw bad('tools: must be a list of tool names');
+        for (const n of names as string[]) {
+          if (method === 'tools.unsubscribe') f.tools.delete(n);
+          else if (!own.includes(n)) throw bad(`tools: "${n}" is not in contributes.tools of mod.json${own.length ? ` (it has ${own.join(', ')})` : ''}`);
+          else f.tools.add(n);
+        }
+        return null;
+      }
       case 'log.error': {
         const message = str('message', 4000);
         const stack = typeof p.stack === 'string' ? p.stack.slice(0, 4000) : undefined;
@@ -572,6 +589,12 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         const text = b === null || b === undefined ? null : String(b).slice(0, 24);
         f.slot.badge = text && text.trim() ? text.trim() : null;
         renderSlotHead(f.slot);
+        return null;
+      }
+      case 'ui.setEmpty': {
+        if (typeof p.empty !== 'boolean') throw bad('empty: must be true or false');
+        f.slot.empty = p.empty;
+        applyEmpty(f.slot);
         return null;
       }
       case 'ui.toast': {
@@ -664,6 +687,13 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       return null;
     }
     if (kind === 'file') {
+      // A document is looked at as its card shows it; when it cannot be, and any other file, as what changed
+      // (a mod may name any file here: only one the session changed is opened)
+      const mine = /\.(docx|xlsx|pptx)$/i.test(id) && (await window.oc.changes.list(deps.currentSessionId()).catch(() => [])).some((c) => c.path === id);
+      if (mine && (await rpc('cards.openDocument', id, { external: false }).catch(() => null)) === 'pane') {
+        deps.showPane('browser');
+        return null;
+      }
       deps.showPane('diff');
       selectChangedFile(id);
       return null;
@@ -709,6 +739,9 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     s.height = hgt;
     f.iframe.style.height = `${hgt}px`;
     if (s.seat === 'composer') syncStrip();
+    if (hgt && arriving === s.ref.key) settled ||= Date.now() + 1000;
+    if (!settled || Date.now() < settled) slots.get(arriving)?.el.scrollIntoView({ block: 'nearest' });
+    else arriving = '';
   }
 
   function flushQueued(f: Frame): void {
@@ -731,7 +764,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     iframe.setAttribute('referrerpolicy', 'no-referrer');
     iframe.title = `${s.ref.view.title || mod.manifest?.name || mod.id} (mod ${mod.manifest?.name ?? mod.id})`;
     if (s.seat === 'background' || s.seat === 'worker') iframe.tabIndex = -1;
-    const f: Frame = { id: nextFrameId++, slot: s, iframe, helloAt: 0, subs: new Set(), hooks: new Set(), timer: undefined, sig: modSignature(mod), visible: slotVisible(s) };
+    const f: Frame = { id: nextFrameId++, slot: s, iframe, helloAt: 0, subs: new Set(), hooks: new Set(), tools: new Set(), timer: undefined, sig: modSignature(mod), visible: slotVisible(s) };
     if (s.seat === 'rail' || s.seat === 'composer') iframe.style.height = `${s.height}px`;
     iframe.src = frameSrc(mod, s.ref.view.entry);
     f.timer = window.setTimeout(() => helloMissing(f), HELLO_TIMEOUT_MS);
@@ -796,7 +829,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     if (!failed) {
       if (s.failedEl) s.failedEl.hidden = true;
       s.el.classList.remove('mod-failed-view');
-      return;
+      return applyEmpty(s);
     }
     if (!s.failedEl) {
       const el = document.createElement('div');
@@ -808,22 +841,31 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     }
     s.failedEl.hidden = false;
     s.el.classList.add('mod-failed-view');
+    applyEmpty(s);
   }
 
   // ---------- Visibility ----------
 
   let paneActive: string | null = null;
   let paneVisible = false;
+  let railHasRoom = true;
 
   function railShown(): boolean {
-    return layout.railOpen && viewsFor(mods, 'rail').length > 0;
+    return layout.railOpen && railHasRoom && [...slots.values()].some((s) => s.seat === 'rail' && !s.el.hidden);
+  }
+
+  /** In a narrow window the rail steps aside while the pane is open, and is back with the room. Whether that changed. */
+  function measureRail(): boolean {
+    const had = railHasRoom;
+    railHasRoom = !mainEl?.clientWidth || railFits(mainEl.clientWidth, paneVisible);
+    return railHasRoom !== had;
   }
 
   function slotVisible(s: Slot): boolean {
     if (s.preview) return s.previewVisible !== false;
     switch (s.seat) {
       case 'rail':
-        return railShown() && !layout.collapsed.includes(s.ref.key);
+        return railShown() && !s.el.hidden && !layout.collapsed.includes(s.ref.key);
       case 'tab':
         return paneVisible && paneActive === s.ref.key;
       case 'worker':
@@ -871,6 +913,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       next: null,
       title: ref.view.title,
       badge: null,
+      empty: ref.view.startsEmpty,
       height: 0,
       failedEl: null,
       queued: [],
@@ -885,7 +928,16 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       syncVisibility();
     });
     renderSlotHead(s);
+    el.hidden = Boolean(s.empty);
     return s;
+  }
+
+  /** A section with nothing in it takes no place, unless its page did not start: that is said */
+  function applyEmpty(s: Slot): void {
+    const hidden = Boolean(s.empty) && !s.el.classList.contains('mod-failed-view');
+    if (s.seat !== 'rail' || s.el.hidden === hidden) return;
+    s.el.hidden = hidden;
+    applyRail();
   }
 
   function applyCollapsed(s: Slot): void {
@@ -924,29 +976,30 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     shellEl?.style.setProperty('--rail-w', `${clampRailWidth(layout.railWidth)}px`);
     shellEl?.classList.toggle('rail-open', shown);
     if (railToggle) {
-      // Always in the top bar, first of its icons; pressed is the choice (a rail with no section in it shows nothing)
-      railToggle.setAttribute('aria-pressed', String(layout.railOpen));
-      railToggle.classList.toggle('active', layout.railOpen);
+      // Always in the top bar, first of its icons; pressed is the choice where there is room (a rail with no section in it shows nothing)
+      const pressed = layout.railOpen && railHasRoom;
+      railToggle.setAttribute('aria-pressed', String(pressed));
+      railToggle.classList.toggle('active', pressed);
     }
     for (const s of slots.values()) applyCollapsed(s);
     syncVisibility();
     deps.paneLayoutChanged();
   }
 
-  function toggleRail(open = !layout.railOpen): void {
-    if (open === layout.railOpen) return;
-    saveLayout({ railOpen: open });
+  /** Asked for where the pane leaves it no room, it takes the pane's place */
+  function toggleRail(open = !(layout.railOpen && railHasRoom)): void {
+    if (open !== layout.railOpen) saveLayout({ railOpen: open });
+    if (!open || !railHasRoom) deps.makeRoom(open);
     applyRail();
   }
 
+  if (mainEl) {
+    new ResizeObserver(() => {
+      if (measureRail()) applyRail();
+    }).observe(mainEl);
+  }
+
   railToggle?.addEventListener('click', () => toggleRail());
-  document.addEventListener('keydown', (e) => {
-    if (!(e.metaKey || e.ctrlKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== 'e') return;
-    // Not while a page has the main column (its top bar has no toggle then) or a dialog is open
-    if (shellEl?.classList.contains('page-open') || document.querySelector('dialog[open]')) return;
-    e.preventDefault();
-    toggleRail();
-  });
 
   railEdge?.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !rail) return;
@@ -1030,6 +1083,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     apply(active, visible) {
       paneActive = active;
       paneVisible = visible;
+      if (measureRail()) applyRail();
       for (const s of slots.values()) {
         if (s.seat !== 'tab' || !s.tabBtn) continue;
         const on = s.ref.key === active;
@@ -1076,67 +1130,17 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     return { ref, seat: 'worker', el, body: el, frame: null, next: null, title: ref.view.title, badge: null, height: 0, failedEl: null, queued: [] };
   }
 
-  // ---------- Hooks: the main process asks a mod's views to handle a hook ----------
+  // ---------- What the main process asks a mod's views: hooks and the agent's tool calls ----------
 
-  const hookCalls = new Map<string, (m: { result?: unknown; error?: { message?: unknown } }) => void>();
-  let hookSeq = 0;
-
-  /** Sends one hook request to a frame and waits up to `ms` for its answer. */
-  function askFrame(f: Frame, event: string, input: unknown, ms: number): Promise<{ result?: unknown; error?: string } | 'timeout'> {
-    const id = `hook-${++hookSeq}`;
-    const key = `${f.id}:${id}`;
-    note({ t: Date.now(), view: f.slot.ref.key, kind: 'request', method: 'hook', id });
-    return new Promise((resolve) => {
-      const timer = window.setTimeout(() => {
-        hookCalls.delete(key);
-        note({ t: Date.now(), view: f.slot.ref.key, kind: 'error', method: 'hook', id, error: { code: ERR.timeout, message: 'no answer' } });
-        resolve('timeout');
-      }, ms);
-      hookCalls.set(key, (m) => {
-        window.clearTimeout(timer);
-        hookCalls.delete(key);
-        note({ t: Date.now(), view: f.slot.ref.key, kind: m.error ? 'error' : 'response', method: 'hook', id });
-        resolve(m.error ? { error: String(m.error.message ?? 'The handler failed') } : { result: m.result });
-      });
-      post(f, { jsonrpc: '2.0', id, method: 'hook', params: { event, input } });
-    });
-  }
-
-  /** Every view of the mod that registered for the event, in manifest order, until one decides something. */
-  async function runHook(req: ModHookRequest): Promise<{ result?: unknown; error?: string; skipped?: string }> {
-    await whenReady();
-    const mod = currentMod(req.mod);
-    if (!mod || mod.state !== 'on' || !mod.granted.includes('hooks')) return { skipped: 'the mod is not on' };
-    const live = frames()
-      .filter((f) => f.slot.ref.mod.key === req.mod && f.helloAt && f.slot.frame === f && !f.slot.preview)
-      .map((f) => ({ view: f.slot.ref.view.id, hooks: f.hooks, f }));
-    const views = hookViewOrder(mod, live, req.event);
-    if (!views.length) return { skipped: `no view of the mod handles ${req.event} (a view registers with harness.hooks.on)` };
-    const deadline = Date.now() + Math.max(1, Number(req.timeoutMs) || 10_000);
-    let answered = false;
-    let firstError: string | undefined;
-    for (const v of views) {
-      const left = deadline - Date.now();
-      if (left <= 0) break;
-      const r = await askFrame(v.f, req.event, req.input, left);
-      if (r === 'timeout') continue;
-      answered = true;
-      if (r.error !== undefined) {
-        firstError ??= r.error;
-        continue;
-      }
-      if (!isEmptyHookResult(r.result)) return { result: r.result };
-    }
-    if (!answered) return { skipped: `no view answered within ${Math.round(Number(req.timeoutMs) / 100) / 10} s` };
-    return firstError !== undefined ? { error: firstError } : { result: null };
-  }
-
-  onPush('mods:hook', (req) => {
-    if (!isObj(req) || typeof req.id !== 'string' || typeof req.mod !== 'string' || typeof req.event !== 'string') return;
-    void runHook(req as ModHookRequest).then(
-      (reply) => rpc('mods.hookResult', req.id, reply).catch(() => undefined),
-      (err: unknown) => rpc('mods.hookResult', req.id, { error: err instanceof Error ? err.message : String(err) }).catch(() => undefined),
-    );
+  const pageAnswered = askFrames<Frame & { view: string }>({
+    ready: () => whenReady(),
+    mod: (key) => currentMod(key),
+    live: (key) =>
+      frames()
+        .filter((f) => f.slot.ref.mod.key === key && f.helloAt && f.slot.frame === f && !f.slot.preview)
+        .map((f) => Object.assign(f, { view: f.slot.ref.view.id })),
+    post,
+    note: (f, kind, method, id, error) => note({ t: Date.now(), view: f.slot.ref.key, kind, method, id, ...(error !== undefined ? { error: { code: ERR.other, message: error } } : {}) }),
   });
 
   // ---------- The background ----------
@@ -1310,6 +1314,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     if (tabsChanged) deps.paneTabsChanged();
     void syncLooks();
     syncOffers();
+    bringIn();
   }
 
   /** Brings a view to the front: the rail opens and the section expands, a tab comes forward. */
@@ -1317,7 +1322,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     const s = slots.get(key);
     if (!s) return;
     if (s.seat === 'rail') {
-      if (!layout.railOpen) toggleRail(true);
+      if (!layout.railOpen || !railHasRoom) toggleRail(true);
       if (layout.collapsed.includes(key)) {
         saveLayout({ collapsed: setCollapsed(layout.collapsed, key, false) });
         applyCollapsed(s);
@@ -1326,6 +1331,20 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       s.el.scrollIntoView({ block: 'nearest' });
     } else if (s.seat === 'tab') deps.showPane(`mod:${key}`);
   }
+
+  /** The mod the user just turned on, until its panel is there; then that panel, until it and those above it have their height */
+  let arriving = '';
+  let settled = 0;
+  function bringIn(): void {
+    const view = viewsFor(mods, 'rail').find((r) => r.mod.key === arriving);
+    if (!view) return;
+    settled = 0;
+    openView((arriving = view.key));
+  }
+  bus.on('mod-turned-on', (key) => {
+    arriving = key;
+    bringIn();
+  });
 
   // ---------- The "⋯" menu: mod tabs and Manage mods ----------
 
@@ -1529,7 +1548,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
       ${m?.description ? `<p class="mod-offer-desc">${escapeHtml(m.description)}</p>` : ''}
       <dl class="mod-offer-facts">
         ${adds.length ? `<dt>Adds</dt><dd>${escapeHtml(adds.join(', '))}</dd>` : ''}
-        <dt>Lives in</dt><dd><code>${escapeHtml(tilde(info.dir))}</code> <span class="mod-offer-scope">· ${escapeHtml(SCOPE_WORDS[info.scope] ?? info.scope)}</span></dd>
+        <dt>Lives in</dt><dd><code>${escapeHtml(tilde(info.dir))}</code> <span class="mod-offer-scope">· ${escapeHtml(info.plugin ? `the plugin ${info.plugin}` : (SCOPE_WORDS[info.scope] ?? info.scope))}</span></dd>
       </dl>
       <div class="mod-offer-asks-label">${asksLabel}</div>
       <ul class="mod-offer-asks">${lines}</ul>
@@ -1580,6 +1599,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         const list = await rpc('mods.setEnabled', info.key, true);
         decide(info.key, 'on');
         applyMods(list);
+        bus.emit('mod-turned-on', info.key);
       } catch (err) {
         failed('turn it on', err);
       } finally {
@@ -1677,6 +1697,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
         collapsed: layout.collapsed.includes(s.ref.key),
         subs: s.frame ? [...s.frame.subs] : [],
         hooks: s.frame ? [...s.frame.hooks] : [],
+        tools: s.frame ? [...s.frame.tools] : [],
         src: s.frame?.iframe.src ?? null,
       })),
     emit: (name: string, data: unknown) => deliver(String(name), data),
@@ -1684,7 +1705,7 @@ export function createModsHost(deps: ModsHostDeps): ModsHost {
     clearLog: () => void log.splice(0),
     layout: () => ({ ...layout, collapsed: [...layout.collapsed] }),
     setRailWidth,
-    toggleRail: (open?: boolean) => toggleRail(open ?? !layout.railOpen),
+    toggleRail: (open?: boolean) => toggleRail(open),
     offers: () => [...offers.values()].map((o) => ({ key: o.info.key, decided: o.decided, shown: o.el.isConnected })),
     theme: () => currentTheme(),
     looks: () => looks.map((l) => ({ target: l.target, ref: l.ref, mod: l.mod, bytes: l.css.length })),

@@ -1,8 +1,10 @@
 // Line diffs (LCS) and the diff component used by edit/write tool rows and approval cards.
 
+import type { ChangeDiff } from '../../shared/types';
 import { basename, dirname, escapeHtml } from '../dom.js';
 import { highlight, langFromPath } from '../highlight.js';
 import { tilde } from '../home.js';
+import { trackedHtml } from './tracked-text.js';
 
 export type DiffKind = 'add' | 'del' | 'ctx';
 export interface DiffRow {
@@ -10,6 +12,8 @@ export interface DiffRow {
   text: string;
   /** Line number shown in the gutter: the old number for deletions, the new number otherwise. */
   no?: number;
+  /** Lines left out here that are not at hand: `text` says how many */
+  gap?: true;
 }
 
 export function lineDiff(a: string, b: string): DiffRow[] {
@@ -58,6 +62,22 @@ export function numberRows(rows: DiffRow[], startOld: number, startNew = startOl
   });
 }
 
+/** The rows of a difference as the main process writes it (text-diff.ts): "@@ line 4 @@", then lines that start with " ", "-" or "+" */
+export function diffRows(text: string): DiffRow[] {
+  const out: DiffRow[] = [];
+  let no = 1;
+  for (const line of text.split('\n')) {
+    const at = /^@@ line (\d+) @@$/.exec(line);
+    if (at) {
+      no = Number(at[1]);
+      if (out.length) out.push({ kind: 'ctx', text: '⋯' });
+    } else if (line.startsWith('-')) out.push({ kind: 'del', text: line.slice(1) });
+    else if (line.startsWith('+')) out.push({ kind: 'add', text: line.slice(1), no: no++ });
+    else out.push(line.startsWith(' ') ? { kind: 'ctx', text: line.slice(1), no: no++ } : { kind: 'ctx', text: line });
+  }
+  return out;
+}
+
 export function diffStats(rows: DiffRow[]): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
@@ -100,13 +120,26 @@ export interface DiffOptions {
   className?: string;
   /** The header's +/− counts when `rows` is only the start of the diff (a cut tool row) */
   stat?: { added: number; removed: number };
+  /** Rows shown whatever `context` and `limit` fold away, by index */
+  keep?: ReadonlySet<number>;
+  /** Each line's element names its row's index (data-i), for what is put beside it */
+  indexed?: boolean;
+  /** The tracked changes in a document's lines: they are drawn, not their marks */
+  tracked?: ChangeDiff['tracked'];
 }
 
 const SIGN: Record<DiffKind, string> = { add: '+', del: '−', ctx: '' };
 
-function lineHtml(r: DiffRow, numbered: boolean, lang: string | null): string {
-  return `<div class="line ${r.kind}">${numbered ? `<span class="ln">${r.no ?? ''}</span>` : ''}<span class="sg">${SIGN[r.kind]}</span><span class="tx">${
-    r.text ? highlight(r.text, lang) : '​'
+/** How a line's text is drawn: as code in the file's language, or as a document's with its tracked changes */
+function drawText(path: string, tracked: DiffOptions['tracked']): (r: DiffRow) => string {
+  const lang = langFromPath(path);
+  return (r) => trackedHtml(tracked, r) ?? highlight(r.text, lang);
+}
+
+function lineHtml(r: DiffRow, numbered: boolean, draw: (r: DiffRow) => string, index?: number): string {
+  if (r.gap) return `<div class="line gap still">${numbered ? '<span class="ln"></span>' : ''}<span class="sg">⋯</span><span class="tx">${escapeHtml(r.text)}</span></div>`;
+  return `<div class="line ${r.kind}"${index === undefined ? '' : ` data-i="${index}"`}>${numbered ? `<span class="ln">${r.no ?? ''}</span>` : ''}<span class="sg">${SIGN[r.kind]}</span><span class="tx">${
+    r.text ? draw(r) : '​'
   }</span></div>`;
 }
 
@@ -119,7 +152,7 @@ function gapHtml(index: number, hidden: number, label: string, numbered: boolean
 export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}): HTMLElement {
   const { added, removed } = opts.stat ?? diffStats(rows);
   const numbered = rows.some((r) => r.no !== undefined);
-  const lang = langFromPath(path);
+  const draw = drawText(path, opts.tracked);
   const el = document.createElement('div');
   el.className = 'diff' + (numbered ? '' : ' no-numbers') + (opts.className ? ` ${opts.className}` : '');
 
@@ -139,11 +172,13 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
       if (v && ++shown > opts.limit!) show[i] = false;
     });
   }
-  const gaps: DiffRow[][] = [];
+  opts.keep?.forEach((i) => (show[i] = true));
+  const at = (i: number) => (opts.indexed ? i : undefined);
+  const gaps: { from: number; run: DiffRow[] }[] = [];
   const parts: string[] = [];
   for (let i = 0; i < rows.length; ) {
     if (show[i]) {
-      parts.push(lineHtml(rows[i], numbered, lang));
+      parts.push(lineHtml(rows[i], numbered, draw, at(i)));
       i++;
       continue;
     }
@@ -151,22 +186,22 @@ export function renderDiff(path: string, rows: DiffRow[], opts: DiffOptions = {}
     while (j < rows.length && !show[j]) j++;
     const run = rows.slice(i, j);
     // Hiding fewer than 4 lines saves nothing; show them.
-    if (run.length < 4 && run.every((r) => r.kind === 'ctx')) parts.push(...run.map((r) => lineHtml(r, numbered, lang)));
+    if (run.length < 4 && run.every((r) => r.kind === 'ctx')) parts.push(...run.map((r, k) => lineHtml(r, numbered, draw, at(i + k))));
     else {
       const trailing = j === rows.length && run.some((r) => r.kind !== 'ctx');
       const n = run.length;
       const label = trailing ? `${n} more line${n === 1 ? '' : 's'}` : `${n} unchanged line${n === 1 ? '' : 's'}`;
       parts.push(gapHtml(gaps.length, n, label, numbered));
-      gaps.push(run);
+      gaps.push({ from: i, run });
     }
     i = j;
   }
   el.innerHTML = `<div class="diff-head">${pathHtml(path)}<span class="diff-stat">${statHtml(added, removed)}</span></div><div class="diff-body">${parts.join('')}</div>`;
   if (gaps.length) {
     const expand = (gap: HTMLElement) => {
-      const run = gaps[Number(gap.dataset.gap)];
-      if (!run) return;
-      gap.insertAdjacentHTML('afterend', run.map((r) => lineHtml(r, numbered, lang)).join(''));
+      const g = gaps[Number(gap.dataset.gap)];
+      if (!g) return;
+      gap.insertAdjacentHTML('afterend', g.run.map((r, k) => lineHtml(r, numbered, draw, at(g.from + k))).join(''));
       gap.remove();
     };
     el.addEventListener('click', (e) => {

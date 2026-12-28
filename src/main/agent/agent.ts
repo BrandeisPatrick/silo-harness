@@ -1,81 +1,56 @@
-import { randomUUID } from 'node:crypto';
-import type { ContextBreakdown, ContextSlice } from '../../shared/context';
-import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, CompactionInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, TaskItem, UserQuestion } from '../../shared/types';
-import { expandMentions } from '../workspace';
-import { effortOf, isOllama, makeClient, modelCapabilities, ollamaOf, resolveProvider } from '../providers';
+import type { ContextBreakdown } from '../../shared/context';
+import type { AgentEvent, AppConfig, ApprovalScope, ArtifactInfo, ContextInfo, ImageAttachment, MessageOrigin, PermissionMode, PlanInfo, QuestionAnswer, QueuedMessage, RefusedAction, RunEndReason, SessionGoal, TaskItem, UserQuestion } from '../../shared/types';
+import { effortOf, isOllama, makeClient, modelCapabilities, modelOf, ollamaModel, ollamaOf, resolveProvider, sessionConfig } from '../providers';
 import type { ToolCall, Usage } from '../providers';
-import { allGroupsUpFront, contextLimit, essentialToolsOnly } from '../providers';
-import { McpManager } from '../mcp';
-import {
-  PRUNE_HARD,
-  PRUNE_NORMAL,
-  PRUNE_THRESHOLD,
-  TAIL_FRACTION,
-  carriedRequest,
-  cleanSummary,
-  compactThreshold,
-  compactedPreamble,
-  droppedPreamble,
-  estimateMessageTokens,
-  estimateSpecTokens,
-  estimateTokens,
-  filesTouched,
-  findCut,
-  formatTokens,
-  isCompactPreamble,
-  isContextLengthError,
-  isContextNote,
-  isSyntheticUser,
-  lastContextNote,
-  lastUserIndex,
-  pruneMessages,
-  scaleTo,
-  summaryBudgetChars,
-  summaryMaxTokens,
-  summaryRequest,
-  tokensOf,
-  type PruneOptions,
-} from '../sessions';
-import { NEXT_STEP_NUDGE } from '../tools';
+import { allGroupsUpFront, essentialToolsOnly } from '../providers';
+import type { McpTools } from '../mcp';
 import { builtInToolNames } from './tool-set';
-import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
-import { runShell } from '../tools';
-import { deniedPorts, outputLines, profileFor, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
-import { groupsForMessage, mcpGroupsForMessage, type GroupId } from '../tools';
+import { toSpec, type ApprovalResult, type ApproveOptions, type BrowserApproval, type OneCard, type SandboxPlan, type Tool, type ToolContext, type ToolResult } from '../tools';
+import { sandboxPlan } from './sandbox-plan';
+import { actionKey, EDIT_TOOLS, realish, sandboxableFolder, sandboxHostNow, sandboxSettings } from '../permissions';
+import { groupsForMessage, mcpGroupsForMessage, TerminalManager, type GroupId } from '../tools';
 import type { BrowserController } from '../browser';
-import { expandSlashCommand, type Skill } from '../workspace';
-import { latestPlan, toMeta, turnSnapshot, WRITTEN_AT, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
-import { generateTitle, titlePrompt } from './titles';
-import { TerminalManager } from '../tools';
+import type { Skill } from '../workspace';
+import { isContextLengthError, lastContextNote, lostNote, noteChange, noteHooks, STOPPED_NOTE, toMeta, type Msg, type Session, type SessionStore, type Turn } from '../sessions';
+import { ContextKeeper } from './context';
+import { GoalKeeper } from './goal';
+import { runGoalCommand, type CommandVerdict } from './goal-command';
+import { Thoughts } from './thoughts';
+import { generateSessionTitle } from './titles';
 import { ArtifactStore, type ArtifactInput } from '../outputs';
-import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { listChanges, snapshotBeforeChange } from '../workspace';
+import { listChanges, readInstructionsThere, writtenSince } from '../workspace';
 import type { App } from '../app';
 import type { HookEvent } from '../../shared/hooks';
 import type { FireContext, HookEngine, HookOutcome } from '../hooks';
-import { contextNote, ESSENTIAL_NOTE, sessionContext, systemPrompt, systemPromptParts, userMessage, type PromptExtra } from './prompt';
-import { batchMarks, CACHE_EXPECT_MIN_TOKENS, CACHE_MISSES_TO_FALLBACK, CACHE_TTL_MS, COLD_BATCH_FROM, modelMessages, PRUNE_BUDGET, pruneSaving, resultsToPrune } from '../sessions';
-import { errorMessage, providerErrorMessage } from '../providers';
+import { userMessage, type PromptParts } from './prompt';
+import { SessionPrompt } from './session-prompt';
+import { errorMessage, providerError } from '../providers';
 import { complete, noToolsNotice, uniqueCallIds, type CompletionHost, type Reply } from '../providers';
-import { askText } from '../providers';
-import { callSource, chargeSession, runCost, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
+import { callSource, chargeSession, runCost, startRequest, startRunTally, takeRunTally, type CallInfo, type CallSource } from '../providers';
 import { logModelId } from '../providers';
 import type { RunInfo, RunResult } from '../../shared/history';
-import { isNativeAnthropic, THINKING_KEY, thinkingModeOf, withoutNative, type ThinkingMode } from '../providers';
-import { CONTINUE_TEXT, CUT_CALL_TEXT, isCompleteJson, MAX_CONTINUATIONS, REFUSAL_NOTICE, REPEAT_STOP, REPEAT_STOP_NOTICE, REPEAT_WARN, REPEAT_WARNING, RepeatWatch } from './turn-guards';
+import type { AnsweredFrom } from '../../shared/records';
+import { isNativeAnthropic, thinkingModeOf, type ThinkingMode } from '../providers';
+import { CUT_CALL_TEXT, cutWhileWriting, REFUSAL_NOTICE, TurnGuards } from './turn-guards';
 import { LearnedStore } from './learned';
-import { parseArgs } from '../platform';
-import { type ClassifiedAction, type ClassifierTarget } from './classifier';
-import { plainReason } from './approval-keys';
+import { policy } from '../config';
+import { noteWorkedIn, notRun, onMachine, parseArgs, tempDir, withEnvKept } from '../platform';
+import type { Checker } from './checker';
+import type { ClassifiedAction } from './classifier';
 import { defersGroups, foldedGroupsText, groupLoadText, groupOf, loadableGroups, loadedGroups, loadForCalls, loadGroups, loadToolsResult, pendingCard, syntheticLoad, toolPool, toolsFor } from './tool-pool';
-import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan } from './approvals';
+import { madeCall } from './flow-wall';
+import { ask, askUser, dropQuestions, hasApproval, hasQuestion, planRefuses, requestApproval, resolveApproval, resolveQuestion, respondPlan, sessionSet, stop, submitPlan, type Allowed, type ApprovalOutcome, type CardShows, type PendingApproval } from './approvals';
+import { Decisions } from './decided';
+import { Together } from './together';
 import { allowBlocked, autoBlock, autoCheck, autoNotice, autoState, flushAutoNotes, learnAnswer, learnedLines, learnedStore, sandboxOffered, sandboxOn, sessionList, sessionMap } from './auto-mode';
 import { addHookNote, endSession, fireHook, hasHooks, hookEngine, notifyHook, promptHooks, startSessionHooks, stopHooks, windowFocused } from './hooks';
-import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, queue, sendNow, startTurn, stopTurnClock, takeSendingNow, unqueue } from './queue';
-import { inLane, outcomeOf, prepareTool, shareable, storedCalls } from './tool-run';
-import { actionKey } from '../permissions';
+import { continueWith, drainQueue, dropQueue, emitUserMessage, enqueue, hasQueued, messageFor, queue, sendNow, startTurn, stopTurnClock, takeBack, takeSendingNow, unqueue } from './queue';
+import { SkillUse, type SkillOffer } from './skill-use';
+import { openRequest, overLimit, raiseIt, unpricedNote } from './spending';
+import { tidyCall } from './tool-args';
+import { inLane, outcomeOf, prepareTool, shareable, storedCalls, type ToolRunHost } from './tool-run';
 import type { AutoBlock } from '../../shared/auto-mode';
 import { concurrencyLimit, runSchedule } from './schedule';
 import { RunTimer, setBuiltInToolNames, shortId, TimingLog, timingLogOn, type Finish, type Outcome, type PermissionProbe, type RunRecord, type ToolTimer, type TurnTimer } from './perf';
@@ -89,34 +64,9 @@ export { contextLimit, essentialToolsOnly } from '../providers';
 /** The user turn that starts the build after a plan is approved. */
 export const PLAN_APPROVED_TEXT = 'Plan approved. Implement it now, step by step. When done, summarise what changed.';
 
-const SUMMARY_TIMEOUT_MS = 240_000;
-const MIN_COMPACT_MESSAGES = 2;
-
-const CHANGING_TOOLS = new Set(['write_file', 'edit_file', 'bash', 'terminal_run']);
-
-/**
- * What answering an approval card changes besides the pending call: a mode switch, or a rule to save for the project
- * (kind 'site': a site's origin for AppConfig.browser.alwaysAllowed, saved on this Mac rather than for the project).
- */
-export interface ApprovalOutcome {
-  setMode?: PermissionMode;
-  rule?: { kind: 'program' | 'reason' | 'edits' | 'mcp' | 'site'; values: string[] };
-}
-
-export interface PendingApproval {
-  resolve: (r: ApprovalResult) => void;
-  name: string;
-  programs: string[];
-  reason: string | null;
-  /** A tool's own question (ApproveOptions.custom): no "always" answers, except its own "for this session" one (sessionKey) */
-  custom?: boolean;
-  /** ApproveOptions.sessionKey: what "for this session" allows on a custom card */
-  sessionKey?: string;
-  /** A browser tool's card: what its answer allows (the site, or the sign-in page) */
-  browser?: BrowserApproval;
-  /** What Auto mode learns from the answer (agent/learned.ts): the tool, its target and the card's line */
-  learn: { tool: string; key: string; line: string };
-}
+const CHANGING_TOOLS = new Set([...EDIT_TOOLS, 'bash', 'terminal_run']);
+/** So many files that commands wrote are kept by their names (Session.byCommand), the newest */
+const MAX_BY_COMMAND = 1000;
 
 let versionCache: string | null = null;
 /** The app's version (Electron's, else package.json's), for run.start: digits, letters, dots, + and - only. */
@@ -182,6 +132,12 @@ export interface SendOptions {
   origin?: MessageOrigin;
   /** Who delivered it: the sending session's id, the schedule's or mod's name */
   from?: string;
+  /** <file> blocks that go with the text (what was piped into `silo run`): added after the files its @ names */
+  blocks?: string;
+  /** A call to make in place of the model (a flow's `run:` step): the hooks, rules, sandbox and card are those of any call, and the run ends after it */
+  call?: { name: string; args: Record<string, unknown> };
+  /** Part of the request before it, for what it may cost (spending.ts); else a message is a new one */
+  goesOn?: true;
 }
 
 /** The final, optional constructor argument; the runtime passes all of it, bare tests none. */
@@ -194,32 +150,37 @@ export interface AgentOptions {
   foreground?: () => boolean;
   /** Extra tools offered next to the built-in and MCP ones (app.tools) */
   tools?: () => Tool[];
+  /** Tools made for this session alone (SessionRuntime.handTool) */
+  handed?: () => Tool[];
   /** Extra system-prompt text (app.prompt sections, already joined): those every session shares, or (part 'session') this session's own */
-  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
+  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string; edit?: (id: string, text: string) => string }) => string;
   /** The hook engine (default: the app's 'hooks' service; none in bare tests) */
   hooks?: HookEngine | null;
   /** The clock for the cache bookkeeping (default Date.now; tests pass their own) */
   now?: () => number;
   /** Where Auto mode keeps what it learns from the user's answers (default: the app's 'auto-learned' service; none in bare tests) */
   learned?: LearnedStore | null;
-}
-
-/**
- * What a session has seen of the provider's prompt cache, in memory only (a reloaded session starts from the provider
- * type's assumption). `lastAt` is when the last main model call answered; `storedAt` the stored session's last activity
- * when this process first ran it.
- */
-interface CacheSeen {
-  caching: boolean;
-  misses: number;
-  lastAt?: number;
-  storedAt?: number;
+  /** Nobody is there (`silo run`): what would show a card is refused and told here, and the tools that need the window go */
+  unattended?: (refused: RefusedAction, callId?: string) => void;
+  /** In an editor's panel (`silo acp`): no window, and somebody there. `questions`: the editor can show ask_user's */
+  editor?: { questions: boolean };
+  /** The app quits: no run starts any more */
+  closing?: () => boolean;
 }
 
 export class Agent {
   session: Session;
   abortController: AbortController | null = null;
   pendingApprovals = new Map<string, PendingApproval>();
+  readonly skillUse = new SkillUse();
+  /** The session's goal (/goal): checked when the agent ends a turn */
+  readonly goal = new GoalKeeper(this);
+  /** The session's context window: its figures, pruning and compaction */
+  private readonly context = new ContextKeeper(this);
+  /** The system prompt and the context note this session's requests carry */
+  readonly prompt = new SessionPrompt(this);
+  /** The model's thinking of the call in flight, kept with its reply */
+  private readonly thoughts = new Thoughts(() => this.now());
   /** ask_user cards waiting for the user's answers */
   pendingQuestions = new Map<string, { resolve: (answers: QuestionAnswer[] | null) => void; questions: UserQuestion[] }>();
   /** Per session: programs ("git", "npm") the user allowed for the rest of the session. */
@@ -229,12 +190,12 @@ export class Agent {
   /** Set by submit_plan during a run so the loop ends with reason 'plan'. */
   planSubmitted = false;
   /** Sessions whose title generation has started: one attempt per session, never two at once. */
-  private titleAttempts = new Set<string>();
+  readonly titleAttempts = new Set<string>();
   /** base URL + model pairs that rejected stream_options; they stream without usage. */
   private noStreamUsage = new Set<string>();
   /** Ollama base URL + model → whether the model accepts tools (vision-only models do not); unknown until checked */
   private toolSupport = new Map<string, boolean>();
-  /** max_tokens for the provider in use, when its entry sets maxOutput (set as each run or compaction starts) */
+  /** max_tokens for the provider in use, when its entry sets maxOutput (set as each run starts) */
   private maxOutput: number | undefined;
   /** Per session: MCP servers the user allowed for the rest of the session. */
   mcpAllowed = new Map<string, Set<string>>();
@@ -255,32 +216,20 @@ export class Agent {
   /** Sessions whose shell sandbox profile failed (sandbox-exec refused it): their commands are decided as without it */
   sandboxOff = new Set<string>();
   /** Per session and profile: what the login profile prints in the sandbox with no command (ignored when looking for a block) */
-  private sandboxBaselines = new Map<string, Promise<string[]>>();
+  sandboxBaselines = new Map<string, Promise<string[]>>();
   /** bash calls a sandbox block's question allowed, by call id: by the check or by the user on a card (the row says which) */
   sandboxBy = new Map<string, 'check' | 'user'>();
-  /** Tokens the tool specs take on every request (measured at the start of each run). */
-  private specTokens = 2500;
-  /** Usage of the most recent model call, for the context estimate. */
-  private lastUsage: Usage | null = null;
-  /** The model and API of the run's (or /compact's) own calls, which their usage is charged to (cost.ts) */
+  /** The last action refused because nobody is there to allow it, and its call (a goal's command says which rule it lacks) */
+  refusedLast: { callId?: string; action: RefusedAction } | null = null;
+  /** What the run's tool calls work with */
+  private callContext: ToolContext | null = null;
+  readonly commands: ToolRunHost['commands'] = new Map();
+  /** What let each call run or not, until it ends */
+  readonly decisions = new Decisions();
+  /** The calls of the reply at work, and a card's answer for several of them */
+  readonly together = new Together();
+  /** The model and API of the run's own calls, which their usage is charged to (cost.ts) */
   private costSource: CallSource | null = null;
-  /** Per session: whether its provider was seen caching (cachesPrefix, noteCache) */
-  private cacheSeen = new Map<string, CacheSeen>();
-  /** When the current main model call was sent */
-  private requestAt = 0;
-  /**
-   * Reported over estimated size of the last request: models count tool schemas and the like differently than four
-   * characters per token, so an estimate (after a prune or a fold, before the next reply) is scaled by it.
-   */
-  private estimateScale = 1;
-  /** Set when an automatic compaction failed during this run, so it is not retried every turn. */
-  private autoCompactFailed = false;
-  /** Message count right after the last compaction of this run: no second one until the conversation grew again */
-  private compactedAt = -1;
-  /** Message count when this run was told that nothing could be dropped: not repeated until the conversation grew */
-  private stuckAt = -1;
-  /** Sessions told that the window is too small for the prompt and tools (once each) */
-  private smallWindowNoticed = new Set<string>();
   /** The checkpoint that file changes are recorded on during a run (the latest user message) */
   currentTurn: Turn | null = null;
   /** When this run began, and the turn whose working time is being counted (its key in Session.turnTimes) */
@@ -291,6 +240,10 @@ export class Agent {
   compacting = false;
   /** SessionStart fired for this session in this app session (SessionEnd fires only then) */
   sessionStarted = false;
+  /** What SubagentStart hooks add to this sub-session's conversation, until its first run puts it there */
+  startContext: string[] = [];
+  /** The models without a price the user was told of, once each (spending.ts) */
+  private readonly toldUnpriced = new Set<string>();
   /** A hook said continue: false; the run stops after the current step */
   hookStop: string | null = null;
   /** Calls whose arguments hold a secret, by call id: the arguments as stored and shown (see Tool.shownArgs) */
@@ -308,18 +261,18 @@ export class Agent {
     readonly getConfig: () => AppConfig,
     private readonly browser: BrowserController,
     readonly store: SessionStore,
-    private readonly getSkills: (cwd: string) => Skill[],
+    readonly getSkills: (cwd: string) => Skill[],
     readonly emit: (ev: AgentEvent) => void,
     terminal?: TerminalManager,
     artifacts?: ArtifactStore,
-    mcp?: McpManager,
+    mcp?: McpTools,
     opts: AgentOptions = {},
   ) {
     this.session = opts.session ?? store.create();
     this.opts = opts;
     this.mcp = mcp ?? null;
-    this.terminal = terminal ?? new TerminalManager({ dataDir: path.join(os.tmpdir(), 'silo-harness'), cwd: () => this.getConfig().workingDirectory });
-    this.artifacts = artifacts ?? new ArtifactStore({ root: path.join(os.tmpdir(), 'silo-harness', 'artifacts'), rendererDir: path.join(__dirname, '..', '..', 'renderer') });
+    this.terminal = terminal ?? new TerminalManager({ dataDir: tempDir(), cwd: () => this.getConfig().workingDirectory });
+    this.artifacts = artifacts ?? new ArtifactStore({ root: path.join(tempDir(), 'artifacts'), rendererDir: path.join(__dirname, '..', '..', 'renderer') });
   }
 
   /** The Terminal pane's tabs, shared with the window's IPC handlers */
@@ -327,7 +280,7 @@ export class Agent {
   /** Artifact files per session, shared with the window's IPC handlers and the artifact:// protocol */
   readonly artifacts: ArtifactStore;
   /** MCP servers whose tools join the built-in ones (null in tests without any) */
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   /** Messages sent while a run was in progress; delivered before the model's next turn */
   queued: QueuedMessage[] = [];
   /** A queued message the user chose to send now (sendNow): the run is being cut, and this message starts the next */
@@ -341,11 +294,15 @@ export class Agent {
     return this.runCwd ?? this.session.cwd ?? this.getConfig().workingDirectory;
   }
 
-  /** The app's config with the session's folder as the working directory, which is all the agent reads it for. */
+  /** The app's config with the session's folder as the working directory, which is all the agent reads it for, and its other folders. */
   sessionConfig(): AppConfig {
     const cfg = this.getConfig();
     const cwd = this.cwd();
-    return cwd === cfg.workingDirectory ? cfg : { ...cfg, workingDirectory: cwd };
+    return cwd === cfg.workingDirectory && !this.session.folders ? cfg : { ...cfg, workingDirectory: cwd, folders: this.session.folders };
+  }
+
+  now(): number {
+    return this.opts.now?.() ?? Date.now();
   }
 
   private isForeground(): boolean {
@@ -358,58 +315,13 @@ export class Agent {
     return Array.isArray(own) ? own.filter((n) => typeof n === 'string') : undefined;
   }
 
-  /**
-   * The app's prompt sections: those every session shares, and this session's own (its name, its parent), which go at
-   * the end of the prompt so that its start stays the same from session to session.
-   */
-  private promptExtra(cfg: AppConfig): PromptExtra {
-    if (!this.opts.prompt) return { shared: '', session: '' };
-    try {
-      const base = { cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: this.session.id };
-      const restricted = Boolean(this.ownTools());
-      const essential = !restricted && essentialToolsOnly(cfg);
-      // A tool group's sections come with its load, not in the system prompt (unless every group is offered up front)
-      const groups = allGroupsUpFront(cfg) ? {} : { groups: [] };
-      const info = restricted ? { ...base, restricted } : { ...base, essential, ...groups };
-      const text = this.opts.prompt({ ...info, part: 'shared' });
-      const session = this.opts.prompt({ ...info, part: 'session' });
-      const shared = essential ? `${text}${text ? '\n\n' : ''}${ESSENTIAL_NOTE}` : text;
-      // A prompt function that does not know parts returns everything both times: keep it once
-      return { shared, session: session === text ? '' : session };
-    } catch (err) {
-      console.warn('[agent] a prompt section failed:', errorMessage(err));
-      return { shared: '', session: '' };
-    }
+  /** The system prompt in its parts, for the context figures. */
+  promptParts(cfg: AppConfig): PromptParts {
+    return this.prompt.parts(cfg);
   }
 
-  private prompt(cfg: AppConfig, skills: Skill[]): string {
-    return systemPrompt(cfg, skills, this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
-  }
-
-  /** What this session's context note says now (agent/prompt.ts sessionContext). */
-  private contextState(cfg: AppConfig): string {
-    return sessionContext(cfg, this.promptExtra(cfg), Boolean(this.ownTools()));
-  }
-
-  /**
-   * Before a model call: appends a context note when what it says (the mode, folder, date, the session's name and
-   * parent) differs from the newest one in the conversation, which is the case on the first call, after a change, and
-   * after a compaction or a rewind took the last one away. Earlier notes stay as they are, so the prefix does too.
-   */
-  private addContextNote(cfg: AppConfig): void {
-    const note = contextNote(this.contextState(cfg), lastContextNote(this.session.messages));
-    if (note) this.store.append(this.session, { role: 'user', content: note });
-  }
-
-  /** The groups the prompt names as loadable (undefined: every group is offered up front, or none is a group here). */
-  private promptGroups(cfg: AppConfig): GroupId[] | undefined {
-    if (this.ownTools() || allGroupsUpFront(cfg)) return undefined;
-    return this.loadableGroups(cfg);
-  }
-
-  /** The names of the tools a session with a tool set of its own really has (those it names that exist). */
-  private ownToolNames(cfg: AppConfig): string[] | undefined {
-    return this.ownTools() ? this.toolsFor(cfg).map((t) => t.name) : undefined;
+  contextState(cfg: AppConfig): string {
+    return this.prompt.contextState(cfg);
   }
 
   toolPool(cfg: AppConfig): Tool[] {
@@ -432,8 +344,16 @@ export class Agent {
     return loadableGroups(this, cfg, pool);
   }
 
-  private toolsFor(cfg: AppConfig): Tool[] {
+  toolsFor(cfg: AppConfig): Tool[] {
     return toolsFor(this, cfg);
+  }
+
+  /** The tools whose definitions take room in a request now: none for a model known to take none. */
+  sentTools(cfg: AppConfig): Tool[] {
+    if (isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false) return [];
+    // The groups' tools the native path sends deferred take no room until a load brings them in
+    const loaded = new Set(this.loadedGroups());
+    return this.toolsFor(cfg).filter((t) => !t.group || loaded.has(t.group) || allGroupsUpFront(cfg) || !!this.ownTools());
   }
 
   defersGroups(cfg: AppConfig): boolean {
@@ -460,7 +380,7 @@ export class Agent {
     return loadToolsResult(this, cfg, pool, asked);
   }
 
-  private foldedGroupsText(cfg: AppConfig, kept: Msg[]): string {
+  foldedGroupsText(cfg: AppConfig, kept: Msg[]): string {
     return foldedGroupsText(this, cfg, kept);
   }
 
@@ -472,12 +392,24 @@ export class Agent {
     return hasQueued(this, id);
   }
 
-  stop(): void {
-    stop(this);
+  /** The user puts a running command in the background, or every one that can go there; whether any did */
+  toBackground(call?: string): boolean {
+    return [...this.commands].filter(([id]) => !call || id === call).map(([, live]) => live.toBackground()).some(Boolean);
   }
 
-  resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): ApprovalOutcome {
-    return resolveApproval(this, id, ok, always, scope);
+  /** The user's Stop: the run ends, and nothing follows it (a message on its way with "Send now" included). `why`: not the user (the app closes) */
+  stop(why?: Error): void {
+    takeBack(this);
+    this.cut(why);
+  }
+
+  /** Ends the step in progress and with it the run; what comes after it is the caller's to say (sendNow). */
+  cut(why?: Error): void {
+    stop(this, why);
+  }
+
+  resolveApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session', from?: AnsweredFrom): ApprovalOutcome {
+    return resolveApproval(this, id, ok, always, scope, from);
   }
 
   hasQuestion(id: string): boolean {
@@ -504,11 +436,11 @@ export class Agent {
     return planRefuses(this, name, args);
   }
 
-  requestApproval(name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: boolean | 'rule' = false, call?: CallRef): Promise<ApprovalResult> {
+  requestApproval(name: string, detail: string, target?: string, opts: ApproveOptions = {}, hookAllowed: Allowed = false, call?: CallRef): Promise<ApprovalResult> {
     return requestApproval(this, name, detail, target, opts, hookAllowed, call);
   }
 
-  sandboxOffered(cfg: AppConfig): boolean {
+  sandboxOffered(cfg: AppConfig): ReturnType<typeof sandboxOffered> {
     return sandboxOffered(this, cfg);
   }
 
@@ -516,38 +448,8 @@ export class Agent {
     return sandboxOn(this, cfg);
   }
 
-  /** How an allowed bash call runs in the sandbox (tools/shell.ts), or null when its profile cannot be built. */
-  sandboxPlan(cfg: AppConfig, readOnly: boolean): SandboxPlan | null {
-    const host = sandboxHostNow();
-    if (!host) return null;
-    let live: number | null = null;
-    try {
-      live = this.opts.app?.service<{ status(): { port: number | null } }>('remote')?.status().port ?? null;
-    } catch {
-      live = null;
-    }
-    const cwd = cfg.workingDirectory;
-    const profile = profileFor({ cwd, settings: sandboxSettings(cfg.sandbox), host, readOnly, deniedPorts: deniedPorts(cfg, [cfg.remote?.port, live]) });
-    if (!profile) return null;
-    const sessionId = this.session.id;
-    const key = `${sessionId}\u0000${profile.text}\u0000${JSON.stringify(profile.params)}`;
-    return {
-      profile,
-      readOnly,
-      baseline: () => {
-        let b = this.sandboxBaselines.get(key);
-        if (!b) {
-          b = runShell('true', cwd, { timeout: 15_000, sandbox: profile }).then((r) => outputLines(r.stdout, r.stderr));
-          this.sandboxBaselines.set(key, b);
-        }
-        return b;
-      },
-      broken: () => {
-        this.sandboxOff.add(sessionId);
-        console.warn('[sandbox] sandbox-exec refused the profile: commands in this session are checked as without the sandbox');
-        if (this.session.id === sessionId) this.autoNotice('sandbox', 'The shell sandbox does not work here: commands are checked as without it.');
-      },
-    };
+  sandboxPlan(cfg: AppConfig, readOnly: boolean): Promise<SandboxPlan | null> {
+    return sandboxPlan(this, cfg, readOnly);
   }
 
   autoState(): AutoState {
@@ -558,7 +460,7 @@ export class Agent {
     autoNotice(this, kind, message);
   }
 
-  autoCheck(checker: ClassifierTarget, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
+  autoCheck(checker: Checker, cfg: AppConfig, action: ClassifiedAction, fallback: () => Promise<ApprovalResult>, on: { key: string; browser?: BrowserApproval }, probe?: PermissionProbe): Promise<ApprovalResult> {
     return autoCheck(this, checker, cfg, action, fallback, on, probe);
   }
 
@@ -594,23 +496,31 @@ export class Agent {
     return sessionList(this, map);
   }
 
-  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string): Promise<ApprovalResult> {
-    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine);
+  ask(name: string, detail: string, mode: PermissionMode, reason: string | null, programs: string[], custom = false, browser?: BrowserApproval, session?: { key: string; label: string }, probe?: PermissionProbe, callId?: string, sandboxLine?: string, skill?: SkillOffer, folder?: string, note?: string, together?: OneCard, shows?: CardShows): Promise<ApprovalResult> {
+    return ask(this, name, detail, mode, reason, programs, custom, browser, session, probe, callId, sandboxLine, skill, folder, note, together, shows);
   }
 
   private submitPlan(title: string, markdown: string): PlanInfo {
     return submitPlan(this, title, markdown);
   }
 
-  respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): PlanInfo {
-    return respondPlan(this, id, decision);
+  respondPlan(id: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): PlanInfo {
+    return respondPlan(this, id, decision, edited);
   }
 
   /** Recomputes the changed-file count in the background and tells the renderer. */
   notifyChanges(): void {
     const session = this.session;
+    const since = this.running ? this.runStartedAt : 0;
     listChanges(session, this.cwd())
-      .then((list) => this.emit({ type: 'changes_updated', count: list.length }))
+      .then(async (list) => {
+        const more = since ? (await writtenSince(list, since)).filter((f) => !session.byCommand?.includes(f)) : [];
+        if (more.length) {
+          session.byCommand = [...(session.byCommand ?? []), ...more].slice(-MAX_BY_COMMAND);
+          this.store.save(session, false);
+        }
+        this.emit({ type: 'changes_updated', count: list.length });
+      })
       .catch((err: unknown) => console.warn('[changes] listing failed:', errorMessage(err)));
   }
 
@@ -618,7 +528,7 @@ export class Agent {
     return hookEngine(this);
   }
 
-  private hasHooks(event: HookEvent): boolean {
+  hasHooks(event: HookEvent): boolean {
     return hasHooks(this, event);
   }
 
@@ -665,111 +575,121 @@ export class Agent {
    * run keeps the rest of the queue until after its first model call.
    */
   async startRun(userText: string, attachments: ImageAttachment[], opts: SendOptions, queuedId?: string): Promise<void> {
+    let cfg = this.getConfig();
     this.running = true;
     this.planSubmitted = false;
+    this.hookStop = null;
     this.abortController = new AbortController();
     const signal = this.abortController.signal;
-    // A session from before folders were per session adopts the app's folder the first time it runs.
-    if (!this.session.cwd) this.session.cwd = this.getConfig().workingDirectory;
-    this.runCwd = this.session.cwd;
-    this.cacheState(); // before the run touches the session, so a reloaded one keeps its last activity time
-    const cfg = this.sessionConfig();
-    // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
-    this.runThinking = thinkingModeOf(cfg);
-    let reason: 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop' = 'done';
-    let lastText = '';
-    // Where the run's time goes (agent/perf.ts): always kept in memory, written to a file only when asked for
-    // How many read-only calls of one reply may run together (AppConfig.toolConcurrency; 1: one at a time)
-    const limit = concurrencyLimit(cfg.toolConcurrency);
-    const timer = new RunTimer({ session: this.timingId, mode: cfg.permissionMode, limit });
-    this.runTimer = timer;
-    this.turnTimer = null;
-    // Every counted call of the run, checks included, for run.end's result (cost.ts)
-    const runSession = this.session;
-    startRunTally(runSession);
-    const info = this.runInfo(cfg);
-
-    const skills = this.getSkills(cfg.workingDirectory);
-    const { content } = expandSlashCommand(expandMentions(userText, cfg.workingDirectory).content, skills);
-    this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
     const origin = opts.origin ?? 'user';
-    this.hookStop = null;
-    // Hooks: SessionStart the first time this session runs, then UserPromptSubmit, which may drop the message. Without
-    // any, nothing here waits, so the message is in the conversation by the time send() returns.
-    const early = (!this.sessionStarted && this.hasHooks('SessionStart')) || this.hasHooks('UserPromptSubmit');
-    let accepted: { ok: boolean; context: string[] } = { ok: true, context: [] };
-    this.runStartedAt = Date.now();
-    this.turnClock = null;
-    if (early) {
-      this.emit({ type: 'run_start', timing: timer.id, info });
-      await this.startSessionHooks();
-      accepted = await this.promptHooks(userText, origin, opts.from);
-      if (!accepted.ok || signal.aborted) {
-        // A message sent from the queue goes back to the composer as a refused queued one does
-        if (queuedId) this.emit({ type: 'queue_dropped', id: queuedId });
-        const next = this.takeSendingNow();
-        this.abortController = null;
-        this.runCwd = null;
-        this.runThinking = null;
-        this.runTimer = null;
-        if (!next) {
-          this.running = false;
-          this.dropQueue();
-        }
-        const ended = signal.aborted ? 'aborted' : 'done';
-        const result = this.runResult(timer.finish(ended), runSession);
-        this.emit(next ? { type: 'run_end', reason: ended, continued: true, ...result } : { type: 'run_end', reason: ended, ...result });
-        if (next) this.continueWith(next);
-        return;
-      }
-    } else this.sessionStarted = true;
-    this.startTurn(userText, origin, opts.from);
-    this.store.append(this.session, userMessage(content, attachments));
-    this.addHookNote('UserPromptSubmit', accepted.context);
-    this.autoCompactFailed = false;
-    this.compactedAt = -1;
-    this.stuckAt = -1;
-    // Auto mode's check gets another chance to reach its model with each run
-    this.autoState().unavailable = false;
-    if (!early) this.emit({ type: 'run_start', timing: timer.id, info });
-    // The queued row leaves the queue and becomes the message's bubble, as a delivered queued message does
-    if (queuedId) this.emit({ type: 'queue_delivered', id: queuedId });
-    this.emitUserMessage(userText, attachments.length, origin, opts.from);
-    // Saved now, not only at the end: the session gets its title from this message at once, so a sidebar with
-    // several running sessions does not show several "New session" rows.
-    this.store.save(this.session);
-    this.emit({ type: 'session_changed', session: toMeta(this.session) });
-
+    const runSession = this.session;
+    let reason: RunEndReason = 'done';
+    let lastText = '';
+    /** Where the run's time goes (agent/perf.ts): always kept in memory, written to a file only when asked for */
+    let timer: RunTimer | null = null;
+    /** The message is in the conversation: until then a hook may drop it, and nothing of the run is kept */
+    let entered = false;
+    // Whatever goes wrong from here on, the run ends: what it needs before the message is stored included
     try {
-      const { client, model, maxOutput, native } = isOllama(cfg) ? { client: null, model: ollamaOf(cfg).model, maxOutput: undefined, native: undefined } : makeClient(cfg);
-      this.maxOutput = maxOutput;
+      // A session from before folders were per session adopts the app's folder the first time it runs.
+      if (!this.session.cwd) this.session.cwd = cfg.workingDirectory;
+      this.runCwd = this.session.cwd;
+      noteWorkedIn([this.runCwd, ...(this.session.folders ?? [])]);
+      this.context.beforeRun();
+      policy.refresh();
+      let org = policy.files();
+      cfg = withEnvKept(this.sessionConfig());
+      // The thinking setting holds for the whole run, so one tool loop never switches between thinking and not
+      this.runThinking = thinkingModeOf(cfg);
+      this.prompt.runStarted(cfg);
+      // How many read-only calls of one reply may run together (AppConfig.toolConcurrency; 1: one at a time)
+      const limit = concurrencyLimit(cfg.toolConcurrency);
+      timer = new RunTimer({ session: this.timingId, mode: cfg.permissionMode, limit });
+      const { id: timing } = timer;
+      this.runTimer = timer;
+      this.turnTimer = null;
+      // Every counted call of the run, checks included, for run.end's result (cost.ts)
+      startRunTally(runSession);
+      openRequest(runSession, opts, this.store, (id) => this.opts.app?.runtime.isRunning(id) === true);
+      const info = this.runInfo(cfg);
+
+      const skills = this.getSkills(cfg.workingDirectory);
+      this.skillUse.begin();
+      const content = messageFor(this, userText, cfg.workingDirectory, skills) + (opts.blocks ? `\n\n${opts.blocks}` : '');
+      this.repairTail(); // a session saved mid-run (rename, generated title) and then quit may end in unanswered tool calls
+      // Hooks: SessionStart the first time this session runs, then UserPromptSubmit, which may drop the message. Without
+      // any, nothing here waits, so the message is in the conversation by the time send() returns.
+      const early = (!this.sessionStarted && this.hasHooks('SessionStart')) || this.hasHooks('UserPromptSubmit');
+      let accepted: { ok: boolean; context: string[] } = { ok: true, context: [] };
+      this.runStartedAt = Date.now();
+      this.turnClock = null;
+      if (early) {
+        this.emit({ type: 'run_start', timing, info });
+        await this.startSessionHooks();
+        accepted = await this.promptHooks(userText, origin, opts.from);
+        if (signal.aborted) reason = 'aborted';
+        if (!accepted.ok || signal.aborted) return;
+      } else this.sessionStarted = true;
+      this.addHookNote('SubagentStart', this.startContext.splice(0));
+      this.startTurn(userText, origin, opts.from);
+      this.store.append(this.session, userMessage(content, attachments));
+      entered = true;
+      this.addHookNote('UserPromptSubmit', accepted.context);
+      this.context.runStarted();
+      // Auto mode's check gets another chance to reach its model with each run
+      this.autoState().unavailable = false;
+      if (!early) this.emit({ type: 'run_start', timing, info });
+      // The queued row leaves the queue and becomes the message's bubble, as a delivered queued message does
+      if (queuedId) this.emit({ type: 'queue_delivered', id: queuedId });
+      this.emitUserMessage(userText, attachments.length, origin, opts.from);
+      // Saved now, not only at the end: the session gets its title from this message at once, so a sidebar with
+      // several running sessions does not show several "New session" rows.
+      this.store.save(this.session);
+      this.emit({ type: 'session_changed', session: toMeta(this.session) });
+
+      // On another machine: connected first (one that cannot be reached ends the run here), with the instructions kept there
+      if (onMachine(cfg.workingDirectory)) await readInstructionsThere(cfg.workingDirectory);
+      const service = (on: AppConfig) => (opts.call ? { client: null, model: 'none', maxOutput: undefined, native: undefined } : isOllama(on) ? { client: null, model: ollamaModel(on), maxOutput: undefined, native: undefined } : makeClient(on));
+      const { model, ...asked } = service(cfg);
+      let { client, native } = asked;
+      this.maxOutput = asked.maxOutput;
       if (!model) throw new Error('No model selected. Open Settings and pick one.');
       this.costSource = callSource(cfg, model);
+      const unpriced = this.toldUnpriced.has(model) ? null : unpricedNote(cfg, this.costSource);
+      if (unpriced) {
+        this.toldUnpriced.add(model);
+        this.emit({ type: 'error', kind: 'notice', message: unpriced });
+      }
       timer.setModel(this.providerType(cfg), model);
-      // A message that clearly needs a tool group (a web page to open) loads it now, which saves the model a step; the
-      // load is a load_tools call of the agent's own right after the message, so what it tells is in the conversation.
-      // A message from another session may need the session tools (session_read, a message sent back), so it loads that group.
-      const wanted: GroupId[] = groupsForMessage(userText);
-      // …and a message that names an MCP server (a whole word) loads that server's tools
-      if (this.mcp && !this.ownTools() && !allGroupsUpFront(cfg)) wanted.push(...mcpGroupsForMessage(userText, this.mcp.loadable()));
+      const starting = opts.call ? undefined : this.mcp?.ready?.(signal); // without one, the first request goes out as send() returns
+      if (starting) await starting;
+      // A message that clearly needs a tool group loads it now, with a load_tools call of the agent's own right after it
+      const wanted: GroupId[] = opts.call ? [] : groupsForMessage(userText);
+      // …one that names an MCP server (a whole word) its tools, and one from another session the session tools
+      if (this.mcp && !opts.call && !this.ownTools() && !allGroupsUpFront(cfg)) wanted.push(...mcpGroupsForMessage(userText, this.mcp.loadable()));
       if (origin === 'session' && !wanted.includes('sessions')) wanted.push('sessions');
-      const early = this.ownTools() ? [] : this.loadGroups(cfg, wanted);
-      if (early.length) {
+      const needed = this.ownTools() ? [] : this.loadGroups(cfg, wanted);
+      if (needed.length) {
         // The note first, so it sits with the message (the model gets it before the message) and not after the load
-        this.addContextNote(cfg);
-        const load = this.syntheticLoad(early);
+        this.prompt.addContextNote(cfg);
+        const load = this.syntheticLoad(needed);
         const pool = this.toolPool(cfg);
         this.store.append(this.session, { role: 'assistant', content: '', tool_calls: [load] });
-        this.store.append(this.session, { role: 'tool', tool_call_id: load.id, content: early.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n') });
+        this.store.append(this.session, { role: 'tool', tool_call_id: load.id, content: needed.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n') });
       }
       let tools = this.toolsFor(cfg);
       let specs = tools.map(toSpec);
-      this.specTokens = estimateSpecTokens(specs);
+      this.context.toolsSet(specs);
+      const offer = () => {
+        tools = this.toolsFor(cfg);
+        specs = tools.map(toSpec);
+        this.context.toolsSet(specs);
+      };
       this.emitContext();
       const groupsKey = () => (this.session.toolGroups ?? []).join(',');
       // A model that cannot take tools (e.g. a vision-only Ollama model) still works as a plain chat.
       let toolless = false;
-      if (!client) {
+      if (!client && !opts.call) {
         const key = `${ollamaOf(cfg).baseURL}|${model}`;
         if (!this.toolSupport.has(key)) {
           const caps = await modelCapabilities(cfg).catch(() => null);
@@ -780,6 +700,7 @@ export class Agent {
           this.emit({ type: 'error', kind: 'notice', message: noToolsNotice(model) });
         }
       }
+      let changed = '';
       const ctx: ToolContext = {
         cwd: cfg.workingDirectory,
         sessionId: this.session.id,
@@ -789,13 +710,17 @@ export class Agent {
         mode: cfg.permissionMode,
         browser: this.browser,
         skills,
+        skillLoaded: (skill) => this.skillUse.loaded(skill),
         terminal: this.terminal,
         approve: (name, detail, target, approveOpts) => this.requestApproval(name, detail, target, approveOpts),
         sitesAllowed: () => this.sessionSet(this.allowedSites),
         signInPagesAllowed: () => this.sessionSet(this.signInPages),
-        beforeChange: (abs) => {
-          snapshotBeforeChange(this.session, abs);
-          if (this.currentTurn) turnSnapshot(this.currentTurn, abs);
+        beforeChange: (abs, next) => noteChange(this.session, this.currentTurn, (changed = abs), next, this.store),
+        lostNote: (abs, size) => lostNote(this.session, this.currentTurn, abs, size, this.store),
+        afterHooks: async (ran) => {
+          const file = changed;
+          changed = '';
+          if (file && ran) await noteHooks(this.session, file, this.store);
         },
         setTasks: (tasks) => this.setTasks(tasks),
         submitPlan: (title, markdown) => this.submitPlan(title, markdown),
@@ -803,18 +728,46 @@ export class Agent {
         askUser: (questions) => this.askUser(questions),
         signal,
       };
+      this.callContext = ctx;
 
-      let nudged = false;
+      /** What the model is told after a cut, an empty or a repeated reply, and how often */
+      const guards = new TurnGuards(cfg.guards);
       /** Times a Stop hook sent this run back to work */
       let stopContinues = 0;
-      /** Replies cut at the output limit that the model was asked to continue, since the last user message */
-      let continuations = 0;
-      /** The newest tool calls, to stop one made again and again with the same result */
-      const repeats = new RepeatWatch();
+      let lastTurn = cfg.maxTurns;
       for (let turn = 0; ; turn++) {
-        if (turn >= cfg.maxTurns) {
-          reason = 'max_turns';
-          break;
+        // What an organisation changed holds from this step on; the model stays the one the run began with, if it is still allowed
+        policy.refresh();
+        if (org !== policy.files()) {
+          org = policy.files();
+          cfg = withEnvKept(sessionConfig(this.sessionConfig(), modelOf(cfg)));
+          Object.assign(ctx, { config: cfg, mode: cfg.permissionMode });
+          ({ client, native, maxOutput: this.maxOutput } = service(cfg));
+          lastTurn = Math.min(lastTurn, turn + cfg.maxTurns);
+          offer();
+        }
+        const over = overLimit(this.session, cfg);
+        if (over) {
+          // A message of the user's that waits is a request of its own; any other is there for the next one
+          if ((await this.deliver(signal, skills)) !== 'request') {
+            reason = signal.aborted ? 'aborted' : 'max_spend';
+            if (!signal.aborted) this.emit({ type: 'error', kind: 'notice', message: this.opts.unattended ? over.text : `${over.text} Write again to go on, or ${raiseIt(over.key, over.of, 'raise it in Settings → General')}.` });
+            break;
+          }
+          guards.newMessage();
+          stopContinues = 0;
+          lastTurn = turn + cfg.maxTurns;
+        }
+        if (turn >= lastTurn) {
+          // A goal that does not hold yet gets as many turns again, and so does a message that waits
+          const next = await this.afterTurn(signal, skills);
+          if (next === 'met' || next === 'end') {
+            reason = signal.aborted ? 'aborted' : next === 'met' ? 'done' : 'max_turns';
+            break;
+          }
+          guards.newMessage();
+          stopContinues = 0;
+          lastTurn = turn + cfg.maxTurns;
         }
         if (signal.aborted) {
           reason = 'aborted';
@@ -826,60 +779,71 @@ export class Agent {
         this.flushAutoNotes();
         tt.step('notes');
         // A run started by "Send now" leaves the rest of the queue for after its first model call
-        if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) continuations = 0;
+        if (this.queued.length && (turn > 0 || !queuedId) && (await this.drainQueue(skills))) guards.newMessage();
         tt.step('queue');
-        await this.autoCompactIfNeeded(cfg, signal);
+        if (!opts.call) {
+          await this.context.noteSmallWindow(cfg, signal);
+          await this.context.autoCompactIfNeeded(cfg, signal);
+        }
         tt.step('prune_compact');
         if (signal.aborted) {
           reason = 'aborted';
           break;
         }
-        this.addContextNote(cfg);
+        // (a folder the user added meanwhile: the note and the instructions say so from here on)
+        if (cfg.folders !== this.session.folders) {
+          cfg = { ...cfg, folders: this.session.folders };
+          noteWorkedIn(cfg.folders ?? []);
+        }
+        this.prompt.addContextNote(cfg);
         tt.step('context_note');
-        const history: Msg[] = [{ role: 'system', content: this.prompt(cfg, skills) }, ...this.modelView()];
+        this.skillUse.nextTurn();
+        const history: Msg[] = [{ role: 'system', content: this.prompt.text(cfg, skills) }, ...this.modelView()];
         const activeSpecs = toolless ? [] : specs;
-        this.lastUsage = null;
-        this.requestAt = this.now();
+        this.context.requestSent();
         tt.step('build');
         let reply: Reply;
         try {
           try {
-            reply = await complete(this.completionHost(), cfg, client, model, history, activeSpecs, signal, turn, native);
+            reply = opts.call ? madeCall(opts.call) : await complete(this.completionHost(), cfg, client, model, history, activeSpecs, signal, turn, native);
           } catch (err) {
             // The provider says the request does not fit: compact and try this call once more instead of ending the run.
             if (signal.aborted || cfg.autoCompact === false || !isContextLengthError(err)) throw err;
             tt.fallback('compacted');
-            await this.compact('auto', undefined, signal, cfg, { force: true });
+            await this.context.compact('auto', undefined, signal, cfg, { force: true });
             if (signal.aborted) {
               tt.end('aborted');
               reason = 'aborted';
               break;
             }
-            this.lastUsage = null;
-            this.requestAt = this.now();
-            this.addContextNote(cfg);
-            reply = await complete(this.completionHost(), cfg, client, model, [{ role: 'system', content: this.prompt(cfg, skills) }, ...this.modelView()], activeSpecs, signal, turn, native);
+            this.context.requestSent();
+            this.prompt.addContextNote(cfg);
+            reply = await complete(this.completionHost(), cfg, client, model, [{ role: 'system', content: this.prompt.text(cfg, skills) }, ...this.modelView()], activeSpecs, signal, turn, native);
           }
         } catch (err) {
           tt.end(signal.aborted ? 'aborted' : 'error');
           throw err;
         }
         tt.end(this.finishOf(reply), reply.toolCalls.length);
-        // Also where the provider reports no usage (noteCache never runs): a pause is measured from this reply
-        this.cacheState().lastAt = this.now();
+        // (some clients end a stopped stream quietly: what came of the reply is not all of it)
+        if (signal.aborted) {
+          reason = 'aborted';
+          break;
+        }
+        this.context.replied();
         let { text } = reply;
         // Ids unique within the session, so each result stays with its own call (Ollama reuses them across runs)
-        const toolCalls = uniqueCallIds(reply.toolCalls, this.session.messages);
+        // and each named and shaped as the tool it means takes it (tool-args.ts)
+        const pool = this.toolPool(cfg);
+        const toolCalls = uniqueCallIds(reply.toolCalls, this.session.messages).map((c) => tidyCall(c, pool));
         this.emit({ type: 'thinking_done' });
 
         // The model declined (Anthropic stop_reason "refusal"): what it wrote stays, one notice, and the run ends
         if (reply.refused) {
           if (text.trim()) {
-            const said: Msg = { role: 'assistant', content: text, [WRITTEN_AT]: this.now() } as Msg;
-            if (reply.thinking?.length) (said as unknown as Record<string, unknown>)[THINKING_KEY] = reply.thinking;
-            this.store.append(this.session, said);
+            this.store.append(this.session, this.thoughts.mark({ role: 'assistant', content: text }, reply));
             lastText = text;
-            this.markPrompt();
+            this.context.markPrompt();
             this.emit({ type: 'text_done' });
           }
           this.emit({ type: 'assistant_message', text, toolCalls: 0 });
@@ -887,83 +851,69 @@ export class Agent {
           break;
         }
 
-        if (!text.trim() && !toolCalls.length && !reply.cut) {
-          // Small models sometimes return nothing after a tool result. Nudge once, then give up. After a next_step
-          // card the reply is still owed (the card sits under it): asked for once; still nothing, the card's recap is
-          // the reply, so the user never gets a card alone. A reply written before the call needs nothing more.
-          const card = this.pendingCard();
-          if (card?.replied) {
-            /* the turn ends: the reply came before the call */
-          } else if (!nudged) {
-            nudged = true;
-            this.store.append(this.session, { role: 'user', content: card ? NEXT_STEP_NUDGE : 'You returned an empty response. If the task is complete, summarize the result. If a tool failed, fix the problem and continue.' });
-            continue;
-          } else if (card) {
-            text = card.recap;
-            tt.fallback('recap_reply');
-            this.emit({ type: 'text_delta', text });
-          }
+        const instead = !text.trim() && !toolCalls.length && !reply.cut ? guards.afterEmpty(this.pendingCard()) : null;
+        if (instead && 'ask' in instead) {
+          this.store.append(this.session, { role: 'user', content: instead.ask });
+          continue;
+        }
+        if (instead) {
+          text = instead.reply;
+          tt.fallback('recap_reply');
+          this.emit({ type: 'text_delta', text });
         }
         // Tool groups the calls load (load_tools) or need (a tool of a group not loaded yet): offered from here on
         const groupsBefore = groupsKey();
         const loads = this.loadForCalls(toolCalls, cfg);
-        if (groupsKey() !== groupsBefore) {
-          tools = this.toolsFor(cfg);
-          specs = tools.map(toSpec);
-          this.specTokens = estimateSpecTokens(specs);
-        }
+        if (groupsKey() !== groupsBefore) offer();
         // A group loaded for a call by name gets a load_tools call of the agent's own, first in the reply
         const implied = loads.implied.length ? this.syntheticLoad(loads.implied) : null;
         if (implied) {
-          const pool = this.toolPool(cfg);
           loads.results.set(implied.id, loads.implied.map((g) => this.groupLoadText(cfg, g, pool)).join('\n\n'));
         }
-        const assistant: Msg = { role: 'assistant', content: text };
-        if (text.trim()) (assistant as unknown as Record<string, unknown>)[WRITTEN_AT] = this.now();
-        // The native Anthropic path's thinking goes back with the reply, on that path only (providers/anthropic.ts)
-        if (reply.thinking?.length) (assistant as unknown as Record<string, unknown>)[THINKING_KEY] = reply.thinking;
+        const assistant = this.thoughts.mark({ role: 'assistant', content: text }, reply) as Extract<Msg, { role: 'assistant' }>;
         if (toolCalls.length) assistant.tool_calls = [...(implied ? [implied] : []), ...(await this.storedCalls(toolCalls, tools, ctx))];
         this.store.append(this.session, assistant);
         if (implied) this.store.append(this.session, { role: 'tool', tool_call_id: implied.id, content: loads.results.get(implied.id)! });
         if (text.trim()) lastText = text;
-        this.markPrompt();
+        this.context.markPrompt();
         if (text) this.emit({ type: 'text_done' });
         this.emit({ type: 'assistant_message', text, toolCalls: toolCalls.length });
-        // Cut at the output limit with no call: asked once to go on (twice at most per user message)
-        if (!toolCalls.length && reply.cut && continuations < MAX_CONTINUATIONS && !signal.aborted && !this.hookStop) {
-          continuations++;
-          this.store.append(this.session, { role: 'user', content: CONTINUE_TEXT });
+        const goOn = !toolCalls.length && reply.cut && !signal.aborted && !this.hookStop ? guards.afterCut() : null;
+        if (goOn) {
+          this.store.append(this.session, { role: 'user', content: goOn });
           continue;
         }
         if (!toolCalls.length) {
-          // A message queued during the run keeps it going instead of ending it.
-          if (this.queued.length && !signal.aborted && (await this.drainQueue(skills))) {
-            continuations = 0;
-            continue;
+          const next = await this.afterTurn(signal, skills, { last: lastText, continues: stopContinues });
+          if (next === 'met' || next === 'end') {
+            if (signal.aborted) reason = 'aborted';
+            break;
           }
-          if (this.hookStop || signal.aborted) break;
-          // Stop hooks may send the model back to work with a reason.
-          const more = await this.stopHooks(lastText, stopContinues);
-          if (more && !signal.aborted && !this.hookStop) {
-            stopContinues++;
-            this.addHookNote(this.session.parentId ? 'SubagentStop' : 'Stop', [more], 'feedback');
-            continue;
+          guards.newMessage();
+          if (next === 'hook') stopContinues++;
+          else {
+            stopContinues = 0;
+            lastTurn = turn + 1 + cfg.maxTurns;
           }
-          break;
+          continue;
         }
 
-        let looping = false;
+        /** A tool said that the run is over with this reply's calls (ToolResult.last), or there was only the one call to make */
+        let last = opts.call !== undefined;
         // The reply's calls (agent/schedule.ts): read-only ones together, up to toolConcurrency at a time, every other
         // one alone; each prepared in call order and judged on its final arguments; results stored in call order.
         const timers = new Map<number, ToolTimer>();
+        /** The screenshots the calls returned: nothing may come between the results of one reply, so they go in after them */
+        const images: Msg[] = [];
+        this.together.begin(toolCalls);
         await runSchedule<ToolCall, PreparedTool, CallResult>(toolCalls, limit, {
-          candidate: (call) => loads.results.has(call.id) || (!!reply.cut && !isCompleteJson(call.function.arguments)) || this.shareable(call.function.name, parseArgs(call.function.arguments), tools, ctx.cwd),
+          candidate: (call) => loads.results.has(call.id) || cutWhileWriting(reply, call.function.arguments) || this.shareable(call.function.name, parseArgs(call.function.arguments), tools, ctx.cwd),
           prepare: async (call, i) => {
             // load_tools was run above: its result goes in quietly, without a tool row, an approval or hooks
             const loaded = loads.results.get(call.id);
             if (loaded !== undefined) return { done: { result: { content: loaded }, quiet: true } };
             // Arguments cut off at the output limit: not run; the result says how to send it instead
-            if (reply.cut && !isCompleteJson(call.function.arguments)) {
+            if (cutWhileWriting(reply, call.function.arguments)) {
               this.emit({ type: 'tool_start', id: call.id, name: call.function.name, args: call.function.arguments });
               this.emit({ type: 'tool_end', id: call.id, name: call.function.name, result: CUT_CALL_TEXT, ok: false, durationMs: 0 });
               return { done: { result: { content: CUT_CALL_TEXT }, quiet: true } };
@@ -990,17 +940,15 @@ export class Agent {
               this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: result.content });
               return;
             }
-            // The same call with the same result again and again: a line on the result, then the run ends
-            const same = repeats.add(call.function.name, call.function.arguments, result.content);
-            if (same >= REPEAT_WARN) result.content = `${result.content}\n${REPEAT_WARNING}`;
-            if (same >= REPEAT_STOP) looping = true;
+            if (result.last) last = true;
+            result.content = guards.resultOf(call.function.name, call.function.arguments, result.content);
             const storeAt = performance.now();
             this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: result.content });
             timers.get(i)?.stored(performance.now() - storeAt);
             const used = tools.find((t) => t.name === call.function.name);
             if (CHANGING_TOOLS.has(call.function.name) || (used?.mcp && !used.mcp.readOnly)) this.notifyChanges();
             if (result.image && cfg.sendScreenshotsToModel) {
-              this.store.append(this.session, {
+              images.push({
                 role: 'user',
                 content: [
                   { type: 'text', text: `[Screenshot returned by ${call.function.name}]` },
@@ -1009,179 +957,132 @@ export class Agent {
               });
             }
           },
-          stopped: () => signal.aborted || !!this.hookStop || looping,
+          stopped: () => signal.aborted || !!this.hookStop || guards.looping,
           group: (g, size, wallMs) => tt.group(g, size, wallMs),
         });
-        if (looping) {
+        for (const image of images) this.store.append(this.session, image);
+        if (guards.looping) {
           reason = 'loop';
-          this.emit({ type: 'error', kind: 'notice', message: REPEAT_STOP_NOTICE });
+          this.emit({ type: 'error', kind: 'notice', message: guards.loopNotice() });
           break;
         }
         if (this.planSubmitted) {
           reason = 'plan';
           break;
         }
-        if (this.hookStop) break;
+        if (this.hookStop || last) break;
       }
       if (this.hookStop) this.emit({ type: 'error', kind: 'notice', message: `Stopped by a hook: ${this.hookStop}` });
     } catch (err) {
       if (signal.aborted) reason = 'aborted';
       else {
         reason = 'error';
-        this.emit({ type: 'error', message: providerErrorMessage(err, cfg) });
+        this.emit({ type: 'error', ...providerError(err, cfg) });
       }
     } finally {
-      this.stopTurnClock();
-      this.currentTurn = null;
-      this.shownArgs.clear();
-      this.repairTail();
-      this.store.save(this.session);
-      const result = this.runResult(this.finishTiming(timer, reason), runSession);
-      // "Send now": the session stays running (no other send can start a run, the queue stays) into the next run
-      const next = this.takeSendingNow();
-      this.abortController = null;
-      this.runCwd = null;
-      this.runThinking = null;
-      if (!next) {
-        this.running = false;
-        this.dropQueue();
+      try {
+        this.stopTurnClock();
+        this.currentTurn = this.callContext = null;
+        this.shownArgs.clear();
+        this.repairTail(reason === 'error' ? undefined : notRun(signal)); // (the calls that began have all ended: schedule.ts)
+        // Stopped while the model wrote: the text the user has read stays, and the model reads why it ends there
+        const cut = signal.aborted ? this.thoughts.cut() : null;
+        if (cut) for (const m of [cut, { role: 'user', content: STOPPED_NOTE } as const]) this.store.append(this.session, m);
+        this.goal.runEnded(reason);
+        if (entered) this.store.save(this.session);
+      } catch (err) {
+        // Nothing here decides whether the run ends: without its run_end the session would stay running for good
+        console.error('[agent] the end of a run failed:', err);
+        this.emit({ type: 'error', message: errorMessage(err) });
       }
-      this.emit({ type: 'session_changed', session: toMeta(this.session) });
-      const end: AgentEvent = { type: 'run_end', reason, ...(lastText ? { text: lastText } : {}), ...(next ? { continued: true } : {}), ...result };
-      this.emit(end);
-      if (next) this.continueWith(next);
-      else {
-        if (reason !== 'aborted' && !this.windowFocused()) this.notifyHook('idle_prompt', 'Silo Harness is waiting for your input');
-        if (reason === 'done' || reason === 'max_turns' || reason === 'plan' || reason === 'loop') {
-          this.generateSessionTitle(this.session).catch((err: unknown) => console.warn('[agent] title generation failed:', errorMessage(err)));
-        }
-      }
+      this.runEnded(reason, { entered, lastText, queuedId, ...this.runResult(this.finishTiming(timer, reason), runSession) });
     }
-  }
-
-  // ---------- Context window ----------
-
-  /** Where the next request stands against the context window. */
-  contextInfo(): ContextInfo {
-    const cfg = this.sessionConfig();
-    const limit = contextLimit(cfg);
-    const s = this.session;
-    const mark = s.lastPrompt;
-    let tokens: number;
-    // What the model is sent (sessions/model-view.ts), which can be less than the session keeps
-    const sent = this.modelView();
-    if (mark && mark.at <= s.messages.length) tokens = mark.tokens + estimateTokens(sent.slice(mark.at));
-    else tokens = Math.round((estimateTokens([{ role: 'system', content: this.prompt(cfg, this.getSkills(cfg.workingDirectory)) }, ...sent]) + this.specTokens) * this.estimateScale);
-    return { tokens, limit, threshold: compactThreshold(cfg), autoCompact: cfg.autoCompact !== false };
-  }
-
-  emitContext(): void {
-    this.emit({ type: 'context', context: this.contextInfo() });
   }
 
   /**
-   * What fills the context window, slice by slice (the slices add up to the window). With a reported token count
-   * from the last request the estimates are scaled so their total matches it.
+   * The one place that says whether a run ends with its turn, asked when the agent ended the turn (`said`) and when the
+   * model calls are used up. A message that waits keeps the run going; then a Stop hook may send the agent back (`hook`),
+   * and a goal that does not hold yet (`goal`). Those take their time, so the queue is looked at once more after them:
+   * nothing that came in meanwhile is left behind.
    */
-  contextBreakdown(): ContextBreakdown {
-    const cfg = this.sessionConfig();
-    const s = this.session;
-    const limit = contextLimit(cfg);
-    const threshold = compactThreshold(cfg);
-    const parts = systemPromptParts(cfg, this.getSkills(cfg.workingDirectory), this.mcp, this.promptExtra(cfg), this.ownToolNames(cfg), this.promptGroups(cfg));
-    const noTools = isOllama(cfg) && this.toolSupport.get(`${ollamaOf(cfg).baseURL}|${ollamaOf(cfg).model}`) === false;
-    // The groups' tools the native path sends deferred take no room until a load brings them in
-    const loaded = new Set(this.loadedGroups());
-    const tools = noTools ? [] : this.toolsFor(cfg).filter((t) => !t.group || loaded.has(t.group) || allGroupsUpFront(cfg) || !!this.ownTools());
-    const byServer = new Map<string, Tool[]>();
-    for (const t of tools) if (t.mcp) byServer.set(t.mcp.server, [...(byServer.get(t.mcp.server) ?? []), t]);
-    let summary = 0;
-    let said = 0;
-    let toolTokens = 0;
-    // The context notes carry what used to be the end of the system prompt, and are counted with it
-    let notes = 0;
-    for (const m of s.messages) {
-      if (isContextNote(m)) notes += estimateMessageTokens(m);
-      else if (isCompactPreamble(m)) summary += estimateMessageTokens(m);
-      else if (m.role === 'tool' || isSyntheticUser(m)) toolTokens += estimateMessageTokens(m);
-      else if (m.role === 'assistant' && m.tool_calls?.length) {
-        const total = estimateMessageTokens(m);
-        const own = estimateMessageTokens({ role: 'assistant', content: m.content ?? '' } as Msg);
-        said += own;
-        toolTokens += total - own;
-      } else said += estimateMessageTokens(m);
-    }
-    const instr = parts.instructions.map((i) => ({ label: i.label, tokens: tokensOf(i.text) }));
-    const mcpItems = [...byServer].map(([server, list]) => ({ label: server, tokens: estimateSpecTokens(list.map(toSpec)) }));
-    const skillItems = parts.skills ? [{ label: 'Skills list', tokens: tokensOf(parts.skills) }] : [];
-    const used: ContextSlice[] = [
-      { key: 'system', label: 'System prompt', tokens: tokensOf(parts.base + parts.sections + parts.mcp + parts.userExtra) + 2 + (notes || tokensOf(this.contextState(cfg))) },
-      { key: 'instructions', label: 'Instructions files', tokens: instr.reduce((a, b) => a + b.tokens, 0), items: instr },
-      { key: 'skills', label: 'Skills', tokens: tokensOf(parts.skills), items: skillItems },
-      { key: 'tools', label: 'Tool definitions', tokens: estimateSpecTokens(tools.filter((t) => !t.mcp).map(toSpec)) },
-      { key: 'mcpTools', label: 'MCP tools', tokens: mcpItems.reduce((a, b) => a + b.tokens, 0), items: mcpItems },
-      { key: 'summary', label: 'Compaction brief', tokens: summary },
-      { key: 'messages', label: 'Messages', tokens: said },
-      { key: 'toolResults', label: 'Tool calls and results', tokens: toolTokens },
-    ];
-    const estimated = used.reduce((a, b) => a + b.tokens, 0);
-    const mark = s.lastPrompt;
-    const reported = !!mark && mark.at <= s.messages.length && mark.tokens > 0;
-    const total = reported ? this.contextInfo().tokens : estimated;
-    // The slices fill the window exactly: in use (capped at the window), the reserve above the threshold, and free.
-    const fit = Math.min(total, limit);
-    const scaled = scaleTo(used.map((x) => x.tokens), fit);
-    used.forEach((x, i) => {
-      x.tokens = scaled[i];
-      if (x.items?.length) {
-        const inner = scaleTo(x.items.map((it) => it.tokens), x.tokens);
-        x.items = x.items.map((it, k) => ({ ...it, tokens: inner[k] }));
+  private async afterTurn(signal: AbortSignal, skills: Skill[], said?: { last: string; continues: number }): Promise<'message' | 'hook' | 'goal' | 'met' | 'end'> {
+    const stopped = () => signal.aborted || !!this.hookStop;
+    if (await this.deliver(signal, skills)) return 'message';
+    if (said && !stopped()) {
+      const more = await this.stopHooks(said.last, said.continues);
+      if (more && !stopped()) {
+        this.addHookNote(this.session.parentId ? 'SubagentStop' : 'Stop', [more], 'feedback');
+        return 'hook';
       }
-      if (!x.items?.length) delete x.items;
-    });
-    const reserve = Math.max(0, Math.min(limit - fit, Math.round(limit * (1 - threshold))));
-    const slices: ContextSlice[] = [
-      ...used.filter((x) => x.tokens > 0 || x.key === 'system' || x.key === 'messages'),
-      { key: 'reserve', label: 'Reserved for compaction', tokens: reserve },
-      { key: 'free', label: 'Free', tokens: limit - fit - reserve },
-    ];
-    const busy = this.running || this.compacting;
-    const foldable = findCut(s.messages, limit * TAIL_FRACTION) > 0 || pruneMessages(s.messages).results + pruneMessages(s.messages).images > 0;
-    const out: ContextBreakdown = {
-      tokens: Math.round(total),
-      limit,
-      threshold,
-      autoCompact: cfg.autoCompact !== false,
-      basis: reported ? 'reported' : 'estimated',
-      slices,
-      messages: s.messages.length,
-      compactable: !busy && s.messages.length >= MIN_COMPACT_MESSAGES && foldable,
-      compactions: s.compactions?.length ?? 0,
-      updatedAt: Date.now(),
-    };
-    const last = s.compactions?.[s.compactions.length - 1];
-    // The share of the last request's input its provider read from the prompt cache, when it said
-    if (reported && mark.cacheRead !== undefined && mark.tokens > 0) out.cached = Math.min(1, mark.cacheRead / mark.tokens);
-    if (last) out.lastCompaction = { at: last.createdAt, reason: last.reason, tokensBefore: last.tokensBefore, tokensAfter: last.tokensAfter };
-    return out;
+    }
+    const goal = stopped() ? 'end' : await this.goal.turnEnded(signal, skills);
+    if (goal === 'go') return 'goal';
+    return (await this.deliver(signal, skills)) ? 'message' : goal;
   }
 
-  /** Records what the last model call cost as the base of the context estimate (the reply is now part of the history). */
-  private markPrompt(): void {
-    const u = this.lastUsage;
-    if (!u || !u.promptTokens) return;
-    const s = this.session;
-    s.lastPrompt = { tokens: u.promptTokens + u.completionTokens, at: s.messages.length };
-    // What the provider read from its prompt cache, for the meter's detail (only when it reports it)
-    if (u.cacheReadTokens !== undefined) s.lastPrompt.cacheRead = Math.min(u.cacheReadTokens, u.promptTokens);
-    const estimated = this.baseTokens(this.sessionConfig()) + estimateTokens(this.modelView());
-    if (estimated > 0) this.estimateScale = Math.min(2, Math.max(0.67, s.lastPrompt.tokens / estimated));
-    this.emitContext();
+  /** Delivers what waits in the queue where the run would end. `request`: the user wrote some of it, which is a new request (spending.ts). */
+  private async deliver(signal: AbortSignal, skills: Skill[]): Promise<'request' | 'more' | null> {
+    if (signal.aborted || this.hookStop || !this.queued.length) return null;
+    const asked = this.queued.some((m) => m.origin !== 'session' && m.origin !== 'goal');
+    if (!(await this.drainQueue(skills))) return null;
+    if (!asked) return 'more';
+    startRequest(this.session);
+    return 'request';
+  }
+
+  /** The run is over: the session is free again, or goes straight on with the message of "Send now". */
+  private runEnded(reason: RunEndReason, run: { entered: boolean; lastText: string; queuedId?: string; result?: RunResult }): void {
+    const { entered, lastText: text, queuedId, result } = run;
+    // A message sent from the queue goes back to the composer as a refused queued one does
+    if (!entered && queuedId) this.emit({ type: 'queue_dropped', id: queuedId });
+    // "Send now": the session stays running (no other send can start a run, the queue stays) into the next run
+    const next = this.takeSendingNow();
+    this.abortController = null;
+    this.runCwd = null;
+    this.runThinking = null;
+    if (!next) {
+      this.running = false;
+      this.dropQueue();
+    }
+    if (entered) this.emit({ type: 'session_changed', session: toMeta(this.session) });
+    this.emit({ type: 'run_end', reason, ...(text ? { text } : {}), ...(next ? { continued: true } : {}), ...(this.hookStop ? { hook: this.hookStop } : {}), ...(result ? { result } : {}) });
+    if (next) return this.continueWith(next);
+    if (!entered) return;
+    if (reason !== 'aborted' && !this.windowFocused()) this.notifyHook('idle_prompt', 'Silo Harness is waiting for your input');
+    if (reason === 'done' || reason === 'max_turns' || reason === 'plan' || reason === 'loop' || reason === 'max_spend') {
+      this.generateSessionTitle(this.session).catch((err: unknown) => console.warn('[agent] title generation failed:', errorMessage(err)));
+    }
+  }
+
+  // ---------- Context window (agent/context.ts) ----------
+
+  contextInfo(): ContextInfo {
+    return this.context.info();
+  }
+
+  emitContext(): void {
+    this.context.emitInfo();
+  }
+
+  contextBreakdown(): ContextBreakdown {
+    return this.context.breakdown();
+  }
+
+  modelView(): Msg[] {
+    return this.context.modelView();
+  }
+
+  /** Whether the provider caches a request's prefix (test/prune-batches.js asks). */
+  cachesPrefix(cfg: AppConfig): boolean {
+    return this.context.cachesPrefix(cfg);
+  }
+
+  compactNow(focus?: string): Promise<{ ok: boolean; error?: string }> {
+    return this.context.compactNow(focus);
   }
 
   private reportUsage(usage: Usage): void {
-    this.lastUsage = usage;
-    this.noteCache(usage);
+    this.context.usageReported(usage);
     this.turnTimer?.usage(usage);
     this.emit({ type: 'usage', ...usage });
     this.charge(this.costSource, usage, { for: 'turn', ms: this.turnTimer?.sinceRequest() });
@@ -1201,9 +1102,11 @@ export class Agent {
   /** What a model call (providers/complete.ts) may use of this agent. */
   private completionHost(): CompletionHost {
     const tt = this.turnTimer;
+    this.thoughts.reset();
     return {
       emit: (ev) => {
         tt?.observe(ev.type);
+        this.thoughts.observe(ev);
         this.emit(ev);
       },
       reportUsage: (usage) => this.reportUsage(usage),
@@ -1245,7 +1148,8 @@ export class Agent {
   }
 
   /** Sums the run up, keeps it for /timing and, when the log is on, appends it to the profile's timing log. */
-  private finishTiming(timer: RunTimer, reason: string): RunRecord | null {
+  private finishTiming(timer: RunTimer | null, reason: string): RunRecord | null {
+    if (!timer) return null;
     try {
       const record = timer.finish(reason);
       this.lastRun = record;
@@ -1328,381 +1232,10 @@ export class Agent {
 
   /** Per session: where the native path stopped sending kept thinking (providers/anthropic.ts completeAnthropic). */
   private nativeThinking = new Map<string, { stripBefore: number }>();
-  private sessionThinking(): { stripBefore: number } {
+  sessionThinking(): { stripBefore: number } {
     let t = this.nativeThinking.get(this.session.id);
     if (!t) this.nativeThinking.set(this.session.id, (t = { stripBefore: 0 }));
     return t;
-  }
-
-  /** What every request costs before any conversation: the system prompt and the tool definitions. */
-  private baseTokens(cfg: AppConfig): number {
-    return estimateTokens([{ role: 'system', content: this.prompt(cfg, this.getSkills(cfg.workingDirectory)) }]) + this.specTokens;
-  }
-
-  /**
-   * Before each model call: prune old tool output past 60% of the window, and compact past the threshold when
-   * pruning was not enough.
-   */
-  private async autoCompactIfNeeded(cfg: AppConfig, signal: AbortSignal): Promise<void> {
-    const s = this.session;
-    if (cfg.autoCompact === false || s.messages.length < MIN_COMPACT_MESSAGES) return;
-    const limit = contextLimit(cfg);
-    const threshold = compactThreshold(cfg);
-    const tokens = this.contextInfo().tokens;
-    // Where the provider caches the prefix, old output is set aside in batches (a change to it is paid for); elsewhere
-    // as before: a little more past PRUNE_BUDGET, and in the stored messages past 60% of the window
-    if (cfg.pruneToolResults !== false) {
-      if (this.cachesPrefix(cfg)) this.pruneInBatches(limit);
-      else if (tokens >= limit * PRUNE_THRESHOLD) this.prune(PRUNE_NORMAL, true);
-      else if (tokens >= PRUNE_BUDGET) this.pruneForModel();
-    }
-    if (this.contextInfo().tokens < limit * threshold) return;
-    const base = this.baseTokens(cfg);
-    if (base >= limit * threshold) {
-      // Folding the conversation cannot help when the prompt and tools alone fill the window.
-      if (!this.smallWindowNoticed.has(s.id)) {
-        this.smallWindowNoticed.add(s.id);
-        this.emit({ type: 'error', kind: 'notice', message: `Can't compact: the prompt and tools fill ${Math.round(base / 1000)}k of the ${Math.round(limit / 1000)}k context. Raise it in Settings or remove MCP servers.` });
-      }
-      return;
-    }
-    await this.compact('auto', undefined, signal, cfg);
-  }
-
-  /** /compact between runs. Resolves with ok=false and a reason when nothing happened. */
-  async compactNow(focus?: string): Promise<{ ok: boolean; error?: string }> {
-    if (this.running || this.compacting) return { ok: false, error: 'Wait for the current run to finish, then compact.' };
-    if (this.session.messages.length < MIN_COMPACT_MESSAGES) return { ok: false, error: 'Nothing to compact yet.' };
-    const cfg = this.sessionConfig();
-    this.compacting = true;
-    this.abortController = new AbortController();
-    const signal = this.abortController.signal;
-    try {
-      const { model, maxOutput } = isOllama(cfg) ? { model: ollamaOf(cfg).model, maxOutput: undefined } : makeClient(cfg);
-      this.maxOutput = maxOutput;
-      if (!model) throw new Error('No model selected. Open Settings and pick one.');
-      this.costSource = callSource(cfg, model);
-      const r = await this.compact('manual', focus, signal, cfg);
-      return r.ok ? { ok: true } : { ok: false, error: r.error ?? 'The summary could not be produced.' };
-    } catch (err) {
-      const message = errorMessage(err);
-      this.emit({ type: 'compact_end', error: message });
-      return { ok: false, error: message };
-    } finally {
-      this.compacting = false;
-      this.abortController = null;
-      this.emit({ type: 'session_changed', session: toMeta(this.session) });
-    }
-  }
-
-  /**
-   * Shortens old tool output (and old images) in place, through the store with reason 'prune'. Returns the tokens
-   * saved; with `notice` the user sees a quiet note about it.
-   */
-  private prune(o: PruneOptions, notice: boolean): number {
-    const s = this.session;
-    const r = pruneMessages(s.messages, o);
-    if (!r.results && !r.images) return 0;
-    // The reported size of the last request covered the messages that just got shorter.
-    const mark = s.lastPrompt;
-    if (mark && mark.at <= s.messages.length) mark.tokens = Math.max(0, Math.round(mark.tokens - (estimateTokens(s.messages.slice(0, mark.at)) - estimateTokens(r.messages.slice(0, mark.at))) * this.estimateScale));
-    this.store.replaceAll(s, r.messages, 'prune');
-    this.store.save(s, false);
-    if (notice) {
-      const images = r.images ? ` and ${r.images} old image${r.images === 1 ? '' : 's'}` : '';
-      this.emit({ type: 'error', kind: 'notice', message: `Cleared ${formatTokens(r.saved)} tokens of old tool output${images} to save context.` });
-    }
-    this.emitContext();
-    return r.saved;
-  }
-
-  /** The stored conversation as the model is sent it (sessions/model-view.ts): long output cut, old screenshots left out. */
-  private modelView(): Msg[] {
-    return modelMessages(this.session.messages, new Set(this.session.prunedResults ?? []), { batchShots: this.cachesPrefix(this.sessionConfig()) });
-  }
-
-  /**
-   * Whether the provider in use caches a request's prefix, so that changing an earlier message costs a cache write of
-   * everything after it: every provider but Ollama and a local LM Studio (which keep the old way of pruning), unless
-   * this session has seen it not cache (noteCache).
-   */
-  private cachesPrefix(cfg: AppConfig): boolean {
-    try {
-      const type = resolveProvider(cfg).type;
-      return type !== 'ollama' && type !== 'lmstudio' && this.cacheState().caching;
-    } catch {
-      return false;
-    }
-  }
-
-  private now(): number {
-    return this.opts.now?.() ?? Date.now();
-  }
-
-  private cacheState(): CacheSeen {
-    let st = this.cacheSeen.get(this.session.id);
-    if (!st) {
-      st = { caching: true, misses: 0, storedAt: this.session.messages.length ? this.session.updatedAt : undefined };
-      this.cacheSeen.set(this.session.id, st);
-    }
-    return st;
-  }
-
-  /**
-   * After each main model call: a reported cache read or write means the provider caches. A request that should have
-   * read the cache (sent within CACHE_TTL_MS of the last reply, a prompt of CACHE_EXPECT_MIN_TOKENS or more) and reports
-   * neither is a miss; CACHE_MISSES_TO_FALLBACK in a row and the session prunes the uncached way until a read or write.
-   */
-  private noteCache(usage: Usage): void {
-    const st = this.cacheState();
-    const warm = st.lastAt !== undefined && this.requestAt - st.lastAt < CACHE_TTL_MS && usage.promptTokens >= CACHE_EXPECT_MIN_TOKENS;
-    if ((usage.cacheReadTokens ?? 0) > 0 || (usage.cacheWriteTokens ?? 0) > 0) {
-      st.caching = true;
-      st.misses = 0;
-    } else if (warm && ++st.misses >= CACHE_MISSES_TO_FALLBACK) st.caching = false;
-    st.lastAt = this.now();
-  }
-
-  /**
-   * Where the prefix is cached: nothing until the view reaches the high-water mark, then old output set aside, oldest
-   * first, until it is down to the low-water mark (sessions/model-view.ts batchMarks). Between batches the view, and so the
-   * cached prefix, stays the same. After a pause longer than the cache lasts, the next request writes the whole
-   * conversation anyway, so a batch then starts at COLD_BATCH_FROM of the way from the low mark to the high one.
-   */
-  private pruneInBatches(limit: number): void {
-    const { high, low } = batchMarks(limit, PRUNE_THRESHOLD);
-    let tokens = this.contextInfo().tokens;
-    const st = this.cacheState();
-    const last = st.lastAt ?? st.storedAt;
-    const cold = last !== undefined && this.now() - last > CACHE_TTL_MS;
-    if (tokens < (cold ? low + (high - low) * COLD_BATCH_FROM : high)) return;
-    const s = this.session;
-    const already = new Set(s.prunedResults ?? []);
-    // resultsToPrune lists the newest first
-    const candidates = resultsToPrune(s.messages, already, (m) => m.role === 'user' && !isSyntheticUser(m)).reverse();
-    const byId = new Map<string, Msg>();
-    for (const m of s.messages) if (m.role === 'tool') byId.set(m.tool_call_id, m);
-    const chosen: string[] = [];
-    for (const id of candidates) {
-      if (tokens <= low) break;
-      chosen.push(id);
-      tokens -= pruneSaving(byId.get(id)?.content) * this.estimateScale;
-    }
-    this.pruneForModel(chosen);
-  }
-
-  /**
-   * Past PRUNE_BUDGET tokens, long before a large window would prune, old tool output is set aside in what the model is
-   * sent (only its start and end go with each later request). The session keeps it whole, so the tool rows still show
-   * all of it, and an output once set aside stays so: the requests keep the same prefix until the next time.
-   */
-  private pruneForModel(chosen?: string[]): void {
-    const s = this.session;
-    const already = new Set(s.prunedResults ?? []);
-    const ids = chosen ?? resultsToPrune(s.messages, already, (m) => m.role === 'user' && !isSyntheticUser(m));
-    if (!ids.length) return;
-    const before = estimateTokens(this.modelView());
-    s.prunedResults = [...already, ...ids];
-    const after = estimateTokens(this.modelView());
-    // The reported size of the last request covered the output now set aside.
-    const mark = s.lastPrompt;
-    if (mark) mark.tokens = Math.max(0, Math.round(mark.tokens - (before - after) * this.estimateScale));
-    this.store.save(s, false);
-    this.emitContext();
-  }
-
-  /**
-   * The compaction pipeline: prune, then summarise everything before a verbatim tail. When the summary fails or is
-   * not smaller, and the session is over the threshold (or `force`: the provider said the request is too long),
-   * prune harder, then drop the oldest messages. Emits compact_start / compact_end around a summary attempt.
-   * `ok` is true when the conversation was folded or, failing that, made small enough.
-   */
-  private async compact(
-    reason: 'auto' | 'manual',
-    focus: string | undefined,
-    signal: AbortSignal,
-    cfg: AppConfig,
-    opts: { force?: boolean } = {},
-  ): Promise<{ ok: boolean; info?: CompactionInfo; error?: string }> {
-    const s = this.session;
-    const limit = contextLimit(cfg);
-    const over = () => opts.force === true || this.contextInfo().tokens >= limit * compactThreshold(cfg);
-    const before = this.contextInfo().tokens;
-    const pruned = cfg.pruneToolResults !== false ? this.prune(PRUNE_NORMAL, true) : 0;
-    const tail = limit * TAIL_FRACTION;
-    let cut = this.cutFor(tail, limit);
-    // /compact between runs has no request in progress. When nothing precedes the last request (one long turn that
-    // has finished), the whole conversation is folded, and the brief carries that request word for word.
-    // (With an earlier brief in front there is only that brief to fold, which gains nothing.)
-    if (!cut && reason === 'manual' && !this.running && !isCompactPreamble(s.messages[0]) && s.messages.some((m) => m.role === 'assistant')) cut = s.messages.length;
-    if (!cut && over()) {
-      // The last turn alone is too big. Shortening its older tool output keeps the most (the heads stay) without a
-      // model call; only if that is not enough is the start of the turn folded, with the request kept verbatim.
-      if (cfg.pruneToolResults !== false) {
-        const cleared = this.prune(PRUNE_HARD, false);
-        if (cleared > 0 && !over()) {
-          this.emit({ type: 'error', kind: 'notice', message: `Cleared ${formatTokens(cleared)} tokens of old tool output in this turn.` });
-          return { ok: true };
-        }
-      }
-      cut = findCut(s.messages, tail, { insideTurn: true });
-    }
-    // A summary failed earlier in this run, or one was just made and the conversation has hardly grown: no new attempt.
-    const recent = this.compactedAt >= 0 && s.messages.length < this.compactedAt + 4;
-    const trySummary = cut > 0 && !(reason === 'auto' && (this.autoCompactFailed || recent));
-    let error: string | undefined;
-    if (trySummary) {
-      // PreCompact: a hook may block the summary, and what it prints is instructions for it.
-      const pre = await this.fireHook('PreCompact', { trigger: reason, custom_instructions: focus ?? '' }, { match: [reason], signal });
-      if (pre?.block) {
-        const message = `A PreCompact hook blocked the compaction: ${plainReason(pre.block)}`;
-        this.emit({ type: 'error', kind: 'notice', message });
-        if (reason === 'auto') this.autoCompactFailed = true;
-        return { ok: false, error: message };
-      }
-      const instructions = [focus?.trim(), ...(pre?.context ?? [])].filter(Boolean).join('\n\n') || undefined;
-      this.emit({ type: 'compact_start', reason });
-      try {
-        const folded = s.messages.slice(0, cut);
-        const summary = await this.summarize(cfg, folded, instructions, signal);
-        if (signal.aborted) throw new Error('Compaction was stopped.');
-        const brief = compactedPreamble(summary, filesTouched(folded), this.requestToCarry(folded), this.foldedGroupsText(cfg, s.messages.slice(cut)));
-        if (estimateMessageTokens({ role: 'user', content: brief }) >= estimateTokens(folded)) throw new Error('The summary was not smaller than the messages.');
-        const info = this.fold(cut, brief, summary, { reason, before, pruned, stage: 'summary' });
-        await this.fireHook('PostCompact', { trigger: reason, compact_summary: summary }, { match: [reason] });
-        return { ok: true, info };
-      } catch (err) {
-        error = signal.aborted ? 'Compaction was stopped.' : errorMessage(err);
-        if (reason === 'auto') this.autoCompactFailed = true;
-        if (signal.aborted || !over()) {
-          this.emit({ type: 'compact_end', error });
-          return { ok: false, error };
-        }
-        this.emit({ type: 'compact_end' });
-      }
-    } else if (!cut) error = 'Nothing to compact yet.';
-    if (!over()) return pruned > 0 ? { ok: true } : { ok: false, error: error ?? 'Nothing to compact yet.' };
-    // Never leave the session over the limit: shorten every old tool result, then drop the oldest messages.
-    const why = trySummary && error ? `Couldn't summarise: ${error.replace(/\.$/, '')}` : this.autoCompactFailed ? "Couldn't summarise earlier in this run" : 'Nothing to summarise';
-    const hard = cfg.pruneToolResults !== false ? this.prune(PRUNE_HARD, false) : 0;
-    if (hard > 0 && !over()) {
-      this.emit({ type: 'error', kind: 'notice', message: `${why}. Cleared ${formatTokens(hard)} more tokens of old tool output instead.` });
-      return { ok: true };
-    }
-    let dropAt = this.cutFor(tail, limit);
-    if (!dropAt) dropAt = findCut(s.messages, tail, { insideTurn: true });
-    const dropped = s.messages.slice(0, dropAt);
-    const count = dropped.filter((m) => !isCompactPreamble(m) && !isContextNote(m)).length;
-    const note = droppedPreamble(count, filesTouched(dropped), this.requestToCarry(dropped), this.foldedGroupsText(cfg, s.messages.slice(dropAt)));
-    if (!dropAt || estimateMessageTokens({ role: 'user', content: note }) >= estimateTokens(dropped)) {
-      // Told once until the conversation has grown: every turn of the run would end up here again.
-      if (this.stuckAt < 0 || s.messages.length >= this.stuckAt + 4) {
-        this.stuckAt = s.messages.length;
-        this.emit({ type: 'error', kind: 'notice', message: `${why}. The next request may not fit, so raise the context size or start a new session.` });
-      }
-      return { ok: false, error: error ?? 'Nothing to compact yet.' };
-    }
-    const info = this.fold(dropAt, note, `${count} earlier message${count === 1 ? ' was' : 's were'} dropped because a summary could not be produced.`, { reason, before, pruned: pruned + hard, stage: 'dropped' });
-    this.emit({ type: 'error', kind: 'notice', message: `${why}. Dropped the ${count} oldest message${count === 1 ? '' : 's'}.` });
-    return { ok: true, info };
-  }
-
-  /**
-   * The cut for a tail of about `tail` tokens; when that leaves too little before it to be worth a brief (a long
-   * answer just before the last request fills the tail), keep only the last request onward instead.
-   */
-  private cutFor(tail: number, limit: number): number {
-    const msgs = this.session.messages;
-    const cut = findCut(msgs, tail);
-    const least = findCut(msgs, 0);
-    if (least > cut && estimateTokens(msgs.slice(0, cut)) < limit * 0.1) return least;
-    return cut;
-  }
-
-  /**
-   * The user's latest request, when `folded` (the start of the conversation) takes it away from the kept part: its
-   * text, or the verbatim copy an earlier brief carried. The new brief keeps it word for word.
-   */
-  private requestToCarry(folded: Msg[]): string | undefined {
-    const all = this.session.messages;
-    const latest = lastUserIndex(all);
-    if (latest >= folded.length) return undefined; // the request is in the kept part
-    if (latest >= 0) {
-      const c = all[latest].content;
-      if (typeof c === 'string') return c;
-      return Array.isArray(c) ? c.map((p) => ('text' in p ? p.text : '')).join('\n') : undefined;
-    }
-    return carriedRequest(folded.find(isCompactPreamble));
-  }
-
-  /**
-   * Replaces messages[0..cut) by the brief, keeps the rest word for word, shifts the checkpoints that point into the
-   * kept part and records the compaction (with the folded messages, so the transcript still shows them).
-   */
-  private fold(cut: number, brief: string, summary: string, o: { reason: 'auto' | 'manual'; before: number; pruned: number; stage: 'summary' | 'dropped' }): CompactionInfo {
-    const s = this.session;
-    const folded = s.messages.slice(0, cut);
-    // Kept thinking blocks are bound to the conversation before them, which the brief replaces: the API would refuse
-    // them (or drop them), and a fold made here replays none, as the API reference asks of client-side compaction. So
-    // they go, and the native path's mark of where it stopped sending thinking starts over with the new history.
-    const kept = withoutNative(s.messages.slice(cut));
-    this.sessionThinking().stripBefore = 0;
-    this.store.replaceAll(s, [{ role: 'user', content: brief }, ...kept], 'compaction');
-    s.lastPrompt = undefined;
-    // Checkpoints in the kept part move with it (the brief takes index 0); earlier ones cannot be rewound to any more.
-    const turns: Turn[] = [];
-    for (const t of s.turns ?? []) {
-      if (t.at < cut) continue;
-      t.at = t.at - cut + 1;
-      turns.push(t);
-    }
-    s.turns = turns;
-    if (this.currentTurn && !turns.includes(this.currentTurn)) this.currentTurn = null;
-    const info: CompactionInfo = {
-      id: randomUUID(),
-      createdAt: Date.now(),
-      reason: o.reason,
-      tokensBefore: o.before,
-      tokensAfter: this.contextInfo().tokens,
-      summary,
-      messages: folded.filter((m) => !isCompactPreamble(m) && !isContextNote(m)).length,
-      kept: kept.length,
-      stage: o.stage,
-    };
-    if (o.pruned > 0) info.pruned = o.pruned;
-    s.compactions ??= [];
-    s.compactions.push({ ...info, folded });
-    this.compactedAt = s.messages.length;
-    this.store.save(s, false);
-    this.emit({ type: 'compact_end', compaction: info });
-    this.emitContext();
-    return info;
-  }
-
-  private async summarize(cfg: AppConfig, folded: Msg[], focus: string | undefined, signal: AbortSignal): Promise<string> {
-    const limit = contextLimit(cfg);
-    const plan = latestPlan(this.session);
-    // Words, not tokens: about three quarters of a token each; the brief has to stay well under what it replaces.
-    const maxWords = Math.round(Math.min(summaryMaxTokens(limit), estimateTokens(folded) * 0.5) * 0.75);
-    const extras = { focus, maxWords, tasks: this.session.tasks, plan: plan ? { title: plan.title, status: plan.status } : undefined };
-    const maxTokens = summaryMaxTokens(limit);
-    const timeout = AbortSignal.any([signal, AbortSignal.timeout(SUMMARY_TIMEOUT_MS)]);
-    const ask = (budget: number): Promise<string> => {
-      const sent = Date.now();
-      return askText(cfg, summaryRequest(folded, extras, budget), { maxTokens, signal: timeout, onUsage: (usage) => this.charge(callSource(cfg), usage, { for: 'compaction', ms: Date.now() - sent }) });
-    };
-    const budget = summaryBudgetChars(limit);
-    let raw: string;
-    try {
-      raw = await ask(budget);
-    } catch (err) {
-      // The summary request itself did not fit (the estimate was off for this model): once more with half the transcript.
-      if (timeout.aborted || !isContextLengthError(err)) throw err;
-      raw = await ask(Math.floor(budget / 2));
-    }
-    const summary = cleanSummary(raw);
-    if (summary.length < 40) throw new Error('The model returned no usable summary.');
-    return summary;
   }
 
   enqueue(text: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): QueuedMessage {
@@ -1717,7 +1250,7 @@ export class Agent {
     return queue(this);
   }
 
-  private drainQueue(skills: Skill[]): Promise<boolean> {
+  drainQueue(skills: Skill[]): Promise<boolean> {
     return drainQueue(this, skills);
   }
 
@@ -1747,6 +1280,7 @@ export class Agent {
 
   startTurn(text: string, origin: MessageOrigin = 'user', from?: string): void {
     startTurn(this, text, origin, from);
+    this.goal.turnStarted(origin);
   }
 
   /** update_tasks: keep the list on the session and show it. */
@@ -1770,9 +1304,9 @@ export class Agent {
 
   /**
    * Make sure every tool call of the last assistant turn has a tool result, so the next request is well-formed.
-   * A stop between two calls of the same turn leaves the later ones unanswered.
+   * A stop between two calls of the same turn leaves the later ones unanswered: `why` says that they never began.
    */
-  private repairTail(): void {
+  private repairTail(why = 'Tool call was interrupted before it produced a result.'): void {
     const msgs = this.session.messages;
     let i = msgs.length - 1;
     while (i >= 0 && msgs[i].role !== 'assistant') i--;
@@ -1780,31 +1314,12 @@ export class Agent {
     if (!last || last.role !== 'assistant' || !last.tool_calls?.length) return;
     const answered = new Set(msgs.slice(i + 1).flatMap((m) => (m.role === 'tool' ? [m.tool_call_id] : [])));
     for (const call of last.tool_calls) {
-      if (!answered.has(call.id)) this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: 'Tool call was interrupted before it produced a result.' });
+      if (!answered.has(call.id)) this.store.append(this.session, { role: 'tool', tool_call_id: call.id, content: why });
     }
   }
 
-  /**
-   * Gives the session a short model-generated title after a completed run. The caller does not await it and
-   * only logs failures. `session` is the run's session, which may no longer be the current one when this ends.
-   */
-  private async generateSessionTitle(session: Session): Promise<void> {
-    const cfg = this.getConfig();
-    if (!cfg.autoTitles || session.titleLocked || this.titleAttempts.has(session.id)) return;
-    const prompt = titlePrompt(session);
-    if (!prompt) return;
-    this.titleAttempts.add(session.id);
-    const sent = Date.now();
-    const title = await generateTitle(cfg, prompt, (usage) => {
-      if (session === this.session) this.charge(callSource(cfg), usage, { for: 'title', ms: Date.now() - sent });
-    });
-    // The user may have renamed or deleted the session, or turned the feature off, while the model answered.
-    if (!title || title === session.title || session.titleLocked) return;
-    if (this.store.get(session.id) !== session || !this.getConfig().autoTitles) return;
-    session.title = title;
-    session.titleLocked = true;
-    this.store.save(session, false);
-    this.emit({ type: 'session_changed', session: toMeta(session) });
+  private generateSessionTitle(session: Session): Promise<void> {
+    return generateSessionTitle(this, session);
   }
 
   private storedCalls(calls: ToolCall[], tools: Tool[], ctx: ToolContext): Promise<ToolCall[]> {
@@ -1817,6 +1332,11 @@ export class Agent {
 
   private prepareTool(call: ToolCall, tools: Tool[], ctx: ToolContext, timing?: ToolTimer): Promise<{ result: ToolResult } | PreparedTool> {
     return prepareTool(this, call, tools, ctx, timing);
+  }
+
+  /** The goal's command (/goal --check), run as a bash call of the agent's own */
+  goalCommand(goal: SessionGoal): Promise<CommandVerdict> {
+    return runGoalCommand(this, goal, this.toolsFor(this.sessionConfig()), this.callContext!);
   }
 
   inLane<T>(fn: () => Promise<T>): Promise<T> {

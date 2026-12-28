@@ -7,8 +7,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { EffortLevel } from '../../shared/types';
 import type { ToolCall, ToolSpec, Usage } from './ollama';
-import type { Msg } from '../sessions';
+import { THINKING_KEY, type Msg } from '../sessions';
 import { parseArgs } from '../platform';
+import { fetchFor } from './key-command';
 import { foldedGroups, FOLDED_GROUPS_HEADING, groupOfSpec, LOAD_TOOLS, requestedGroups, type GroupId } from '../tools';
 import type { CompletionHost, Reply } from './complete';
 import { dropEffort, effortRefused, isEffortRefusal, nativeEffortFor, thinkingWithEffort } from './effort';
@@ -31,7 +32,7 @@ export const GRID_POSITIONS = 12;
  * Thinking blocks of an assistant reply, kept on the stored message under this key and replayed only on this path
  * (the OpenAI-shaped and Ollama paths never send it): the API wants them back unchanged with the tool results.
  */
-export const THINKING_KEY = 'anthropic_thinking';
+export { THINKING_KEY };
 export type ThinkingBlock = { type: 'thinking'; thinking: string; signature: string } | { type: 'redacted_thinking'; data: string };
 
 /** The thinking blocks stored on a message, if any. */
@@ -65,8 +66,8 @@ export function isNativeAnthropic(r: { type: string; baseURL: string }): boolean
 /**
  * The `thinking` setting (AppConfig.thinking): auto asks every Claude model that has adaptive thinking for it, with
  * readable summaries, as Claude Code does; off turns it off where the model lets it be turned off (the agent's way
- * before 0.20). Only the agent's own requests on this path read it: Auto mode's check has its own (classifier.ts
- * checkReasoning), and titles, compaction and summaries go through the OpenAI-shaped client, which sends no thinking.
+ * before 0.20). Only the agent's own requests on this path read it: Auto mode's check, titles, summaries and the other
+ * one-shot calls think the least their model can (ask.ts leastThinking).
  */
 export type ThinkingMode = 'auto' | 'off';
 
@@ -553,7 +554,7 @@ async function readEvents(host: NativeHost, client: Anthropic, req: Anthropic.Me
 }
 
 /** The client for a resolved provider: its key as the API key, its base URL without /v1, its headers (no gateway's own). */
-export function anthropicClient(r: { baseURL: string; apiKey: string; bearer: string; headers: Record<string, string> }): Anthropic {
+export function anthropicClient(r: { label?: string; keyCommand?: string; baseURL: string; apiKey: string; bearer: string; headers: Record<string, string> }): Anthropic {
   const baseURL = r.baseURL.replace(/\/+$/, '').replace(/\/v1$/, '');
   let onAnthropic = false;
   try {
@@ -566,5 +567,5 @@ export function anthropicClient(r: { baseURL: string; apiKey: string; bearer: st
   const key = r.apiKey || (r.bearer && r.bearer !== 'none' ? r.bearer : '');
   // authToken null: an ANTHROPIC_AUTH_TOKEN in the environment must not ride along with the provider's own key
   // maxRetries 0: the agent's own loop retries (retry.ts); calls that want the SDK's pass their own
-  return new Anthropic({ apiKey: key || null, authToken: null, baseURL, defaultHeaders: headers, maxRetries: 0 });
+  return new Anthropic({ apiKey: key || null, authToken: null, baseURL, defaultHeaders: headers, maxRetries: 0, fetch: fetchFor(r) });
 }

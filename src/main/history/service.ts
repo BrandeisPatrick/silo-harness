@@ -9,23 +9,24 @@ import path from 'node:path';
 import type { AgentEvent, SessionMeta } from '../../shared/types';
 import type { HistoryRecord, HistoryStats, SearchHit, TrashEntry } from '../../shared/history';
 import type { App, Disposer } from '../app';
-import type { HistoryService } from '../app';
+import type { AuditService, HistoryService } from '../app';
+import { isRecord, projectFolder } from '../platform';
 import type { Msg, Session, SessionMutation } from '../sessions';
-import { pruneTurnTimes } from '../sessions';
+import { dropCopies, pruneTurnTimes, readNotes } from '../sessions';
+import { inUse, overdue } from './expire';
 import { HistoryLog, safeId } from './log';
 import { activeModel } from '../providers';
 import { CONVERSATION_TYPES, hasOpenRun, lastSnapshot, missingToolResults, replayConversation } from './replay';
 import { DEFAULT_LIMIT, queryWords, SearchIndex } from './search';
-import { DAY_MS, sizeOf, Trash } from './trash';
+import { sizeOf, Trash } from './trash';
 import { sessionMarkdown, type ExportFormat } from './export';
 import { count, failKindLabel, verdictLabel } from '../agent';
-import { sandboxWord } from '../permissions';
+import { isPermissionMode, sandboxWord } from '../permissions';
 import { CALL_PURPOSES, logModelId } from '../providers';
 import type { CallRecord, RunInfo, RunResult } from '../../shared/history';
 
 // ---------- The numbers-only fields of run.start, run.end and usage ----------
 
-const MODES = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
 /** A finite number of 0 or more, else undefined */
 const nonNeg = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
 /** A count or duration, rounded: a finite number of 0 or more, else 0 */
@@ -42,7 +43,7 @@ export function runInfo(v: unknown): RunInfo {
     const label = i.provider.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 80);
     if (label) out.provider = label;
   }
-  if (typeof i.mode === 'string') out.mode = MODES.includes(i.mode) ? i.mode : 'other';
+  if (typeof i.mode === 'string') out.mode = isPermissionMode(i.mode) ? i.mode : 'other';
   if (typeof i.sandbox === 'boolean') out.sandbox = i.sandbox;
   if (i.thinking === 'auto' || i.thinking === 'off') out.thinking = i.thinking;
   if (typeof i.app === 'string' && /^[0-9A-Za-z.+-]{1,40}$/.test(i.app)) out.app = i.app;
@@ -110,8 +111,6 @@ export interface HistoryOptions {
   now?: () => number;
   /** Where an export is written; default: Electron's save dialog. null cancels. */
   chooseExportPath?: (defaultName: string, format: ExportFormat) => string | null | Promise<string | null>;
-  /** How often the trash is swept while the app runs (default once a day) */
-  sweepEveryMs?: number;
   /** Delay before the "restored" notice is sent after a session is brought on screen (default 60 ms) */
   noticeDelayMs?: number;
 }
@@ -140,6 +139,7 @@ type Pending = { t: number; type: string; data: unknown };
 
 export function createHistory(app: App, opts: HistoryOptions = {}): History {
   const now = opts.now ?? Date.now;
+  const audit: AuditService['note'] = (line) => app.service<AuditService>('audit')?.note(line);
   const historyDir = path.join(app.userData, 'history');
   const log = new HistoryLog(historyDir, now);
   const trash = new Trash(path.join(app.userData, 'trash'));
@@ -201,6 +201,9 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (s.parentId) d.parentId = s.parentId;
     if (s.forkedFrom) d.forkedFrom = s.forkedFrom;
     if (s.seedLength !== undefined) d.seedLength = s.seedLength;
+    if (s.model) d.model = s.model;
+    if (s.mode) d.mode = s.mode;
+    if (s.agent) d.agent = s.agent;
     return { ...d, ...extra };
   };
 
@@ -236,12 +239,16 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
     }
     baseline(s, op);
+    // Both can change how many of a fork's messages are its source's (sessions/split.ts)
+    const seed = s.seedLength === undefined ? {} : { seedLength: s.seedLength };
     // Images inside user messages stay inline here, as they are in the session file: a known cost, not solved yet.
     if (op.kind === 'append') write(s.id, 'message.append', { index: op.index, message: op.message });
-    else if (op.kind === 'truncate') write(s.id, 'messages.truncate', { length: op.length, removed: op.removed.length });
-    else if (op.kind === 'replace') write(s.id, 'messages.replace', { reason: op.reason, messages: op.messages, removed: op.removed.length });
+    else if (op.kind === 'truncate') write(s.id, 'messages.truncate', { length: op.length, removed: op.removed.length, ...seed });
+    else if (op.kind === 'replace') write(s.id, 'messages.replace', { reason: op.reason, messages: op.messages, removed: op.removed.length, ...seed });
     else if (op.kind === 'save') write(s.id, 'snapshot', { messages: op.messages });
     else if (op.kind === 'rename') write(s.id, 'session.renamed', { title: op.title });
+    else if (op.kind === 'model') write(s.id, 'session.model', { model: op.model });
+    else if (op.kind === 'mode') write(s.id, 'session.mode', { mode: op.mode });
   }
 
   /** Fires before the store removes the session file: move everything into the trash (or remove it with 0 days). */
@@ -259,6 +266,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       if (trashDays() <= 0) {
         fs.rmSync(log.file(id), { force: true });
         fs.rmSync(artifactsDir(id), { recursive: true, force: true });
+        // (once the store has let go of the session)
+        queueMicrotask(sweepCopies);
         return;
       }
       trash.put(s, { log: log.file(id), artifacts: artifactsDir(id) }, now());
@@ -329,7 +338,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         return;
       }
       case 'approval_request':
-        write(id, 'approval.request', ev.reason ? { id: ev.id, name: ev.name, detail: ev.detail, reason: ev.reason } : { id: ev.id, name: ev.name, detail: ev.detail });
+        // (`call`: after a crash the call whose card was still open is known not to have run)
+        write(id, 'approval.request', { id: ev.id, ...(ev.callId ? { call: ev.callId } : {}), name: ev.name, detail: ev.detail, ...(ev.reason ? { reason: ev.reason } : {}) });
         return;
       case 'approval_resolved':
         write(id, 'approval.resolved', { id: ev.id, ok: ev.ok, scope: ev.scope });
@@ -369,7 +379,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         } else if (ev.error) write(id, 'error', { message: `Compaction failed: ${ev.error}` });
         return;
       case 'error':
-        write(id, ev.kind === 'notice' ? 'notice' : 'error', { message: ev.message });
+        write(id, ev.kind === 'notice' ? 'notice' : 'error', { message: ev.message, ...(ev.details ? { details: ev.details } : {}) });
         return;
       // Not logged: text_delta, thinking_delta (folded into `thinking`), context, input_progress, stream_idle, usage
       // (its usage record comes from the cost event after it, which says what the call was for), and the
@@ -406,6 +416,13 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     }
   };
 
+  /** What the last of these records that says so gives for how many of a fork's messages are its source's */
+  const lastSeed = (records: HistoryRecord[]): number | undefined =>
+    records
+      .map((r) => (r.data as { seedLength?: unknown } | undefined)?.seedLength)
+      .filter((n) => typeof n === 'number')
+      .at(-1);
+
   /** A session object rebuilt from a log whose session file is gone. */
   function rebuildSession(id: string, records: HistoryRecord[]): Session {
     const created = records.find((r) => r.type === 'session.created');
@@ -424,7 +441,12 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (typeof d.origin === 'string') s.origin = d.origin as Session['origin'];
     if (typeof d.parentId === 'string') s.parentId = d.parentId;
     if (typeof d.forkedFrom === 'string') s.forkedFrom = d.forkedFrom;
-    if (typeof d.seedLength === 'number') s.seedLength = d.seedLength;
+    const last = (type: string) => [...records].reverse().find((r) => r.type === type)?.data as Record<string, unknown> | undefined;
+    const model = last('session.model')?.model ?? d.model;
+    if (isRecord(model) && typeof model.provider === 'string' && typeof model.model === 'string') s.model = model as unknown as Session['model'];
+    const mode = last('session.mode')?.mode ?? d.mode;
+    if (isPermissionMode(mode)) s.mode = mode;
+    if (isRecord(d.agent) && typeof d.agent.name === 'string' && typeof d.agent.prompt === 'string') s.agent = d.agent as unknown as Session['agent'];
     return s;
   }
 
@@ -433,20 +455,28 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (!records.length) return false;
     let s = store.get(id);
     let changed = false;
+    // The interrupted run's file changes, which its session never got to save: the Diff pane and Rewind have them again
+    let noted = false;
     let next: Msg[];
+    let seed: number | undefined;
     if (!s) {
       // No session file (never saved, or torn): rebuild it from the log, unless the log ends in a delete.
       const life = [...records].reverse().find((r) => r.type.startsWith('session.'));
       if (life?.type === 'session.deleted') return false;
       next = replayConversation(records).messages;
       if (!next.length) return false;
-      s = store.adopt(rebuildSession(id, records));
+      const rebuilt = rebuildSession(id, records);
+      noted = readNotes(rebuilt, store);
+      s = store.adopt(rebuilt);
+      seed = lastSeed(records);
       changed = true;
     } else {
+      noted = readNotes(s, store);
       // The session file matches the last snapshot; what came after it is replayed onto it.
       const after = records.slice(lastSnapshot(records) + 1).filter((r) => CONVERSATION_TYPES.has(r.type));
       const onFile = replayConversation(after, s.messages);
       next = onFile.messages;
+      seed = lastSeed(after);
       if (onFile.gap) {
         // The file is behind the log by more than the records after the snapshot: the whole log decides.
         const whole = replayConversation(records);
@@ -457,14 +487,15 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
       store.replaceAll(s, next, RECOVERY_REASON);
       changed = true;
     }
+    if (seed !== undefined) s.seedLength = seed;
     // New messages, so they are logged like any other (the log then still replays to exactly the session).
-    const missing = missingToolResults(s.messages);
+    const missing = missingToolResults(s.messages, records);
     for (const m of missing) store.append(s, m);
     const open = hasOpenRun(records);
     if (open) write(id, 'run.end', { reason: 'interrupted' });
-    if (!changed && !missing.length && !open) return false;
+    if (!changed && !missing.length && !open && !noted) return false;
     if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-    if (s.turns) s.turns = s.turns.filter((t) => t.at < s!.messages.length);
+    if (s.turns) s.turns = s.turns.filter((t) => s!.messages[t.at]?.role === 'user');
     pruneTurnTimes(s);
     store.save(s, false);
     return true;
@@ -479,6 +510,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
         console.warn(`[history] could not recover ${id}:`, err);
       }
     }
+    store.dropLostNotes();
     for (const id of out) recoveredIds.add(id);
     if (out.length) saveRecovered();
     return out;
@@ -503,7 +535,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
 
   // ---------- Trash ----------
 
-  const pushList = () => app.push('sessions:changed', app.runtime.list());
+  const pushList = () => app.push('sessions:changed', app.runtime.list(true));
 
   function restore(id: string): Session {
     const key = String(id);
@@ -511,20 +543,44 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     const s = trash.take(key, { log: log.file(key), artifacts: artifactsDir(key) });
     log.forget(key);
     index.drop(`trash:${key}`);
+    // (brought back on purpose: it does not go again tomorrow for its age)
+    if (app.config().retention?.sessionsDays) s.updatedAt = now();
     // The log first, then the store: the store's save adds the snapshot after the restored record.
     log.append(key, 'session.restored', {});
     store.adopt(s);
     pushList();
+    audit({ event: 'session.delete', session: key, folder: s.cwd, change: 'restored' });
     return s;
   }
+
+  /** The copies of large files that no session has a use for go with it, and those no crash left a use for */
+  const sweepCopies = () => dropCopies(store, () => trash.texts());
 
   function sweep(): string[] {
     const gone = trash.sweep(trashDays(), now());
     for (const id of gone) index.drop(`trash:${id}`);
+    sweepCopies();
     return gone;
   }
 
-  // ---------- Deleting every session ----------
+  // ---------- Deleting many ----------
+
+  /** Deletes a session as sessions:delete does: into the trash, or at once with historyTrashDays 0 (onDelete above) */
+  function drop(s: Session): void {
+    app.runtime.forget(s.id);
+    store.delete(s.id);
+    (app as App & { artifacts?: { remove(id: string): void } }).artifacts?.remove(s.id);
+    if (recoveredIds.delete(s.id)) saveRecovered();
+  }
+
+  function expire(before?: number): { sessions: number; trash: number } {
+    const old = before === undefined ? [] : overdue(store.all(), before, inUse(app));
+    for (const s of old) drop(s);
+    if (old.length) pushList();
+    const trashed = swept + sweep().length;
+    swept = 0;
+    return { sessions: old.filter((s) => s.messages.length).length, trash: trashed };
+  }
 
   /** How long a stopped run is given to end before its session is deleted anyway */
   const STOP_WAIT_MS = 5000;
@@ -533,26 +589,23 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
    * Every session goes the way one deleted session goes (Settings → History → Delete all sessions): the runtime
    * forgets its agent, the store deletes it (which puts it in the trash, or removes it at once with historyTrashDays
    * 0, through onDelete above) and its artifacts folder goes. Running sessions are stopped first and given a moment
-   * to end, since a run's last act is to save its session. Then a fresh empty session is made, brought on screen in
-   * the window (sessions:show) and returned. Sessions without messages are deleted too; `deleted` counts the others.
+   * to end, since a run's last act is to save its session. No other starts meanwhile: a stopped sub-session's report
+   * would start one in its parent. Then a fresh empty session is made, brought on screen in the window (sessions:show)
+   * and returned. Sessions without messages are deleted too; `deleted` counts the others.
    */
   async function deleteAll(): Promise<{ deleted: number; session: SessionMeta }> {
     const runtime = app.runtime;
-    for (const id of runtime.running()) runtime.stop(id);
-    const until = Date.now() + STOP_WAIT_MS;
-    while (runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
-    const host = app as App & { artifacts?: { remove(id: string): void } };
     let deleted = 0;
-    let forgotten = false;
-    for (const s of store.all()) {
-      if (s.messages.length) deleted++;
-      runtime.forget(s.id);
-      store.delete(s.id);
-      host.artifacts?.remove(s.id);
-      if (recoveredIds.delete(s.id)) forgotten = true;
-    }
-    if (forgotten) saveRecovered();
-    const fresh = runtime.create({ foreground: true, cwd: app.config().workingDirectory, origin: 'user' });
+    await runtime.holdAll(async () => {
+      for (const id of runtime.running()) runtime.stop(id);
+      const until = Date.now() + STOP_WAIT_MS;
+      while (runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+      for (const s of store.all()) {
+        if (s.messages.length) deleted++;
+        drop(s);
+      }
+    });
+    const fresh = runtime.create({ foreground: true, cwd: projectFolder(app.config().workingDirectory), origin: 'user' });
     app.push('sessions:show', fresh.id);
     return { deleted, session: fresh };
   }
@@ -599,8 +652,7 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     if (!s) throw new Error(`No conversation ${id}`);
     let content: string;
     if (format === 'markdown') {
-      const cfg = app.config();
-      const model = activeModel(cfg);
+      const model = s.model?.model ?? activeModel(app.config());
       content = sessionMarkdown(s, { model });
     } else if (format === 'json') content = JSON.stringify(s, null, 2);
     else {
@@ -625,15 +677,8 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
   // ---------- Start-up, the service, RPC ----------
 
   recover();
-  sweep();
-  const sweepTimer = setInterval(() => {
-    try {
-      sweep();
-    } catch (err) {
-      console.warn('[history] the trash sweep failed:', err);
-    }
-  }, opts.sweepEveryMs ?? DAY_MS);
-  sweepTimer.unref?.();
+  /** What went from the trash as the app opened, for the count of the next expire() */
+  let swept = sweep().length;
 
   const service: History = {
     log,
@@ -648,16 +693,18 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
     trashList: () => trash.list(trashDays()),
     restore,
     purge: (id) => {
+      for (const e of trash.list(trashDays())) if (id === undefined || e.id === id) audit({ event: 'session.delete', session: e.id, change: 'removed for good' });
       trash.purge(id);
+      sweepCopies();
       if (id === undefined) index.clear();
       else index.drop(`trash:${id}`);
       return trash.list(trashDays());
     },
     deleteAll,
     sweep,
+    expire,
     stats,
     dispose: () => {
-      clearInterval(sweepTimer);
       for (const d of disposers.splice(0)) d();
     },
   };
@@ -680,7 +727,6 @@ export function createHistory(app: App, opts: HistoryOptions = {}): History {
 
   // A quit stops every run first; wait a little for their run.end so a clean quit is never taken for a crash.
   app.onQuit(async () => {
-    clearInterval(sweepTimer);
     const until = Date.now() + 2500;
     while (app.runtime.running().length && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
   });

@@ -1,13 +1,17 @@
-import { homeDir, tilde } from '../home.js';
+import { homeDir, machineOf, tilde } from '../home.js';
 import type { Args } from './labels.js';
 
 // ---------- Known file contents (for real line numbers in edit diffs) ----------
 
 export const files = new Map<string, string>();
 let cwd = '';
+/** The session works on another machine: paths are as they are there (the main process knows which), and what ~ is there is not known here */
+let away = false;
 
 export function setToolCwd(dir: string): void {
-  cwd = dir.replace(/\/+$/, '');
+  const there = machineOf(dir);
+  away = there !== null;
+  cwd = (there?.dir ?? dir).replace(/\/+$/, '');
 }
 /** Drops one file's cached content (e.g. after it was reverted on disk). */
 export function forgetFile(path: string): void {
@@ -64,7 +68,7 @@ export function absolutePath(p: string, base = cwd): string {
   let s = String(p ?? '').trim();
   if (!s) return '';
   if (s === '~' || s.startsWith('~/')) {
-    const home = homeDir(base);
+    const home = away ? '' : homeDir(base);
     if (!home) return '';
     s = home + s.slice(1);
   } else if (!s.startsWith('/')) {
@@ -80,7 +84,7 @@ export function absolutePath(p: string, base = cwd): string {
 }
 
 /** Rows whose argument is a file or folder: the path in the row opens it */
-export const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'list_directory']);
+export const PATH_TOOLS = new Set(['read_file', 'write_file', 'edit_file', 'write_document', 'edit_document', 'list_directory']);
 
 /**
  * Makes a path shown in a tool row or an approval card a link-like button (.path-link) that opens it with the
@@ -101,7 +105,8 @@ export function linkPath(el: HTMLElement | null, rawPath: string): HTMLElement |
 }
 
 export function fileKey(p: string): string {
-  let k = p.trim().replace(/^\.\//, '');
+  const path = p.trim();
+  let k = (machineOf(path)?.dir ?? path).replace(/^\.\//, '');
   if (cwd && k.startsWith(cwd + '/')) k = k.slice(cwd.length + 1);
   return k;
 }
@@ -115,6 +120,13 @@ export function startLine(path: string, snippet: string): number | undefined {
 }
 
 export const READ_LINE = /^\s*(\d+)\| ?(.*)$/;
+/** What read_file read of a PDF or an office file, by its first line ("[PDF: pages 1-3 of 12]"): "pages 1–3 of 12"; null for any other file */
+export function documentRead(result: string): string | null {
+  const m = /^\[(?:(?:PDF|PowerPoint|Word document): ((?:page|slide|line)s? [\d-]+ of \d+)|Excel workbook: (\d+ sheets?)|(?:CSV|TSV) table: (\d+ rows))|^--- sheet "([^"]*)"[^:]*:(?:.*, read (\S+))?/.exec(result);
+  if (!m) return /^Image \d+(?= of .* \(image\/)/.exec(result)?.[0].toLowerCase() ?? null;
+  const range = (m[5] ?? '').replace(/[;:]$/, '');
+  return m[1]?.replace('-', '–') ?? m[2] ?? m[3] ?? [m[4], range].filter(Boolean).join(' ');
+}
 
 export function rememberRead(path: string, result: string, args: Args): void {
   if (Number(args.offset) > 1 || /\n…\(\d+ lines total/.test(result) || /…\[truncated \d+ more characters\]$/.test(result)) return;

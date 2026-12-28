@@ -1,16 +1,13 @@
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
-import { formatBytes, type ToolResult } from '../tools';
-import { scrub } from '../platform';
+import { formatBytes, safeSegment, saveOutput, type ToolResult } from '../tools';
+import { networkCause, reachMessage, scrub } from '../platform';
+import { SignInAwayError } from './mcp-auth';
 
 const MAX_DETAIL = 2000;
 /** A text result longer than this is written to a file; the model gets its start and end and the path */
 export const SPILL_OVER_CHARS = 100_000;
 export const SPILL_HEAD_CHARS = 60_000;
 export const SPILL_TAIL_CHARS = 10_000;
-const SPILL_MAX_AGE_MS = 24 * 3600_000;
 
 /** The longest server name an MCP group keeps (mcp:<name>) */
 export const MAX_GROUP_NAME = 48;
@@ -91,7 +88,7 @@ export function errorText(err: unknown): string {
       const m = /spawn (\S+) ENOENT/.exec(err.message);
       return `Command not found${m ? `: ${m[1]}` : ''}. Check that it is installed and on your PATH.`;
     }
-    return scrub(err.message || String(err));
+    return scrub(reachMessage(err) ?? (err.message || String(err)));
   }
   return scrub(String(err));
 }
@@ -111,10 +108,20 @@ export const firstLine = (s: string): string => s.trim().split('\n')[0] ?? '';
 /** A network failure or a lost session: what reconnecting can fix. */
 export function isConnectionLoss(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
+  if (err instanceof SignInAwayError) return true;
   const e = err as { message?: unknown; code?: unknown; cause?: { code?: unknown; message?: unknown } };
+  // (a certificate nobody here knows, a proxy that says no: the next try ends the same)
+  if (networkCause(err).own?.final) return false;
   if (e.code === 404) return true; // streamable HTTP: the server no longer knows the session (it restarted)
   const text = `${String(e.message ?? '')} ${String(e.cause?.code ?? '')} ${String(e.cause?.message ?? '')}`;
   return /fetch failed|ECONNREFUSED|ECONNRESET|EPIPE|ETIMEDOUT|EHOSTUNREACH|ENOTFOUND|socket hang up|other side closed|terminated|SSE stream disconnected|Failed to reconnect|Maximum reconnection attempts|SSE error/i.test(text);
+}
+
+/** No way to the server just now (no network, a VPN that is off, a restart): it may be there later. An answer that says no (401, 404) is one. */
+export function isAway(err: unknown): boolean {
+  const code = err && typeof err === 'object' ? (err as { code?: unknown }).code : undefined;
+  if (typeof code === 'number' && code >= 400) return code >= 502 && code <= 504;
+  return code === ErrorCode.ConnectionClosed || isTimeout(err) || isConnectionLoss(err) || (err instanceof Error && /^No answer within/.test(err.message));
 }
 
 /**
@@ -131,75 +138,48 @@ export function isTimeout(err: unknown): boolean {
   return err instanceof McpError && err.code === ErrorCode.RequestTimeout;
 }
 
+/** Reads what a server writes to its standard error, and keeps its last `max` lines without their colours in the list `into` gives */
+export function lastLines(into: () => string[], max: number): (chunk: Buffer) => void {
+  let buf = '';
+  return (chunk) => {
+    const lines = (buf + chunk.toString()).split('\n');
+    buf = lines.pop() ?? '';
+    for (const line of lines) {
+      const clean = line.replace(/\x1b\[[0-9;]*m/g, '').trim();
+      if (!clean) continue;
+      const kept = into();
+      kept.push(clean.slice(0, 300));
+      if (kept.length > max) kept.shift();
+    }
+  };
+}
+
 export function formatMs(ms: number): string {
   return ms % 60_000 === 0 ? `${ms / 60_000} min` : `${Math.round(ms / 1000)} s`;
 }
 
-/** A path segment from a name: no separators, no leading dots. */
-function safeSegment(s: string): string {
-  return s.replace(/[^\w.-]/g, '_').replace(/^\.+/, '_').slice(0, 80) || '_';
-}
-
 /**
- * A text result over SPILL_OVER_CHARS: the whole text goes to a file (mode 0600, in a 0700 folder per session) and the
- * model gets its first SPILL_HEAD_CHARS and last SPILL_TAIL_CHARS, how much was left out and the file's path.
- * Images and other parts are unchanged.
+ * Of a text result over SPILL_OVER_CHARS the model gets the first SPILL_HEAD_CHARS and last SPILL_TAIL_CHARS and how much
+ * was left out. The whole text goes to a file (mode 0600, in a 0700 folder per session), which the result then names,
+ * once the hooks have seen it (ToolResult.whole). Images and other parts are unchanged.
  */
 export function spillResult(result: ToolResult, o: { dir: string; sessionId?: string; server: string; tool: string }): ToolResult {
   const text = result.content;
   if (text.length <= SPILL_OVER_CHARS) return result;
   const head = text.slice(0, SPILL_HEAD_CHARS);
   const tail = text.slice(text.length - SPILL_TAIL_CHARS);
-  const left = text.length - head.length - tail.length;
-  let file: string | null = null;
-  try {
-    const dir = path.join(o.dir, safeSegment(o.sessionId || 'no-session'));
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    fs.chmodSync(o.dir, 0o700);
-    fs.chmodSync(dir, 0o700);
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    file = path.join(dir, `${stamp}-${safeSegment(o.server)}-${safeSegment(o.tool)}-${crypto.randomBytes(3).toString('hex')}.txt`);
-    fs.writeFileSync(file, text, { mode: 0o600 });
-  } catch (err) {
-    console.warn('[mcp] could not save a large result:', errorText(err));
-    file = null;
-  }
   const n = (x: number) => x.toLocaleString('en-US');
-  const where = file
-    ? `The full result (${n(text.length)} characters) is saved in ${file}; read it in parts (read_file with offset and limit, or grep).`
-    : `The result has ${n(text.length)} characters and could not be saved to a file.`;
-  const content = `[${where} Shown here: the first ${n(head.length)} and the last ${n(tail.length)} characters.]\n${head}\n…[${n(left)} characters left out${file ? `; they are in ${file}` : ''}]…\n${tail}`;
-  return { ...result, content };
-}
-
-/** Removes saved results older than `maxAgeMs`, and session folders left empty. */
-export async function cleanOldResults(root: string, maxAgeMs = SPILL_MAX_AGE_MS, now = Date.now()): Promise<void> {
-  let dirs: fs.Dirent[];
-  try {
-    dirs = await fs.promises.readdir(root, { withFileTypes: true });
-  } catch {
-    return;
-  }
-  for (const d of dirs) {
-    if (!d.isDirectory()) continue;
-    const dir = path.join(root, d.name);
-    let files: string[] = [];
+  const all = `The result has ${n(text.length)} characters`;
+  const cut = (where: string, file = '') => `[${where} Shown here: the first ${n(head.length)} and the last ${n(tail.length)} characters.]\n${head}\n…[${n(text.length - head.length - tail.length)} characters left out${file ? `; they are in ${file}` : ''}]…\n${tail}`;
+  const keep = (whyNot?: string): string => {
+    if (whyNot) return cut(`${all} and is in no file: ${whyNot}.`);
     try {
-      files = await fs.promises.readdir(dir);
-    } catch {
-      continue;
+      const file = saveOutput(text, { dir: o.dir, sessionId: o.sessionId, name: `${safeSegment(o.server)}-${safeSegment(o.tool)}` });
+      return cut(`The full result (${n(text.length)} characters) is saved in ${file}; read it in parts (read_file with offset and limit, or grep).`, file);
+    } catch (err) {
+      console.warn('[mcp] could not save a large result:', errorText(err));
+      return cut(`${all} and could not be saved to a file.`);
     }
-    let kept = 0;
-    for (const f of files) {
-      const p = path.join(dir, f);
-      try {
-        const st = await fs.promises.lstat(p);
-        if (st.isFile() && now - st.mtimeMs > maxAgeMs) await fs.promises.unlink(p);
-        else kept++;
-      } catch {
-        kept++;
-      }
-    }
-    if (!kept) await fs.promises.rmdir(dir).catch(() => undefined);
-  }
+  };
+  return { ...result, content: cut(`${all}.`), whole: { text, keep } };
 }

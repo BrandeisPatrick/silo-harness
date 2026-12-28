@@ -5,24 +5,30 @@
 
 import type { AppConfig, CommandInfo, CommandResult, FileHit, ImageAttachment, ModelCapabilities, QueuedMessage, SendResult, SiloHarnessApi } from '../../shared/types';
 import type { createStatusLine } from '../bars/index.js';
-import { byId as $, cleanError, escapeHtml, isTextField } from '../dom.js';
+import { bus } from '../bus.js';
+import { byId as $, chatHasKeys, cleanError, escapeHtml, isTextField } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { rpc } from '../rpc.js';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { createTranscript, PlanCard } from '../transcript/index.js';
-import { closeMenu, isMenuOpen } from '../widgets/index.js';
+import { closeMenu, isMenuOpen, stillAnswering } from '../widgets/index.js';
 import { imageType, type AddResult, type AttachmentTray, type ImageInput } from './attachments.js';
 import { createComposerHistory, createDoublePress, createInstructionFiles, memoryText, oneLine } from './composer.js';
+import { createDrafts, messageId } from './drafts.js';
 import { createMentionPicker, normalizeMention } from './mentions.js';
 import type { QueueList } from './queue.js';
+import type { CommandRuns } from './command-runs.js';
 import type { SlashMenu } from './slash-menu.js';
+import { WINDOW_COMMANDS, windowCommand } from './window-commands.js';
 
 type Transcript = ReturnType<typeof createTranscript>;
 type StatusLine = ReturnType<typeof createStatusLine>;
 
 export interface ComposerViewDeps {
-  /** renderer.ts's shared state: `sending`, `rewinding` and `activePlan` are read on both sides, `config` is its config's accessor */
-  state: { config: AppConfig; rewinding: boolean; sending: boolean; activePlan: PlanCard | null };
+  /** The session on screen ('' before the first one is) */
+  sessionId(): string;
+  /** renderer.ts's shared state: `rewinding` and `activePlan` are read on both sides, `config` is its config's accessor */
+  state: { config: AppConfig; rewinding: boolean; activePlan: PlanCard | null };
   oc: Pick<SiloHarnessApi, 'send' | 'instructions' | 'skills' | 'abort' | 'modelCapabilities' | 'browser'>;
   inputEl: HTMLTextAreaElement;
   sendBtn: HTMLButtonElement;
@@ -44,22 +50,20 @@ export interface ComposerViewDeps {
   queueList: QueueList;
   pickedPaths: Set<string>;
   transcript: Pick<Transcript, 'userText' | 'atBottom'>;
-  statusLine: Pick<StatusLine, 'syncPlanHint'>;
+  statusLine: Pick<StatusLine, 'syncKeys'>;
   approvals: { waiting(): unknown };
   DEFAULT_PLACEHOLDER: string;
   setBasePlaceholder(text: string): void;
   composerHasContent(): boolean;
   searchFiles(query: string, limit: number): Promise<FileHit[]>;
-  activeProvider(config: AppConfig): { model: string };
+  sessionProvider(config: AppConfig): { name: string; model: string };
   scrollToBottom: Transcript['scrollToBottom'];
   endAssistant: Transcript['endAssistant'];
   addUserMessage: Transcript['addUserMessage'];
   bubbleImage: Transcript['bubbleImage'];
   addSystemMessage: Transcript['addSystemMessage'];
-  addNoticeCard: Transcript['addNoticeCard'];
   running: StatusLine['running'];
   compacting: StatusLine['compacting'];
-  compactNow: StatusLine['compactNow'];
   statusState: StatusLine['state'];
   setStatus: StatusLine['setStatus'];
   confirmAction(opts: ConfirmOptions): Promise<boolean>;
@@ -69,16 +73,20 @@ export interface ComposerViewDeps {
   acceptSlashSelection: SlashMenu['acceptSlashSelection'];
   titleEditing(): boolean;
   startTitleEdit(): void;
-  addMcpCard(): Promise<void>;
+  /** What the window's own slash commands do (command-runs.ts) */
+  commandRuns(): CommandRuns;
   syncBrowserView(): void;
   openSettings(section?: string): void;
   dialogOpen(): boolean;
   pageOpen(): boolean;
   showInlineError(anchor: HTMLElement, message: string): void;
+  /** The welcome screen asks for a git worktree: moves the empty session into one; why it could not, or null */
+  startWorktree(session: string, text: string): Promise<string | null>;
+  worktreeWanted(): boolean;
 }
 
 export function createComposerView(deps: ComposerViewDeps) {
-  const { state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, activeProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, addNoticeCard, running, compacting, compactNow, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, addMcpCard, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError } = deps;
+  const { sessionId, state, oc, inputEl, sendBtn, stopBtn, attachBtn, attachInput, attachNote, mentionMenu, slashMenu, messagesEl, emptyState, queueEl, transcriptWrap, lightbox, lightboxImg, lightboxCaption, statusFlash, tray, queueList, pickedPaths, transcript, statusLine, approvals, DEFAULT_PLACEHOLDER, setBasePlaceholder, composerHasContent, searchFiles, sessionProvider, scrollToBottom, endAssistant, addUserMessage, bubbleImage, addSystemMessage, running, compacting, statusState, setStatus, confirmAction, hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, titleEditing, startTitleEdit, commandRuns, syncBrowserView, openSettings, dialogOpen, pageOpen, showInlineError, startWorktree, worktreeWanted } = deps;
 
   /**
    * The chat bar's action: the return glyph, muted with nothing to send and in the text colour once there is; while a
@@ -91,6 +99,8 @@ export function createComposerView(deps: ComposerViewDeps) {
     const face: SendFace = running() ? (content ? 'queue' : 'stop') : 'send';
     sendBtn.disabled = face === 'send' && !content;
     sendBtn.classList.toggle('ready', content);
+    // (while a card waits Esc answers it, and does not stop the run)
+    sendBtn.dataset.tipKbd = face !== 'stop' ? '↵' : approvals.waiting() ? '' : 'esc';
     if (sendFace === face) return;
     sendFace = face;
     sendBtn.innerHTML = icon(face === 'stop' ? 'stop' : 'corner-down-left');
@@ -98,30 +108,162 @@ export function createComposerView(deps: ComposerViewDeps) {
     const label = face === 'stop' ? 'Stop' : face === 'queue' ? 'Queue message' : 'Send';
     sendBtn.setAttribute('aria-label', label);
     sendBtn.dataset.tip = label;
-    sendBtn.dataset.tipKbd = face === 'stop' ? 'esc' : '↵';
   }
 
 
+  // ---------- Sending ----------
+  // Enter takes the message out of the chat bar at once and names the session it was typed in: the images may still be
+  // made smaller, a worktree may be made for it, and the user may be somewhere else by the time it goes out.
+
+  /** What is sent, and the plan it answers (that session's, waiting for a decision when Enter was pressed) */
+  interface Outgoing {
+    text: string;
+    images: ImageAttachment[];
+    /** Images still being made smaller */
+    rest?: Promise<ImageAttachment[]>;
+    /** The session starts in a worktree of its own, made first */
+    worktree?: boolean;
+    /** Not read as a command: a space stands before its "/", or Enter was pressed again on what nothing knows */
+    plain?: boolean;
+    plan: PlanCard | null;
+  }
+
+  const shown = (session: string): boolean => session === sessionId();
+  const waitingPlan = (): PlanCard | null => (state.activePlan?.pending() ? state.activePlan : null);
+  /** A line for the session's transcript: now, or when it is on screen again */
+  const say = (session: string, text: string, kind: 'notice' | 'error' | 'card', fold?: CommandResult['fold']): void => bus.emit('notice', session, text, kind, fold);
+
+  /** Per session, the end of its line of messages: they go out in the order they were typed, and no session waits for another */
+  const lines = new Map<string, Promise<unknown>>();
+  function inLine<T>(session: string, work: () => Promise<T>): Promise<T> {
+    const mine = (lines.get(session) ?? Promise.resolve()).then(work);
+    const end = mine
+      .catch((err: unknown) => say(session, cleanError(err), 'error'))
+      .finally(() => {
+        if (lines.get(session) === end) lines.delete(session);
+      });
+    lines.set(session, end);
+    return mine;
+  }
+  /** A message of the session on screen is on its way to the main process */
+  const sending = (): boolean => lines.has(sessionId());
+
+  /** What came back into the chat bar because nothing knows its command: Enter again sends it as it is */
+  let held: { session: string; text: string } | null = null;
+
+  /** Settled once the message is with the main process (or back in the chat bar) */
   async function send(): Promise<void> {
-    if (state.sending || state.rewinding || !composerHasContent()) return;
-    state.sending = true;
-    try {
-      // Images still being scaled down go along once they are ready.
-      if (tray.pending()) await tray.idle();
-      await sendComposer();
-    } finally {
-      state.sending = false;
-      updateSendButton();
-    }
+    const session = sessionId();
+    if (!session || state.rewinding || !composerHasContent()) return;
+    // "#…" goes to the project's instructions, never to the model
+    const memory = memoryText(inputEl.value);
+    if (memory !== null) return addToInstructions(session, memory);
+    const text = inputEl.value.trim();
+    const plain = /^\s/.test(inputEl.value) || (held?.session === session && held.text === text);
+    held = null;
+    const { items, waits, rest } = tray.take();
+    inputEl.value = '';
+    autosize();
+    hideSlashMenu();
+    mentionPicker.close();
+    const out: Outgoing = { text, images: items, ...(waits ? { rest } : {}), worktree: worktreeWanted(), plain, plan: waitingPlan() };
+    await inLine(session, () => sendTyped(session, out)).catch(() => undefined);
   }
 
-  async function sendToAgent(text: string, images: ImageAttachment[]): Promise<SendResult> {
-    try {
-      const res = await oc.send(text, images.length ? images : undefined);
-      return res && typeof res === 'object' ? res : { ok: false, error: 'The app did not answer.' };
-    } catch (err) {
-      return { ok: false, error: cleanError(err) };
+  /**
+   * Hands one message to the agent of its session. During a run it waits in the queue. What the chat bar or the
+   * transcript show of it is drawn only while that session is on screen. Returns why it was not sent, or null.
+   */
+  async function sendMessage(session: string, { text: typed, images, rest, worktree, plan }: Outgoing): Promise<string | null> {
+    let text = typed;
+    const id = messageId();
+    let all = images;
+    // It can take seconds: the app keeps the message meanwhile
+    if (rest || worktree) drafts.hold(session, id, { id, text, attachments: images, createdAt: Date.now() });
+    const refused = (error: string): string => {
+      drafts.giveBack(session, { id, text, attachments: all, createdAt: Date.now() });
+      return error;
+    };
+    const problem = worktree ? await startWorktree(session, text) : null;
+    const starts = shown(session) && !running();
+    let bubble: HTMLElement | null = null;
+    const draw = (attached: ImageAttachment[]): HTMLElement => {
+      endAssistant();
+      return addUserMessage(text, attached.map(bubbleImage));
+    };
+    if (rest) {
+      if (starts && !problem) {
+        bubble = draw(images);
+        bubble.classList.add('waits');
+        bubble.querySelector('.bubble')!.insertAdjacentHTML('beforeend', '<span class="spinner" role="img" aria-label="Preparing the image"></span>');
+      }
+      all = [...images, ...(await rest)];
+      const waiting = bubble;
+      bubble = waiting?.isConnected ? draw(all) : null;
+      if (bubble) waiting!.replaceWith(bubble);
+      if (!text && !all.length) {
+        // The one image could not be read (said beside the paperclip)
+        bubble?.remove();
+        drafts.hold(session, id, null);
+        return null;
+      }
     }
+    if (problem) return refused(`Couldn't start in a worktree: ${problem}`);
+    if (starts) {
+      // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
+      if (plan?.pending()) {
+        // What was changed on the card goes along
+        const edited = plan.edited();
+        await plan.decide('keep');
+        if (edited) text += `\n\nThe plan as I changed it:\n\n${edited}`;
+      }
+      if (shown(session) && !running()) {
+        setBasePlaceholder(DEFAULT_PLACEHOLDER);
+        if (statusState() !== 'run') setStatus('off');
+        bubble ??= draw(all);
+      }
+    }
+    let res: SendResult;
+    try {
+      res = (await oc.send(session, text, all.length ? all : undefined)) ?? { ok: false, error: 'The app did not answer.' };
+    } catch (err) {
+      res = { ok: false, error: cleanError(err) };
+    }
+    if (!res.ok || res.queued) {
+      bubble?.remove();
+      if (!messagesEl.querySelector(':scope > :not(#empty-state)')) emptyState.hidden = false;
+    }
+    if (!res.ok) return refused(res.error ?? 'Could not start the run.');
+    drafts.hold(session, id, null);
+    if (!shown(session) || !res.id) return null;
+    if (res.queued) queueList.add({ id: res.id, text, attachments: all, createdAt: Date.now() });
+    // (the run ended in the meantime, or the session was away: the message started a new one)
+    else (bubble?.isConnected ? bubble : draw(all)).dataset.sent = res.id;
+    return null;
+  }
+
+  /**
+   * Text that goes straight to the agent (a reply's label, comments on the diff): never a command, note or mention, no
+   * images from the tray, the chat bar untouched. During a run it waits in the queue. False: it was not sent.
+   */
+  async function sendPlain(text: string): Promise<boolean> {
+    const session = sessionId();
+    if (!session || state.rewinding) return false;
+    const plan = waitingPlan();
+    return inLine(session, async () => {
+      if (plan?.pending() && !running()) await plan.decide('keep');
+      const bubble = shown(session) && !running() ? addUserMessage(text, []) : null;
+      if (bubble) endAssistant();
+      const res = await oc.send(session, text).catch((err: unknown): SendResult => ({ ok: false, error: cleanError(err) }));
+      if (!res.ok || res.queued) bubble?.remove();
+      if (!res.ok) say(session, res.error ?? 'Could not start the run.', 'error');
+      else if (shown(session) && res.queued && res.id) queueList.add({ id: res.id, text, attachments: [], createdAt: Date.now() });
+      else if (shown(session) && !res.queued && !bubble) {
+        endAssistant();
+        addUserMessage(text, []);
+      }
+      return res.ok;
+    });
   }
 
   /** Puts text back into the composer, on a new line after anything already typed. */
@@ -136,7 +278,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   }
 
   /** Messages that did not reach the agent go back into the composer, text and images. */
-  function returnToComposer(messages: QueuedMessage[]): void {
+  function returnToComposer(messages: Pick<QueuedMessage, 'text' | 'attachments'>[]): void {
     let left = 0;
     for (const m of messages) {
       restoreComposerText(typeof m.text === 'string' ? m.text : '');
@@ -146,24 +288,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     // Focus comes to the composer unless the user is typing somewhere else (a terminal, the search field, the URL bar).
     const active = document.activeElement;
     if (!dialogOpen() && !titleEditing() && (active === inputEl || !isTextField(active))) inputEl.focus();
-  }
-
-  /** While a run is in progress the message waits in the queue until the agent's next step. */
-  async function queueMessage(text: string, images: ImageAttachment[]): Promise<void> {
-    const res = await sendToAgent(text, images);
-    const sent = images.map((a) => a.id);
-    if (res.ok && res.queued && res.id) {
-      queueList.add({ id: res.id, text, attachments: images, createdAt: Date.now() });
-      tray.clear(sent);
-    } else if (res.ok) {
-      // The run ended in the meantime, so the message started a new one.
-      endAssistant();
-      addUserMessage(text, images.map(bubbleImage));
-      tray.clear(sent);
-    } else {
-      restoreComposerText(text);
-      showInlineError(sendBtn, `Couldn't queue the message: ${res.error ?? 'unknown error'}`);
-    }
   }
 
   // ---------- "#": a line for the project's instructions file ----------
@@ -176,7 +300,7 @@ export function createComposerView(deps: ComposerViewDeps) {
    * text, without the "#", is appended to the project's instructions file. The composer keeps the text until it was
    * added; attached images are not part of it and stay in the composer.
    */
-  async function addToInstructions(memory: string): Promise<void> {
+  async function addToInstructions(session: string, memory: string): Promise<void> {
     hideSlashMenu();
     mentionPicker.close();
     const api = oc.instructions;
@@ -197,18 +321,18 @@ export function createComposerView(deps: ComposerViewDeps) {
     }
     let res: { path: string; label: string } | null;
     try {
-      res = await api.append(memory);
+      res = await api.append(session, memory);
     } catch (err) {
-      addSystemMessage(`Couldn't add to ${file}: ${cleanError(err)}`, 'error');
+      say(session, `Couldn't add to ${file}: ${cleanError(err)}`, 'error');
       return;
     }
     const label = res && typeof res.label === 'string' && res.label.trim() ? res.label.trim() : file;
     instructionFiles.set(cwd, label);
+    if (!shown(session)) return say(session, `Added to ${label}`, 'notice');
     // The text leaves the composer (unless something else was put there meanwhile); the images stay.
     if (inputEl.value === typed) {
       inputEl.value = '';
       autosize();
-      statusLine.syncPlanHint();
     }
     const left = tray.items().length;
     const imagesLeft = left ? ` · ${left === 1 ? 'the image stays' : 'images stay'} in the composer` : '';
@@ -217,90 +341,70 @@ export function createComposerView(deps: ComposerViewDeps) {
     if (!dialogOpen()) inputEl.focus();
   }
 
-  async function sendComposer(): Promise<void> {
-    // "#…" goes to the project's instructions, never to the model
-    const memory = memoryText(inputEl.value);
-    if (memory !== null) return addToInstructions(memory);
-    const text = inputEl.value.trim();
-    const images = tray.items();
-    if (!text && !images.length) return;
-    inputEl.value = '';
-    autosize();
-    hideSlashMenu();
-    mentionPicker.close();
-    const compactCmd = images.length ? null : /^\/compact(?:\s+([\s\S]*))?$/.exec(text);
-    if (compactCmd) {
-      if (running() || compacting()) {
-        // Not sent anywhere: it goes back into the composer for after the run.
-        restoreComposerText(text);
-        showInlineError(sendBtn, running() ? 'Compact after the run ends, or stop it with Esc.' : 'Already compacting.');
-        return;
-      }
+  /** What Enter sent: a command of the window or of the app, else a message for the agent */
+  async function sendTyped(session: string, out: Outgoing): Promise<void> {
+    const { text } = out;
+    const alone = !out.images.length && !out.rest;
+    const back = (why: string): void => {
+      drafts.giveBack(session, { id: messageId(), text, attachments: out.images, createdAt: Date.now() });
+      if (shown(session)) showInlineError(sendBtn, why);
+      else say(session, why, 'error');
+    };
+    /** The typed command's own bubble: no message of the conversation */
+    const row = (): HTMLElement | null => {
+      if (!shown(session)) return null;
       endAssistant();
-      addUserMessage(text, [], null, { local: true });
-      await compactNow(compactCmd[1]?.trim());
-      return;
-    }
-    if (!images.length && text === '/mcp') {
-      endAssistant();
-      addUserMessage(text, [], null, { local: true });
-      await addMcpCard();
-      return;
-    }
-    if (!images.length && (text === '/skills' || text === '/help')) {
-      endAssistant();
-      addUserMessage(text, [], null, { local: true });
-      const list = await oc.skills.list();
-      addNoticeCard(
-        list.length
-          ? `**Skills**\n\n${list
-              // A skill with `user-invocable: false` has no slash command: its name shows bare, marked as the agent's
-              .map((sk) => {
-                const typed = sk.userInvocable !== false;
-                return `- \`${typed ? '/' : ''}${sk.name}\` ${sk.description || 'No description'} *(${sk.source}${typed ? '' : ', agent only'})*`;
-              })
-              .join('\n')}`
-          : 'No skills yet. Add one under `.silo-harness/skills`.',
-      );
-      return;
-    }
-    const cmd = images.length ? null : /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text);
-    if (cmd && !commandSend) {
-      const registered = await registeredCommand(cmd[1]);
-      if (registered) {
-        endAssistant();
-        addUserMessage(text, [], null, { local: true });
-        await runCommand(registered, cmd[2]?.trim() ?? '');
+      return addUserMessage(text, [], null, { local: true });
+    };
+    const typed = !out.plain && /^\/([\w-]+)(?:\s+([\s\S]*))?$/.exec(text);
+    if (typed) {
+      const [skills, registered] = await Promise.all([oc.skills.list().catch(() => []), registeredCommand(typed[1])]);
+      const own = registered || skills.some((sk) => !sk.off && sk.userInvocable !== false && sk.name.toLowerCase() === typed[1].toLowerCase()) ? null : windowCommand(text);
+      if (own) return runWindowCommand(session, out, own, row, back);
+      if (registered && alone) {
+        const line = row();
+        // Not waited for: the session's next message does not depend on it
+        void runCommand(session, registered, typed[2]?.trim() ?? '', () => line?.remove());
         return;
       }
     }
-    if (running()) return queueMessage(text, images);
-    // Replying instead of approving sends the plan back, with this message as the feedback (as in Claude Code).
-    if (state.activePlan?.pending()) await state.activePlan.decide('keep');
-    setBasePlaceholder(DEFAULT_PLACEHOLDER);
-    if (statusState() !== 'run') setStatus('off');
-    const bubble = addUserMessage(text, images.map(bubbleImage));
-    endAssistant();
-    const res = await sendToAgent(text, images);
-    const sent = images.map((a) => a.id);
-    if (res.ok && res.queued && res.id) {
-      // A run was already going (e.g. this window was reloaded during one): the message waits in the queue instead.
-      bubble.remove();
-      if (!messagesEl.querySelector(':scope > :not(#empty-state)')) emptyState.hidden = false;
-      queueList.add({ id: res.id, text, attachments: images, createdAt: Date.now() });
-      tray.clear(sent);
-    } else if (res.ok) tray.clear(sent);
-    else {
-      // Not in the conversation, so there is nothing to rewind to
-      bubble.dataset.local = 'true';
-      addSystemMessage(res.error ?? 'Could not start the run.', 'error');
+    // (a plugin's skill has a ":" in its name)
+    const unknown = out.plain || !text.startsWith('/') ? '' : await rpc('commands.unknown', text, WINDOW_COMMANDS.map((c) => c.name)).catch(() => '');
+    if (unknown) {
+      held = { session, text };
+      return back(`${unknown} ↵ again sends it as it is.`);
     }
+    const waits = shown(session) && running();
+    const error = await sendMessage(session, out);
+    if (!error) return;
+    if (waits && shown(session)) showInlineError(sendBtn, `Couldn't queue the message: ${error}`);
+    else say(session, error, 'error');
+  }
+
+  /** One of the window's own commands (window-commands.ts) */
+  async function runWindowCommand(session: string, out: Outgoing, { command, words }: NonNullable<ReturnType<typeof windowCommand>>, row: () => unknown, back: (why: string) => void): Promise<void> {
+    if (out.images.length || out.rest) return back(`/${command.name} takes no images.`);
+    if (words && !command.words) {
+      held = { session, text: out.text };
+      return back(`/${command.name} stands alone. ↵ again sends the text as it is.`);
+    }
+    // (they act on what is on screen)
+    if (!shown(session)) return back(`/${command.name} did not run: another session was on screen.`);
+    const no = await commandRuns()[command.name]({
+      session,
+      words,
+      row: () => void row(),
+      card: (markdown) => say(session, markdown, 'card'),
+      note: (text) => say(session, text, 'notice'),
+      send: async (text) => {
+        const error = await sendMessage(session, { text, images: [], plan: null });
+        if (error) say(session, error, 'error');
+      },
+    });
+    if (no) back(no);
   }
 
   // ---------- Registered slash commands (app.commands in the main process) ----------
-
-  /** Set while a command's `send` text goes out, so it is sent as a message and never run as a command again */
-  let commandSend = false;
 
   async function registeredCommands(): Promise<CommandInfo[]> {
     try {
@@ -315,34 +419,29 @@ export function createComposerView(deps: ComposerViewDeps) {
     return (await registeredCommands()).find((c) => c.name === name);
   }
 
-  /** Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a message to send. */
-  async function runCommand(cmd: CommandInfo, args: string): Promise<void> {
+  /**
+   * Runs a registered command and applies what it asks for: a notice or error row, composer text, the title edit, a
+   * message to send. `dropRow` takes the typed command out of the transcript, when the message stands for it.
+   */
+  async function runCommand(session: string, cmd: CommandInfo, args: string, dropRow: () => void): Promise<void> {
     let res: CommandResult;
     try {
-      res = (await rpc('commands.run', cmd.name, args)) ?? {};
+      res = (await rpc('commands.run', cmd.name, args, session)) ?? {};
     } catch (err) {
       res = { error: cleanError(err) };
     }
-    if (typeof res.notice === 'string' && res.notice) addSystemMessage(res.notice, 'notice');
-    if (typeof res.card === 'string' && res.card) addNoticeCard(res.card);
-    if (typeof res.error === 'string' && res.error) addSystemMessage(res.error, 'error');
-    if (typeof res.insert === 'string' && res.insert) {
-      restoreComposerText(res.insert);
-      if (!dialogOpen()) inputEl.focus();
-    }
-    if (res.editTitle === true) startTitleEdit();
-    if (typeof res.send === 'string' && res.send.trim()) {
-      const typed = inputEl.value;
-      inputEl.value = res.send;
-      commandSend = true;
-      try {
-        await sendComposer();
-      } finally {
-        commandSend = false;
-      }
-      // Whatever was in the composer before stays there.
-      if (typed && !inputEl.value) restoreComposerText(typed);
-    }
+    if (typeof res.notice === 'string' && res.notice) say(session, res.notice, 'notice');
+    if (typeof res.card === 'string' && res.card) say(session, res.card, 'card', res.fold);
+    if (typeof res.error === 'string' && res.error) say(session, res.error, 'error');
+    if (typeof res.insert === 'string' && res.insert) drafts.giveBack(session, { id: messageId(), text: res.insert, attachments: [], createdAt: Date.now() });
+    if (res.editTitle === true && shown(session)) startTitleEdit();
+    const next = typeof res.send === 'string' ? res.send.trim() : '';
+    if (!next) return;
+    if (res.replace === true) dropRow();
+    // Sent as a message, never run as a command again; the chat bar keeps what was typed since
+    const plan = shown(session) ? waitingPlan() : null;
+    const error = await inLine(session, () => sendMessage(session, { text: next, images: [], plan })).catch(() => null);
+    if (error) say(session, error, 'error');
   }
 
   const mentionPicker = createMentionPicker({
@@ -358,7 +457,12 @@ export function createComposerView(deps: ComposerViewDeps) {
     inputEl.style.height = 'auto';
     inputEl.style.height = `${Math.min(240, Math.max(44, inputEl.scrollHeight))}px`;
     updateSendButton();
+    statusLine.syncKeys();
+    drafts.touch();
   }
+
+  /** What the chat bar holds, for each session (drafts.ts) */
+  const drafts = createDrafts({ input: inputEl, tray, fill: returnToComposer, autosize });
 
   // The bar is as tall as its text: a change of width (a pane opened or closed, the window resized) can rewrap it.
   {
@@ -370,7 +474,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }).observe(inputEl);
   }
 
-  /** ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
+  /** ↑ in an empty bar, ⌘↑ / ⌘↓: the messages sent in this session (the user bubbles on screen), newest first, then back to the draft */
   const composerHistory = createComposerHistory({
     input: inputEl,
     entries: () => [...messagesEl.querySelectorAll<HTMLElement>(':scope > .msg.user:not(.session-msg)')].map((el) => transcript.userText(el) ?? ''),
@@ -378,12 +482,11 @@ export function createComposerView(deps: ComposerViewDeps) {
       hideSlashMenu();
       mentionPicker.close();
       autosize();
-      statusLine.syncPlanHint();
     },
   });
 
-  sendBtn.onclick = () => (running() && !composerHasContent() ? void oc.abort() : void send());
-  stopBtn.onclick = () => void oc.abort();
+  sendBtn.onclick = () => (running() && !composerHasContent() ? void oc.abort(sessionId()) : send());
+  stopBtn.onclick = () => void oc.abort(sessionId());
   $('composer').addEventListener('mousedown', (e) => {
     const t = e.target as HTMLElement;
     if (t === e.currentTarget || t.classList.contains('composer-row') || t.id === 'attachments') {
@@ -395,7 +498,6 @@ export function createComposerView(deps: ComposerViewDeps) {
     autosize();
     mentionPicker.sync();
     void updateSlashMenu();
-    statusLine.syncPlanHint();
   });
   inputEl.addEventListener('blur', () =>
     setTimeout(() => {
@@ -412,7 +514,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   inputEl.addEventListener('keydown', (e) => {
     // ↑ ↓ ↵ Tab Esc go to the @ picker while it shows rows; otherwise Enter sends as usual.
     if (mentionPicker.handleKey(e)) return;
-    // ⌘↑ / ⌘↓ on the first / last line walk the sent messages (also while the slash menu shows)
+    // ↑ in an empty bar, and ⌘↑ / ⌘↓ on the first / last line, walk the sent messages (also while the slash menu shows)
     if (composerHistory.handleKey(e)) return;
     if (!slashMenu.hidden) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -422,7 +524,8 @@ export function createComposerView(deps: ComposerViewDeps) {
       }
       if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {
         e.preventDefault();
-        acceptSlashSelection();
+        // (a command typed whole is run by Enter, not written once more)
+        if (!acceptSlashSelection(e.key === 'Enter') && e.key === 'Enter' && !stillAnswering(e)) send();
         return;
       }
       if (e.key === 'Escape') {
@@ -441,7 +544,7 @@ export function createComposerView(deps: ComposerViewDeps) {
     }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      void send();
+      if (!stillAnswering(e)) send();
     }
   });
 
@@ -493,8 +596,10 @@ export function createComposerView(deps: ComposerViewDeps) {
   let visionCheck = 0;
 
   function currentModel(): string {
-    return activeProvider(state.config).model;
+    return sessionProvider(state.config).model;
   }
+
+  const modelKey = () => `${sessionProvider(state.config).name}|${currentModel()}`;
 
   function fetchCapabilities(key: string): Promise<ModelCapabilities | null> {
     let p = capsInFlight.get(key);
@@ -518,15 +623,16 @@ export function createComposerView(deps: ComposerViewDeps) {
   }
 
   async function refreshVisionNote(): Promise<void> {
+    drafts.touch();
     const my = ++visionCheck;
     if (!state.config || (!tray.items().length && !tray.pending())) {
       attachNote.hidden = true;
       return;
     }
-    const key = `${state.config.provider}|${currentModel()}`;
+    const key = modelKey();
     const caps = capsCache.get(key) ?? (await fetchCapabilities(key));
     if (my !== visionCheck) return;
-    if (caps?.vision !== false || `${state.config.provider}|${currentModel()}` !== key) {
+    if (caps?.vision !== false || modelKey() !== key) {
       attachNote.hidden = true;
       return;
     }
@@ -571,7 +677,7 @@ export function createComposerView(deps: ComposerViewDeps) {
   }
   new ResizeObserver(() => syncQueueHeight()).observe(queueEl);
 
-  // Esc Esc between runs opens the rewind confirmation. Every Esc is seen here first; only the ones that reach the
+  // Esc Esc between runs opens the list of messages to go back to. Every Esc is seen here first; only the ones that reach the
   // shortcut handler below unused count, so an Esc that closed a menu or answered a card in between breaks the pair.
   const escEsc = createDoublePress(600);
   window.addEventListener(
@@ -583,10 +689,10 @@ export function createComposerView(deps: ComposerViewDeps) {
     true,
   );
 
-  /** An Esc that can be half of Esc Esc: a plain press, nothing running(), no dialog or menu open, no card waiting for an answer. */
+  /** An Esc that can be half of Esc Esc: a plain press in the chat, nothing running(), no dialog or menu open, no card waiting for an answer. */
   function escCounts(e: KeyboardEvent): boolean {
     return (
-      !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented &&
+      !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.isComposing && !e.defaultPrevented && chatHasKeys(e.target) &&
       !running() && compacting() === null && !state.rewinding && !approvals.waiting() && !titleEditing() && !dialogOpen() && !isMenuOpen() && !pageOpen()
     );
   }
@@ -601,5 +707,5 @@ export function createComposerView(deps: ComposerViewDeps) {
     flashTimer = window.setTimeout(() => statusFlash.classList.remove('show'), 1200);
   }
 
-  return { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
+  return { drafts, sending, send, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus };
 }

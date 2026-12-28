@@ -8,6 +8,7 @@ const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const auth = require(path.join(projectDir, 'dist/main/mcp/mcp-auth.js'));
 const { remember, scrub } = require(path.join(projectDir, 'dist/main/platform/secrets.js'));
+const { startCallbackListener } = require(path.join(projectDir, 'dist/main/platform/oauth-callback.js'));
 const { startMock, makeOpener } = require('./support/mock-oauth.js');
 const { check, done, sleep, eventually } = require('./support/check.js');
 
@@ -41,7 +42,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   check('an agent error that quotes a sign-in token or a Bearer header comes out without it', !/sekrit-value-123|abc\.def/.test(agentError), agentError);
 
   // the callback listener alone
-  const l = await auth.startCallbackListener({ state: 'st-1', timeoutMs: 400 });
+  const l = await startCallbackListener({ state: 'st-1', path: '/callback', timeoutMs: 400 });
   let r = await fetch(`http://127.0.0.1:${l.port}/other?code=c&state=st-1`);
   check('listener: other paths get 404 and do not count', r.status === 404);
   r = await fetch(`http://127.0.0.1:${l.port}/callback?code=good-code-1&state=st-1`);
@@ -49,16 +50,16 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   check('listener: plain page "Signed in. You can close this tab."', r.status === 200 && page === 'Signed in. You can close this tab.' && /text\/plain/.test(r.headers.get('content-type')), page);
   check('listener: resolves with the code', (await l.code) === 'good-code-1');
   check('listener: closed after one callback', !!(await caught(fetch(`http://127.0.0.1:${l.port}/callback?code=x&state=st-1`))));
-  const l2 = await auth.startCallbackListener({ state: 'st-2', timeoutMs: 300 });
+  const l2 = await startCallbackListener({ state: 'st-2', path: '/callback', timeoutMs: 300 });
   check('listener: times out', /timed out/.test(await caught(l2.code)));
   check('listener: closed after the timeout', !!(await caught(fetch(`http://127.0.0.1:${l2.port}/callback?code=x&state=st-2`))));
-  const l3 = await auth.startCallbackListener({ state: 'st-3' });
+  const l3 = await startCallbackListener({ state: 'st-3', path: '/callback' });
   r = await fetch(`http://127.0.0.1:${l3.port}/callback?code=x&state=wrong`);
   check('listener: wrong state rejected', r.status === 400 && /unexpected state/.test(await caught(l3.code)));
-  const l4 = await auth.startCallbackListener({ state: 'st-4' });
+  const l4 = await startCallbackListener({ state: 'st-4', path: '/callback' });
   l4.close();
   check('listener: cancel', /cancelled/.test(await caught(l4.code)));
-  const l5 = await auth.startCallbackListener({ state: 'st-5' });
+  const l5 = await startCallbackListener({ state: 'st-5', path: '/callback' });
   check('listener: bound to 127.0.0.1 only', l5.redirectUrl === `http://127.0.0.1:${l5.port}/callback`);
   l5.close();
 
@@ -121,7 +122,45 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   await sleep(200);
   check('…and no reconnect loop', st().status === 'needs-auth');
 
+  // Only the sign-in server cannot be reached (a VPN that is off, a restart): the sign-in itself is still good
+  await m.signIn('remote', 'user');
+  for (const [how, says] of [['cut', /^Not reachable: The sign-in server 127\.0\.0\.1:\d+ does not answer \(fetch failed.*\)\. Silo keeps trying\.$/], [503, /^Not reachable: The sign-in server 127\.0\.0\.1:\d+ answers HTTP 503\. Silo keeps trying\.$/]]) {
+    const mw = make(opener.open);
+    mw.opts.reconnect = { tries: 1, baseMs: 5, slowMs: 30 };
+    await mw.reload();
+    const [had, opened] = [mw.tools().length, opener.opened.length];
+    mock.expireAccess();
+    mock.state.tokenDown = how;
+    const said = await caught(mw.call('mcp__remote__whoami', {}));
+    const row = await eventually(() => says.test(st(mw).error ?? ''));
+    check(`sign-in server ${how}: away and tried again, not "needs sign-in"`, row && st(mw).status !== 'needs-auth' && st(mw).signedIn && !/needs sign-in/.test(said) && mw.tools().length === had && had === 2, [said, st(mw)]);
+    mock.state.tokenDown = null;
+    const back = await eventually(() => st(mw).status === 'connected');
+    check('… and back by itself, without a browser', back && (await mw.call('mcp__remote__whoami', {})).content === 'hello from remote' && opener.opened.length === opened, st(mw));
+    await mw.close();
+    mock.expireAccess();
+    mock.state.tokenDown = how;
+    const first = make(opener.open);
+    first.opts.reconnect = { slowMs: 30 };
+    await first.reload();
+    const at = st(first);
+    mock.state.tokenDown = null;
+    check('… the same when Silo is opened meanwhile', says.test(at.error ?? '') && at.signedIn && (await eventually(() => st(first).status === 'connected')) && opener.opened.length === opened, [at, st(first)]);
+    await first.close();
+  }
+  mock.expireAccess();
+  mock.state.tokenDown = 500;
+  const refusing = make(opener.open);
+  await refusing.reload();
+  check('a 500 is no reason to wait: needs sign-in', st(refusing).status === 'needs-auth', st(refusing));
+  await refusing.close();
+  mock.state.tokenDown = { error: 'token_revoked' };
+  check('a sign-in server that says no in words of its own: needs sign-in', /needs sign-in/.test(await caught(m.call('mcp__remote__whoami', {}))) && st().status === 'needs-auth', st());
+  mock.state.tokenDown = null;
+  mock.revokeRefresh();
+
   // sign in again, then sign out
+  opener.opened.length = 1;
   await m.signIn('remote', 'user');
   check('sign in again', st().status === 'connected' && opener.opened.length === 2);
   await m.signOut('remote', 'user');
@@ -148,7 +187,7 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   await m4.reload();
   await m4.signIn('remote', 'user');
   check('wrong state rejected: needs-auth with the reason, no token', st(m4).status === 'needs-auth' && /unexpected state/.test(st(m4).error) && !st(m4).signedIn, st(m4));
-  check('…token endpoint not asked for a code', mock.state.tokenRequests.filter((g) => g === 'authorization_code').length === 2);
+  check('…token endpoint not asked for a code', mock.state.tokenRequests.filter((g) => g === 'authorization_code').length === 3);
   errors.push(st(m4).error);
   await m4.close();
 
@@ -182,7 +221,57 @@ const caught = async (p) => { try { await p; return ''; } catch (e) { errors.pus
   })())));
 
   await m.close();
+
+  // ---- two projects, each with a server of one name ----
+  const other = await startMock(projectDir, { requireAuth: true });
+  const projects = ['a', 'b', 'same'].map((n) => path.join(tmp, n));
+  const [a, b, same] = projects;
+  const jira = (dir, url) => (fs.mkdirSync(dir, { recursive: true }), fs.writeFileSync(path.join(dir, '.mcp.json'), JSON.stringify({ mcpServers: { jira: { type: 'http', url } } })));
+  jira(a, mock.mcpUrl);
+  jira(b, other.mcpUrl);
+  jira(same, mock.mcpUrl);
+  config = { mcpServers: {}, mcpTrusted: Object.fromEntries(projects.map((p) => [p, ['jira']])) };
+  let shown = a;
+  const file2 = path.join(tmp, 'data', 'projects.json');
+  const kept = () => Object.keys(JSON.parse(fs.readFileSync(file2, 'utf8')).servers).sort();
+  const makeP = () => new McpManager({ getConfig: () => config, saveConfig: (p) => { config = { ...config, ...p }; }, cwd: () => shown, keepMs: 0, auth: { store: new auth.FileTokenStore(file2), openExternal: opener.open, signInTimeoutMs: 5000 } });
+  let mp = makeP();
+  const go = async (p) => { shown = p; await mp.reload(); return st(mp, 'jira'); };
+  await go(a);
+  await mp.signIn('jira', 'project');
+  await go(b);
+  await mp.signIn('jira', 'project');
+  check('two projects: a sign-in in the second leaves the first one\'s', (await go(a)).status === 'connected' && (await go(b)).status === 'connected', [st(mp, 'jira')]);
+  check('… and a third with the same address as the first does not get its account', (await go(same)).status === 'needs-auth');
+  await go(b);
+  await mp.signOut('jira', 'project');
+  check('signing out in one leaves the other', st(mp, 'jira').status === 'needs-auth' && (await go(a)).status === 'connected');
+  await go(b);
+  await mp.signIn('jira', 'project');
+  await mp.remove('jira', 'project');
+  check('… and so does removing the server', kept().join() === `project:jira\n${a}` && (await go(a)).status === 'connected', kept());
+  await mp.close();
+
+  // As earlier versions kept it: by name alone, whichever project signed in last
+  jira(b, other.mcpUrl);
+  config.mcpTrusted[b] = ['jira'];
+  const old = JSON.parse(fs.readFileSync(file2, 'utf8')).servers[`project:jira\n${a}`];
+  const before = opener.opened.length;
+  fs.writeFileSync(file2, JSON.stringify({ version: 1, servers: { 'project:jira': old } }));
+  mp = makeP();
+  check('a sign-in of an earlier version is not the other project\'s', (await go(b)).status === 'needs-auth' && kept().join() === 'project:jira');
+  check('… and stays with the one whose address it is for', (await go(a)).status === 'connected' && kept().join() === `project:jira\n${a}` && opener.opened.length === before, kept());
+  check('… for that one alone', (await go(same)).status === 'needs-auth');
+  fs.writeFileSync(file2, JSON.stringify({ version: 1, servers: { 'project:jira': old } }));
+  config.mcpTrusted[a] = [];
+  config.mcpTrustedEntries = {};
+  await go(a);
+  await mp.remove('jira', 'project');
+  check('removing a server takes its old sign-in too', kept().length === 0, kept());
+  await mp.close();
+  await other.close();
   await mock.close();
+  mock.state.issued.push(...other.state.issued);
 
   // ---- no secret anywhere ----
   const secrets = mock.state.issued;

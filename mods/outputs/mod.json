@@ -9,6 +9,6 @@
   "icon": "files",
   "permissions": ["session:read"],
   "contributes": {
-    "views": [{ "id": "main", "title": "Outputs", "entry": "panel.html", "seat": "rail", "order": 40 }]
+    "views": [{ "id": "main", "title": "Outputs", "entry": "panel.html", "seat": "rail", "order": 40, "startsEmpty": true }]
   }
 }

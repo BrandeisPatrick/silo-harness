@@ -17,6 +17,8 @@ export interface PickItem {
   dot?: DotTone;
   /** A muted word after the label */
   note?: string;
+  /** Why it cannot be chosen: grey, and the reason is its tooltip */
+  off?: string;
 }
 
 export interface PickList {
@@ -109,7 +111,7 @@ export function picker(opts: PickerOptions): Picker {
     if (active >= items.length) active = Math.max(0, items.length - 1);
     listEl.replaceChildren(
       ...items.map((it, i) => {
-        const opt = h('div', { class: `sp-picker-item${i === active ? ' active' : ''}`, role: 'option', id: `${opts.id}-opt-${i}`, 'aria-selected': String(i === active), title: it.title ?? it.label });
+        const opt = h('div', { class: `sp-picker-item${i === active ? ' active' : ''}`, role: 'option', id: `${opts.id}-opt-${i}`, 'aria-selected': String(i === active), title: it.off ?? it.title ?? it.label, ...(it.off ? { 'aria-disabled': 'true' } : {}) });
         opt.innerHTML = `${it.dot ? dot(it.dot) : ''}<span class="sp-picker-text${opts.mono ? ' mono' : ''}">${escapeHtml(it.label)}</span>${it.note ? `<span class="sp-picker-note">${escapeHtml(it.note)}</span>` : ''}`;
         opt.addEventListener('mousedown', (e) => e.preventDefault());
         opt.addEventListener('click', () => pick(i));
@@ -140,7 +142,7 @@ export function picker(opts: PickerOptions): Picker {
 
   function pick(i: number): void {
     const it = items[i];
-    if (!it) return;
+    if (!it || it.off) return;
     close();
     button.focus({ preventScroll: true });
     opts.onPick(it.value);

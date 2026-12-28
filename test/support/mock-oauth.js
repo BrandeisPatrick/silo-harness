@@ -41,6 +41,7 @@ async function startMock(projectDir, opts = {}) {
     codes: new Map(), // code → { client_id, redirect_uri, challenge, used }
     access: new Map(), // access token → { valid }
     refresh: new Map(), // refresh token → { client_id, valid }
+    tokenDown: null, // what /token does instead of answering: 'cut' the connection, an HTTP status with a page, or a JSON error
     insecure: null, // a field of the metadata to point at http://not-loopback.example
     registrations: 0,
     tokenRequests: [],
@@ -97,6 +98,9 @@ async function startMock(projectDir, opts = {}) {
     if (url.pathname === '/token' && req.method === 'POST') {
       const p = new URLSearchParams(await readBody(req));
       state.tokenRequests.push(p.get('grant_type'));
+      if (state.tokenDown === 'cut') return req.socket.destroy();
+      if (typeof state.tokenDown === 'object' && state.tokenDown) return json(400, state.tokenDown);
+      if (state.tokenDown) return res.writeHead(state.tokenDown).end('<h1>Be right back</h1>');
       const issue = (client_id) => {
         const access_token = rand('at');
         const refresh_token = rand('rt');

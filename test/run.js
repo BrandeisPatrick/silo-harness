@@ -13,8 +13,8 @@ if (!fs.existsSync(path.join(root, 'dist', 'main', 'index.js'))) {
   console.error('Build first: npm run build');
   process.exit(1);
 }
-/** Suites with a time bound a busy machine could break (a Stop within a second, a warm query under 100 ms, hooks in parallel, a parse budget, recording that costs next to nothing, a 30 s silence shortened to a few) */
-const ALONE = new Set(['agent-mcp-compaction.js', 'browser-passkeys.js', 'history.js', 'hooks.js', 'mods.js', 'queue-send-now.js', 'retry.js', 'run-visibility.js', 'schedule.js', 'timing.js', 'web-html.js']);
+/** Suites with a time bound a busy machine could break (a Stop within a second, a warm query under 100 ms, hooks in parallel, a parse budget, recording that costs next to nothing, a 30 s silence shortened to a few, a sheet of 100,000 rows) */
+const ALONE = new Set(['agent-mcp-compaction.js', 'browser-passkeys.js', 'history.js', 'hooks.js', 'mods.js', 'office-cells.js', 'queue-send-now.js', 'retry.js', 'run-visibility.js', 'schedule.js', 'timing.js', 'web-html.js']);
 const JOBS = Math.max(1, Math.min(4, os.availableParallelism() - 1));
 
 const filter = process.argv[2] || '';

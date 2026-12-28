@@ -130,15 +130,14 @@ export function applySavedZoom(wc: WebContents, url: string, store: ZoomStore = 
 /**
  * The View menu's zoom items. The menu's own zoom roles act on whichever page has the focus, the browser's included,
  * with steps of their own and nothing saved; these send a page of the browser to `browser` (which returns true when
- * the contents were one of its pages), and the app's own window zooms as the roles did. A key pressed inside a page
- * never gets here (the tab takes it first); a menu click does.
+ * the contents were one of its pages), and anything else to `own`, the app's window (app/text-size.ts). A key pressed
+ * inside a page never gets here (the tab takes it first); a menu click does.
  */
-export function zoomMenuItems(browser: (wc: WebContents, change: ZoomChange) => boolean, focused: () => WebContents | null): MenuItemConstructorOptions[] {
+export function zoomMenuItems(browser: (wc: WebContents, change: ZoomChange) => boolean, focused: () => WebContents | null, own: (change: ZoomChange) => void): MenuItemConstructorOptions[] {
   const run = (change: ZoomChange) => () => {
     const wc = focused();
-    if (!wc || wc.isDestroyed()) return;
-    if (browser(wc, change)) return;
-    wc.setZoomLevel(change === 'reset' ? 0 : wc.getZoomLevel() + (change === 'in' ? 0.5 : -0.5));
+    if (wc && !wc.isDestroyed() && browser(wc, change)) return;
+    own(change);
   };
   return [
     { label: 'Actual Size', accelerator: 'CommandOrControl+0', click: run('reset') },

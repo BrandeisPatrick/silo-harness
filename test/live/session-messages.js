@@ -5,6 +5,8 @@
 // was delivered; B shows "Received message from Release notes ›" with A linked, opening to the message, followed by
 // B's reply; the names open the other session; B carries the unread mark while A is on screen. (Two sessions that keep
 // answering each other, paused after PEER_CAP messages: test/session-messages.js and test/origin.js.)
+// The agent of A then starts a flow: what it hears of the run is a line of the same kind, whose name opens the run in the
+// Flow tab.
 // Run: npm run build && node test/live/session-messages.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
@@ -19,6 +21,9 @@ const REPLY_B = 'README.md has 7 lines.';
   const { check, done } = checker();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-session-messages-'));
   fs.writeFileSync(path.join(project, 'README.md'), ['# Demo', '', 'A small folder for a live check.', '', 'Line five.', 'Line six.', 'Line seven.'].join('\n') + '\n');
+  const flows = path.join(project, '.silo-harness', 'flows');
+  fs.mkdirSync(flows, { recursive: true });
+  fs.writeFileSync(path.join(flows, 'claim.md'), '---\nname: claim\ndescription: Has a claim signed.\nasks:\n  claim: Which claim?\n---\n## Sign\n- person: claims lead\nIs the payment for {claim} right?\n');
   const app = await launch({ mode: 'ask', mock: true, project });
   const st = app.mock.state;
   const q = (v) => JSON.stringify(v);
@@ -27,7 +32,9 @@ const REPLY_B = 'README.md has 7 lines.';
   const last = (p) => p.messages?.[p.messages.length - 1];
   const text = (m) => (typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? ''));
   const firstUser = (p) => (p.messages || []).find((m) => m.role === 'user' && !String(m.content).startsWith('[Session context]'));
-  const shot = (name, selector, margin = 24) => app.screenshotThemes(path.join(shots, name), selector, margin);
+  const shot = async (name, selector, margin = 24) => {
+    await app.screenshotThemes(path.join(shots, name), selector, margin);
+  };
   try {
     // ---- B: the session the app opened with, named "stars" ----
     st.replies.push({ content: 'Ready.', when: (p) => last(p)?.role === 'user' && text(last(p)).includes('[B-start]') });
@@ -140,6 +147,40 @@ const REPLY_B = 'README.md has 7 lines.';
     await sleep(400);
     check('A rendered from its stored transcript still shows "Messaged stars" linked', (await app.evaluate(`document.querySelector('#messages .session-msg.sent > summary').innerText.trim()`)) === 'Messaged stars' && (await app.evaluate(`document.querySelector('#messages .session-msg.sent .session-msg-link')?.dataset.session`)) === B);
     await app.screenshot(path.join(shots, '5-sender-window.png'));
+
+    // ---- A's agent starts a flow, and hears once that it waits ----
+    st.replies.push({ content: '', toolCalls: [{ id: 'call_flow_1', name: 'flow_start', args: { name: 'claim', answers: { claim: '1042' } } }], when: (p) => last(p)?.role === 'user' && text(last(p)).includes('[claim-start]') });
+    st.replies.push({ content: 'The claim is on its way.', when: (p) => last(p)?.role === 'tool' && last(p).tool_call_id === 'call_flow_1' });
+    st.replies.push({ content: 'The claims lead has to sign it.', when: (p) => last(p)?.role === 'user' && text(last(p)).includes('[Flow "claim", run') });
+    await app.send('Check claim 1042 [claim-start]');
+    await app.waitFor(`Boolean([...document.querySelectorAll('.approval')].find((c) => !c.classList.contains('done') && c.querySelector('.btn.primary')))`, 30_000, 'the card of the flow');
+    await app.evaluate(`[...document.querySelectorAll('.approval')].pop().querySelector('.btn.primary').click()`);
+    await app.waitFor(`[...document.querySelectorAll('.msg.assistant')].some((e) => e.innerText.includes('The claims lead has to sign it.'))`, 40_000, 'the reply to the news of the flow');
+    await app.waitFor(nothingRuns, 30_000, 'A to finish');
+    await sleep(500);
+    const flowLine = `(() => {
+      const el = document.querySelector('#messages .session-msg.flow');
+      const link = el?.querySelector('.session-msg-link');
+      return el && { summary: el.querySelector('summary').innerText.trim(), link: link?.textContent, open: el.querySelector('details').open, body: el.querySelector('.session-msg-body').innerText.trim() || el.querySelector('.session-msg-body').textContent.trim(), raw: [...document.querySelectorAll('#messages .bubble')].some((b) => b.textContent.includes('[Flow')) };
+    })()`;
+    const told = await app.evaluate(flowLine);
+    check('what the agent hears of its flow is one quiet line, with the name of the run', told?.summary === 'Flow claim · 1042 waits for you: Sign' && told.link === 'claim · 1042' && !told.open && !told.raw, told);
+    await app.evaluate(`document.querySelector('#messages .session-msg.flow').scrollIntoView({ block: 'center' })`);
+    await shot('6-flow-line');
+    await app.evaluate(`document.querySelector('#messages .session-msg.flow summary .tool-chevron').parentElement.click()`);
+    await sleep(200);
+    const whole = await app.evaluate(flowLine);
+    check('… it opens to the whole of it, without the ids at its head', whole.open && whole.body.startsWith('"claim · 1042" waits for a signature on "Sign" (claims lead).') && whole.body.includes('in the Flow tab') && !whole.body.includes('[Flow'), whole);
+    await shot('6-flow-line-open');
+    await app.evaluate(`document.querySelector('.session-item[data-id=${q(B)}]').click()`);
+    await app.waitFor(`!document.querySelector('#messages .session-msg.flow')`, 10_000, 'B on screen');
+    await app.evaluate(`document.querySelector('.session-item[data-id=${q(A)}]').click()`);
+    await app.waitFor(`Boolean(document.querySelector('#messages .session-msg.flow'))`, 10_000, 'A again');
+    check('… and is the same line from the stored conversation', (await app.evaluate(flowLine)).summary === told.summary);
+    await app.evaluate(`document.querySelector('#messages .session-msg.flow .session-msg-link').click()`);
+    check('its name shows the run in the Flow tab', await app.waitFor(`(() => { const p = document.querySelector('#flow-pane'); return p && p.offsetParent && /claim · 1042/.test(p.innerText) && /Is the payment for 1042 right/.test(p.innerText); })()`, 10_000, 'the run').then(() => true, () => false));
+    await sleep(400);
+    await app.screenshot(path.join(shots, '7-flow-window.png'));
 
     const errors = app.errors();
     check('no renderer errors', errors.length === 0, errors.slice(0, 3));

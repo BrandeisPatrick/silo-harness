@@ -4,26 +4,27 @@
 import os from 'node:os';
 import type { AppConfig } from '../../shared/types';
 import type { ModInfo, PublicConfig, PublicConfigPatch } from '../../shared/mods';
-import { contextLimit } from '../providers';
-import { activeModel } from '../providers';
+import { activeModel, contextLimit, resolveProvider } from '../providers';
 
 const THEMES = ['system', 'light', 'dark'] as const;
 const KEEP_AWAKE = ['off', 'running', 'always'] as const;
 const PATCH_KEYS = ['theme', 'autoCompact', 'compactThreshold', 'keepAwake', 'notifications', 'background'] as const;
 
-/** A model name without anything that looks like credentials (a Portkey model id is just a name, but be strict) */
+/** A model's or a provider's name without anything that looks like credentials (a Portkey model id is just a name, but be strict) */
 function modelName(s: unknown): string {
   return typeof s === 'string' ? s.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s]*/gi, '').slice(0, 200) : '';
 }
 
-/** `sessionCwd`: the folder of the session on screen (the config's working directory when unknown). */
-export function publicConfig(cfg: AppConfig, sessionCwd?: string): PublicConfig {
+/** `on`: the session on screen, for the folders it works in (the config's working directory when unknown). */
+export function publicConfig(cfg: AppConfig, on?: { cwd?: string; folders?: string[] }): PublicConfig {
   const layout = cfg.mods?.layout;
   const background = layout?.background ? String(layout.background) : layout?.backgroundImage ? 'image' : null;
   return {
     provider: String(cfg.provider || 'ollama'),
+    providerLabel: modelName(resolveProvider(cfg).label),
     model: modelName(activeModel(cfg)),
-    workingDirectory: String(sessionCwd || cfg.workingDirectory || ''),
+    workingDirectory: String(on?.cwd || cfg.workingDirectory || ''),
+    folders: [...(on?.folders ?? [])],
     home: os.homedir(),
     permissionMode: cfg.permissionMode,
     theme: (THEMES as readonly string[]).includes(cfg.theme) ? cfg.theme : 'system',

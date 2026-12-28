@@ -10,8 +10,8 @@
   /** Method → the permission it needs (null: always available). docs/mods.md "harness" and "Permissions". */
   var METHOD_PERMS = {
     hello: null, 'events.subscribe': null, 'events.unsubscribe': null, 'log.error': null,
-    'hooks.subscribe': 'hooks', 'hooks.unsubscribe': 'hooks',
-    'ui.theme': null, 'ui.resize': null, 'ui.setTitle': null, 'ui.setBadge': null, 'ui.toast': null, 'ui.open': null,
+    'hooks.subscribe': 'hooks', 'hooks.unsubscribe': 'hooks', 'tools.subscribe': 'tools', 'tools.unsubscribe': 'tools',
+    'ui.theme': null, 'ui.resize': null, 'ui.setTitle': null, 'ui.setBadge': null, 'ui.setEmpty': null, 'ui.toast': null, 'ui.open': null,
     'ui.copy': null, 'ui.openExternal': null, 'ui.markdown': null, 'ui.openSettings': null,
     'storage.get': null, 'storage.set': null, 'storage.remove': null, 'storage.keys': null, 'settings.get': null,
     'session.get': 'session:read', 'session.transcript': 'session:read', 'session.tasks': 'session:read', 'session.plan': 'session:read',
@@ -415,6 +415,14 @@
         p.events.forEach(function (e) { if (method === 'hooks.unsubscribe') delete view.hooks[e]; else view.hooks[e] = true; });
         return null;
       }
+      case 'tools.subscribe':
+      case 'tools.unsubscribe': {
+        // The same: noted, and never called.
+        if (!Array.isArray(p.tools) || p.tools.some(function (t) { return typeof t !== 'string'; })) fail(ERR.PARAMS, '"tools" must be an array of tool names');
+        view.tools = view.tools || {};
+        p.tools.forEach(function (t) { if (method === 'tools.unsubscribe') delete view.tools[t]; else view.tools[t] = true; });
+        return null;
+      }
       case 'events.subscribe':
       case 'events.unsubscribe': {
         if (!Array.isArray(p.events) || p.events.some(function (e) { return typeof e !== 'string'; })) fail(ERR.PARAMS, '"events" must be an array of names');
@@ -442,6 +450,11 @@
         var b = p.badge;
         if (b !== null && typeof b !== 'string' && typeof b !== 'number') fail(ERR.PARAMS, '"badge" must be a string, a number or null');
         if (ui.setBadge) ui.setBadge(view, b);
+        return null;
+      }
+      case 'ui.setEmpty': {
+        if (typeof p.empty !== 'boolean') fail(ERR.PARAMS, '"empty" must be true or false');
+        if (ui.setEmpty) ui.setEmpty(view, p.empty);
         return null;
       }
       case 'ui.toast': {

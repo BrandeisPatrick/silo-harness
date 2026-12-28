@@ -1,25 +1,27 @@
 // The side pane next to the transcript: its one tab strip, where the browser's page tabs and the open tools (Diff,
-// Terminal, each pane a mod adds through mods-host.ts) are all tabs in the order they were opened, the pane's toggle,
-// the rail that resizes it, the browser's URL bar, the New tab page, and the native browser view's bounds and
-// visibility, which follow the pane because the view floats above the page. The browser's bars, interstitial and
-// downloads tray are browser-bars.ts; the find bar is browser-find.ts; the page tabs themselves are browser-pane.ts.
+// Terminal, Flow, each pane a mod adds through mods-host.ts) are all tabs in the order they were opened, the pane's toggle,
+// the browser's URL bar, the New tab page, and the native browser view's bounds and visibility, which follow the pane
+// because the view floats above the page. The rail that resizes it is pane-resizer.ts; the browser's bars, interstitial
+// and downloads tray are browser-bars.ts; the find bar is browser-find.ts; the page tabs themselves are browser-pane.ts.
 
-import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../../shared/types';
+import type { BrowserState, ChangeDiff, ChangeEntry, ChangesApi, SessionStatus, SiloHarnessApi, TerminalApi, TerminalTabInfo } from '../../shared/types';
 import { createBrowserBars } from './browser-bars.js';
 import { createBrowserFind } from './browser-find.js';
 import { createBrowserPane, hostOf } from './browser-pane.js';
 import { createChangesPane, mockChangesSource } from './changes.js';
 import { byId } from '../dom.js';
+import { createFlowPane } from '../flows/index.js';
 import { icon } from '../icons.js';
 import type { ModPaneTabs } from '../mods/index.js';
 import { createNewTabPage, type NewTabTool } from './new-tab-page.js';
+import { createPaneResizer } from './pane-resizer.js';
 import { fitStrip, type FitTab } from '../widgets/index.js';
 import { createTerminalPane, mockTerminalSource, type MockTerminalSource } from './terminal.js';
 import { forgetFile } from '../tool-calls/index.js';
 import { onPush, rpc } from '../rpc.js';
 
 /** A built-in tab, or a mod's tab view as 'mod:<mod key>/<view id>' (mods-host.ts makes those). */
-export type PaneTab = 'browser' | 'diff' | 'terminal' | `mod:${string}`;
+export type PaneTab = 'browser' | 'diff' | 'terminal' | 'flow' | `mod:${string}`;
 
 export interface SidePaneDeps {
   shell: HTMLElement;
@@ -40,9 +42,15 @@ export interface SidePaneDeps {
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
   confirm: Parameters<typeof createChangesPane>[0]['confirm'];
+  /** The session on screen, and a message to its agent (comments on the diff); false: not sent */
+  sessionId(): string;
+  sendComments(text: string): Promise<boolean>;
+  /** The Flow tab: how a session stands, and a click on one */
+  statusOf(id: string): SessionStatus;
+  openSession(id: string): void;
 }
 
-export function createSidePane({ shell, main: mainEl, browserView, dialogs, browser, changesApi, terminalApi, dialogOpen, pageOpen, focusComposer, showError, cleanError, confirm }: SidePaneDeps) {
+export function createSidePane({ shell, main: mainEl, browserView, dialogs, browser, changesApi, terminalApi, dialogOpen, pageOpen, focusComposer, showError, cleanError, confirm, sessionId, sendComments, statusOf, openSession }: SidePaneDeps) {
   const sidePane = byId('side-pane');
   const browserPane = byId('browser-pane');
   const diffPane = byId('diff-pane');
@@ -56,13 +64,14 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   const terminalPaneEl = byId('terminal-pane');
   const paneTabTerminal = byId<HTMLButtonElement>('pane-tab-terminal');
   const terminalBusyDot = byId('pane-terminal-busy');
+  const flowPaneEl = byId('flow-pane');
+  const paneTabFlow = byId<HTMLButtonElement>('pane-tab-flow');
   const urlEl = byId<HTMLInputElement>('url');
   const backBtn = byId<HTMLButtonElement>('back-btn');
   const fwdBtn = byId<HTMLButtonElement>('fwd-btn');
   const reloadBtn = byId<HTMLButtonElement>('reload-btn');
   const openExternalBtn = byId<HTMLButtonElement>('open-external-btn');
   const browserTitle = byId('browser-title');
-  const resizer = byId('pane-resizer');
   /** For fitting the strip: the active tab's least width (its title and its ×), and the gap a title takes with it */
   const ACTIVE_MIN = 112;
   const TITLE_GAP = 6;
@@ -119,7 +128,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   let paneVisible = true;
   let paneTab: PaneTab = 'browser';
   /**
-   * The strip in order: 'page:<id>' for a page tab, the tab itself for an open tool ('diff', 'terminal',
+   * The strip in order: 'page:<id>' for a page tab, the tab itself for an open tool ('diff', 'terminal', 'flow',
    * 'mod:<view key>'). New ones go last; the tools and their order are kept with the pane (localStorage 'paneTools').
    */
   let order: string[] = [];
@@ -141,13 +150,14 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
 
   const modTabKey = (tab: PaneTab): string | null => (tab.startsWith('mod:') ? tab.slice(4) : null);
   const isPage = (entry: string) => entry.startsWith('page:');
-  const isToolTab = (v: unknown): v is PaneTab => typeof v === 'string' && (v === 'diff' || v === 'terminal' || (v.startsWith('mod:') && v.length > 4));
+  const isToolTab = (v: unknown): v is PaneTab => typeof v === 'string' && (v === 'diff' || v === 'terminal' || v === 'flow' || (v.startsWith('mod:') && v.length > 4));
   const isOpen = (tab: PaneTab) => order.includes(tab);
 
   /** A tool's tab element: the built-in buttons, or the one the mod host made for a mod's pane (null: not there yet) */
   function toolElement(tab: PaneTab): HTMLElement | null {
     if (tab === 'diff') return paneTabDiff;
     if (tab === 'terminal') return paneTabTerminal;
+    if (tab === 'flow') return paneTabFlow;
     const key = modTabKey(tab);
     return (key && paneMods?.tabs().find((t) => t.key === key)?.el) || null;
   }
@@ -174,7 +184,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     if (fresh.length) order = pagesPlaced ? [...order, ...fresh] : [...fresh, ...order];
     if (pages.length) pagesPlaced = true;
     const shown = drawnEntries().map((e) => entryElement(e)!);
-    const closed = [paneTabDiff, paneTabTerminal, ...(paneMods?.tabs().map((t) => t.el) ?? [])].filter((el) => !shown.includes(el));
+    const closed = [paneTabDiff, paneTabTerminal, paneTabFlow, ...(paneMods?.tabs().map((t) => t.el) ?? [])].filter((el) => !shown.includes(el));
     [...shown, ...closed].forEach((el, i) => {
       if (strip.children.item(i) !== el) strip.insertBefore(el, strip.children.item(i));
     });
@@ -324,7 +334,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     browserPane.hidden = paneTab !== 'browser';
     diffPane.hidden = paneTab !== 'diff';
     terminalPaneEl.hidden = paneTab !== 'terminal';
-    for (const [tab, el] of [['diff', paneTabDiff], ['terminal', paneTabTerminal]] as const) {
+    flowPaneEl.hidden = paneTab !== 'flow';
+    for (const [tab, el] of [['diff', paneTabDiff], ['terminal', paneTabTerminal], ['flow', paneTabFlow]] as const) {
       el.classList.toggle('active', paneTab === tab);
       el.setAttribute('aria-selected', String(paneTab === tab));
     }
@@ -341,6 +352,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     newTabPage.refresh();
     changesPane.setVisible(showDiff);
     terminalPane.setVisible(showTerminal);
+    flowPane.setVisible(paneVisible && paneTab === 'flow');
     syncBrowserView();
     if (persist) {
       try {
@@ -360,6 +372,10 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
       paneVisible = false;
       applyPane();
     } else showPaneTab(tab);
+  }
+
+  function hidePane(): void {
+    if (paneVisible) paneToggle.click();
   }
 
   /** Shows the pane on a tab; a tool's tab joins the strip first if it is not there. */
@@ -417,9 +433,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
 
   /** The rail between the transcript and the pane opened, closed or was resized. */
   function paneLayoutChanged(): void {
-    const stored = sidePane.style.getPropertyValue('--browser-w');
-    if (stored) setBrowserWidth(parseFloat(stored));
-    reportBounds();
+    width.refit();
     requestAnimationFrame(reportBounds);
   }
 
@@ -490,18 +504,21 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     { passive: false },
   );
 
+  /** What a tab can hold besides a page */
+  const paneTools = (): NewTabTool[] => [
+    // With the Terminal tab open on a terminal, the row starts another one (the Terminal pane has no row of its own
+    // to do it from while there is only one)
+    isOpen('terminal') && terminals.length
+      ? { tab: 'terminal:new', title: 'New terminal', iconHtml: icon('terminal'), kbd: '⌘ T' }
+      : { tab: 'terminal', title: 'Terminal', iconHtml: icon('terminal'), kbd: '⌘ ⇧ T' },
+    { tab: 'diff', title: 'Diff', iconHtml: icon('file-diff'), kbd: '⌘ ⇧ D', count: changeCount },
+    { tab: 'flow', title: 'Flow', iconHtml: icon('flow'), kbd: '⌘ ⇧ F' },
+    ...(paneMods?.tabs() ?? []).map((t) => ({ tab: `mod:${t.key}`, title: t.title, iconHtml: t.el.querySelector('.tab-icon')?.innerHTML ?? '' })),
+  ];
   /** The New tab page: a row per tool; a click opens that tool's tab, and the blank tab it was in closes if another page is open. */
   const newTabPage = createNewTabPage({
     root: byId('new-tab-page'),
-    tools: (): NewTabTool[] => [
-      // With the Terminal tab open on a terminal, the row starts another one (the Terminal pane has no row of its own
-      // to do it from while there is only one)
-      isOpen('terminal') && terminals.length
-        ? { tab: 'terminal:new', title: 'New terminal', iconHtml: icon('terminal'), kbd: '⌘ T' }
-        : { tab: 'terminal', title: 'Terminal', iconHtml: icon('terminal'), kbd: '⌘ ⇧ T' },
-      { tab: 'diff', title: 'Diff', iconHtml: icon('file-diff'), kbd: '⌘ ⇧ D', count: changeCount },
-      ...(paneMods?.tabs() ?? []).map((t) => ({ tab: `mod:${t.key}`, title: t.title, iconHtml: t.el.querySelector('.tab-icon')?.innerHTML ?? '' })),
-    ],
+    tools: paneTools,
     open: (tab) => {
       const blank = browserTabs.activeId();
       if (tab === 'terminal:new') openNewTerminal();
@@ -550,6 +567,31 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     confirm,
     cleanError,
     onReverted: (entry) => forgetFile(entry.path),
+    sessionId,
+    sendComments,
+    commit: () => ({ info: (session, root) => rpc('commit.info', session, root), suggest: (session, files, root) => rpc('commit.suggest', session, files, root), run: (req) => rpc('commit.run', req), pullRequest: (session, root) => rpc('commit.pullRequest', session, root) }),
+    openLink: (url) => void browser.openExternal(url),
+    focusComposer,
+    openPreview: async (path) => {
+      if ((await rpc('cards.openDocument', path)) === 'pane') showPaneTab('browser');
+    },
+  });
+
+  // Flow tab
+  const flowPane = createFlowPane({
+    root: flowPaneEl,
+    tab: paneTabFlow,
+    sessionId,
+    statusOf,
+    openSession,
+    showDiff: () => showPaneTab('diff'),
+    appear: () => {
+      if (isOpen('flow')) return;
+      openTool('flow');
+      applyPane();
+    },
+    confirm,
+    cleanError,
   });
 
   // Terminal tab
@@ -616,63 +658,7 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     void terminalPane.newTab();
   }
 
-  const BROWSER_MIN = 360;
-  const TRANSCRIPT_MIN = 320;
-  function clampBrowserWidth(px: number): number {
-    // The mods' rail sits between the transcript and the pane: what it takes is not the pane's to have.
-    const rail = document.getElementById('mod-rail');
-    const railW = rail && !rail.hidden ? rail.offsetWidth : 0;
-    return Math.round(Math.max(BROWSER_MIN, Math.min(px, mainEl.clientWidth - TRANSCRIPT_MIN - resizer.offsetWidth - railW)));
-  }
-  function setBrowserWidth(px: number | null): void {
-    if (px === null) sidePane.style.removeProperty('--browser-w');
-    else sidePane.style.setProperty('--browser-w', `${clampBrowserWidth(px)}px`);
-  }
-  window.addEventListener('resize', () => {
-    const stored = sidePane.style.getPropertyValue('--browser-w');
-    if (stored) setBrowserWidth(parseFloat(stored));
-    reportBounds();
-  });
-
-  resizer.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    resizer.setPointerCapture(e.pointerId);
-    resizer.classList.add('dragging');
-    document.body.classList.add('resizing');
-    const startX = e.clientX;
-    const startW = sidePane.getBoundingClientRect().width;
-    const move = (ev: PointerEvent) => {
-      setBrowserWidth(startW + (startX - ev.clientX));
-      reportBounds();
-    };
-    const up = (ev: PointerEvent) => {
-      if (resizer.hasPointerCapture(ev.pointerId)) resizer.releasePointerCapture(ev.pointerId);
-      resizer.removeEventListener('pointermove', move);
-      resizer.removeEventListener('pointerup', up);
-      resizer.removeEventListener('pointercancel', up);
-      resizer.classList.remove('dragging');
-      document.body.classList.remove('resizing');
-      reportBounds();
-      try {
-        localStorage.setItem('browserWidth', String(Math.round(sidePane.getBoundingClientRect().width)));
-      } catch {
-        /* ignore */
-      }
-    };
-    resizer.addEventListener('pointermove', move);
-    resizer.addEventListener('pointerup', up);
-    resizer.addEventListener('pointercancel', up);
-  });
-  resizer.addEventListener('dblclick', () => {
-    setBrowserWidth(null);
-    try {
-      localStorage.removeItem('browserWidth');
-    } catch {
-      /* ignore */
-    }
-    requestAnimationFrame(reportBounds);
-  });
+  const width = createPaneResizer({ pane: sidePane, main: mainEl, rail: byId('pane-resizer'), moved: reportBounds });
 
   /** The session whose page tabs the strip shows */
   let pageSession: string | undefined;
@@ -761,10 +747,10 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
       }
     }
     order = [...order.filter(isPage), ...tools];
-    paneTab = (savedTab === 'diff' || savedTab === 'terminal') && tools.includes(savedTab) ? savedTab : 'browser';
+    paneTab = (savedTab === 'diff' || savedTab === 'terminal' || savedTab === 'flow') && tools.includes(savedTab) ? savedTab : 'browser';
     if (pendingModTab && !tools.includes(pendingModTab)) pendingModTab = null;
     const w = Number(localStorage.getItem('browserWidth'));
-    if (w > 0) setBrowserWidth(w);
+    if (w > 0) width.setWidth(w);
   }
 
   /** The pane's own chrome has the focus (the strip, the URL bar, a bar button): the browser's shortcuts apply. */
@@ -785,11 +771,18 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
   return {
     changesPane,
     terminalPane,
+    flowPane,
     terminalSource,
     visible: () => paneVisible,
     tab: () => paneTab,
     showPaneTab,
+    /** A run of a flow in the Flow tab, or several that were started at once */
+    showRun: (id: string, several?: boolean) => {
+      showPaneTab('flow');
+      flowPane.showRun(id, several);
+    },
     togglePane,
+    hidePane,
     /** Closes a tab of the strip, as its × does: 'page:<id>', or a tool's tab */
     closeTab: (entry: string) => closeEntry(entry),
     toggleTerminal,
@@ -798,6 +791,8 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     setModTabs: (tabs: ModPaneTabs) => {
       paneMods = tabs;
     },
+    /** The tools a tab can hold, the panes of mods among them, as the New tab page lists them */
+    tools: paneTools,
     paneTabsChanged,
     paneLayoutChanged,
     syncBrowserView,
@@ -809,11 +804,17 @@ export function createSidePane({ shell, main: mainEl, browserView, dialogs, brow
     restore,
     browserDebug,
     browserFocused,
-    /** ⌘⇧N, ⌘W, ⌘L, ⌘F, ⌘+ ⌘− ⌘0 and ⌥⌘I while the pane's chrome has the focus (keys inside the page itself reach the main process) */
-    newBrowserTab: newPageTab,
-    closeBrowserTab: () => void browserTabs.closeActive(),
-    focusUrl: () => browserTabs.focusUrl(),
-    openFind: () => browserFind.openBar(),
+    /** ⌘⇧N, ⌘W, ⌘L and ⌘F, then ⌘+ ⌘− ⌘0 and ⌥⌘I, while the pane's chrome has the focus (keys inside the page itself reach the main process). False: not a key of the browser's now */
+    browserKey: (key: string, shift: boolean): boolean => {
+      if (!browserFocused()) return false;
+      if (key === 'n' && shift) newPageTab();
+      else if (shift) return false;
+      else if (key === 'w') void browserTabs.closeActive();
+      else if (key === 'l') browserTabs.focusUrl();
+      else if (key === 'f') browserFind.openBar();
+      else return false;
+      return true;
+    },
     zoomBrowser: (change: 'in' | 'out' | 'reset') => void browserTabs.zoom(change),
     browserDevTools: () => void browserTabs.devTools(),
     /** The one-time note about the browser's profile, when it is due */

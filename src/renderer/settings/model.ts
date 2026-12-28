@@ -3,15 +3,19 @@
 // (test/settings-page.js) loads the compiled file directly.
 
 import type { AppConfig } from '../../shared/types';
+import type { UsageSum } from '../../shared/records';
 import type { ScheduleWhen } from '../../shared/schedules';
 import type { SettingsFileInfo } from '../../shared/settings-info';
 import type { HookEntryInfo, HookEvent, HookRunInfo } from '../../shared/hooks';
+import type { NetworkStatus, ReachResult } from '../../shared/network';
+import type { PartSource } from '../../shared/parts';
+import type { PluginInfo } from '../../shared/plugins';
 import type { IconName } from '../icons.js';
 import { isModTab, type ChipTone, type ModTab } from '../mods/index.js';
 
 // ---------- Sections ----------
 
-export type SectionId = 'general' | 'model' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'history' | 'developer' | 'pages';
+export type SectionId = 'general' | 'model' | 'instructions' | 'tools' | 'permissions' | 'appearance' | 'browser' | 'remote' | 'mods' | 'mcp' | 'skills' | 'agents' | 'flows' | 'hooks' | 'plugins' | 'usage' | 'history' | 'developer' | 'pages';
 
 export interface SectionInfo {
   id: SectionId;
@@ -26,21 +30,37 @@ export interface SectionInfo {
 export const SECTIONS: SectionInfo[] = [
   { id: 'general', title: 'General', icon: 'settings', group: 0 },
   { id: 'model', title: 'Models', icon: 'server', group: 0 },
+  { id: 'instructions', title: 'Instructions', icon: 'file-text', group: 0 },
+  { id: 'tools', title: 'Tools', icon: 'terminal', group: 0 },
   { id: 'permissions', title: 'Permissions', icon: 'shield-check', group: 0 },
   { id: 'appearance', title: 'Appearance', icon: 'palette', group: 0 },
   { id: 'browser', title: 'Browser', icon: 'globe', group: 1 },
   { id: 'remote', title: 'Remote control', icon: 'smartphone', group: 1 },
+  { id: 'plugins', title: 'Plugins', icon: 'package', group: 1 },
   { id: 'mods', title: 'Mods', icon: 'puzzle', group: 1 },
   { id: 'mcp', title: 'MCP servers', icon: 'plug', group: 1 },
   { id: 'skills', title: 'Skills', icon: 'sparkles', group: 1 },
+  { id: 'agents', title: 'Agents', icon: 'sub-session', group: 1 },
+  { id: 'flows', title: 'Flows', icon: 'list-checks', group: 1 },
+  { id: 'hooks', title: 'Hooks', icon: 'zap', group: 1 },
+  { id: 'usage', title: 'Usage', icon: 'gauge', group: 2 },
   { id: 'history', title: 'History', icon: 'archive', group: 2 },
   { id: 'developer', title: 'Developer', icon: 'code', group: 2 },
-  // Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
+  // Customize, Scheduled tasks and Dreaming have pages of their own; a search for them finds rows that open those pages
   { id: 'pages', title: 'Pages', icon: 'list', group: 3, searchOnly: true },
 ];
 
-/** The sections that were in Settings and are pages now: openSettings('scheduled') opens the page */
-export const PAGE_SECTIONS = ['scheduled', 'dreaming'] as const;
+/** A description up to the end of its first sentence, for a row's one line ('' for none) */
+export function firstSentence(text: string): string {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+  return /^(.+?[.!?])(\s|$)/.exec(t)?.[1] ?? t;
+}
+
+/** Names openSettings takes that are pages: it opens the page */
+export const PAGE_SECTIONS = ['customize', 'scheduled', 'dreaming'] as const;
+
+/** What a row of the search opens: a page, or the New task form of one */
+export type PageTarget = (typeof PAGE_SECTIONS)[number] | 'scheduled:new';
 
 export function isSectionId(s: unknown): s is SectionId {
   return typeof s === 'string' && SECTIONS.some((x) => x.id === s && !x.searchOnly);
@@ -55,12 +75,11 @@ export interface Landing {
 
 /**
  * Pages that are gone and the ids older callers used for a whole section: each lands where its settings live now.
- * Context's rows are under Models → Advanced; Configuration files, Hooks and About are cards of Developer.
+ * Context's rows are under Models → Advanced; Configuration files and About are cards of Developer.
  */
 export const LEGACY_SECTIONS: Record<string, Landing> = {
   context: { section: 'model', row: 'autoCompact' },
   files: { section: 'developer', row: 'file-user' },
-  hooks: { section: 'developer', row: 'hooks-open' },
   about: { section: 'developer', row: 'cli' },
   'mcp-section': { section: 'mcp' },
   'rules-section': { section: 'permissions', row: 'rules' },
@@ -87,12 +106,13 @@ export const ROW_MOVES: Record<string, string> = {
   'appearance-background': 'background',
   'appearance-composer': 'look-composer',
   'appearance-conversation': 'look-conversation',
+  // Hooks
+  'hooks-none': 'hooks-open',
+  'hooks-runs': 'hooks-open',
   // Developer
   'files-reload': 'file-user',
   'file-user-keys': 'file-user',
   'file-project-keys': 'file-project',
-  'hooks-none': 'hooks-open',
-  'hooks-runs': 'hooks-open',
   'history-delete-all': 'reset-sessions',
   'mods-remove-all': 'reset-mods',
 };
@@ -122,6 +142,28 @@ export function movedRow(target: string): string {
   const id = target.replace(/^sp-row-/, '');
   return ROW_MOVES[id] ?? '';
 }
+
+// ---------- Usage ----------
+
+/** "1.2M tokens": all of them, those read from the cache too */
+export function usageTokens(u: UsageSum): string {
+  const n = u.input + u.cacheRead + u.cacheWrite + u.output;
+  const short = n >= 999_500 ? `${(n / 1e6).toFixed(n < 9_950_000 ? 1 : 0)}M` : n >= 1000 ? `${Math.round(n / 1000)}K` : String(n);
+  return `${short} token${n === 1 ? '' : 's'}`;
+}
+
+/** "$4.10", "$4.10 + 3 calls without a price", "No price known" */
+export function usageCost(u: UsageSum): string {
+  const usd = u.usd > 0 && u.usd < 0.01 ? '<$0.01' : `$${u.usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (!u.unpriced) return usd;
+  return u.unpriced === u.calls ? 'No price known' : `${usd} + ${u.unpriced.toLocaleString('en-US')} call${u.unpriced === 1 ? '' : 's'} without a price`;
+}
+
+/** Where what holds comes from, on the Customize page and in Tools */
+export const PART_SOURCES: Record<PartSource, string> = { builtin: 'Built in', user: 'You', project: 'This project', plugin: 'Plugin', managed: 'Organisation' };
+
+/** The row of a plugin in Settings → Plugins */
+export const pluginRowId = (name: string): string => `plugin-${name.replace(/[^\w-]+/g, '_')}`;
 
 // ---------- Search ----------
 
@@ -167,6 +209,36 @@ export function parseInteger(text: string, min: number, max: number): Parsed<num
   if (n < min || n > max) return { ok: false, error: `Must be from ${fmt(min)} to ${fmt(max)}.` };
   return { ok: true, value: n };
 }
+
+/** The one name of maxTurns, for you and for a project */
+export const MODEL_CALLS = 'Model calls a request';
+
+/** "5", "$2.50"; empty: no limit */
+export function parseDollars(text: string): Parsed<number | undefined> {
+  const t = String(text ?? '').replace(/[$\s]/g, '');
+  if (!t) return { ok: true, value: undefined };
+  return /^\d+(\.\d{1,2})?$/.test(t) && Number(t) > 0 ? { ok: true, value: Number(t) } : { ok: false, error: 'Enter an amount above 0, such as 5 or 2.50.' };
+}
+
+/** "4000000", "4,000,000", "500k", "4M"; empty: no limit */
+export function parseTokens(text: string): Parsed<number | undefined> {
+  const t = String(text ?? '').replace(/[,\s]/g, '');
+  if (!t) return { ok: true, value: undefined };
+  const m = /^(\d+(?:\.\d+)?)([km]?)$/i.exec(t);
+  const n = m ? Math.round(Number(m[1]) * ({ k: 1e3, m: 1e6 }[m[2].toLowerCase()] ?? 1)) : 0;
+  return n > 0 ? { ok: true, value: n } : { ok: false, error: 'Enter a number of tokens above 0, such as 500k or 4,000,000.' };
+}
+
+/**
+ * The limits on sub-sessions, as Settings → Agents lists them. `most` is the main process's (config/subagent-limits.ts);
+ * test/settings-page.js checks that the two agree.
+ */
+export const SUB_SESSION_LIMITS = [
+  { key: 'maxRunning', title: 'Running per session', desc: 'Sub-sessions one session has at work at once.', most: 12 },
+  { key: 'maxChildren', title: 'Started per session', desc: 'Sub-sessions one session may start in all.', most: 100 },
+  { key: 'maxDepth', title: 'Levels', desc: '1: a sub-session starts none of its own.', most: 4 },
+  { key: 'maxTotal', title: 'Running in all', desc: 'Every session at work at once, yours included.', most: 12 },
+] as const;
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
@@ -300,17 +372,56 @@ export function fileState(f: SettingsFileInfo): { label: string; tone: ChipTone 
 
 // ---------- Hooks ----------
 
-export const HOOK_EVENT_ORDER: HookEvent[] = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact', 'SessionEnd'];
+/** The events in the order they come, in words, and what "Only for" takes where an event has kinds */
+export const HOOK_EVENTS: { event: HookEvent; when: string; only?: string }[] = [
+  { event: 'SessionStart', when: 'A session starts', only: 'startup, for a new one, or resume' },
+  { event: 'UserPromptSubmit', when: 'You send a message' },
+  { event: 'PreToolUse', when: 'Before a tool runs', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PermissionRequest', when: 'Before it asks you, to answer in your place', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PermissionDenied', when: 'A tool was refused', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'SafetyCheck', when: 'As the check of Auto mode', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PostToolUse', when: 'After a tool ran', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'PostToolUseFailure', when: 'After a tool failed', only: 'Tools by name, as Bash or Edit|Write' },
+  { event: 'Notification', when: 'It needs you', only: 'permission_prompt or idle_prompt' },
+  { event: 'Stop', when: 'It has finished' },
+  { event: 'SubagentStart', when: 'Before a sub-session starts', only: 'Agents by name, as Explore' },
+  { event: 'SubagentStop', when: 'A sub-session has finished', only: 'Agents by name, as Explore' },
+  { event: 'TaskCompleted', when: 'A step of a flow has finished' },
+  { event: 'GoalCheck', when: 'To say whether a goal is met' },
+  { event: 'PreCompact', when: 'Before a long session is summarized', only: 'manual or auto' },
+  { event: 'Compact', when: 'To write that summary', only: 'manual or auto' },
+  { event: 'PostCompact', when: 'After it was summarized', only: 'manual or auto' },
+  { event: 'SessionEnd', when: 'A session ends', only: 'deleted, quit or other' },
+];
 
-/** "Bash · command · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json" */
-export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
-  const parts = [e.matcher && e.matcher !== '*' ? `matcher ${e.matcher}` : 'every occurrence', e.type === 'mod' ? 'mod' : e.type];
+/** "Before a tool runs": the same words in the list, the form and the runs */
+export const hookWhen = (event: HookEvent): string => HOOK_EVENTS.find((e) => e.event === event)?.when ?? event;
+
+/** What a hook has that the form does not show, in words; what is as usual is not said */
+export function hookKeeps(e: HookEntryInfo): string[] {
+  const parts: string[] = [];
   if (e.if) parts.push(`if ${e.if}`);
   if (e.async) parts.push('in the background');
   if (e.onFailure === 'block') parts.push('blocks when it fails');
-  parts.push(`${e.timeout} s`);
-  parts.push(e.source === 'mod' ? `from the mod ${e.sourceLabel}` : tilde(e.sourceLabel));
+  if (e.type !== 'mod' && e.timeout !== (e.event === 'UserPromptSubmit' ? 30 : e.event === 'SafetyCheck' ? 60 : 600)) parts.push(`${e.timeout} s`);
+  return parts;
+}
+
+/** "Before a tool runs · for Bash · if Bash(rm *) · 60 s · ~/.silo-harness/settings.json" */
+export function hookEntryLine(e: HookEntryInfo, tilde: (p: string) => string = (p) => p): string {
+  const parts: string[] = [...(e.refused ? [e.refused] : []), hookWhen(e.event)];
+  if (e.matcher && e.matcher !== '*') parts.push(`for ${e.matcher}`);
+  parts.push(...hookKeeps(e));
+  parts.push(e.source === 'managed' ? 'your organisation' : e.source === 'mod' ? `the mod ${e.sourceLabel}` : e.source === 'plugin' ? `the plugin ${e.sourceLabel}` : tilde(e.sourceLabel));
   return parts.join(' · ');
+}
+
+/** How a run went, in a few words, for the hook's own row; `bad`: it did not do its work */
+export function hookResult(r: HookRunInfo, now = Date.now()): { text: string; bad: boolean } {
+  const bad = r.decision === 'error' || r.decision === 'timeout' || r.decision === 'skipped';
+  const what = { '': 'nothing to say', error: 'it failed', timeout: 'it took too long', skipped: 'no answer', deny: 'said no', block: 'stopped it', allow: 'allowed it', ask: 'asked you', context: 'added a note' }[r.decision] ?? r.decision;
+  const ago = Math.max(0, Math.round((now - r.at) / 1000));
+  return { text: `${what}${bad && r.stderr ? `: ${r.stderr}` : ''}, ${ago < 60 ? 'just now' : ago < 3600 ? `${Math.round(ago / 60)} min ago` : `${Math.round(ago / 3600)} h ago`}`, bad };
 }
 
 /** "exit 2 · 34 ms · Blocked: rm is not allowed" */
@@ -322,6 +433,26 @@ export function hookRunLine(r: HookRunInfo, now = Date.now()): string {
   const ago = Math.max(0, Math.round((now - r.at) / 1000));
   parts.push(ago < 60 ? `${ago} s ago` : `${Math.round(ago / 60)} min ago`);
   if (r.stderr) parts.push(r.stderr);
+  return parts.join(' · ');
+}
+
+// ---------- The way to the network ----------
+
+/** "http://proxy.example.com:8080 (HTTPS_PROXY), not for example.com": the proxy in effect and who says so */
+export function proxyLine(s: NetworkStatus): string {
+  if (!s.proxy) return s.from === 'network.proxy' ? 'None, whatever the environment and macOS say (network.proxy)' : 'None. A company’s goes in network.proxy.';
+  const but = s.noProxy.length ? `, not for ${s.noProxy.slice(0, 3).join(', ')}${s.noProxy.length > 3 ? ` and ${s.noProxy.length - 3} more` : ''}` : '';
+  // (macOS decides per address, and only this app asks it)
+  return `${s.proxy} (${s.from})${but}${s.from === 'macOS' ? '. For MCP servers and commands, set network.proxy.' : ''}`;
+}
+
+/** "llm.example.com · 201 ms · certificate from Example CA": one connection that was tried */
+export function reachLine(r: ReachResult, proxy: string | null): string {
+  const parts = r.host ? [r.host] : [];
+  if (r.skipped) parts.push(r.skipped);
+  else parts.push(r.ms < 1000 ? `${r.ms} ms` : `${(r.ms / 1000).toFixed(1)} s`);
+  if (r.via && r.via !== proxy) parts.push(`through ${r.via}`);
+  if (r.issuer) parts.push(`certificate from ${r.issuer}`);
   return parts.join(' · ');
 }
 
@@ -384,3 +515,21 @@ export function relativeDays(ms: number, now = Date.now()): string {
   return diff >= 0 ? `in ${words}` : `${words} ago`;
 }
 
+// ---------- Settings → Plugins ----------
+
+/** What an installed plugin still needs of the user, for its row: "5 settings wait for your yes", "Your token is empty" */
+export function waitsFor(p: Pick<PluginInfo, 'sets' | 'settings' | 'local'>): string[] {
+  const moved = (p.local?.moved ?? []).filter((m) => !m.seen);
+  const by = new Set(moved.map((m) => m.version)).size === 1 && moved[0].version;
+  const asks = p.sets.filter((s) => s.asks && !s.agreed);
+  const yes = new Set(asks.map((s) => s.key)).size;
+  const empty = p.settings.filter((s) => !s.set && (s.value ?? s.default ?? '') === '');
+  // (one it can do without counts when something waits for it, as a key does that a provider of its asks for)
+  const must = empty.filter((s) => s.required || (s.secret && p.sets.some((x) => x.after.includes(`your setting "${s.title}"`))));
+  const its = must.length ? must : asks.some((s) => s.waits) ? empty : [];
+  return [
+    ...(yes ? [yes === 1 ? '1 setting waits for your yes' : `${yes} settings wait for your yes`] : []),
+    ...(moved.length ? [`${by || 'An update'} changed ${moved.length === 1 ? 'a file' : `${moved.length} files`} you changed too`] : []),
+    ...(its.length === 1 ? [`${its[0].title} is empty`] : its.length ? [`${its.length} of its own settings are empty`] : []),
+  ];
+}

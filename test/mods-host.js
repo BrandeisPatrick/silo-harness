@@ -54,6 +54,7 @@ process.emitWarning = () => {};
 
   // --- layout and sizes ---
   {
+    check('beside an open pane the rail needs 926 points, beside the chat alone 560', L.railFits(926, true) && !L.railFits(925, true) && L.railFits(560, false) && !L.railFits(559, false));
     check('rail width clamps to 240..480', L.clampRailWidth(100) === 240 && L.clampRailWidth(999) === 480 && L.clampRailWidth(333.4) === 333 && L.clampRailWidth('x') === 300);
     check('rail frame height: up to maxHeight, default 360', L.frameHeight('rail', 500) === 360 && L.frameHeight('rail', 500, 420) === 420 && L.frameHeight('rail', 120.2, 420) === 121 && L.frameHeight('rail', -5) === 0);
     check('composer frame height: up to 120', L.frameHeight('composer', 300) === 120 && L.frameHeight('composer', 44) === 44);
@@ -74,7 +75,7 @@ process.emitWarning = () => {};
     const windowSide = Object.keys(MOD_METHOD_PERMISSIONS).filter(L.isWindowMethod).sort();
     const { isWindowMethod: mainSide } = require(path.join(projectDir, 'dist/main/mods/permissions.js'));
     check('the window and the main process agree on the window methods', JSON.stringify(Object.keys(MOD_METHOD_PERMISSIONS).filter(mainSide).sort()) === JSON.stringify(windowSide));
-    check('window methods match the brief', JSON.stringify(windowSide) === JSON.stringify(['composer.insert', 'events.subscribe', 'events.unsubscribe', 'hello', 'hooks.subscribe', 'hooks.unsubscribe', 'log.error', 'outputs.open', 'sessions.create', 'sessions.open', 'ui.copy', 'ui.markdown', 'ui.open', 'ui.openExternal', 'ui.openPage', 'ui.openSettings', 'ui.resize', 'ui.setBadge', 'ui.setTitle', 'ui.theme', 'ui.toast']), windowSide);
+    check('window methods match the brief', JSON.stringify(windowSide) === JSON.stringify(['composer.insert', 'events.subscribe', 'events.unsubscribe', 'hello', 'hooks.subscribe', 'hooks.unsubscribe', 'log.error', 'outputs.open', 'sessions.create', 'sessions.open', 'tools.subscribe', 'tools.unsubscribe', 'ui.copy', 'ui.markdown', 'ui.open', 'ui.openExternal', 'ui.openPage', 'ui.openSettings', 'ui.resize', 'ui.setBadge', 'ui.setEmpty', 'ui.setTitle', 'ui.theme', 'ui.toast']), windowSide);
     check('http(s) only for openExternal', L.isHttpUrl('https://a.b/x') && L.isHttpUrl('http://a') && !L.isHttpUrl('file:///etc/passwd') && !L.isHttpUrl('javascript:alert(1)') && !L.isHttpUrl('mod://x/y') && !L.isHttpUrl(3));
   }
 
@@ -112,6 +113,7 @@ process.emitWarning = () => {};
     const s = L.toModSession(meta, '/cwd');
     check('toModSession fills cwd, origin, state', s.cwd === '/cwd' && s.origin === 'user' && s.running && s.attention === 'approval' && !('parentId' in s));
     check('toModSession: the window says whether it runs', L.toModSession(meta, '/cwd', false).running === false);
+    check('toModSession: the custom agent it runs as', L.toModSession({ ...meta, agent: 'reviewer' }, '/cwd').agent === 'reviewer' && !('agent' in s));
     check('session signature follows title and state', L.sessionSignature(s) !== L.sessionSignature({ ...s, title: 'U' }) && L.sessionSignature(s) === L.sessionSignature({ ...s, updatedAt: 9 }));
     const list = [{ id: 'a', title: 'A', messageCount: 1, updatedAt: 1 }, { id: 'b', title: 'B', parentId: 'a', messageCount: 1, updatedAt: 1 }, { id: 'c', title: 'C', messageCount: 1, updatedAt: 1 }];
     check('related signature: none without relatives', L.relatedSignature(list, 'c') === '');
@@ -172,8 +174,10 @@ process.emitWarning = () => {};
     check('hooks: null, undefined and {} decide nothing; anything else is an answer', L.isEmptyHookResult(null) && L.isEmptyHookResult(undefined) && L.isEmptyHookResult({}) && !L.isEmptyHookResult({ decision: 'block' }));
     check('hooks: the worker seat is a seat of its own', L.viewsFor([hm], 'worker').map((r) => r.key).join() === 'hk/worker' && L.viewsFor([hm], 'rail').length === 1);
     check('hooks: the hooks.* methods need the hooks permission and are the window\'s', MOD_METHOD_PERMISSIONS['hooks.subscribe'] === 'hooks' && MOD_METHOD_PERMISSIONS['hooks.unsubscribe'] === 'hooks' && L.isWindowMethod('hooks.subscribe') && L.methodNeeds(MOD_METHOD_PERMISSIONS, 'hooks.subscribe') === 'hooks');
+    const gives = L.askLines(mod('tl', [v('worker', 'worker', 'W')], { state: 'off', permissions: ['tools', 'network'], contributes: { tools: [{ name: 'find_page', description: 'd', parameters: {} }] } }));
+    check('tools: the card names them, and says what they mean with the network', gives.some((l) => /Give the agent tools.*\(find_page\)/.test(l.text)) && gives.some((l) => l.strong && /Together with tools for the agent, it could send what it is given/.test(l.text)), gives);
     const asks = L.askLines(mod('hk', [v('worker', 'worker', 'W')], { state: 'off', permissions: ['hooks'] }));
-    check('hooks: the card says what the permission does, plainly', asks.some((l) => l.strong && /React to the agent's actions before and after they happen, and block them/.test(l.text) && /file contents/.test(l.text)), asks);
+    check('hooks: the card says what the permission does, plainly', asks.some((l) => l.strong && /React to the agent's actions before and after they happen, block or allow them, and change what they return/.test(l.text) && /file contents/.test(l.text)), asks);
   }
 
   done();

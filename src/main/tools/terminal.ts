@@ -2,16 +2,21 @@
 // list the tabs, interrupt a command. Like Claude Code's terminal tools, this is for work the user should
 // be able to watch or take over (servers, watchers, a tab they are already using); bash stays the default.
 
+import path from 'node:path';
 import type { TerminalTabInfo } from '../../shared/types';
-import { tilde } from '../platform';
-import { describeTabs, type TerminalManager } from './terminal-manager';
-import type { Tool } from './types';
+import { repoPrograms, signsForPerson } from '../permissions';
+import { agentEnv, envOf, tilde } from '../platform';
+import { type CommandEnd, describeTabs, type TerminalManager } from './terminal-manager';
+import type { Tool, ToolContext } from './types';
 import { truncateMiddle } from './types';
 
 /** What a result keeps of a tab's output: its start and its end, as bash's */
 const OUTPUT_BUDGET = 30_000;
 
 const MAX_TIMEOUT = 120_000;
+/** What a terminal takes for a key; a tab and the end of a line are part of a command */
+// eslint-disable-next-line no-control-regex
+const KEYS = /[\x00-\x08\x0b-\x1f\x7f]/;
 const DEFAULT_LINES = 100;
 const MAX_LINES = 2000;
 
@@ -46,11 +51,21 @@ function state(t: TerminalTabInfo): string {
   return t.running ? `running: ${t.running}` : 'idle';
 }
 
+/** Has the session told when a command that was left running ends; whether anybody is there to do that */
+export function followEnd(ctx: ToolContext, tabId: string, ended: Promise<CommandEnd | null>): boolean {
+  const ends = typeof ctx.app?.service === 'function' ? ctx.app.service<{ follow(sessionId: string, tab: string, ended: Promise<CommandEnd | null>): void }>('command-ends') : undefined;
+  ends?.follow(ctx.sessionId, tabId, ended);
+  return !!ends;
+}
+
+/** What the model can do about a command that goes on in a tab */
+export const goesOn = (tabId: string, told: boolean): string => `${told ? 'a message will tell you when it ends; ' : ''}terminal_read ${tabId} shows what it prints next; terminal_stop ${tabId} interrupts it`;
+
 export const terminalRun: Tool = {
   name: 'terminal_run',
   group: 'terminal',
   description:
-    'Run a command in the Terminal pane the user can see: a shell tab next to the chat that keeps running after this call. Use it for dev servers, watchers, sign-ins (aws sso login) and anything the user should watch or take over, or to run in a tab the user is already using; use bash for ordinary builds, tests and git. Returns the output and exit code when the command finishes within timeout_ms (default 15 s), otherwise what it printed so far while it keeps running (then terminal_read shows more).',
+    'Run a command in the Terminal pane the user can see: a shell tab next to the chat that keeps running after this call. Use it for dev servers, watchers, sign-ins (aws sso login) and anything the user should watch or take over, or in a tab they already use; use bash for ordinary builds, tests and git. Returns the output and exit code if it finishes within timeout_ms (default 15 s), else what it printed so far; a message then tells you when it ends, so do not wait for it.',
   parameters: {
     type: 'object',
     properties: {
@@ -61,20 +76,30 @@ export const terminalRun: Tool = {
     required: ['command'],
   },
   async run(args, ctx) {
-    const command = String(args.command ?? '').trim();
+    const command = String(args.command ?? '').trim().replace(/\r\n?/g, '\n');
     if (!command) throw new Error('command is required');
-    const approval = await ctx.approve('terminal_run', command);
-    if (!approval.ok) return { content: approval.message };
     const tm = ctx.terminal;
-    const tabId = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id).id : tm.create(undefined, undefined, true, ctx.cwd).id;
+    const given = args.tab_id !== undefined && args.tab_id !== null && String(args.tab_id).trim() ? resolveTab(tm, args.tab_id) : null;
+    const signs = signsForPerson(command);
+    if (given && !given.agent) {
+      // (Ctrl-C in it would end the line that carries the session, and what follows would be the user's own)
+      if (KEYS.test(command)) throw new Error('The command holds a control character, which is a key in a terminal. Give the command line alone; terminal_stop interrupts one.');
+      if (signs && !(await tm.carries(given.id))) return { content: 'Not permitted: this signs a flow for a person. A person signs, not an agent. Say what waits for a signature, and leave it to them.' };
+    }
+    const from = envOf(ctx.config);
+    const repo = await repoPrograms(command, given && path.isAbsolute(given.cwd) ? given.cwd : ctx.cwd, { from, PATH: from.PATH, terminal: true });
+    const approval = await ctx.approve('terminal_run', command, undefined, repo.starts.length ? { starts: repo.starts } : undefined);
+    if (!approval.ok) return { content: approval.message };
+    const tabId = given ? given.id : tm.create(undefined, undefined, true, ctx.cwd, { ...from, ...agentEnv(ctx.sessionId) }).id;
     const timeout = clampInt(args.timeout_ms, 1000, MAX_TIMEOUT, 15_000);
-    const r = await tm.run(tabId, command, timeout);
+    const r = await tm.run(tabId, command, timeout, { session: ctx.sessionId, only: signs });
     const t = tm.get(tabId);
     const head = `[terminal ${tabId} (${t?.shell ?? 'shell'})]`;
+    const told = !!r.ended && followEnd(ctx, tabId, r.ended);
     let tail: string;
     if (t?.exitCode !== undefined) tail = `[the shell exited with code ${t.exitCode}; this tab takes no more commands]`;
     else if (r.finished) tail = `[exit code: ${r.exitCode ?? 'unknown'}]`;
-    else if (r.integration) tail = `[still running after ${seconds(r.elapsedMs)} — terminal_read ${tabId} shows what it prints next; terminal_stop ${tabId} interrupts it]`;
+    else if (r.integration) tail = `[still running after ${seconds(r.elapsedMs)} — ${goesOn(tabId, told)}]`;
     else tail = `[output stopped; exit code unknown (no shell integration for ${t?.shell ?? 'this shell'})]`;
     const output = truncateMiddle(r.output, OUTPUT_BUDGET);
     return { content: `${head}\n${output}${output ? '\n' : ''}${tail}` };

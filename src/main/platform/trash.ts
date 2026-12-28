@@ -2,6 +2,7 @@
 // through trashItem. SILO_HARNESS_TRASH_DIR names a stand-in folder (the tests, so nothing of theirs lands in your
 // Trash): the item is moved into it instead.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { envVar } from './paths';
 
@@ -22,4 +23,16 @@ export async function trashItem(p: string): Promise<void> {
   }
   const { shell } = require('electron') as typeof import('electron');
   await shell.trashItem(p);
+}
+
+/** Puts a copy of a file's content in the Trash under its own name, before something is written over it. Throws when it cannot. */
+export async function trashCopy(name: string, data: Buffer): Promise<void> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'silo-replaced-'));
+  try {
+    const copy = path.join(dir, name);
+    fs.writeFileSync(copy, data, { mode: 0o600 });
+    await trashItem(copy);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }

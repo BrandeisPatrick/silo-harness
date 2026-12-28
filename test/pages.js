@@ -37,6 +37,9 @@ const { check, done } = require('./support/check.js');
   const once = task('o', { when: { kind: 'at', at: iso(NOW - HOUR) }, enabled: false, nextRunAt: null, runs: 1, lastRunAt: NOW - HOUR, lastStatus: 'ok', describe: 'once on Nov 8 at 11:00' });
   check('a one-shot that ran is done', m.taskState(once, NOW) === 'done' && m.taskFooter(once, NOW) === 'Done · Once on Nov 8 at 11:00');
   check('a one-shot missed says so', m.taskFooter({ ...once, runs: 0, lastStatus: 'missed' }, NOW) === 'Missed · Once on Nov 8 at 11:00');
+  check('… and why, whatever kept it', m.nextRunWords({ ...once, runs: 0, lastStatus: 'missed' }, NOW) === 'Missed: it could not run within a day');
+  const due = task('w', { nextRunAt: NOW - HOUR, lastStatus: 'waiting' });
+  check('one that waits for a free slot says so', m.taskState(due, NOW) === 'active' && m.taskFooter(due, NOW) === 'Due now · Weekdays at 09:00' && m.nextRunWords(due, NOW) === 'Due now: starts as soon as a run can');
   check('a paused one-shot still in the future is paused', m.taskState(task('f', { when: { kind: 'at', at: iso(NOW + 5 * HOUR) }, enabled: false, nextRunAt: null }), NOW) === 'paused');
   check('the footer: state and rhythm', m.taskFooter(task('a'), NOW) === 'Active · Weekdays at 09:00' && m.taskFooter(task('p', { enabled: false, nextRunAt: null }), NOW) === 'Paused · Weekdays at 09:00');
   check('the chip says where a run goes', m.targetWords({ target: 'new' }) === 'New session' && m.targetWords({ target: 'session' }) === 'Same session');
@@ -93,6 +96,16 @@ const { check, done } = require('./support/check.js');
   check('a task from before run history shows its last run', JSON.stringify(m.taskRuns(task('old', { lastSessionId: 'sx', lastRunAt: 5, lastStatus: 'ok' }))) === JSON.stringify([{ at: 5, sessionId: 'sx', status: 'ok' }]) && m.taskRuns(task('none')).length === 0 && m.taskRuns(task('sk', { lastSessionId: 'sx', lastRunAt: 5, lastStatus: 'skipped' })).length === 0);
   check('run states: running, waiting for you (its session waits), done, failed, stopped', m.runState(hist[2], true, { running: true }) === 'running' && m.runState(hist[2], true, { running: true, attention: 'approval' }) === 'waiting' && m.runState(hist[0], true) === 'done' && m.runState(hist[1], true) === 'failed' && m.runState({ ...hist[0], status: 'stopped' }, true) === 'stopped');
   check('an older run of a session that runs again is not the one running', m.runState({ ...hist[2] }, false, { running: true }) === 'done');
+
+  // --- a task that starts a flow ---
+  const flowTask = (lastStatus, o = {}) => task('Weekly', { prompt: '', flow: { name: 'weekly-report' }, lastStatus, ...o });
+  check('its card names the flow', m.taskText(flowTask('ok')) === 'Starts the flow “weekly-report”' && m.taskText(task('a')) === 'prompt of a');
+  check('a run that needs the user: the card says what it is, before the rhythm', m.taskFooter(flowTask('needs_you'), NOW) === 'Waiting for you · Weekdays at 09:00' && ['not_approved', 'stuck', 'limit', 'paused', 'error'].map((x) => m.needsUser(flowTask(x))).join() === 'Not approved,Stuck,At its limit,Its run is paused,Failed', m.taskFooter(flowTask('needs_you'), NOW));
+  check('one that is done, at work or overtaken needs nobody', ['ok', 'running', 'stopped', 'overtaken', undefined].every((x) => m.needsUser(flowTask(x)) === '') && m.taskFooter(flowTask('ok'), NOW) === 'Active · Weekdays at 09:00');
+  check('a failed prompt stays as it was: its row says so', m.needsUser(task('a', { lastStatus: 'error' })) === '');
+  check('the search finds it by its flow', m.shownTasks([flowTask('ok'), task('a')], { query: 'weekly-rep', now: NOW }).length === 1);
+  const st = (status, live) => m.runState({ at: 1, sessionId: 's', runId: 'r', status }, true, live);
+  check("a flow's run says itself how it stands, whatever its session does", ['running', 'ok', 'error', 'stopped', 'needs_you', 'not_approved', 'stuck', 'limit', 'paused', 'overtaken'].map((x) => st(x)).join() === 'running,done,failed,stopped,waiting,not-approved,stuck,limit,paused,overtaken' && st('ok', { running: true }) === 'done' && ['not-approved', 'stuck', 'limit', 'paused', 'overtaken'].every((x) => m.RUN_WORDS[x]), ['ok', 'needs_you'].map((x) => st(x, { running: true })));
 
   // --- Dreaming ---
   const cfg = { daily: true, time: '03:00', mode: 'approve', skills: true, mods: true, memory: true };

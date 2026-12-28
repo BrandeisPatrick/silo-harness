@@ -7,8 +7,7 @@
 import type { AppConfig, WebSearchConfig } from '../../shared/types';
 import { decodeEntities, parseHtml, textOf, walk, type El } from './html';
 import { deadline, request, type NetHooks, type RawResponse } from './fetch';
-import { isRecord } from '../platform';
-import { remember, scrub } from '../platform';
+import { isRecord, remember, scrub, secretValue } from '../platform';
 
 export type SearchProvider = NonNullable<WebSearchConfig['provider']>;
 export const SEARCH_PROVIDERS: readonly SearchProvider[] = ['duckduckgo', 'brave', 'tavily', 'exa', 'searxng'];
@@ -36,7 +35,7 @@ export const MAX_SNIPPET = 300;
 export function searchSettings(cfg: Pick<AppConfig, 'webSearch'> | undefined): SearchSettings {
   const w = cfg?.webSearch ?? {};
   const provider = SEARCH_PROVIDERS.includes(w.provider as SearchProvider) ? (w.provider as SearchProvider) : 'duckduckgo';
-  return { provider, apiKey: typeof w.apiKey === 'string' ? w.apiKey.trim() : '', baseUrl: typeof w.baseUrl === 'string' ? w.baseUrl.trim() : '' };
+  return { provider, apiKey: typeof w.apiKey === 'string' ? secretValue(w.apiKey.trim()) : '', baseUrl: typeof w.baseUrl === 'string' ? w.baseUrl.trim() : '' };
 }
 
 /** The host a search goes to, for the approval card ('' when SearXNG has no address yet). */
@@ -58,6 +57,9 @@ export function providerHost(s: SearchSettings): string {
       }
   }
 }
+
+/** The service as its people call it */
+export const searchLabel = (s: SearchSettings): string => PROVIDER_LABELS[s.provider];
 
 const clip = (s: string, max = MAX_SNIPPET): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
 const oneLine = (s: unknown): string => decodeEntities(String(s ?? '').replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();

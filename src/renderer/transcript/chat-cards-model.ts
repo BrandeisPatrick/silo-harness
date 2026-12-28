@@ -79,12 +79,13 @@ export function toolPullRequests(name: string, rawArgs: unknown, result: string,
 export interface DocumentRef {
   /** Absolute path */
   path: string;
+  /** Its name with the ending: an offer is often there as offer.docx and offer.pdf */
   title: string;
-  /** "MD", "HTML", "PDF", "TXT" */
+  /** "MD", "HTML", "PDF", "TXT", "DOCX", "XLSX", "CSV" */
   label: string;
 }
 
-const DOC_LABELS: Record<string, string> = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT' };
+const DOC_LABELS: Record<string, string> = { md: 'MD', markdown: 'MD', mdx: 'MD', html: 'HTML', htm: 'HTML', pdf: 'PDF', txt: 'TXT', text: 'TXT', docx: 'DOCX', xlsx: 'XLSX', csv: 'CSV', tsv: 'TSV' };
 /** Text files that are a tool's input, not something written to be read */
 const NOT_DOCUMENTS = /^(requirements[\w.-]*|constraints|robots|cmakelists|llms)\.txt$/i;
 /**
@@ -122,30 +123,20 @@ export function absoluteFrom(p: string, cwd: string, home = ''): string {
   return '/' + parts.join('/');
 }
 
-/** "trend-log.md" → "Trend log"; a name with capitals or spaces keeps them ("README", "Q3 Plan"). */
-export function documentTitle(file: string): string {
-  const name = baseName(file);
-  const dot = name.lastIndexOf('.');
-  const stem = (dot > 0 ? name.slice(0, dot) : name).trim();
-  if (!stem) return name;
-  if (stem !== stem.toLowerCase()) return stem;
-  const words = stem.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
 /**
- * The document a finished tool call wrote: write_file to a Markdown, HTML, PDF or plain-text file (not a project file
- * like README.md, nor one inside a dependency or dot folder). Edits to a file leave no card.
+ * The document a finished tool call wrote: write_file to a Markdown, HTML or plain-text file (not a project file like
+ * README.md, nor one inside a dependency or dot folder), or write_document. An edit of a text file leaves no card; one of a
+ * Word or Excel file does, since that is where its changes are looked at.
  */
 export function toolDocument(name: string, rawArgs: unknown, result: string, ok: boolean, cwd: string, home = ''): DocumentRef | null {
-  if (name !== 'write_file' || !ok || /^\s*Error\b/.test(String(result ?? ''))) return null;
+  if (!['write_file', 'write_document', 'edit_document'].includes(name) || !ok || /^\s*Error\b/.test(String(result ?? ''))) return null;
   const raw = String(argsOf(rawArgs).path ?? '').trim();
   if (!raw) return null;
   const label = documentLabel(raw);
   if (!label) return null;
   const path = absoluteFrom(raw, cwd, home);
   if (/\/(node_modules|\.git|\.[^/]+)\//.test(path.slice(0, path.length - baseName(path).length))) return null;
-  return { path, title: documentTitle(path), label };
+  return { path, title: baseName(path), label };
 }
 
 // ---------- The pull request card's words ----------
@@ -185,6 +176,28 @@ export function filesLabel(n: number): string {
 /** ["+12,349", "−8,032"] (a real minus sign) */
 export function diffLabels(additions: number, deletions: number): [string, string] {
   return [`+${grouped(additions)}`, `−${grouped(deletions)}`];
+}
+
+/** What a card offers for failing checks: the Fix button, and the "Keep fixing until green" switch with a note. */
+export interface PrFixes {
+  fix: boolean;
+  keep: { on: boolean; note: string } | null;
+}
+
+/**
+ * Fix is there while a check fails in a way a change may mend, unless the switch does it already. The switch also while
+ * checks run, for an open pull request whose branch is in the repository itself: a fork's cannot be pushed to.
+ */
+export function prFixes(info: PullRequestInfo): PrFixes {
+  const c = info.checks;
+  const k = info.keepFixing;
+  if (!info.found || (info.state !== 'open' && info.state !== 'draft')) return { fix: false, keep: null };
+  const broken = Boolean(c && c.broken > 0);
+  const note = k?.on ? (k.tries ? `Try ${k.tries} of ${k.max}` : '') : k?.note ? `Stopped: ${k.note}` : '';
+  return {
+    fix: broken && !k?.on,
+    keep: !info.fork && (k?.on || broken || Boolean(c && !c.failed && c.pending > 0)) ? { on: k?.on === true, note } : null,
+  };
 }
 
 export type FooterTone = 'ok' | 'bad' | 'wait' | 'info';

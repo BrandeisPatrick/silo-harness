@@ -104,7 +104,7 @@ const sh = (id, args) => ({ id, name: 'bash', args });
     await app2.waitFor(`!document.querySelector('#sp-row-sandbox-loopback').hidden`, 5000, 'Local ports to show');
     v = await shown();
     // On a Mac that cannot run it the line would say "This Mac cannot run the sandbox."
-    check('settings: on, saved, Local ports and the folders shown; this Mac can run it', v.on && v.ports && v.folders && v.desc === 'Contained commands skip the safety check.', v);
+    check('settings: on, saved, Local ports and the folders shown; this Mac can run it', v.on && v.ports && v.folders && v.desc === 'In Auto mode, commands in the sandbox run without the check: they can write only in the project and temp folders.', v);
     await app2.fill('#sandbox-allowWrite', '~');
     await app2.evaluate(`document.querySelector('#sandbox-allowWrite').dispatchEvent(new FocusEvent('blur'))`);
     await app2.waitFor(`!document.querySelector('#sp-row-sandbox-allowWrite .sp-problem').hidden`, 5000, 'the problem line');

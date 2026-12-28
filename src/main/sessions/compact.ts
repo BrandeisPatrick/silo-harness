@@ -5,7 +5,9 @@
 
 import type { AppConfig, PlanInfo, TaskItem } from '../../shared/types';
 import type { Msg } from './sessions';
-import { AUTO_NOTE_PREFIX } from '../permissions';
+import { textOf } from './message-text';
+import { isSkillResult, SKILL_KEEP_CHARS } from './skill-text';
+import { AUTO_NOTE_PREFIX, EDIT_TOOLS } from '../permissions';
 
 /** First line of the user message that stands in for the folded conversation; the transcript hides it. */
 export const COMPACT_MARK = '[Context compacted]';
@@ -29,22 +31,11 @@ export function compactThreshold(cfg: Pick<AppConfig, 'compactThreshold'> | unde
   return Math.min(0.95, Math.max(0.5, t));
 }
 
+/** The part of the window past the point a session compacts at, as the meter names it */
+export const reserveLabel = (priceStep?: number): string => (priceStep ? `Costs more (over ${formatTokens(priceStep)})` : 'Reserved for compaction');
+
 export function isCompactPreamble(m: Msg | undefined): boolean {
   return !!m && m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(COMPACT_MARK);
-}
-
-/** A message's text parts, one per line, and how many images it carries. */
-export function textOf(content: unknown): { text: string; images: number } {
-  if (typeof content === 'string') return { text: content, images: 0 };
-  const texts: string[] = [];
-  let images = 0;
-  if (Array.isArray(content)) {
-    for (const part of content) {
-      if (part && typeof part === 'object' && 'text' in part) texts.push(String((part as { text: unknown }).text));
-      else if (part && typeof part === 'object' && 'image_url' in part) images++;
-    }
-  }
-  return { text: texts.join('\n'), images };
 }
 
 /** Tokens of a text, the way the context meter estimates them: four characters a token. */
@@ -86,12 +77,15 @@ export function summaryBudgetChars(limit: number): number {
 
 // ---------- Where the conversation can be cut ----------
 
+/** Follows a reply that a Stop cut, for the model: what it wrote after that point was never there */
+export const STOPPED_NOTE = '[The user stopped your last reply before it was complete.]';
+
 /** A user message the app wrote itself (screenshot carrier, empty-reply nudge, compaction brief), not one the user sent. */
 export function isSyntheticUser(m: Msg): boolean {
   if (m.role !== 'user') return false;
   if (isCompactPreamble(m)) return true;
   const t = textOf(m.content).text;
-  return t.startsWith('[Screenshot returned by') || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX);
+  return t.startsWith('[Screenshot returned by') || t === STOPPED_NOTE || t.startsWith('You returned an empty response.') || t.startsWith(HOOK_NOTE_PREFIX) || t.startsWith(AUTO_NOTE_PREFIX) || t.startsWith(CONTEXT_NOTE_PREFIX) || t.startsWith(UNDO_NOTE_PREFIX) || t.startsWith(KEPT_NOTE_PREFIX);
 }
 
 /** A user-role message a hook added (context, a Stop hook's reason to keep going): sent to the model, not shown as a turn. */
@@ -104,6 +98,22 @@ export const HOOK_NOTE_PREFIX = '[Hook ';
  */
 export const CONTEXT_NOTE_PREFIX = '[Session context]';
 
+/** After "Undo" on a turn's files: without it the agent would go on as if its changes were there. Not shown as a turn. */
+export const UNDO_NOTE_PREFIX = '[Files undone] ';
+
+/** `later`: also what the turns after it changed ("Only the files" of a rewind) */
+export function undoneNote(files: string[], later = false): string {
+  const turns = later ? 'since an earlier message. As before that message' : 'in an earlier turn. As before that turn';
+  return `${UNDO_NOTE_PREFIX}The user took back what you changed ${turns} again: ${files.join(', ')}. Read a file again before you change it, and do not repeat the change unless asked.`;
+}
+
+/** After a rewind of the conversation alone: the agent no longer reads that it changed these files. Not shown as a turn. */
+export const KEPT_NOTE_PREFIX = '[Files kept] ';
+
+export function keptNote(files: string[]): string {
+  return `${KEPT_NOTE_PREFIX}The user went back to this point of the conversation and kept your later work on these files, which you no longer see above: ${files.join(', ')}. Read a file again before you change it.`;
+}
+
 export function isContextNote(m: Msg | undefined): boolean {
   return !!m && m.role === 'user' && typeof m.content === 'string' && m.content.startsWith(CONTEXT_NOTE_PREFIX);
 }
@@ -114,8 +124,11 @@ export function lastContextNote(messages: Msg[]): string | undefined {
   return undefined;
 }
 
-/** A tool result that reports a failure: the call did not do what was asked (the window shows the row as failed). */
-export const FAILED_RESULT = /^(Error:|User denied|Not permitted|Blocked by Auto mode|Tool call was interrupted|[A-Za-z]+(?::\S+)? hook (?:error|denied))/;
+/**
+ * A tool result that says the call did not do what was asked. What never ran begins with "Not run" (a question, "Not
+ * answered."): the window shows such a row as not run, neither failed nor done (tool-card.ts callOutcome).
+ */
+export const FAILED_RESULT = /^(Error:|User denied|Not permitted|Blocked by Auto mode|Tool call was interrupted|Not run[.:]|Not answered\.|[A-Za-z]+(?::\S+)? hook (?:error|denied))/;
 
 /** Index of the last message the user sent (-1 when there is none). Nothing from there on is pruned or summarised. */
 export function lastUserIndex(messages: Msg[]): number {
@@ -228,6 +241,8 @@ export function pruneMessages(messages: Msg[], o: PruneOptions = PRUNE_NORMAL): 
       if (i >= stop || seenResults <= o.keepRecent) continue;
       const text = textOf(m.content).text;
       if (text.length <= o.minChars) continue;
+      // A loaded skill is what the model works by, not old output: only the hard limits shorten it
+      if (o.protectTail && isSkillResult(text) && text.length <= SKILL_KEEP_CHARS) continue;
       if (PRUNE_MARK.test(text) && text.length <= o.head + o.tail + 120) continue;
       const short = shorten(text, o);
       if (short.length >= text.length) continue;
@@ -317,8 +332,18 @@ function stripFilesSection(s: string): string {
   return at >= 0 ? s.slice(0, at) : s.startsWith(FILES_HEADING) ? '' : s;
 }
 
-/** The conversation as plain text for a summariser (compaction, a merge report, a mod): tool arguments and results cut to `clip`. */
-export function renderForSummary(messages: Msg[], budgetChars: number, clip = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
+/** The start and, mostly, the end of a long result. */
+function clipEnds(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = Math.floor(max * 0.3);
+  return `${s.slice(0, head)} …[${s.length - max} characters left out]… ${s.slice(s.length - (max - head))}`;
+}
+
+/**
+ * The conversation as plain text for a summariser (compaction, a merge report, a mod) or the goal check: tool arguments
+ * and results cut to `clip`, a result at its end or, with `ends`, in its middle.
+ */
+export function renderForSummary(messages: Msg[], budgetChars: number, clip: { args: number; result: number; ends?: boolean } = { args: ARGS_CHARS, result: TOOL_RESULT_CHARS }): string {
   const names = new Map<string, string>();
   const lines: string[] = [];
   for (const m of messages) {
@@ -342,7 +367,7 @@ export function renderForSummary(messages: Msg[], budgetChars: number, clip = { 
       }
     } else if (m.role === 'tool') {
       const { text } = textOf(m.content);
-      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${clipEnd(text.trim(), clip.result)}`);
+      lines.push(`RESULT OF ${names.get(m.tool_call_id) ?? 'tool'}: ${(clip.ends ? clipEnds : clipEnd)(text.trim(), clip.result)}`);
     }
   }
   return clipMiddle(lines.join('\n\n'), budgetChars);
@@ -390,7 +415,6 @@ export function cleanSummary(raw: string): string {
 // ---------- Files touched ----------
 
 const READ_TOOLS = new Set(['read_file']);
-const EDIT_TOOLS = new Set(['write_file', 'edit_file']);
 
 /** Paths the agent read or edited in `messages` (from its tool calls), plus those an earlier brief listed. */
 export function filesTouched(messages: Msg[]): { read: string[]; edited: string[] } {

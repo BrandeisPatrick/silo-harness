@@ -14,7 +14,8 @@ const { setupDreaming, latestOccurrence, nextOccurrence } = require(path.join(pr
 const { buildDigest, sessionTurns, CLIP } = require(path.join(projectDir, 'dist/main/dreaming/digest.js'));
 const { tokensOf } = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
 const { PROPOSAL_TOOLS, PROPOSAL_ID_RE } = require(path.join(projectDir, 'dist/main/tools/proposals.js'));
-const { secretIn, memoryAfter, allowedTarget } = require(path.join(projectDir, 'dist/main/dreaming/apply.js'));
+const { memoryAfter, allowedTarget } = require(path.join(projectDir, 'dist/main/dreaming/apply.js'));
+const { secretIn } = require(path.join(projectDir, 'dist/main/platform/index.js'));
 const { normalizeDreaming } = require(path.join(projectDir, 'dist/main/config/config.js'));
 const { parseSkill } = require(path.join(projectDir, 'dist/main/workspace/skills.js'));
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
@@ -45,7 +46,7 @@ const { testConfig } = require('./support/config.js');
   const make = () => {
     const app = createApp({ userData, appRoot: projectDir, loadConfig: () => ({ ...base, workingDirectory: proj }), saveConfig: () => {} });
     const history = createHistory(app, { noticeDelayMs: 0 });
-    setupSubagents(app, { retryMs: 50 });
+    setupSubagents(app);
     const svc = setupDreaming(app, { now: () => clock, startDelayMs: 0, setInterval: () => 0, clearInterval: () => {}, notify: (t, b) => notes.push([t, b]) });
     return { app, history, svc };
   };
@@ -163,7 +164,7 @@ const { testConfig } = require('./support/config.js');
   check('4: its session: origin dream, the project folder, its own tool set, the dream id', sess.origin === 'dream' && sess.cwd === proj && Array.isArray(sess.tools) && sess.dream.id === dream.id && rt.meta(D).dream.waiting === 3);
   const dreamReqs = state.requests.slice(before).filter((r) => r.url === '/v1/chat/completions' && isDream(r.payload));
   const offered = dreamReqs[0].payload.tools.map((t) => t.function.name).sort();
-  check('4: the model is offered only reading, history and proposal tools', JSON.stringify(offered) === JSON.stringify(['glob', 'grep', 'history_read', 'history_search', 'list_directory', 'propose_memory', 'propose_mod', 'propose_skill', 'read_file', 'session_list', 'session_read', 'withdraw_proposal']), offered);
+  check('4: the model is offered only reading, history and proposal tools', JSON.stringify(offered) === JSON.stringify(['glob', 'grep', 'history_read', 'history_search', 'list_directory', 'propose_memory', 'propose_mod', 'propose_skill', 'read_file', 'session_list', 'withdraw_proposal']), offered);
   const sys = dreamReqs[0].payload.messages[0].content;
   check('4: its system prompt is the dream section, no shell or browser', /## Dreaming/.test(sys) && /only these tools/.test(sys) && !/a shell \(bash\)/.test(sys) && !/## Sub-sessions/.test(sys) && !/## Schedules/.test(sys), sys.slice(0, 600));
   const toolResults = rt.get(D).messages.filter((m) => m.role === 'tool').map((m) => m.content);
@@ -283,7 +284,8 @@ const { testConfig } = require('./support/config.js');
 
   // ---- 7: Plan mode: one plan; approving it applies all without a model call ----
   app.updateConfig({ dreaming: { ...app.config().dreaming, mode: 'plan' } });
-  clock += 1000;
+  // (the turns' times are real ones: on a slow machine this clock must not fall behind them)
+  clock = Math.max(clock, Date.now()) + 1000;
   const E = await send(proj, 'Release chore once more [sE]', [{ content: 'Done.' }]);
   dreamReply({ toolCalls: [call('propose_skill', { ...skillArgs, sessions: [A, B, E] }), call('propose_memory', { ...memArgs, scope: 'user', add: ['Use pnpm'] })] });
   dreamReply({ content: 'Two suggestions.' });

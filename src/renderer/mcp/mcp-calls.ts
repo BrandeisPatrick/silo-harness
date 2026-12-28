@@ -36,7 +36,9 @@ export interface FoldCall {
  * 'present', the heading of a live run's opened list); and in place of
  * "1 failed", "tracker needs sign-in" when that is the one failure. Empty fields leave the line as it is.
  */
-export function mcpFoldWords(calls: FoldCall[], opts: { tense?: 'past' | 'present' } = {}): { text?: string; failed?: string } {
+export function mcpFoldWords(input: FoldCall[], opts: { tense?: 'past' | 'present' } = {}): { text?: string; failed?: string } {
+  // A server whose calls were all denied, or never ran, was not used
+  const calls = input.filter((c) => c.outcome !== 'denied' && c.outcome !== 'not-run');
   if (!calls.length || calls.some((c) => !c.server)) return {};
   const servers = [...new Set(calls.map((c) => c.server!))];
   const out: { text?: string; failed?: string } = {};

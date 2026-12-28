@@ -28,13 +28,21 @@ export interface AutoModeConfig {
  * command no rule settles runs in a macOS sandbox that writes only in the project and temp folders, with no network
  * and no secrets, instead of going to the safety check; Plan mode's reads run read-only. `loopback`: sandboxed
  * commands may use this Mac's own ports (but well-known services and Silo's own). `allowWrite`: folders they may
- * also write. Each absent: off, off, none.
+ * also write. `allowSites`: websites they may reach (platform/sites.ts), through a filter in the app; with none, no
+ * network. Each absent: off, off, none, none.
  */
 export interface SandboxConfig {
   enabled?: boolean;
   loopback?: boolean;
   allowWrite?: string[];
+  allowSites?: string[];
 }
+
+/**
+ * What a sandbox block was: an operation it refused (a write, a secret, a connection), a name it did not look up, or a
+ * website that is not on the user's list (`site`: known from the filter, not from the command's output).
+ */
+export type BlockKind = 'refused' | 'lookup' | 'site';
 
 /**
  * How a bash call went in the shell sandbox (its row's mark): it ran inside, read-only in Plan mode, or hit the
@@ -43,7 +51,7 @@ export interface SandboxConfig {
  */
 export interface SandboxMark {
   readOnly?: boolean;
-  blocked?: { kind: 'refused' | 'lookup'; line: string };
+  blocked?: { kind: BlockKind; line: string };
   outside?: boolean;
   by?: 'check' | 'user';
   first?: string;
@@ -52,8 +60,8 @@ export interface SandboxMark {
 /** A sandboxed call in fixed words, for the timing log and /report: it stayed inside, was blocked, or ran again outside */
 export type SandboxWord = 'inside' | 'blocked' | 'rerun';
 
-/** What an approval card's "always" answer covers: the rest of this session, or this working directory from now on */
-export type ApprovalScope = 'session' | 'project';
+/** What an approval card's "always" answer covers: the rest of this session, this working directory from now on, or what the skill in use lists whenever it is used */
+export type ApprovalScope = 'session' | 'project' | 'skill';
 
 /**
  * A browser tool's approval card (approval_request.browser): `site` is the first approval of a site, with "Allow
@@ -74,6 +82,26 @@ export interface PermissionLists {
   deny?: string[];
 }
 
+/** AppConfig.permissions: the rules of the settings files */
+export interface FileRules extends PermissionLists {
+  /** From the project's own settings.json: ask and deny only, which hold before the file is trusted. Never stored. */
+  project?: { file: string; ask: string[]; deny: string[] };
+  /** From Claude Code's own settings files, the project's and yours (config/claude-settings.ts): ask and deny only. Never stored. */
+  claude?: { file: string; ask: string[]; deny: string[] }[];
+  /** From the settings.json of your plugins, by plugin; of allow those you agreed to. Never stored. */
+  plugins?: { name: string; file: string; allow: string[]; ask: string[]; deny: string[] }[];
+  /** An organisation's (docs/enterprise.md). `only`: no other allow rule and no lasting yes counts beside them. Never stored. */
+  managed?: { files: ManagedRules[]; only?: true };
+}
+
+/** The rules of one of an organisation's files */
+export interface ManagedRules {
+  file: string;
+  allow: string[];
+  ask: string[];
+  deny: string[];
+}
+
 /**
  * A project's saved rules (AppConfig.allowRules[cwd]): rule strings, and guard reasons ("uses sudo") that no longer
  * pause. Before 0.16 it held programs, edits and mcp: they are read as Bash(p:*), Edit and mcp__s (permissions/rules.ts).
@@ -81,7 +109,7 @@ export interface PermissionLists {
 export interface StoredRules extends PermissionLists {
   /** Auto-mode guard reasons ("uses sudo") that no longer pause */
   reasons?: string[];
-  /** Before 0.16: programs (git, npm, …) that run without asking; a name the rule grammar cannot hold stays here */
+  /** What cards saved of a program (`npm test`: main permissions/rule-offer.ts). Before 0.16 whole programs (git, npm, …), read as Bash(p:*) */
   programs?: string[];
   /** Before 0.16: writes and edits inside the working directory run without asking */
   edits?: boolean;
@@ -104,6 +132,14 @@ export interface ProjectRules {
   ask: RuleEntry[];
   deny: RuleEntry[];
   reasons: string[];
+  /** From the project's own settings.json, when it has any: read-only here too */
+  file?: { file: string; ask: RuleEntry[]; deny: RuleEntry[] };
+  /** From Claude Code's own settings files, one by one, with the rules of them that cannot be read: read-only here too */
+  claude?: { file: string; yours: boolean; ask: RuleEntry[]; deny: RuleEntry[] }[];
+  /** An organisation's, when it has any; `only`: why no other allow rule counts */
+  managed?: { files: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] }[]; only?: string };
+  /** From the settings.json of each plugin that brings some: read-only here (Settings → Plugins) */
+  plugins?: { name: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] }[];
   /** From the user's settings.json: read-only here (edit the file) */
   global: { file: string; allow: RuleEntry[]; ask: RuleEntry[]; deny: RuleEntry[] };
 }
@@ -113,7 +149,7 @@ export interface RulesApi {
   /** Removes one of the project's rules (a rule string, or a reason). Returns the rules left. */
   remove(kind: RuleList | 'reason', value: string): Promise<ProjectRules>;
   /** Adds a rule to one of the project's lists; throws with the reason when it does not parse. */
-  add(list: RuleList, text: string): Promise<ProjectRules>;
+  add(list: RuleList, text: string, folder?: string): Promise<ProjectRules>;
   /** Why a rule would be refused, or null when it parses */
   check(list: RuleList, text: string): Promise<string | null>;
 }

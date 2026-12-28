@@ -27,6 +27,10 @@
   --danger-soft: rgba(181, 51, 51, 0.08);
   --danger-line: rgba(181, 51, 51, 0.3);
   --success: #2f7613;
+  --git-add: #1e9e3c;
+  --git-del: #cd2054;
+  --diff-add: rgba(47, 118, 19, 0.14);
+  --diff-del: rgba(205, 32, 84, 0.12);
   --success-soft: rgba(47, 118, 19, 0.1);
   --success-line: rgba(47, 118, 19, 0.35);
   --warn: #a35200;
@@ -78,6 +82,10 @@
     --danger-soft: rgba(236, 106, 104, 0.12);
     --danger-line: rgba(236, 106, 104, 0.35);
     --success: #58ad31;
+    --git-add: #32d74b;
+    --git-del: #ff2c56;
+    --diff-add: rgba(50, 215, 75, 0.16);
+    --diff-del: rgba(255, 44, 86, 0.16);
     --success-soft: rgba(88, 173, 49, 0.14);
     --success-line: rgba(88, 173, 49, 0.4);
     --warn: #f0a33c;
@@ -137,9 +145,10 @@ h1, h2 { margin: 0; }
 .top-title h1 { min-width: 0; font-size: 15px; line-height: 20px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .top-model { flex: none; max-width: 34%; padding-right: 6px; font-size: 12px; line-height: 16px; color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Status mark: running (spinner), waiting for you (amber dot with a halo), idle (quiet dot) */
+/* Status mark: running (spinner), waiting for you (amber dot with a halo), stopped on an error (red dot), idle (quiet dot) */
 .mark { position: relative; display: inline-flex; flex: none; width: 10px; height: 10px; border-radius: 50%; }
 .mark.idle { background: var(--text-400); opacity: 0.45; }
+.mark.failed { background: var(--danger); }
 .mark.waiting { background: var(--attention); box-shadow: 0 0 0 3px color-mix(in srgb, var(--attention) 18%, transparent); }
 .mark.running { width: 12px; height: 12px; border: 1.5px solid var(--border); border-top-color: var(--spinner); animation: spin 0.8s linear infinite; }
 
@@ -248,6 +257,19 @@ h1, h2 { margin: 0; }
 }
 .out.error { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
 .out + .out { margin-top: 8px; }
+/* What a write or an edit does to its file, in a card and in a row */
+.out.diff { padding: 4px 0; white-space: normal; }
+.cl { display: grid; grid-template-columns: 34px 14px minmax(0, 1fr); padding-right: 10px; }
+.cl > span:nth-child(2) { text-align: center; color: var(--text-400); }
+.cl-no { padding-right: 6px; text-align: right; color: var(--text-400); user-select: none; -webkit-user-select: none; }
+.cl-text { min-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl.add { background: var(--diff-add); }
+.cl.del { background: var(--diff-del); }
+.cl.gap { margin: 2px 0; font-family: var(--font); color: var(--text-400); background: var(--bg-200); }
+.git-add { color: var(--git-add); }
+.git-del { color: var(--git-del); }
+.card-path { margin: 0 0 8px; font-size: 13px; line-height: 18px; color: var(--text-400); overflow-wrap: anywhere; }
+.change + .out { margin-top: 8px; }
 .out .label { display: block; margin-bottom: 4px; font: 11px/14px var(--font); color: var(--text-400); }
 
 /* Chat cards under a reply: pull requests, documents and artifacts (a simpler form of the desktop's) */
@@ -392,6 +414,23 @@ a.chat-card:active { background: var(--hover); }
 .queued .tag { flex: none; font-size: 11px; line-height: 14px; font-weight: 600; color: var(--text-400); text-transform: uppercase; letter-spacing: 0.04em; }
 .queued .text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+.waits { margin-bottom: 6px; }
+.waits button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--bg-000); box-shadow: var(--shadow-sm); font-size: 13px; line-height: 18px; text-align: left; color: var(--text-200); }
+.waits button:active { background: var(--pressed); }
+.waits svg { flex: none; }
+.waits button > svg { color: var(--attention); }
+.waits b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--text-100); }
+.waits .what { flex: none; }
+.waits .chev { display: inline-flex; margin-left: auto; color: var(--text-400); }
+.goal { margin-bottom: 6px; }
+.goal details { border: 1px solid var(--border-subtle); border-radius: var(--r-card); background: var(--bg-000); }
+.goal summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; font-size: 13px; line-height: 18px; color: var(--text-400); cursor: pointer; }
+.goal summary::-webkit-details-marker { display: none; }
+.goal summary b { flex: none; font-weight: 500; color: var(--text-100); }
+.goal summary.met svg { color: var(--success); }
+.goal .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-200); }
+.goal .count { flex: none; margin-left: auto; }
+.goal p { margin: 0; padding: 0 10px 8px; font-size: 13px; line-height: 18px; color: var(--text-200); overflow-wrap: anywhere; }
 .tasks { margin-bottom: 6px; }
 .tasks details { border: 1px solid var(--border-subtle); border-radius: var(--r-card); background: var(--bg-000); }
 .tasks summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 0 10px; font-size: 13px; line-height: 18px; color: var(--text-200); cursor: pointer; }
@@ -449,6 +488,39 @@ a.chat-card:active { background: var(--hover); }
 .session-list .s-sub { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--text-400); white-space: nowrap; overflow: hidden; }
 .session-list .s-sub .waiting { color: var(--warn); font-weight: 500; }
 .session-list .s-sub .running { color: var(--text-200); }
+.session-list .s-sub .failed { color: var(--danger); }
 .badge { flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--bg-300); color: var(--text-200); font-size: 11px; line-height: 14px; font-weight: 600; }
 .session-empty { padding: 24px 12px; text-align: center; color: var(--text-400); font-size: 13px; }
+
+/* ---------- What a flow waits with ---------- */
+.sign .sheet-panel { max-height: 92dvh; }
+.sign .sheet-head h2 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sign-top { display: flex; align-items: baseline; gap: 12px; padding: 0 20px 10px; border-bottom: 1px solid var(--border-subtle); }
+.sign-top .sign-all { flex: none; margin: 0; padding: 6px 0; color: var(--text-400); }
+.sign-step { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--text-400); }
+.sign-body { flex: 1; min-height: 72px; padding: 14px 20px 20px; overflow-y: auto; overscroll-behavior: contain; font-size: 15px; line-height: 22px; color: var(--text-100); outline: none; }
+.sign-body:focus-visible { box-shadow: inset 0 0 0 2px var(--focus-ring); }
+.sign-result { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-subtle); }
+.sign-result > h3 { margin: 0 0 8px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-400); }
+.sign-files { margin: 0; padding: 0; list-style: none; font-family: var(--mono); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.sign-files span, .sign-others span { color: var(--text-400); }
+.sign-others p { margin: 0 0 4px; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.sign-all { margin: 8px 0 0; padding: 0; border: 0; background: none; font-size: 13px; line-height: 18px; color: var(--text-200); text-decoration: underline; text-underline-offset: 3px; }
+.sign-leave { max-height: 120px; margin: 0 0 10px; overflow-y: auto; font-size: 13px; line-height: 18px; color: var(--text-100); overflow-wrap: anywhere; }
+.sign-leave .sign-all { display: block; margin: 4px 0 0; padding: 4px 0; text-align: left; }
+.sign-uncovered { max-height: 90px; margin: 0 0 10px; overflow-y: auto; font-size: 13px; line-height: 18px; color: var(--text-100); }
+.sign-uncovered span { display: block; overflow-wrap: anywhere; }
+.sign-foot { padding: 12px 20px 4px; border-top: 1px solid var(--border-subtle); }
+.sign-news { margin: 0 0 10px; font-size: 13px; line-height: 18px; color: var(--text-200); }
+.sign-news.wrong { color: var(--danger); }
+.sign-foot textarea { display: block; width: 100%; margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--r-card); background: var(--field-bg); color: var(--text-100); font: 16px/22px var(--font); resize: none; }
+.sign-foot textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--field-ring); }
+.sign-actions { display: flex; gap: 8px; }
+.sign-actions .btn { flex: 1 1 0; }
+@media (min-width: 640px) {
+  .sign .sheet-panel { width: 620px; max-height: 86dvh; }
+  .sign-actions { justify-content: flex-end; }
+  .sign-actions .btn { flex: none; }
+}
+
 .icon-btn[hidden] + .top-title { padding-left: 8px; }

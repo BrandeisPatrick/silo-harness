@@ -80,7 +80,7 @@ echo "unknown command" >&2; exit 1
       if (!c) return null;
       const t = (s) => (c.querySelector(s)?.innerText ?? '').replace(/\\s+/g, ' ').trim();
       const r = c.getBoundingClientRect();
-      return { pill: c.querySelector('.pr-pill:not([hidden])') ? t('.pr-pill') : '', pillClass: c.querySelector('.pr-pill')?.className, meta: t('.pr-card-meta'), title: t('.pr-card-title'), files: c.querySelector('.pr-files:not([hidden])') ? t('.pr-files') : '', add: t('.pr-add'), del: t('.pr-del'), foot: c.querySelector('.pr-card-foot:not([hidden])') ? t('.pr-foot-text') : '', loading: c.classList.contains('loading'), bare: c.classList.contains('bare'), href: c.getAttribute('href'), target: c.getAttribute('target'), w: r.width, h: Math.round(r.height) };
+      return { pill: c.querySelector('.pr-pill:not([hidden])') ? t('.pr-pill') : '', pillClass: c.querySelector('.pr-pill')?.className, meta: t('.pr-card-meta'), title: t('.pr-card-title'), files: c.querySelector('.pr-files:not([hidden])') ? t('.pr-files') : '', add: t('.pr-add'), del: t('.pr-del'), foot: c.querySelector('.pr-card-foot:not([hidden])') ? t('.pr-foot-text') : '', loading: c.classList.contains('loading'), bare: c.classList.contains('bare'), href: c.querySelector('.pr-card-link').getAttribute('href'), target: c.querySelector('.pr-card-link').getAttribute('target'), w: r.width, h: Math.round(r.height) };
     })()`);
 
   try {
@@ -126,7 +126,9 @@ echo "unknown command" >&2; exit 1
     const docs = b[b.length - 1];
     check('2: the two documents in one block under the reply', docs && /msg assistant/.test(docs.after) && docs.docs.length === 2 && docs.docs[0] === path.join(project, 'notes/trend-log.md'), b);
     const docCards = await app.evaluate(`[...document.querySelectorAll('.doc-card')].map((c) => { const r = c.getBoundingClientRect(); const tile = c.querySelector('.file-card-tile').getBoundingClientRect(); const s = getComputedStyle(c.querySelector('.file-card-title')); return { title: c.querySelector('.file-card-title').innerText, meta: c.querySelector('.file-card-meta').innerText, top: r.top, bottom: r.bottom, w: r.width, h: r.height, tileW: tile.width, tileLeft: tile.left - r.left, tileTop: tile.top - r.top, tileBottom: r.bottom - tile.bottom, size: s.fontSize, weight: s.fontWeight, ui: getComputedStyle(document.documentElement).getPropertyValue('--fs-ui').trim() }; })`);
-    check('2: "Trend log" and "Context", Document · MD', docCards.length === 2 && docCards[0].title === 'Trend log' && docCards[1].title === 'Context' && docCards.every((c) => c.meta === 'Document · MD'), docCards);
+    const room = await app.evaluate(`[...document.querySelectorAll('.doc-card')].map((c) => c.getBoundingClientRect().right - c.querySelector('.file-card-text').getBoundingClientRect().right)`);
+    check('2: the name has the whole width while the buttons at the right are not shown', room.every((r) => r < 16), room);
+    check('2: "trend-log.md" and "context.md", Document · MD', docCards.length === 2 && docCards[0].title === 'trend-log.md' && docCards[1].title === 'context.md' && docCards.every((c) => c.meta === 'Document · MD'), docCards);
     check('2: the same size, narrower than the column; the tile inside, standing on the card\'s bottom edge', docCards.every((c) => c.h === docCards[0].h && c.w === docCards[0].w && c.w < style.col && c.tileLeft > 0 && c.tileW < c.w && c.tileTop > 0 && Math.round(c.tileBottom) === 0), docCards);
     check('2: 8px between the two', Math.round(docCards[1].top - docCards[0].bottom) === 8, docCards);
     check('2: the title in --fs-ui, weight 500', docCards.every((c) => c.size === c.ui && c.weight === '500'), docCards);

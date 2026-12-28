@@ -128,9 +128,78 @@ export function formatBytes(n: number): string {
   return `${v < 10 ? v.toFixed(1).replace(/\.0$/, '') : Math.round(v)} ${units[u]}`;
 }
 
+/**
+ * Whether the user can see a card in the transcript, so that a key may answer it: no dialog over the window, no page in
+ * the transcript's place (its box is empty then), and some of the card inside the part that is scrolled into view.
+ */
+export function cardSeen(card: HTMLElement): boolean {
+  return cardPlace(card) === 'seen';
+}
+
+/** `hidden`: behind a dialog or a page. `scrolled`: only scrolled out of view (a scroll brings it back). */
+export function cardPlace(card: HTMLElement): 'seen' | 'scrolled' | 'hidden' {
+  if (!card.isConnected || document.querySelector('dialog[open]')) return 'hidden';
+  const r = card.getBoundingClientRect();
+  if (!r.width || !r.height) return 'hidden';
+  const box = card.closest('.transcript')?.getBoundingClientRect();
+  const shown = Math.min(r.bottom, box?.bottom ?? window.innerHeight) - Math.max(r.top, box?.top ?? 0);
+  return shown >= Math.min(r.height, 40) ? 'seen' : 'scrolled';
+}
+
+/**
+ * A key pressed here is for the chat. In the side bar and in the side pane Esc and ⌘↵ are that place's own (they leave
+ * the search, close a form, commit), so they answer no card and no plan that waits beside it.
+ */
+export function chatHasKeys(t: EventTarget | null): boolean {
+  return !(t instanceof Element && t.closest('.sidebar, .side-pane'));
+}
+
+/** A list of the chat bar (commands, files) is open: its keys (↓, Tab, Esc) are its own */
+export function composerListOpen(): boolean {
+  return document.querySelector('.slash-menu:not([hidden])') !== null;
+}
+
+/** The chat bar holds words for the agent: no command, and no note for the project's instructions */
+export function composerWords(): boolean {
+  return /^[^/#\s]/.test(byId<HTMLTextAreaElement>('input').value.trim());
+}
+
 export function isTextField(el: Element | null): boolean {
   if (!el) return false;
   if (el instanceof HTMLTextAreaElement) return true;
   if (el instanceof HTMLInputElement) return !['checkbox', 'radio', 'button', 'submit', 'range', 'color'].includes(el.type);
   return (el as HTMLElement).isContentEditable === true;
+}
+
+/** Fields of one line, where Enter has nothing else to do */
+const ONE_LINE = /^(?:text|password|number|search|url|email|tel|date|time)$/;
+
+/**
+ * The keys of every form: Enter in a one-line field does what its main button does, ⌘Enter does it from anywhere in it
+ * (and ⌘S, for who writes a file). Escape goes back, and never further than the form.
+ */
+export function formKeys(form: HTMLElement, go: () => void, leave?: () => void): void {
+  form.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.defaultPrevented || e.altKey) return;
+    const cmd = e.metaKey || e.ctrlKey;
+    const oneLine = e.target instanceof HTMLInputElement && ONE_LINE.test(e.target.type);
+    if (e.key === 'Enter' ? cmd || (oneLine && !e.shiftKey) : e.key === 's' && cmd) {
+      e.preventDefault();
+      e.stopPropagation();
+      go();
+    } else if (e.key === 'Escape' && leave) {
+      e.preventDefault();
+      e.stopPropagation();
+      leave();
+    }
+  });
+}
+
+/** A press beside the dialog closes it: one that begins there, not the end of a selection that was dragged past its edge */
+export function closeOutside(dialog: HTMLDialogElement): void {
+  let outside = false;
+  dialog.addEventListener('pointerdown', (e) => (outside = e.target === dialog));
+  dialog.addEventListener('click', (e) => {
+    if (outside && e.target === dialog) dialog.close();
+  });
 }

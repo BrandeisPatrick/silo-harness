@@ -33,6 +33,8 @@
 </main>
 
 <footer class="composer-wrap">
+  <div id="waits" class="waits col" hidden></div>
+  <div id="goal" class="goal col" hidden></div>
   <div id="tasks" class="tasks col" hidden></div>
   <div id="queue" class="queue col" hidden></div>
   <div id="toast" class="toast col" hidden role="alert"></div>
@@ -66,6 +68,36 @@
       <span>New session</span>
     </button>
     <ul id="session-list" class="session-list"></ul>
+  </div>
+</div>
+
+<div id="sign" class="sheet sign" hidden role="dialog" aria-modal="true" aria-labelledby="sign-title">
+  <div class="sheet-backdrop" data-close></div>
+  <div class="sheet-panel">
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="sign-title"></h2>
+      <button type="button" class="icon-btn" data-close aria-label="Close">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="sign-top">
+      <p id="sign-step" class="sign-step"></p>
+      <button type="button" id="sign-end" class="sign-all" hidden>End run</button>
+    </div>
+    <div id="sign-body" class="sign-body" tabindex="0" aria-live="polite"></div>
+    <form id="sign-foot" class="sign-foot">
+      <p id="sign-news" class="sign-news" role="status" hidden></p>
+      <div id="sign-leave" class="sign-leave" hidden></div>
+      <p id="sign-uncovered" class="sign-uncovered" hidden></p>
+      <textarea id="sign-note" rows="3" maxlength="10000" aria-label="What should be different" placeholder="What should be different?" hidden></textarea>
+      <div class="sign-actions">
+        <button type="button" id="sign-back" class="btn">Send back…</button>
+        <button type="button" id="sign-approve" class="btn primary">Approve</button>
+        <button type="button" id="sign-cancel" class="btn" hidden>Cancel</button>
+        <button type="submit" id="sign-send" class="btn primary" hidden>Send back</button>
+      </div>
+    </form>
   </div>
 </div>
 </body>

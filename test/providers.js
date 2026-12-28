@@ -55,7 +55,8 @@ const headersOf = (client) => {
       const client = P.clientFor(r);
       results.push({
         type,
-        ok: !r.error && r.baseURL === wantBase && r.label === preset.label && r.model === 'm-1' && r.apiKey === (env[preset.keyEnv] ?? '') && client.baseURL === wantBase && (preset.keyEnv ? client.apiKey === env[preset.keyEnv] : true),
+        // (a ChatGPT plan is signed in to: test/chatgpt.js)
+        ok: (type === 'chatgpt' ? /^Sign in with ChatGPT/.test(r.error) : !r.error) && r.baseURL === wantBase && r.label === preset.label && r.model === 'm-1' && r.apiKey === (env[preset.keyEnv] ?? '') && client.baseURL === wantBase && (preset.keyEnv ? client.apiKey === env[preset.keyEnv] : true),
         r: { error: r.error, baseURL: r.baseURL, label: r.label, key: r.apiKey ? 'set' : '' },
       });
     }
@@ -72,7 +73,27 @@ const headersOf = (client) => {
     const missing = P.resolveProvider(cfgWith({ provider: 'g', providers: { g: { type: 'groq', model: 'llama' } } }), undefined, {});
     check('a missing key is an error that names the variable to set', /GROQ_API_KEY/.test(missing.error || '') && /needs a key/.test(missing.error), missing.error);
     const noModel = P.resolveProvider(cfgWith({ provider: 'g', providers: { g: { type: 'groq' } } }), undefined, { GROQ_API_KEY: 'gsk-0123456789' });
-    check('no model is an error that says how to set one', /No model set for Groq/.test(noModel.error || '') && /provider use g --model/.test(noModel.error), noModel.error);
+    check('no model is an error that says where to choose one, and in a terminal how', noModel.error === 'No model set for Groq. Choose one in Settings → Models.' && P.inTerminal(noModel) === `${noModel.error} Or run: silo provider use g --model <id>`, [noModel.error, P.inTerminal?.(noModel)]);
+    process.env.SILO_SPACE = 'acme';
+    const inSpace = P.inTerminal(noModel);
+    delete process.env.SILO_SPACE;
+    check('… from within a space with the space in it', inSpace.endsWith('Or run: silo --space acme provider use g --model <id>'), inSpace);
+    check('… any other error is the same in both', P.inTerminal(missing) === missing.error);
+    {
+      const { providerError } = dist('providers/errors.js');
+      const noModelCfg = (name) => cfgWith({ provider: name, ollama: { ...defaultConfig().ollama, model: '' }, portkey: { ...defaultConfig().portkey, apiKey: 'pk-0123456789', model: '' }, providers: { g: { type: 'groq', apiKey: 'gsk-0123456789' } } });
+      const helps = ['g', 'ollama', 'portkey'].map((name) => {
+        try {
+          P.makeClient(noModelCfg(name));
+          return 'made';
+        } catch (err) {
+          return providerError(err, noModelCfg(name));
+        }
+      });
+      check('the error of a run without a model has "Choose a model" to put it right, whatever the provider', helps.every((h) => h.fix === 'model' && /^No model set for \w+\. Choose one in Settings → Models\.$/.test(h.message)), helps);
+      const other = providerError(new Error('The disk is full'), noModelCfg('g'));
+      check('… and no other error does', other.fix === undefined && other.message === 'The disk is full', other);
+    }
     const unknown = P.resolveProvider(cfgWith({ provider: 'nope' }), undefined, {});
     check('an unknown provider name is an error that lists the known ones', /no provider named "nope"/.test(unknown.error) && /ollama, portkey/.test(unknown.error), unknown.error);
     let threw = '';
@@ -91,6 +112,24 @@ const headersOf = (client) => {
     check('an ollama entry takes the native path with its own address, model, num_ctx and thinking', P.isOllama(ol) && olv.baseURL === 'http://10.0.0.2:11434/v1' && olv.model === 'qwen3:14b' && olv.numCtx === 32768 && olv.think === 'off', olv);
     const agent = dist('agent/agent.js');
     check('the context window follows the provider in use', agent.contextLimit(ol) === 32768 && agent.contextLimit(lm.name ? cfgWith({ provider: 'lm', providers: { lm: { type: 'lmstudio', model: 'q', contextWindow: 32768 } } }) : null) === 32768 && agent.contextLimit(cfgWith({ provider: 'g', providers: { g: { type: 'groq', model: 'x' } } })) === 128000);
+    {
+      const { ollamaProgram } = dist('providers/ollama.js');
+      const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-ollama-'));
+      const make = (...parts) => {
+        const file = path.join(bin, ...parts);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, '#!/bin/sh\n', { mode: 0o755 });
+        return file;
+      };
+      fs.mkdirSync(path.join(bin, 'folder', 'ollama'), { recursive: true });
+      const at = (dirs, apps = []) => ollamaProgram(async () => dirs.map((d) => path.join(bin, d)).join(path.delimiter), apps.map((d) => path.join(bin, d)));
+      check('Ollama is not installed: no command on the PATH (a folder of that name is none) and no app', (await at(['none', 'folder'], ['Applications'])) === null);
+      const inApp = make('Applications', 'Ollama.app', 'Contents', 'Resources', 'ollama');
+      check('… the Mac app alone: the command inside it', (await at(['none'], ['none', 'Applications'])) === inApp);
+      make('bin', 'ollama');
+      check('… a command on the PATH comes first', (await at(['none', 'bin'], ['Applications'])) === 'ollama');
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
     check('activeModel and providerNames', P.activeModel(ol) === 'qwen3:14b' && JSON.stringify(P.providerNames(twins)) === '["ollama","portkey","a","b","c"]');
   }
 
@@ -246,6 +285,9 @@ const headersOf = (client) => {
     check('clearing the key in the window clears it', cleared.portkey.apiKey === '');
     const { publicConfig } = dist('mods/public-config.js');
     check('what mods can read holds no key and names the provider', !JSON.stringify(publicConfig(cfg)).includes(PLANTED) && publicConfig(cfg).provider === 'a' && publicConfig(cfg).model === 'm');
+    const named = (over) => publicConfig({ ...cfg, ...over }).providerLabel;
+    const labels = [named({ provider: 'portkey', portkey: { ...cfg.portkey, baseURL: 'http://gw.example/v1' } }), named({ provider: 'portkey', portkey: { ...cfg.portkey, baseURL: '' } }), named({ provider: 'ollama' }), named({ providers: { a: { ...cfg.providers.a, label: 'Acme' } } })];
+    check('… by the name the window has for it: a gateway elsewhere is no Portkey', labels.join() === 'Gateway,Portkey,Ollama,Acme', labels);
     const r = P.resolveProvider(cfg);
     const e1 = P.plainError({ status: 401, error: { message: `Incorrect API key provided: ${PLANTED}` } }, r);
     check('a service’s error that quotes the key is scrubbed', !e1.includes(PLANTED) && /refused the key \(HTTP 401\)/.test(e1), e1);
@@ -291,7 +333,11 @@ const headersOf = (client) => {
     check('the schema’s provider entry has every entry field and the types are the presets', JSON.stringify(entryProps) === JSON.stringify(Object.keys(presets.ENTRY_FIELDS)) && JSON.stringify(schema.properties.providers.additionalProperties.properties.type.enum) === JSON.stringify(presets.PROVIDER_TYPES));
 
     const md = fs.readFileSync(path.join(projectDir, 'docs', 'configure.md'), 'utf8');
-    const blocks = [...md.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]);
+    const found = [...md.matchAll(/```json\n([\s\S]*?)```/g)];
+    const blocks = found.map((m) => m[1]);
+    // The CI example's key comes from the job's secrets, as its text says; every other example brings its own
+    const inCi = (i) => md.lastIndexOf('\n### silo run in CI\n', found[i].index) > md.lastIndexOf('\n## ', found[i].index);
+    check('one example in configure.md is for CI, with its key in a variable', blocks.filter((_b, i) => inCi(i)).length === 1 && /OPENROUTER_API_KEY comes from the CI's secrets/.test(md));
     const results = blocks.map((b, i) => {
       const obj = JSON.parse(b);
       const errors = validate(schema, obj);
@@ -300,7 +346,7 @@ const headersOf = (client) => {
       const cfg = layer.load(cfgWith({}));
       const invalid = layer.info().files[0].invalid;
       layer.restoreEnv();
-      const resolved = P.resolveProvider(cfg, undefined, { ...process.env, ...(obj.env || {}) });
+      const resolved = P.resolveProvider(cfg, undefined, { ...process.env, ...(inCi(i) ? { OPENROUTER_API_KEY: 'k' } : {}), ...(obj.env || {}) });
       return { i, errors, invalid, resolveError: resolved.error };
     });
     check(`every example in configure.md (${blocks.length}) passes the schema and the app's validation, and resolves`, blocks.length >= 8 && results.every((r) => !r.errors.length && !r.invalid.length && !r.resolveError), results.filter((r) => r.errors.length || r.invalid.length || r.resolveError));
@@ -449,6 +495,17 @@ const headersOf = (client) => {
     check('config get of a secret says set, never the key', r.code === 0 && r.out.trim() === 'set');
     r = await run(['config', 'get']);
     check('config get: everything, no key', r.code === 0 && JSON.parse(r.out).maxTurns === 60 && !r.out.includes(PLANTED));
+    // A block by its name: what is set in it, as in the file, with no key
+    r = await run(['config', 'get', 'limits']);
+    check('config get of a block with nothing set in it says so', r.code === 1 && /"limits" is not set/.test(r.err), r);
+    await run(['config', 'set', 'limits.usd', '5']);
+    await run(['config', 'set', 'limits.tokens', '3000']);
+    r = await run(['config', 'get', 'limits', '--json']);
+    check('config get of a block prints it', r.code === 0 && JSON.stringify(r.json.value) === '{"usd":5,"tokens":3000}' && r.json.source === 'settings.json', r);
+    r = await run(['config', 'get', 'portkey']);
+    check('… without the keys in it', r.code === 0 && JSON.parse(r.out).apiKey === 'set' && !r.out.includes(PLANTED), r);
+    await run(['config', 'unset', 'limits.usd']);
+    await run(['config', 'unset', 'limits.tokens']);
     r = await run(['config', 'get', 'nope']);
     check('config get of an unknown key: exit 2', r.code === 2);
     r = await run(['config', 'unset', 'theme']);

@@ -3,6 +3,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { allSimpleCommands, commandArgv, readsWhole, writtenAlone } from '../permissions';
 
 /**
  * Claude Code's matcher rules: "*", "" or none match all; only letters, digits, _, -, spaces, "," and "|" is an
@@ -51,106 +52,12 @@ function pathGlob(pattern: string): RegExp {
 // ---------- Bash commands ----------
 
 /**
- * Splits a shell command line into the simple commands it runs: at ;, &&, ||, |, & and newlines outside quotes, with
- * the commands inside $( … ) and backticks as commands of their own. Leading VAR=value assignments are dropped.
- * Returns null when the line cannot be read (an unclosed quote or parenthesis): the hook then runs regardless.
+ * The simple commands a shell command line runs, those inside $( … ), backticks, sh -c and the like too, as the
+ * permission rules read them. Leading VAR=value assignments are dropped. Null when the line cannot be read (an unclosed
+ * quote or parenthesis): the hook then runs regardless.
  */
 export function bashSubcommands(line: string): string[] | null {
-  const out: string[] = [];
-  const parse = (src: string): boolean => {
-    let cur = '';
-    let groups = 0;
-    let quote: '"' | "'" | null = null;
-    const push = () => {
-      const t = stripAssignments(cur.trim());
-      if (t) out.push(t);
-      cur = '';
-    };
-    for (let i = 0; i < src.length; i++) {
-      const c = src[i];
-      if (quote === "'") {
-        cur += c;
-        if (c === "'") quote = null;
-        continue;
-      }
-      if (c === '\\') {
-        cur += c + (src[i + 1] ?? '');
-        i++;
-        continue;
-      }
-      if (c === '$' && src[i + 1] === '(') {
-        // A command substitution (inside double quotes too): its body is a command line of its own.
-        let depth = 1;
-        let j = i + 2;
-        let q: string | null = null;
-        for (; j < src.length && depth > 0; j++) {
-          const d = src[j];
-          if (q) {
-            if (d === q) q = null;
-            else if (d === '\\') j++;
-            continue;
-          }
-          if (d === "'" || d === '"') q = d;
-          else if (d === '\\') j++;
-          else if (d === '(') depth++;
-          else if (d === ')') depth--;
-        }
-        if (depth !== 0) return false;
-        if (!parse(src.slice(i + 2, j - 1))) return false;
-        cur += src.slice(i, j);
-        i = j - 1;
-        continue;
-      }
-      if (c === '`') {
-        const end = src.indexOf('`', i + 1);
-        if (end < 0) return false;
-        if (!parse(src.slice(i + 1, end))) return false;
-        cur += src.slice(i, end + 1);
-        i = end;
-        continue;
-      }
-      if (quote === '"') {
-        cur += c;
-        if (c === '"') quote = null;
-        continue;
-      }
-      if (c === '"' || c === "'") {
-        quote = c;
-        cur += c;
-        continue;
-      }
-      if (c === ';' || c === '\n' || c === '|' || c === '&') {
-        push();
-        if ((c === '|' || c === '&') && src[i + 1] === c) i++;
-        continue;
-      }
-      // Subshells and groups at the start of a command: their insides are commands like any other.
-      if ((c === '(' || c === '{') && !cur.trim()) {
-        groups++;
-        cur = '';
-        continue;
-      }
-      if ((c === ')' || c === '}') && groups > 0) {
-        groups--;
-        push();
-        continue;
-      }
-      cur += c;
-    }
-    if (quote) return false;
-    push();
-    return true;
-  };
-  return parse(line) ? out : null;
-}
-
-function stripAssignments(cmd: string): string {
-  let rest = cmd;
-  for (;;) {
-    const m = /^[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'"]*)\s+/.exec(rest);
-    if (!m) return rest;
-    rest = rest.slice(m[0].length);
-  }
+  return readsWhole(line) ? allSimpleCommands(line).map(writtenAlone).filter(Boolean) : null;
 }
 
 /** Whether one simple command matches a Bash rule pattern ("git *", "npm run test:*", "ls"). */
@@ -174,10 +81,16 @@ function namesMoreThanProgram(pattern: string): boolean {
 export function bashRuleMatches(pattern: string, command: string): boolean {
   const p = pattern.trim();
   if (!p || p === '*') return true;
-  const subs = bashSubcommands(command);
-  if (subs === null) return true; // cannot tell what it runs
-  if (namesMoreThanProgram(p) && /\$\(|`|\$[A-Za-z_{]/.test(command)) return true;
-  return subs.some((c) => bashPatternMatches(p, c));
+  try {
+    const subs = bashSubcommands(command);
+    if (subs === null) return true; // cannot tell what it runs
+    if (namesMoreThanProgram(p) && /\$\(|`|\$[A-Za-z_{]/.test(command)) return true;
+    // (as it is written, and by its words: git \ and push on the next line)
+    return [...subs, ...allSimpleCommands(command).map((c) => commandArgv(c).join(' '))].some((c) => bashPatternMatches(p, c));
+  } catch {
+    // (nor here: the hook runs, and the line itself is refused after it)
+    return true;
+  }
 }
 
 /**

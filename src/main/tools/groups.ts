@@ -22,7 +22,7 @@
 
 import type { Tool } from './types';
 
-export const TOOL_GROUPS = ['browser', 'terminal', 'sessions', 'schedules', 'mods', 'web'] as const;
+export const TOOL_GROUPS = ['browser', 'terminal', 'sessions', 'schedules', 'mods', 'web', 'flows', 'documents'] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 /** An MCP server's group: `mcp:` and the server's name, sanitised (McpManager), lower case */
 export type McpGroup = `mcp:${string}`;
@@ -48,6 +48,8 @@ const GROUP_LINES: Record<ToolGroup, string> = {
   schedules: 'run a prompt later or on a schedule',
   mods: "write, change and check the app's mods (panels, looks, slash commands)",
   web: 'web_search the web and web_fetch a public page as text, without the Browser pane',
+  flows: 'write a flow (several agents that work step by step after a file, with checks and signatures) and start one',
+  documents: 'make Word, Excel and PDF files (write_document), change Word and Excel files (edit_document)',
 };
 
 /** The browser's rules: in the system prompt when every group is offered up front, else in the browser load's result. */
@@ -170,12 +172,12 @@ export function mcpGroupsForMessage(text: string, servers: readonly { group: Mcp
   return out;
 }
 
-const OTHER_SESSIONS = /\b(?:sub-?sessions?|(?:other|another|new|parallel)\s+sessions?|sessions?\s+(?:called|named|titled)|(?:rename|call|name)\s+this\s+session)\b/i;
+const OTHER_SESSIONS = /@agent-\w|\b(?:sub-?sessions?|(?:sub-?|custom )agents?|(?:use|ask|run|start|spawn|launch|have) (?:the|an?|my) (?!user\b)[\w-]+ agent|(?:other|another|new|parallel)\s+sessions?|sessions?\s+(?:called|named|titled)|(?:rename|call|name)\s+this\s+session)\b/i;
 
 /**
  * The groups a user message clearly needs, loaded before the first request so the model does not spend a step on it:
  * the browser, for a web address the message asks to open or names together with the browser; sessions, for a message
- * about other sessions or this one's name. Anything less clear is left to the model (a wrong guess would cost the
+ * about other sessions, custom agents or this one's name. Anything less clear is left to the model (a wrong guess would cost the
  * group's tokens on every later request).
  */
 export function groupsForMessage(text: string): ToolGroup[] {

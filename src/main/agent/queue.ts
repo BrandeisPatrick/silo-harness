@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentEvent, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
+import type { AgentEvent, AppConfig, ImageAttachment, MessageOrigin, QueuedMessage } from '../../shared/types';
 import type { HookEvent } from '../../shared/hooks';
+import { readRules } from '../permissions';
+import { fileShown, wasRead } from '../tools';
 import { expandMentions, expandSlashCommand, type Skill } from '../workspace';
-import { shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
+import { type Msg, shownUserCount, type Session, type SessionStore, type Turn } from '../sessions';
 import { userMessage } from './prompt';
-import type { SendOptions } from './agent';
+import type { AgentOptions, SendOptions } from './agent';
+import type { SkillUse } from './skill-use';
 
 export interface QueueHost {
   session: Session;
@@ -12,12 +15,17 @@ export interface QueueHost {
   runStartedAt: number;
   turnClock: { at: number; startedAt: number } | null;
   running: boolean;
+  readonly abortController: AbortController | null;
   readonly store: SessionStore;
   readonly emit: (ev: AgentEvent) => void;
   queued: QueuedMessage[];
   sendingNow: QueuedMessage | null;
+  readonly skillUse: SkillUse;
+  readonly opts: Pick<AgentOptions, 'closing'>;
+  modelView(): Msg[];
+  sessionConfig(): AppConfig;
   cwd(): string;
-  stop(): void;
+  cut(): void;
   addHookNote(event: HookEvent, lines: string[], what?: string): void;
   promptHooks(text: string, origin: MessageOrigin, from?: string): Promise<{ ok: boolean; context: string[] }>;
   startRun(userText: string, attachments: ImageAttachment[], opts: SendOptions, queuedId?: string): Promise<void>;
@@ -52,9 +60,21 @@ export function queue(host: QueueHost): QueuedMessage[] {
   return host.queued.map((m) => ({ ...m, attachments: [...m.attachments] }));
 }
 
+/** A message as the model gets it: the files it mentions with @ and the skill it runs with /, filled in. */
+export function messageFor(host: Pick<QueueHost, 'session' | 'skillUse' | 'modelView' | 'sessionConfig'>, text: string, cwd: string, skills: Skill[]): string {
+  const { content, whole, mentions, given } = expandMentions(text, cwd, host.session.folders, readRules(host.sessionConfig(), cwd));
+  for (const file of whole) void fileShown(host.session.id, file);
+  for (const { file, data, part } of given) wasRead(host.session.id, file, data, { as: 'attached', part });
+  const run = expandSlashCommand(content, skills);
+  if (run.skill) host.skillUse.loaded(run.skill);
+  // The skills that are for a file it mentions (`paths`)
+  const notes = mentions.map((m) => host.skillUse.noteFor(m, skills, cwd, () => host.modelView())).filter(Boolean);
+  return [run.content, ...notes].join('\n\n');
+}
+
 /**
  * Moves queued messages into the conversation (in order), each past the UserPromptSubmit hooks. Returns true when
- * any was delivered.
+ * any was delivered. A Stop during a hook leaves that message and those behind it in the queue.
  */
 export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<boolean> {
   if (!host.queued.length) return false;
@@ -63,11 +83,15 @@ export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<bool
   let delivered = false;
   for (const m of batch) {
     const accepted = await host.promptHooks(m.text, m.origin ?? 'queue', m.from);
+    if (host.abortController?.signal.aborted) {
+      host.queued.unshift(...batch.slice(batch.indexOf(m)));
+      break;
+    }
     if (!accepted.ok) {
       host.emit({ type: 'queue_dropped', id: m.id });
       continue;
     }
-    const { content } = expandSlashCommand(expandMentions(m.text, cwd).content, skills);
+    const content = messageFor(host, m.text, cwd, skills);
     const origin = m.origin ?? 'queue';
     host.startTurn(m.text, origin, m.from);
     host.store.append(host.session, userMessage(content, m.attachments));
@@ -80,24 +104,34 @@ export async function drainQueue(host: QueueHost, skills: Skill[]): Promise<bool
 }
 
 /**
- * "Send now" on the queued message `id`: cuts the current step short exactly as stop() does (a running command is
+ * "Send now" on the queued message `id`: cuts the current step short exactly as a Stop does (a running command is
  * stopped, a waiting card closes as interrupted, a retry wait ends) and, when the run has ended (its tail repaired
  * and saved), starts the next run with this message. The rest of the queue stays queued. False when the message is
- * not queued here any more, or another message is already on its way this way.
+ * not queued here any more, or another message is already on its way this way. A Stop until then takes it back
+ * (takeBack): the run ends and nothing follows.
  */
 export function sendNow(host: QueueHost, id: string): boolean {
   if (!host.running || host.sendingNow) return false;
   const i = host.queued.findIndex((m) => m.id === id);
   if (i < 0) return false;
   host.sendingNow = host.queued.splice(i, 1)[0];
-  host.stop();
+  host.cut();
   return true;
+}
+
+/** The message "Send now" chose waits again, first in the queue. */
+export function takeBack(host: QueueHost): void {
+  const m = takeSendingNow(host);
+  if (m) host.queued.unshift(m);
 }
 
 export function takeSendingNow(host: QueueHost): QueuedMessage | null {
   const m = host.sendingNow;
   host.sendingNow = null;
-  return m;
+  // The app quits: no run starts any more, so it goes the way of the rest of the queue
+  if (m && host.opts.closing?.()) host.queued.unshift(m);
+  else return m;
+  return null;
 }
 
 /** Starts the run of a message sent with sendNow; called while `running` is still true, so nothing comes between. */

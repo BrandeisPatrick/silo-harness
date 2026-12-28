@@ -5,20 +5,22 @@
 import type { BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, TranscriptItem } from '../../shared/types';
+import type { AgentEvent, AppConfig, CommandInfo, CommandResult, LiveState, PermissionMode, RefusedAction, SessionModel, TranscriptItem } from '../../shared/types';
+import type { PartInfo } from '../../shared/parts';
 import type { RpcEvents, RpcMethods } from '../../shared/rpc';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
-import { normalizeConfig, withRecentDir } from '../config';
-import { defaultWorkDir } from '../platform';
+import { normalizeConfig, policy, withRecentDir } from '../config';
+import { defaultWorkDir, onMachine, projectFolder } from '../platform';
 import { windowConfig } from '../providers';
-import { settingsLayer } from '../config';
+import { settingsLayer, type SettingsLayer } from '../config';
 import type { McpManager } from '../mcp';
-import { SessionRuntime } from '../agent';
-import { SessionStore, toTranscript } from '../sessions';
-import { loadSkills } from '../workspace';
+import { type Part, Parts } from '../parts';
+import { builtInToolNames, SessionRuntime } from '../agent';
+import { DraftStore, SessionStore, toTranscript } from '../sessions';
+import { loadSkills, skillsOn, unknownCommand } from '../workspace';
 import type { TerminalManager } from '../tools';
-import type { Tool } from '../tools';
+import { LOAD_TOOLS, type Tool } from '../tools';
 import type { ToolGroup } from '../tools';
 
 export type Disposer = () => void;
@@ -31,8 +33,16 @@ export interface App {
   readonly userData: string;
   /** app.getAppPath(): where the bundled skills/ (and later mods/) live */
   readonly appRoot: string;
-  /** The effective config */
+  /** The effective config; its provider, model and permission mode are what new sessions start with */
   config(): AppConfig;
+  /** The config a session runs with: config() with the session's own model and permission mode, once it has them */
+  configFor(sessionId: string): AppConfig;
+  /** No window, and nobody to answer a card (`silo run`) */
+  readonly unattended: boolean;
+  /** The config of what works in a folder, which need not be the one on screen */
+  configIn(cwd: string): AppConfig;
+  /** What the window gets: keys masked, the providers, and the model, mode and folders of the session on screen */
+  windowConfig(): AppConfig;
   /** Applies a change, normalises, saves config.json, then tells subscribers and the window ('config:changed'). Returns the new config. */
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig;
   onConfig(cb: (next: AppConfig, prev: AppConfig) => void): Disposer;
@@ -46,7 +56,11 @@ export interface App {
   /** Every agent event of every session, in order */
   readonly events: { on(cb: (sessionId: string, ev: AgentEvent) => void): Disposer };
   /** Extra tools offered to the model next to the built-in and MCP ones */
-  readonly tools: { register(tool: Tool): Disposer; list(): Tool[] };
+  /**
+   * Tools the agent is offered besides the built-in ones. One that is neither read-only nor marked asksItself shows a
+   * card before each run. A built-in tool's name is taken, unless `replace` puts the tool in its place.
+   */
+  readonly tools: { register(tool: Tool, opts?: { replace?: boolean }): Disposer; list(): Tool[] };
   /** Extra system-prompt sections; an empty string adds nothing */
   /** `optional` sections belong to optional tools and are left out with them (see AppConfig.toolSet). A session with a */
   /** tool set of its own (Session.tools) gets only the sections added with `restricted` (they say what it can do). */
@@ -57,6 +71,8 @@ export interface App {
   readonly prompt: { add(id: string, section: (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string, opts?: { optional?: boolean; restricted?: boolean; perSession?: boolean; group?: ToolGroup }): Disposer };
   /** Slash commands that are not skills */
   readonly commands: { register(cmd: Command): Disposer; list(): CommandInfo[] };
+  /** What a person can change, for the Customize page (docs/customize.md). `changed`: what a part shows may be another now, and the config does not say so */
+  readonly parts: { register(part: Part): Disposer; changed(): void; onChanged(cb: () => void): Disposer; list(cwd: string): Promise<PartInfo[]> };
   /** Named services features expose to each other, e.g. app.service<HistoryService>('history') */
   provide(name: string, service: unknown): Disposer;
   service<T>(name: string): T | undefined;
@@ -77,6 +93,12 @@ export interface AppOptions {
   artifacts?: ArtifactStore;
   /** Made once the app exists, since the manager reads and saves the config through it */
   mcp?: (app: App) => McpManager | null;
+  /** No window and nobody to answer a card (`silo run`): each action refused for that is told here */
+  unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
+  /** No window, and its sessions are in an editor's panel (`silo acp`). `questions`: the editor can show ask_user's */
+  editor?: { questions: boolean };
+  /** The settings files it reads (default: the one layer of the process); one per app where a process has several */
+  settings?: SettingsLayer;
 }
 
 type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }) => string;
@@ -84,6 +106,7 @@ type SectionFn = (info: { cwd: string; mode: PermissionMode; sessionId: string }
 type AnyFn = (...args: any[]) => unknown;
 
 const isDir = (p: string): boolean => {
+  if (onMachine(p)) return true; // known when it is worked in
   try {
     return fs.statSync(p).isDirectory();
   } catch {
@@ -133,6 +156,8 @@ export class AppHost implements App {
   readonly userData: string;
   readonly appRoot: string;
   readonly store: SessionStore;
+  /** What the user typed and no agent has got yet */
+  readonly drafts: DraftStore;
   readonly runtime: SessionRuntime;
   readonly terminal?: TerminalManager;
   readonly artifacts?: ArtifactStore;
@@ -142,11 +167,13 @@ export class AppHost implements App {
   readonly tools: App['tools'];
   readonly prompt: App['prompt'];
   readonly commands: App['commands'];
+  readonly parts: App['parts'] = new Parts();
   readonly rpc: App['rpc'];
 
   private cfg: AppConfig;
   private win: BrowserWindow | null = null;
   private readonly saveFn: (cfg: AppConfig) => void;
+  private readonly settings: SettingsLayer;
   private readonly configListeners = new Set<(next: AppConfig, prev: AppConfig) => void>();
   private readonly handlers = new Map<string, AnyFn>();
   private readonly toolList: Tool[] = [];
@@ -163,20 +190,32 @@ export class AppHost implements App {
   /** The LiveState taken together with a switch's transcript, handed out once by sessions.live (see showSession) */
   private readonly switchLive = new Map<string, LiveState>();
   private listTimer: NodeJS.Timeout | null = null;
+  readonly unattended: boolean;
 
   constructor(opts: AppOptions) {
+    this.unattended = !!opts.unattended;
     this.userData = opts.userData;
     this.appRoot = opts.appRoot;
-    this.cfg = normalizeConfig(opts.loadConfig());
     this.saveFn = opts.saveConfig;
+    this.settings = opts.settings ?? settingsLayer;
+    this.cfg = this.settled(opts.loadConfig());
     this.terminal = opts.terminal;
     this.artifacts = opts.artifacts;
-    this.store = new SessionStore(opts.sessionsDir ?? path.join(opts.userData, 'sessions'));
+    const sessionsDir = opts.sessionsDir ?? path.join(opts.userData, 'sessions');
+    // (a run for a script or an editor has no Undo, and its folder goes as a whole)
+    this.store = new SessionStore(sessionsDir, { copies: !opts.sessionsDir });
+    // (the first quit handler registered is the last to run)
+    this.onQuit(() => this.store.saveUnsaved());
+    this.drafts = new DraftStore(path.join(sessionsDir, 'drafts'), this.store, () => this.scheduleListPush());
+    this.onQuit(() => this.drafts.flush());
 
     this.events = { on: (cb) => this.runtime.onEvent(cb) };
     this.tools = {
-      register: (tool) => {
+      register: (tool, opts) => {
         if (!tool || !tool.name) throw new Error('A tool needs a name.');
+        // The names of MCP tools, whose server is read from the name, and the tool the agent itself answers
+        if (tool.name.startsWith('mcp__') || tool.name === LOAD_TOOLS) throw new Error(`A tool cannot be named ${tool.name}: the app uses that name itself.`);
+        if (!opts?.replace && builtInToolNames().includes(tool.name)) throw new Error(`${tool.name} is a built-in tool. Choose another name, or register it with { replace: true } to put it in its place.`);
         if (this.toolList.some((t) => t.name === tool.name)) throw new Error(`A tool named ${tool.name} is already registered.`);
         this.toolList.push(tool);
         return () => {
@@ -231,8 +270,10 @@ export class AppHost implements App {
 
     this.runtime = new SessionRuntime({
       store: this.store,
+      drafts: this.drafts,
       config: () => this.cfg,
-      skills: (cwd) => loadSkills(cwd, this.appRoot),
+      configIn: (cwd) => this.configIn(cwd),
+      skills: (cwd) => skillsOn(loadSkills(cwd, this.appRoot), this.configIn(cwd).skillsOff),
       browser: opts.browser ?? (() => null),
       terminal: opts.terminal,
       artifacts: opts.artifacts,
@@ -241,31 +282,48 @@ export class AppHost implements App {
       tools: () => this.tools.list(),
       prompt: (info) => this.promptFor(info),
       updateConfig: (fn) => this.updateConfig(fn),
+      droppedMode: () => this.settings.droppedMode(),
+      unattended: opts.unattended,
+      editor: opts.editor,
     });
     this.mcp = opts.mcp?.(this) ?? null;
+    if (this.mcp) this.provide('mcp', this.mcp);
 
     // The window: every event, coalesced per session, tagged with its session.
     this.runtime.setSink((id, ev) => this.windowSink(id).send(ev));
     this.runtime.onListChanged(() => this.scheduleListPush());
 
     // Invariant: config.workingDirectory is the folder of the session on screen.
-    this.runtime.onForeground((id) => this.followSession(id));
+    this.runtime.onForeground((id) => {
+      this.followSession(id);
+      const s = this.store.get(id);
+      if (this.shown.model !== s?.model || this.shown.mode !== s?.mode || this.shown.folders !== s?.folders) this.pushConfig();
+    });
+    // The window shows the model, the mode and the folders of the session on screen, and its context meter counts against the model
+    this.runtime.onModel((id) => {
+      if (id !== this.runtime.foregroundId()) return;
+      this.pushConfig();
+      this.runtime.agentFor(id).emitContext();
+    });
     this.onConfig((next, prev) => {
       if (next.workingDirectory === prev.workingDirectory) return;
       // The folder was changed from the UI (or followed the session): the session on screen works there from its next run on.
       const s = this.store.get(this.runtime.foregroundId());
       if (s && s.cwd !== next.workingDirectory) {
         s.cwd = next.workingDirectory;
-        this.store.save(s, false);
+        if (s.folders?.includes(s.cwd)) this.runtime.setFolders(s.id, s.folders.filter((f) => f !== s.cwd));
+        else this.store.save(s, false);
       }
     });
 
     this.rpc.handle('commands.list', () => this.commands.list());
-    this.rpc.handle('commands.run', async (name, args) => {
+    this.rpc.handle('commands.unknown', (text, names) => unknownCommand(String(text ?? ''), loadSkills(this.config().workingDirectory, this.appRoot), [...(Array.isArray(names) ? names.map(String) : []), ...this.commands.list().map((c) => c.name)], this.config().skillsOff));
+    this.rpc.handle('commands.run', async (name, args, session) => {
       const cmd = this.commandMap.get(String(name ?? '').replace(/^\//, ''));
       if (!cmd) return { error: `Unknown command /${name}` };
+      if (session && !this.store.get(String(session))) return { error: 'That session is gone.' };
       try {
-        const r = await cmd.run(String(args ?? ''), { sessionId: this.runtime.foregroundId() });
+        const r = await cmd.run(String(args ?? ''), { sessionId: session ? String(session) : this.runtime.foregroundId() });
         return r && typeof r === 'object' ? r : {};
       } catch (err) {
         return { error: err instanceof Error ? err.message : String(err) };
@@ -283,6 +341,11 @@ export class AppHost implements App {
       if (!s) throw new Error(`No conversation ${id}`);
       return toTranscript(s, { running: this.runtime.isRunning(s.id) });
     });
+    this.rpc.handle('drafts.get', (id) => ({ ...this.drafts.get(String(id)), unsent: this.drafts.unsent(String(id)) }));
+    this.rpc.handle('drafts.save', (id, draft, taken) => this.drafts.save(String(id), draft, taken));
+    this.rpc.handle('drafts.hold', (id, message) => this.drafts.hold(String(id), message));
+    this.rpc.handle('drafts.release', (id, message) => this.drafts.release(String(id), String(message)));
+    this.rpc.handle('drafts.saved', () => this.windowSaved());
     this.rpc.handle('config.defaultWorkDir', () => {
       const dir = defaultWorkDir();
       try {
@@ -300,13 +363,46 @@ export class AppHost implements App {
     return this.cfg;
   }
 
+  /** The config of what works in the folder `cwd`, which need not be the one on screen: its own project's settings, not those of the project on screen. */
+  configIn(cwd: string): AppConfig {
+    return this.settings.configIn(this.cfg, cwd, normalizeConfig);
+  }
+
+  configFor(sessionId: string): AppConfig {
+    return this.runtime.configFor(sessionId);
+  }
+
+  /** The model, the mode and the folders of its own the session on screen had when the window last got the config */
+  private shown: { model?: SessionModel; mode?: PermissionMode; folders?: string[] } = {};
+
+  windowConfig(): AppConfig {
+    const id = this.runtime.foregroundId();
+    const s = this.store.get(id);
+    const { owned, managed } = this.settings.info();
+    // (a mode the organisation does not allow is not the one the session runs in)
+    const sessionMode = s?.mode && policy.mode(s.mode);
+    return { ...windowConfig(this.cfg, owned, this.settings.envOwners(), s?.model && this.configFor(id)), folders: s?.folders, sessionMode, ...(managed ? { managed } : {}) };
+  }
+
+  private pushConfig(): void {
+    const s = this.store.get(this.runtime.foregroundId());
+    this.shown = { model: s?.model, mode: s?.mode, folders: s?.folders };
+    this.push('config:changed', this.windowConfig());
+  }
+
+  /** A config as it may stand: checked, and with what an organisation holds in it, whoever changed it */
+  private settled(cfg: AppConfig): AppConfig {
+    return normalizeConfig(this.settings.hold(cfg));
+  }
+
   updateConfig(change: Partial<AppConfig> | ((current: AppConfig) => AppConfig)): AppConfig {
     const prev = this.cfg;
-    let next = normalizeConfig(typeof change === 'function' ? change(prev) : { ...prev, ...change });
+    let next = this.settled(typeof change === 'function' ? change(prev) : { ...prev, ...change });
     // Every folder change puts the new folder first in the recent list (and drops folders that are gone).
     if (next.workingDirectory !== prev.workingDirectory && next.recentDirs === prev.recentDirs) {
       next = { ...next, recentDirs: withRecentDir(prev.recentDirs, next.workingDirectory, prev.workingDirectory) };
     }
+    if (next.permissionMode !== prev.permissionMode) this.settings.chose(next.permissionMode);
     this.cfg = next;
     this.saveFn(next);
     for (const cb of [...this.configListeners]) {
@@ -316,8 +412,7 @@ export class AppHost implements App {
         console.warn('[app] a config listener failed:', err);
       }
     }
-    // The window's copy: keys masked, the providers resolved (see providers.ts).
-    this.push('config:changed', windowConfig(next, settingsLayer.info().owned, settingsLayer.envOwners()));
+    this.pushConfig();
     return next;
   }
 
@@ -329,16 +424,18 @@ export class AppHost implements App {
   /**
    * The app's folder follows the session brought on screen, when that folder still exists. A session without a
    * folder (stored before folders were per session), or whose folder is gone, adopts the current one instead.
-   * The settings.json project layer is read at start-up for the folder then current and is not re-read here.
+   * The settings layer follows (config/setup.ts); a session that goes on in the folder left keeps its own (configIn).
    */
   private followSession(id: string): void {
     const s = this.store.get(id);
     if (!s) return;
     const current = this.cfg.workingDirectory;
     if (!s.cwd || !isDir(s.cwd)) {
-      s.cwd = current;
+      // A git worktree that was removed: back to its project
+      const project = s.cwd ? projectFolder(s.cwd) : '';
+      s.cwd = project !== s.cwd && isDir(project) ? project : current;
       this.store.save(s, false);
-      return;
+      if (s.cwd === current) return;
     }
     if (s.cwd !== current) this.updateConfig({ workingDirectory: s.cwd });
   }
@@ -351,6 +448,18 @@ export class AppHost implements App {
 
   setWindow(win: BrowserWindow | null): void {
     this.win = win;
+  }
+
+  private windowSaved: () => void = () => undefined;
+
+  /** The app quits: the window saves what was typed in the last moment; a page that does not answer is not waited for */
+  async saveWindow(waitMs = 500): Promise<void> {
+    if (!this.window()) return;
+    await new Promise<void>((resolve) => {
+      this.windowSaved = resolve;
+      setTimeout(resolve, waitMs);
+      this.push('drafts:save', null);
+    });
   }
 
   push<K extends keyof RpcEvents>(channel: K, payload: RpcEvents[K]): void {
@@ -382,7 +491,7 @@ export class AppHost implements App {
     if (this.listTimer) return;
     this.listTimer = setTimeout(() => {
       this.listTimer = null;
-      this.push('sessions:changed', this.runtime.list());
+      this.push('sessions:changed', this.runtime.list(true));
     }, 40);
   }
 
@@ -409,8 +518,9 @@ export class AppHost implements App {
   /**
    * `groups`: the tool groups whose sections go in (a section of another group is left out); unset: all of them.
    * `onlyGroup`: only the sections of that group, both parts (what the group's load tells the model).
+   * `edit`: what was changed of a shared section, by its id (agent/prompt-changes.ts); '' leaves it out.
    */
-  promptFor(info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }): string {
+  promptFor(info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string; edit?: (id: string, text: string) => string }): string {
     if (!info.part) return [this.promptFor({ ...info, part: 'shared' }), this.promptFor({ ...info, part: 'session' })].filter(Boolean).join('\n\n');
     const out: string[] = [];
     for (const [id, fn] of this.sections) {
@@ -420,8 +530,10 @@ export class AppHost implements App {
       if (info.onlyGroup !== undefined ? group !== info.onlyGroup : group && info.groups && !info.groups.includes(group)) continue;
       if (this.perSessionSections.has(id) !== (info.part === 'session')) continue;
       try {
-        const text = fn(info);
-        if (typeof text === 'string' && text.trim()) out.push(text.trim());
+        const said = fn(info);
+        const usual = typeof said === 'string' ? said.trim() : '';
+        const text = usual && info.edit && !this.perSessionSections.has(id) ? info.edit(id, usual) : usual;
+        if (text) out.push(text);
       } catch (err) {
         console.warn(`[app] prompt section ${id} failed:`, err);
       }
@@ -449,10 +561,14 @@ export class AppHost implements App {
   async runQuit(perHandlerMs = 3000): Promise<void> {
     const fns = this.quitFns.splice(0).reverse();
     for (const fn of fns) {
+      let timer: NodeJS.Timeout | undefined;
       try {
-        await Promise.race([Promise.resolve().then(fn), new Promise((r) => setTimeout(r, perHandlerMs))]);
+        await Promise.race([Promise.resolve().then(fn), new Promise((r) => (timer = setTimeout(r, perHandlerMs)))]);
       } catch (err) {
         console.warn('[app] a quit handler failed:', err);
+      } finally {
+        // (left standing it held a silo command that had nothing more to say open for as long)
+        clearTimeout(timer);
       }
     }
   }

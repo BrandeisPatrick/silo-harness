@@ -3,13 +3,36 @@
 // native /v1/messages (SSE events, tool_use, thinking, usage with cache fields; replies with `status` fail).
 const http = require('node:http');
 
+/** The fields of a multipart body; a file as { name, type, bytes } */
+async function fields(raw, type) {
+  const form = await new Response(raw, { headers: { 'content-type': type } }).formData();
+  const out = {};
+  for (const [k, v] of form) out[k] = typeof v === 'string' ? v : { name: v.name, type: v.type, bytes: Buffer.from(await v.arrayBuffer()) };
+  return out;
+}
+
+/** The first tool call that the messages right after it do not answer, or null */
+function missingResult(messages) {
+  for (const [i, m] of messages.entries()) {
+    if (m.role !== 'assistant' || !m.tool_calls?.length) continue;
+    const answered = new Set();
+    for (let j = i + 1; messages[j]?.role === 'tool'; j++) answered.add(messages[j].tool_call_id);
+    const open = m.tool_calls.find((c) => !answered.has(c.id));
+    if (open) return open.id;
+  }
+  return null;
+}
+
 function startMock() {
   const state = { requests: [], replies: [], ollamaPromptTokens: 50, summary: 'SUMMARY PLACEHOLDER', summaryFails: false, delayMs: 0 };
   const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', (c) => (body += c));
-    req.on('end', () => {
-      const payload = body ? JSON.parse(body) : {};
+    const parts = [];
+    req.on('data', (c) => parts.push(c));
+    req.on('end', async () => {
+      const raw = Buffer.concat(parts);
+      const form = /^multipart\/form-data/.test(req.headers['content-type'] ?? '');
+      const body = form ? '' : raw.toString('utf8');
+      const payload = form ? await fields(raw, req.headers['content-type']) : body ? JSON.parse(body) : {};
       state.requests.push({ url: req.url, payload, headers: req.headers });
       const json = (status, obj) => {
         res.writeHead(status, { 'content-type': 'application/json' });
@@ -41,6 +64,13 @@ function startMock() {
           }
           json(200, { object: 'list', data: (state.models ?? ['mock-model']).map((id) => ({ id, object: 'model', created: 0, owned_by: 'mock' })) });
         }, state.modelsDelayMs ?? 0);
+      }
+      // Speech to text: `said` is what each recording says in turn ({ status, error } fails it, `held` waits), else "…"
+      if (req.url === '/v1/audio/transcriptions') {
+        const reply = (state.said ?? []).shift() ?? '…';
+        await reply.held;
+        if (reply.status) return json(reply.status, { error: { message: reply.error || `mock error ${reply.status}` } });
+        return json(200, { text: reply.text ?? reply, usage: { type: 'duration', seconds: 2 } });
       }
       if (req.url === '/api/show') return json(200, { capabilities: ['completion', 'tools'] });
       if (req.url.startsWith('/v1/messages')) return anthropic(state, payload, res, json);
@@ -113,6 +143,9 @@ function startMock() {
         return;
       }
       if (req.url !== '/v1/chat/completions') return json(404, {});
+      // As OpenAI and most services do: every call is answered by the messages right after it
+      const unanswered = missingResult(payload.messages ?? []);
+      if (unanswered) return json(400, { error: { message: `An assistant message with 'tool_calls' must be followed by tool messages responding to each 'tool_call_id'. The following tool_call_ids did not have response messages: ${unanswered} (mock)`, type: 'invalid_request_error' } });
       if (!payload.stream) return json(200, { id: 't', object: 'chat.completion', created: 0, model: payload.model, choices: [{ index: 0, message: { role: 'assistant', content: state.summaryFails ? '' : state.summary }, finish_reason: 'stop' }], usage: { prompt_tokens: 400, completion_tokens: 120 } });
       // A reply with `when(payload)` only answers requests it matches (concurrent sessions share one mock); the first
       // matching reply is used. `delayMs` delays that reply; `chunks` streams the content in pieces `chunkDelayMs` apart.
@@ -134,6 +167,11 @@ function startMock() {
         // `pingMs` sends a chunk without content that often meanwhile, as a gateway's keep-alive does (`pingComment`: an
         // SSE comment line instead, which the SDK never passes on)
         if (reply.silenceMs || reply.held) await quiet(reply.silenceMs, reply.pingMs, () => (res.destroyed ? null : reply.pingComment ? res.write(': keep-alive\n\n') : send({ choices: [] })), reply.held);
+        // `reasoning`: the model's thinking, as OpenAI-compatible services stream it (a list: in pieces `chunkDelayMs` apart)
+        for (const piece of [reply.reasoning ?? []].flat()) {
+          send({ choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: piece } }] });
+          await new Promise((r) => setTimeout(r, reply.chunkDelayMs ?? 0));
+        }
         if (reply.chunks) {
           for (const piece of reply.chunks) {
             send({ choices: [{ index: 0, delta: { role: 'assistant', content: piece } }] });

@@ -2,23 +2,54 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type OpenAI from 'openai';
-import type { CompactionInfo, MessageOrigin, PlanInfo, SandboxMark, SessionMeta, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { CompactionInfo, FileChange, MessageOrigin, PermissionMode, PlanInfo, RunEndReason, SandboxMark, SessionAgent, SessionGoal, SessionMeta, SessionModel, SessionOrigin, TaskItem, TranscriptItem, ArtifactInfo } from '../../shared/types';
+import type { FlowAccess } from '../../shared/flows';
 import type { ImageInfo } from '../../shared/images';
-import type { Snapshot } from '../workspace';
 import type { SessionCost } from '../providers';
+import { policy } from '../config';
 import { writeJsonAtomic } from '../platform';
-import { CONTEXT_NOTE_PREFIX, FAILED_RESULT, HOOK_NOTE_PREFIX, isCompactPreamble } from './compact';
+import { type StoredNote, withNotes } from './notes';
+import { FAILED_RESULT, isSyntheticUser } from './compact';
 import { imagesByCall } from '../outputs';
-import { FILE_BLOCK_RE, mentionedPaths } from '../workspace';
+import { FILE_BLOCK_RE, forked, mentionedPaths, SKILL_NOTE_RE, type Snapshot } from '../workspace';
 import { PROPOSAL_ID_RE, PROPOSAL_TOOLS } from '../tools';
-import { actionDetails, actionLine, AUTO_NOTE_PREFIX, blockedReason } from '../permissions';
+import { actionDetails, actionLine, blockedReason } from '../permissions';
 import { LOAD_TOOLS } from '../tools';
 import { nextStepOrNull } from '../tools';
+import { countSeed } from './split';
+import { type SavedListener, Unsaved } from './unsaved';
 
 export type Msg = OpenAI.Chat.Completions.ChatCompletionMessageParam;
 
 /** When a reply was written (ms), kept on its stored message under this key for the window; never sent to a model */
 export const WRITTEN_AT = 'written_at';
+/** A reply's thinking as the window showed it, { text, ms } (agent/thoughts.ts); never sent to a model */
+export const THOUGHT = 'thought';
+/** The thinking blocks of Anthropic's own API, which go back to it with the reply (providers/anthropic.ts) */
+export const THINKING_KEY = 'anthropic_thinking';
+
+/** What the transcript shows of a reply's thinking, if there was any. */
+function thinkingItem(m: Msg): Extract<TranscriptItem, { role: 'thinking' }> | null {
+  const { [THOUGHT]: kept, [THINKING_KEY]: blocks } = m as unknown as Record<string, unknown>;
+  const { text: own, ms } = (kept ?? {}) as { text?: unknown; ms?: unknown };
+  const text = typeof own === 'string' ? own : Array.isArray(blocks) ? blocks.map((b: { thinking?: unknown }) => (typeof b?.thinking === 'string' ? b.thinking : '')).filter(Boolean).join('\n\n') : '';
+  return text.trim() ? { role: 'thinking', text, ...(typeof ms === 'number' && ms >= 0 ? { ms } : {}) } : null;
+}
+
+/**
+ * What a session was sent by something other than its user and not handed yet (agent/handover.ts), and what it waits for.
+ * 'plan': the user's decision on the receiver's plan (a run now would leave the plan card stale); 'run': the receiver's
+ * next run, which it joins rather than start one the user did not ask for (its run ended before it was delivered, or
+ * the app was closed meanwhile); 'user': the user to write in either session, since the exchange with the sender is
+ * paused (it then becomes 'run'); 'room': the receiver to be free (it compacts) or a run slot (all are busy).
+ */
+export interface HeldMessage {
+  text: string;
+  from?: string;
+  /** Unset: another session's message or report. 'terminal': a command of its own that ended */
+  origin?: MessageOrigin;
+  until: 'plan' | 'run' | 'user' | 'room';
+}
 
 export interface Session {
   id: string;
@@ -28,16 +59,26 @@ export interface Session {
   forkedFrom?: string;
   /** The folder the agent works in for this session (absolute). Missing on sessions stored before folders were per session. */
   cwd?: string;
-  /** The session this one was spawned from (origin 'spawn') */
+  /** Other folders it works in as in `cwd` (absolute; workspace/folders.ts); unset: none. Never changed in place */
+  folders?: string[];
+  /** Its own provider, model and effort, from its first reply or the user's choice on; unset: the app's (providers/session-model.ts) */
+  model?: SessionModel;
+  /** Its own permission mode, from the user's choice or its start on; unset: the app's, whatever it is at the time */
+  mode?: PermissionMode;
+  /** The custom agent it runs as: its instructions and tools, as they were when it started */
+  agent?: SessionAgent;
+  /** The session this one was spawned from (origin 'spawn'), or its flow was started from (origin 'flow') */
   parentId?: string;
   origin?: SessionOrigin;
   /** A run ended while the session was not on screen and it has not been opened since */
   unread?: boolean;
-  /** For a fork: how many messages it was seeded with from its source */
+  /** For a fork: how many of `messages` came from its source (split.ts keeps count) */
   seedLength?: number;
   /** Set once this session (a sub-session or fork) was merged into another: that session's id, and when (see subagents) */
   mergedInto?: string;
   mergedAt?: number;
+  /** The first words of what the chat bar holds for it, or of a message that did not arrive (drafts.ts); not copied to a fork */
+  drafted?: string;
   /** Set once the user renamed the session or a title was generated; save() then stops deriving one. */
   titleLocked?: boolean;
   messages: Msg[];
@@ -45,22 +86,30 @@ export interface Session {
   plans?: Record<string, PlanInfo>;
   /** bash calls that ran in the shell sandbox, by call id: how each went (its row's mark) */
   sandboxed?: Record<string, SandboxMark>;
+  /** What a write_file or edit_file call did to its file, by call id: the lines of its row and their counts */
+  fileChanges?: Record<string, FileChange>;
   /** Artifacts the model created with create_artifact (see artifacts.ts) */
   artifacts?: Record<string, ArtifactInfo>;
   /** Images the model showed with show_image, by id (see outputs/images/store.ts) */
   images?: Record<string, ImageInfo>;
   /** Files the agent changed: content before the first change (see changes.ts) */
   changes?: Record<string, Snapshot>;
+  /** Files that something else than its file tools wrote while it worked: its commands, mostly. For the list of its outputs */
+  byCommand?: string[];
   /** Compactions in order; each keeps the messages it folded so the transcript can still show them */
   compactions?: StoredCompaction[];
   /** Size of the last request the model saw (prompt + reply), and the message index it covered; drives the context meter */
   lastPrompt?: { tokens: number; at: number; cacheRead?: number };
   /** Tool results set aside to save context: the model gets only their start and end (model-view.ts); kept whole here */
   prunedResults?: string[];
-  /** One checkpoint per user message of the live conversation, for rewinding (see rewindSession) */
+  /** One checkpoint per user message of the live conversation, for rewinding (see checkpoints.ts) */
   turns?: Turn[];
   /** The agent's task list (update_tasks) */
   tasks?: TaskItem[];
+  /** What it works toward (/goal, agent/goal.ts); not copied to a fork */
+  goal?: SessionGoal;
+  /** What it was sent and not given yet, in order (reports, messages, commands that ended): kept here so that it outlasts the app; not copied to a fork */
+  held?: HeldMessage[];
   /**
    * The names of the only tools this session's agent is offered, whatever the permission mode (a dream's session:
    * reading and proposing, nothing that changes a file). Unset: the usual tools.
@@ -74,11 +123,19 @@ export interface Session {
   /** Set on a dream's session: the dream, and how many of its proposals wait for the user (see dreaming/) */
   dream?: { id: string; waiting?: number };
   /**
+   * Set on a session that does a step of a flow: the run, the step, and what it may do at most (agent/flow-wall.ts); not
+   * copied to a fork. For hooks also the flow's name, and the round the step is in; for the audit log the plugin it is from.
+   */
+  flow?: { run: string; step: string; may: FlowAccess; name?: string; round?: number; plugin?: string };
+  /**
    * How long each turn worked, in ms, for the "Worked for 53s" line over its process (the window only; nothing of it
    * reaches a model). Keyed by the place of the turn's user message among the messages the transcript shows as user
    * messages (0 = the first, compactions' folded messages included), which compaction and fork leave as they are.
    */
   turnTimes?: Record<string, number>;
+  /** What the window said about its turns, in order (notes.ts), and how its last run ended */
+  notes?: StoredNote[];
+  lastRun?: { reason: RunEndReason; message?: string; at: number };
   /** The tokens of every model call made for this session, for its cost in dollars (see cost.ts); not copied to a fork */
   cost?: SessionCost;
 }
@@ -92,8 +149,16 @@ export interface Turn {
   text: string;
   /** Absolute path → content before the first write or edit in this turn; null when the file did not exist */
   files: Record<string, string | null>;
-  /** Files the turn changed but could not snapshot (too large or not text) */
+  /** Those of `files` that are not UTF-8: one character for each byte */
+  latin1?: string[];
+  /** Files the turn changed that are not in `files`: too large, or not text */
   skipped?: string[];
+  /** Those of `skipped` that have a copy, and where it is (workspace/copies.ts) */
+  copies?: Record<string, string>;
+  /** Files of this turn that something else changed after it, before the session wrote them again (checkpoints.ts) */
+  others?: string[];
+  /** Its file changes were taken back (undoTurn) */
+  undone?: true;
   /** The agent's task list when the turn started (restored by a rewind) */
   tasks?: TaskItem[];
   /** Set when the message was not typed in the window (a schedule, another session, …) */
@@ -101,89 +166,15 @@ export interface Turn {
   from?: string;
 }
 
-const SNAPSHOT_LIMIT = 2 * 1024 * 1024;
-
-/** Records a file's content on the turn before the agent's first change to it in that turn. */
-export function turnSnapshot(turn: Turn, absPath: string): void {
-  const key = path.resolve(absPath);
-  if (key in turn.files || turn.skipped?.includes(key)) return;
-  let buf: Buffer;
-  try {
-    const st = fs.statSync(key);
-    if (!st.isFile() || st.size > SNAPSHOT_LIMIT) {
-      (turn.skipped ??= []).push(key);
-      return;
-    }
-    buf = fs.readFileSync(key);
-  } catch {
-    turn.files[key] = null; // the agent is about to create it
-    return;
-  }
-  const head = buf.subarray(0, 8000);
-  if (head.includes(0)) {
-    (turn.skipped ??= []).push(key);
-    return;
-  }
-  turn.files[key] = buf.toString('utf8');
-}
-
-export interface RewindOutcome {
-  text: string;
-  restored: string[];
-  deleted: string[];
-  skipped: string[];
-}
-
-/**
- * Puts the session back to the checkpoint `turnIndex`: files the agent wrote or edited from then on go back to their
- * content at that point (a file that did not exist is removed), and the messages from that user message on are dropped.
- * Returns the message's text so it can be edited and sent again. Paths in the result are relative to `cwd`.
- */
-export function rewindSession(s: Session, cwd: string, turnIndex: number, store?: SessionStore): RewindOutcome {
-  const turns = s.turns ?? [];
-  const turn = turns[turnIndex];
-  if (!turn || turn.at > s.messages.length) throw new Error('That message can no longer be rewound to.');
-  // The content to restore is what the earliest affected turn saw: nothing changed it between that point and the checkpoint.
-  const target = new Map<string, string | null>();
-  const skipped = new Set<string>();
-  for (let i = turnIndex; i < turns.length; i++) {
-    for (const [abs, content] of Object.entries(turns[i].files)) if (!target.has(abs)) target.set(abs, content);
-    for (const abs of turns[i].skipped ?? []) if (!target.has(abs)) skipped.add(abs);
-  }
-  const rel = (abs: string) => path.relative(cwd, abs) || abs;
-  const restored: string[] = [];
-  const deleted: string[] = [];
-  for (const [abs, content] of target) {
-    try {
-      if (content === null) {
-        fs.rmSync(abs, { force: true });
-        deleted.push(rel(abs));
-      } else {
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, content);
-        restored.push(rel(abs));
-      }
-    } catch (err) {
-      console.warn('[rewind] could not restore', abs, err);
-      skipped.add(abs);
-    }
-  }
-  if (store) store.truncate(s, turn.at);
-  else s.messages.splice(turn.at);
-  s.turns = turns.slice(0, turnIndex);
-  pruneTurnTimes(s);
-  s.tasks = turn.tasks?.length ? structuredClone(turn.tasks) : undefined;
-  if (s.lastPrompt && s.lastPrompt.at > s.messages.length) delete s.lastPrompt;
-  return { text: turn.text, restored: restored.sort(), deleted: deleted.sort(), skipped: [...skipped].map(rel).sort() };
-}
-
 export interface StoredCompaction extends CompactionInfo {
   folded: Msg[];
+  /** In a fork: how many of `folded` came from its source */
+  seeded?: number;
 }
 
-/** The public part of a stored compaction (without the folded messages). */
+/** The public part of a stored compaction (without the folded messages and their count). */
 export function compactionInfo(c: StoredCompaction): CompactionInfo {
-  const { folded: _folded, ...info } = c;
+  const { folded: _folded, seeded: _seeded, ...info } = c;
   return info;
 }
 
@@ -192,6 +183,26 @@ export function latestPlan(s: Session): PlanInfo | undefined {
   let best: PlanInfo | undefined;
   for (const p of Object.values(s.plans ?? {})) if (!best || p.createdAt > best.createdAt) best = p;
   return best;
+}
+
+/**
+ * Whether the session's last word is a plan the user has not decided on. Read from what is stored, so it holds after a
+ * restart, and goes when a rewind takes the plan away: the plan's call, with no message of the user's after it.
+ */
+export function planWaits(s: Session): boolean {
+  const plan = latestPlan(s);
+  if (plan?.status !== 'proposed') return false;
+  // A dream's plan is put on its session after the run: no call made it
+  if (plan.kind === 'dream') return plan.createdAt >= (s.turns?.filter((t) => t.origin !== 'command').at(-1)?.createdAt ?? 0);
+  for (const list of [s.messages, ...(s.compactions ?? []).map((c) => c.folded).reverse()]) {
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i];
+      if (m.role === 'assistant' && m.tool_calls?.some((c) => c.type === 'function' && c.function.name === 'submit_plan' && planForCall(s, c.function.arguments)?.markdown === plan.markdown)) return true;
+      // (a note the app left between runs is no answer to it)
+      if (shownUserText(m) !== null && !(list === s.messages && s.turns?.find((t) => t.at === i)?.origin === 'command')) return false;
+    }
+  }
+  return false;
 }
 
 const NEW_TITLE = 'New session';
@@ -207,7 +218,7 @@ const SKILL_BLOCK = /\n*<skill name="[^"]*">[\s\S]*?<\/skill>\s*$/;
 
 /** Strips the inlined skill body and @-mentioned file blocks from a user message so the transcript shows what the user typed. */
 export function displayText(content: unknown): string {
-  const strip = (s: string) => s.replace(SKILL_BLOCK, '').replace(FILE_BLOCK_RE, '');
+  const strip = (s: string) => s.replace(SKILL_NOTE_RE, '').replace(SKILL_BLOCK, '').replace(FILE_BLOCK_RE, '');
   if (typeof content === 'string') return strip(content);
   if (Array.isArray(content)) {
     return content
@@ -239,11 +250,13 @@ export function imageUrls(content: unknown): string[] {
 export function toMeta(s: Session): SessionMeta {
   return {
     id: s.id,
-    title: s.title,
+    // (one with only a draft is known by that)
+    title: s.messages.length || s.titleLocked ? s.title : (s.drafted ?? s.title),
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     forkedFrom: s.forkedFrom,
     messageCount: s.messages.length,
+    draft: s.drafted !== undefined || undefined,
     titleLocked: s.titleLocked === true,
     plan: latestPlan(s),
     changedFiles: Object.keys(s.changes ?? {}).length,
@@ -251,10 +264,15 @@ export function toMeta(s: Session): SessionMeta {
     compactions: s.compactions?.length ?? 0,
     tasks: s.tasks?.length ? s.tasks.map((t) => ({ ...t })) : undefined,
     cwd: s.cwd,
+    model: s.model,
+    mode: s.mode && policy.mode(s.mode),
+    agent: s.agent?.name,
+    goal: s.goal ? { ...s.goal } : undefined,
     parentId: s.parentId,
     origin: s.origin,
     mergedInto: s.mergedInto,
     dream: s.dream ? { id: s.dream.id, waiting: s.dream.waiting ?? 0 } : undefined,
+    flow: s.flow ? { run: s.flow.run, step: s.flow.step } : undefined,
   };
 }
 
@@ -280,8 +298,9 @@ export function toTranscript(s: Session, opts: { running?: boolean } = {}): Tran
     if (it.role !== 'user') continue;
     const ms = s.turnTimes?.[n++];
     if (typeof ms === 'number' && Number.isFinite(ms) && ms >= 0) it.worked = ms;
+    if (it.turn !== undefined && s.turns?.[it.turn]?.undone) it.undone = true;
   }
-  return items;
+  return withNotes(items, s.notes);
 }
 
 /** A tool call as the stored assistant messages hold it (the object itself is the key of pairToolResults). */
@@ -311,10 +330,7 @@ export function pairToolResults(messages: Msg[]): Map<StoredToolCall, Extract<Ms
 
 /** What a user message shows as in the transcript, or null for one the app put there for the model alone. */
 function shownUserText(m: Msg): string | null {
-  if (m.role !== 'user' || isCompactPreamble(m)) return null;
-  const text = displayText(m.content);
-  if (text.startsWith('[Screenshot returned by') || text.startsWith('You returned an empty response.') || text.startsWith(HOOK_NOTE_PREFIX) || text.startsWith(AUTO_NOTE_PREFIX) || text.startsWith(CONTEXT_NOTE_PREFIX)) return null;
-  return text;
+  return m.role !== 'user' || isSyntheticUser(m) ? null : displayText(m.content);
 }
 
 /** How many user messages the transcript shows (compactions' folded ones included): the key of the next turn's time. */
@@ -325,10 +341,13 @@ export function shownUserCount(s: Session): number {
   return n;
 }
 
-/** Drops the times of turns that are gone (a rewind or a repair cut the conversation). */
+/** Drops the times and notes of turns that are gone (a rewind or a repair cut the conversation). */
 export function pruneTurnTimes(s: Session): void {
-  if (!s.turnTimes) return;
+  if (!s.turnTimes && !s.notes) return;
   const n = shownUserCount(s);
+  s.notes = s.notes?.filter((x) => x.turn < n);
+  if (!s.notes?.length) delete s.notes;
+  if (!s.turnTimes) return;
   for (const k of Object.keys(s.turnTimes)) if (!(Number(k) < n)) delete s.turnTimes[k];
   if (!Object.keys(s.turnTimes).length) delete s.turnTimes;
 }
@@ -336,7 +355,7 @@ export function pruneTurnTimes(s: Session): void {
 function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], turnByAt?: Map<number, number>, inFlight = false, shown?: Map<string, ImageInfo>): void {
   const paired = pairToolResults(messages);
   const results = new Map<StoredToolCall, string>();
-  for (const [call, m] of paired) results.set(call, typeof m.content === 'string' ? m.content : String(m.content));
+  for (const [call, m] of paired) results.set(call, (typeof m.content === 'string' ? m.content : String(m.content)).replace(SKILL_NOTE_RE, ''));
   messages.forEach((m, index) => {
     if (m.role === 'user') {
       const text = shownUserText(m);
@@ -358,6 +377,8 @@ function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], 
       items.push(item);
     } else if (m.role === 'assistant') {
       const text = typeof m.content === 'string' ? m.content : '';
+      const thinking = thinkingItem(m);
+      if (thinking) items.push(thinking);
       const at = (m as unknown as Record<string, unknown>)[WRITTEN_AT];
       if (text) items.push({ role: 'assistant', text, ...(typeof at === 'number' && at > 0 ? { at } : {}) });
       for (const call of m.tool_calls ?? []) {
@@ -407,7 +428,8 @@ function appendTranscript(s: Session, messages: Msg[], items: TranscriptItem[], 
           continue;
         }
         const sandbox = s.sandboxed?.[call.id];
-        items.push({ role: 'tool', name: call.function.name, args: call.function.arguments, result, ok, ...(sandbox ? { sandbox } : {}) });
+        const change = s.fileChanges?.[call.id];
+        items.push({ role: 'tool', name: call.function.name, args: call.function.arguments, result, ok, ...(sandbox ? { sandbox } : {}), ...(change ? { change } : {}) });
       }
     }
   });
@@ -431,8 +453,8 @@ function markChosenReplies(items: TranscriptItem[]): void {
   });
 }
 
-/** The stored plan that a submit_plan call produced (matched by title and body), or a synthetic proposed one. */
-function planForCall(s: Session, rawArgs: string): PlanInfo | null {
+/** The stored plan that a submit_plan call produced (matched by title and body, as the model wrote it), or a synthetic proposed one. */
+export function planForCall(s: Session, rawArgs: string): PlanInfo | null {
   let args: { title?: unknown; markdown?: unknown } = {};
   try {
     args = JSON.parse(rawArgs) as typeof args;
@@ -442,7 +464,7 @@ function planForCall(s: Session, rawArgs: string): PlanInfo | null {
   const markdown = typeof args.markdown === 'string' ? args.markdown.trim() : '';
   if (!markdown) return null;
   const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : 'Plan';
-  const stored = Object.values(s.plans ?? {}).find((p) => p.markdown === markdown && p.title === clip(title, MAX_TITLE));
+  const stored = Object.values(s.plans ?? {}).find((p) => (p.proposed ?? p.markdown) === markdown && p.title === clip(title, MAX_TITLE));
   return stored ?? { id: '', title, markdown, status: 'proposed', createdAt: s.updatedAt };
 }
 
@@ -464,29 +486,54 @@ export type SessionMutation =
   /** Fires on the new session: the source's id and how many messages it was seeded with */
   | { kind: 'fork'; from: string; seedLength: number }
   | { kind: 'rename'; title: string }
+  | { kind: 'model'; model: SessionModel }
+  | { kind: 'mode'; mode: PermissionMode }
   /** Fires before the session's file is removed */
   | { kind: 'delete' };
 
 export interface CreateSessionOptions {
   cwd?: string;
+  folders?: string[];
   parentId?: string;
   origin?: SessionOrigin;
   title?: string;
+  /** The model it has from the start (a sub-session's: its parent's) */
+  model?: SessionModel;
+  /** The permission mode it has from the start (a sub-session's) */
+  mode?: PermissionMode;
+  agent?: SessionAgent;
+  /** The step of a flow it does */
+  flow?: Session['flow'];
 }
+
+/** What note() keeps, beside <id>.json */
+export const NOTES = '.changes.jsonl';
 
 export class SessionStore {
   private sessions = new Map<string, Session>();
   private mutationListeners = new Set<(session: Session, op: SessionMutation) => void>();
+  /** Sessions with notes beside their file (note) */
+  private noted = new Set<string>();
+  /** Those whose last save failed (unsaved.ts) */
+  private readonly unsaved: Unsaved;
 
-  constructor(private readonly dir: string) {
+  /** Where copies of large files go that a session changed (workspace/copies.ts); unset: none are made */
+  readonly copies?: string;
+
+  constructor(private readonly dir: string, opts: { saveAgainMs?: number; copies?: boolean } = {}) {
+    if (opts.copies) this.copies = path.join(dir, 'copies');
+    this.unsaved = new Unsaved((s) => this.save(s, false), opts.saveAgainMs);
     fs.mkdirSync(dir, { recursive: true });
     for (const file of fs.readdirSync(dir)) {
       // What a crash left between a write and its rename never became the session's file
       if (file.includes('.json.tmp-')) fs.rmSync(path.join(dir, file), { force: true });
+      if (file.endsWith(NOTES)) this.noted.add(file.slice(0, -NOTES.length));
       if (!file.endsWith('.json')) continue;
       try {
         const s = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Session;
-        if (s && s.id && Array.isArray(s.messages)) this.sessions.set(s.id, s);
+        if (!s?.id || !Array.isArray(s.messages)) continue;
+        countSeed(s);
+        this.sessions.set(s.id, s);
       } catch (err) {
         console.warn(`[sessions] could not read ${file}:`, err);
       }
@@ -498,8 +545,38 @@ export class SessionStore {
     return path.join(this.dir, `${id}.json`);
   }
 
-  list(): SessionMeta[] {
-    return [...this.sessions.values()].filter((s) => s.messages.length > 0).sort((a, b) => b.updatedAt - a.updatedAt).map(toMeta);
+  /** Adds a line to what is kept beside the session's file until that is next written: a crash loses the rest of a run, not this. */
+  note(id: string, line: object): void {
+    if (!this.sessions.has(id)) return;
+    fs.appendFileSync(path.join(this.dir, id + NOTES), `${JSON.stringify(line)}\n`, { mode: 0o600 });
+    this.noted.add(id);
+  }
+
+  /** The lines note() kept, oldest first (a crash can tear the last one) */
+  notes(id: string): unknown[] {
+    if (!this.noted.has(id)) return [];
+    return fs.readFileSync(path.join(this.dir, id + NOTES), 'utf8').split('\n').flatMap((l) => {
+      try {
+        return l ? [JSON.parse(l) as unknown] : [];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  /** The session's file holds what its notes say, or there is no such session */
+  private dropNotes(id: string): void {
+    if (this.noted.delete(id)) fs.rmSync(path.join(this.dir, id + NOTES), { force: true });
+  }
+
+  /** Drops the notes no session came back for */
+  dropLostNotes(): void {
+    for (const id of [...this.noted]) if (!this.sessions.has(id)) this.dropNotes(id);
+  }
+
+  /** The sessions with messages, newest first. `drafts`: those with nothing but a draft too */
+  list(drafts = false): SessionMeta[] {
+    return [...this.sessions.values()].filter((s) => s.messages.length > 0 || (drafts && s.drafted !== undefined)).sort((a, b) => b.updatedAt - a.updatedAt).map(toMeta);
   }
 
   get(id: string): Session | undefined {
@@ -511,13 +588,18 @@ export class SessionStore {
     return [...this.sessions.values()];
   }
 
-  /** New empty session. It is only written to disk once it has messages. */
+  /** New empty session. It is only written to disk once it has messages or a draft. */
   create(opts: CreateSessionOptions = {}): Session {
     const now = Date.now();
     const s: Session = { id: randomUUID(), title: NEW_TITLE, createdAt: now, updatedAt: now, messages: [] };
     if (opts.cwd) s.cwd = opts.cwd;
+    if (opts.folders?.length) s.folders = opts.folders;
     if (opts.parentId) s.parentId = opts.parentId;
     if (opts.origin) s.origin = opts.origin;
+    if (opts.model) s.model = { ...opts.model };
+    if (opts.mode) s.mode = opts.mode;
+    if (opts.agent) s.agent = structuredClone(opts.agent);
+    if (opts.flow) s.flow = { ...opts.flow };
     const title = opts.title ? clip(opts.title.replace(/\s+/g, ' ').trim(), MAX_TITLE).trim() : '';
     if (title) {
       s.title = title;
@@ -532,6 +614,8 @@ export class SessionStore {
 
   /** Adds a message at the end of the conversation. */
   append(s: Session, message: Msg): void {
+    // When the user answered a question card: the export says it, as it does for a plan
+    if (message.role === 'tool' && typeof message.content === 'string' && message.content.startsWith('The user answered your question')) (message as unknown as Record<string, unknown>)[WRITTEN_AT] = Date.now();
     s.messages.push(message);
     this.notify(s, { kind: 'append', message, index: s.messages.length - 1 });
   }
@@ -541,6 +625,7 @@ export class SessionStore {
     const at = Math.max(0, Math.min(s.messages.length, Math.floor(length)));
     if (at >= s.messages.length) return;
     const removed = s.messages.splice(at);
+    if (s.seedLength !== undefined) s.seedLength = Math.min(s.seedLength, at);
     this.notify(s, { kind: 'truncate', length: at, removed });
   }
 
@@ -578,18 +663,25 @@ export class SessionStore {
       updatedAt: now,
       forkedFrom: src.id,
       cwd: src.cwd,
+      folders: src.folders,
+      model: src.model ? { ...src.model } : undefined,
+      mode: src.mode,
+      agent: src.agent ? structuredClone(src.agent) : undefined,
       origin: 'fork',
       titleLocked: src.titleLocked,
       messages: structuredClone(src.messages),
       plans: src.plans ? structuredClone(src.plans) : undefined,
-      changes: src.changes ? structuredClone(src.changes) : undefined,
-      compactions: src.compactions ? structuredClone(src.compactions) : undefined,
+      changes: src.changes ? forked(src.changes) : undefined,
+      byCommand: src.byCommand && [...src.byCommand],
+      fileChanges: src.fileChanges ? { ...src.fileChanges } : undefined,
+      compactions: src.compactions?.map((c) => ({ ...structuredClone(c), seeded: c.folded.length })),
       lastPrompt: src.lastPrompt ? { ...src.lastPrompt } : undefined,
       prunedResults: src.prunedResults ? [...src.prunedResults] : undefined,
       turns: src.turns ? structuredClone(src.turns) : undefined,
       tasks: src.tasks ? structuredClone(src.tasks) : undefined,
       toolGroups: src.toolGroups ? [...src.toolGroups] : undefined,
       turnTimes: src.turnTimes ? { ...src.turnTimes } : undefined,
+      notes: src.notes ? structuredClone(src.notes) : undefined,
       seedLength: src.messages.length,
     };
     this.sessions.set(s.id, s);
@@ -605,6 +697,7 @@ export class SessionStore {
   adopt(s: Session): Session {
     if (!s?.id || !Array.isArray(s.messages)) throw new Error('Not a session.');
     if (this.sessions.has(s.id)) throw new Error(`A session ${s.id} already exists.`);
+    countSeed(s);
     this.sessions.set(s.id, s);
     this.save(s, false);
     return s;
@@ -614,7 +707,9 @@ export class SessionStore {
     const s = this.sessions.get(id);
     if (s) this.notify(s, { kind: 'delete' });
     this.sessions.delete(id);
+    this.unsaved.forget(id);
     fs.rmSync(path.join(this.dir, `${id}.json`), { force: true });
+    this.dropNotes(id);
   }
 
   /**
@@ -633,20 +728,69 @@ export class SessionStore {
     return s;
   }
 
-  /** Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. */
-  save(s: Session, touch = true): void {
+  /** Gives a session a model of its own (Session.model); it is on disk with the session's next save. */
+  setModel(s: Session, model: SessionModel): void {
+    s.model = { ...model };
+    this.notify(s, { kind: 'model', model: s.model });
+  }
+
+  /** The first words of the session's draft (undefined: it has none). One without messages is kept for as long as it has a draft. */
+  setDrafted(s: Session, line: string | undefined): void {
+    if (line === undefined) delete s.drafted;
+    else s.drafted = line;
+    this.keep(s, line !== undefined);
+  }
+
+  /** A session without messages has a file only while something of it waits to be sent: a draft, or a message still with a hook. */
+  keep(s: Session, waits: boolean): void {
+    if (s.messages.length || !this.sessions.has(s.id)) return;
+    if (waits) this.save(s, false, true);
+    else if (s.drafted === undefined) {
+      this.unsaved.forget(s.id);
+      fs.rmSync(this.file(s.id), { force: true });
+    }
+  }
+
+  /** Gives a session a permission mode of its own (Session.mode); it is on disk with the session's next save. */
+  setMode(s: Session, mode: PermissionMode): void {
+    s.mode = mode;
+    this.notify(s, { kind: 'mode', mode });
+  }
+
+  /**
+   * Writes the session to disk. `touch` bumps updatedAt (the sidebar's sort key); renames pass false. Never throws: one
+   * that cannot be written is told (onSaved) and written again later. `empty`: also without a message or a draft (keep).
+   */
+  save(s: Session, touch = true, empty = false): void {
     // A session deleted while something still held its object (a run that was stopped and is ending) stays deleted.
     if (!this.sessions.has(s.id)) return;
     if (touch) s.updatedAt = Date.now();
     if (!s.titleLocked && s.title === NEW_TITLE) {
-      const first = (s.compactions?.[0]?.folded ?? s.messages).find((m) => m.role === 'user' && !isCompactPreamble(m));
+      const first = (s.compactions?.[0]?.folded ?? s.messages).find((m) => m.role === 'user' && !isSyntheticUser(m));
       if (first) {
         const text = displayText(first.content).replace(/\s+/g, ' ').trim();
         if (text) s.title = text.length > 48 ? text.slice(0, 47) + '…' : text;
       }
     }
-    if (!s.messages.length) return;
-    writeJsonAtomic(this.file(s.id), s);
-    this.notify(s, { kind: 'save', messages: s.messages.length });
+    if (!s.messages.length && s.drafted === undefined && !empty) return;
+    try {
+      writeJsonAtomic(this.file(s.id), s);
+    } catch (err) {
+      return this.unsaved.failed(s, err);
+    }
+    // (what the notes hold is in the file now; a save that failed keeps them)
+    this.dropNotes(s.id);
+    this.unsaved.written(s);
+    if (s.messages.length) this.notify(s, { kind: 'save', messages: s.messages.length });
+  }
+
+  /** Called when a session could not be saved (once, with why) and when it is on disk again (null). */
+  onSaved(cb: SavedListener): () => void {
+    return this.unsaved.on(cb);
+  }
+
+  /** Tries the sessions that could not be saved once more, before the app quits. */
+  saveUnsaved(): void {
+    this.unsaved.saveAll();
   }
 }

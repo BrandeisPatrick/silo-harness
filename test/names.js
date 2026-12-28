@@ -39,7 +39,7 @@ const { testConfig } = require('./support/config.js');
     workingDirectory: dir, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false,
   });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
-  const svc = setupSubagents(app, { retryMs: 50 });
+  const svc = setupSubagents(app);
   const rt = app.runtime;
   const events = [];
   app.events.on((sid, ev) => events.push({ sid, ev }));

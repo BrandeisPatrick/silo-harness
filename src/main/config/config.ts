@@ -2,18 +2,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { AppConfig, AutoModeConfig, PermissionMode, StoredRules } from '../../shared/types';
-import { normalizeStoredRules } from '../permissions';
+import { isPermissionMode, normalizeStoredRules } from '../permissions';
 import type { DreamingConfig } from '../../shared/dreaming';
 import type { BrowserConfig } from '../../shared/browser';
 import { applySettings, withoutSettings } from './settings';
-import { isRecord } from '../platform';
+import { isRecord, shownProxy } from '../platform';
 import { writeJsonAtomic } from '../platform';
 import { SECRET_FIELDS, settableFields } from './settings';
-import { bundledDefaultsPath, defaultWorkDir } from '../platform';
+import { useDefaults } from './plugin-settings';
+import { subagentLimits, subagentMode } from './subagent-limits';
+import { bundledDefaultsPath, defaultWorkDir, onMachine, projectFolder } from '../platform';
 
 /** Bumped when stored values change meaning: v2 renamed the old "auto" (run everything) to "bypass" and "readonly" to "plan". */
 const SCHEMA_VERSION = 2;
-const MODES: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
 
 export function defaultConfig(): AppConfig {
   return {
@@ -51,6 +52,7 @@ export function defaultConfig(): AppConfig {
     recentDirs: [],
     keepAwake: 'running',
     compactThreshold: 0.8,
+    compactBeforePriceStep: true,
     pruneToolResults: true,
     toolSet: 'auto',
     toolActivity: 'summary',
@@ -70,20 +72,36 @@ export function defaultConfig(): AppConfig {
     providers: {},
     browser: { keepCookies: true, downloadsDir: '', openChatLinksInPane: false, alwaysAllowed: [], sensitive: [], exempt: [] },
     autoMode: { environment: '', allow: [], model: '', learn: true },
+    subagents: subagentLimits(),
   };
 }
 
 /** Trust and approval records: they record what a person agreed to, so a bundle cannot carry them. */
-const CONSENT_FIELDS = ['settingsTrusted', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'allowRules', 'recentDirs'];
+const CONSENT_FIELDS = ['settingsTrusted', 'settingsApproved', 'mcpTrusted', 'mcpTrustedEntries', 'mcpProjectValues', 'mcpPluginsOff', 'allowRules', 'skillTools', 'recentDirs', 'worktreeSetup', 'flowsTrusted', 'casesTrusted', 'overPlugins'];
+
+/** What was agreed to, by project folder and name: a hash each */
+function agreedHashes(raw: unknown): Record<string, Record<string, string>> | undefined {
+  return isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter((e): e is [string, Record<string, string>] => isRecord(e[1]) && Object.values(e[1]).every((h) => typeof h === 'string'))) : undefined;
+}
+
+/** settingsApproved as stored, anything that is not such a record dropped */
+function approvedFiles(raw: Record<string, unknown>): NonNullable<AppConfig['settingsApproved']> {
+  const out: NonNullable<AppConfig['settingsApproved']> = {};
+  for (const [dir, r] of Object.entries(raw)) {
+    if (!isRecord(r)) continue;
+    out[dir] = { ...(typeof r.text === 'string' ? { text: r.text } : {}), addresses: Array.isArray(r.addresses) ? r.addresses.filter((a): a is string => typeof a === 'string') : [] };
+  }
+  return out;
+}
 
 /**
- * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings.ts validates (so optional
+ * The top-level keys a bundle may set: those defaultConfig() fills in plus those settings-file.ts validates (so optional
  * fields like checkForUpdates count), without the settings-only ones that are not in config.json.
  */
 function bundledKeys(): Set<string> {
   const fromSettings = settableFields().map((f) => f.split('.')[0]);
   const keys = new Set([...Object.keys(defaultConfig()), ...fromSettings]);
-  for (const k of ['hooks', 'disableAllHooks', 'permissions']) keys.delete(k);
+  for (const k of ['hooks', 'disableAllHooks', 'permissions', 'telemetry']) keys.delete(k);
   return keys;
 }
 
@@ -146,6 +164,10 @@ export function readBundledDefaults(file: string | null = bundledDefaultsPath())
       stripped = true;
     }
   }
+  if (isRecord(out.network) && shownProxy(out.network.proxy).includes('…@')) {
+    delete out.network.proxy;
+    stripped = true;
+  }
   if (isRecord(out.providers)) {
     for (const entry of Object.values(out.providers)) {
       if (!isRecord(entry)) continue;
@@ -201,6 +223,7 @@ export function baseConfig(): AppConfig {
     providers: sec(b.providers) as AppConfig['providers'],
     browser: normalizeBrowser({ ...d.browser, ...sec(b.browser) }),
     autoMode: normalizeAutoMode({ ...d.autoMode, ...sec(b.autoMode) }),
+    subagents: { ...d.subagents, ...sec(b.subagents) } as AppConfig['subagents'],
   });
 }
 
@@ -239,11 +262,13 @@ const MAX_RECENT = 8;
 export function withRecentDir(list: string[] | undefined, dir: string, previous?: string): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const d of [dir, previous ?? '', ...(list ?? [])]) {
+  for (const folder of [dir, previous ?? '', ...(list ?? [])]) {
+    const d = projectFolder(folder); // a worktree is listed as its project
     if (!d || seen.has(d) || d === os.homedir()) continue;
     seen.add(d);
     try {
-      if (fs.statSync(d).isDirectory()) out.push(d);
+      // (one on another machine cannot be looked at here)
+      if (onMachine(d) || fs.statSync(d).isDirectory()) out.push(d);
     } catch {
       /* gone */
     }
@@ -291,7 +316,7 @@ export function migrateMode(raw: unknown, autoApprove: unknown, schemaVersion: n
   let mode = typeof raw === 'string' ? raw : autoApprove ? 'bypass' : 'ask';
   if (mode === 'readonly') mode = 'plan';
   if (schemaVersion < SCHEMA_VERSION && mode === 'auto') mode = 'bypass'; // "auto" used to mean "run everything"
-  return (MODES as string[]).includes(mode) ? (mode as PermissionMode) : 'ask';
+  return isPermissionMode(mode) ? mode : 'ask';
 }
 
 /** config.json on its own, before any settings.json layer. */
@@ -311,6 +336,14 @@ export function readStoredConfig(file: string): AppConfig {
     delete raw.autoApprove;
     // Global permission rules come from the user's settings.json only, never from config.json
     delete raw.permissions;
+    // …and what is changed of the system prompt from the settings files and ~/.silo-harness/prompts
+    delete raw.prompt;
+    // So do turning the audit log off, how long things are kept and where telemetry goes: nothing in the window does any of it
+    delete raw.audit;
+    delete raw.retention;
+    delete raw.telemetry;
+    // These are a session's own (Session.folders): from here every session would work in them
+    delete raw.folders;
     return normalizeConfig({
       ...d,
       ...raw,
@@ -318,26 +351,35 @@ export function readStoredConfig(file: string): AppConfig {
       permissionMode: migrateMode(raw.permissionMode ?? (autoApprove ? undefined : d.permissionMode), autoApprove, version),
       // Settings files written before generated titles existed have no flag: on by default.
       autoTitles: raw.autoTitles ?? d.autoTitles,
+      ...(raw.keychain === false ? { keychain: false } : {}),
       autoCompact: raw.autoCompact ?? d.autoCompact,
       notifications: raw.notifications ?? d.notifications,
       allowRules: normalizeAllowRules(raw.allowRules),
+      skillTools: isRecord(raw.skillTools) ? Object.fromEntries(Object.entries(raw.skillTools).filter((e): e is [string, string[]] => Array.isArray(e[1]) && e[1].every((r) => typeof r === 'string'))) : undefined,
+      worktreeSetup: isRecord(raw.worktreeSetup) ? Object.fromEntries(Object.entries(raw.worktreeSetup).filter((e): e is [string, string] => typeof e[1] === 'string')) : undefined,
+      flowsTrusted: agreedHashes(raw.flowsTrusted),
+      casesTrusted: agreedHashes(raw.casesTrusted),
+      overPlugins: Array.isArray(raw.overPlugins) ? raw.overPlugins.filter((p): p is string => typeof p === 'string') : undefined,
       recentDirs: Array.isArray(raw.recentDirs) ? raw.recentDirs.filter((d): d is string => typeof d === 'string') : [],
       mcpServers: { ...d.mcpServers, ...(isRecord(raw.mcpServers) ? raw.mcpServers : {}) },
       mcpTrusted: raw.mcpTrusted && typeof raw.mcpTrusted === 'object' && !Array.isArray(raw.mcpTrusted) ? raw.mcpTrusted : {},
       mcpTrustedEntries: isRecord(raw.mcpTrustedEntries) ? (raw.mcpTrustedEntries as Record<string, Record<string, string>>) : {},
       mcpProjectValues: isRecord(raw.mcpProjectValues) ? (raw.mcpProjectValues as Record<string, Record<string, Record<string, string>>>) : {},
+      mcpPluginsOff: Array.isArray(raw.mcpPluginsOff) ? raw.mcpPluginsOff.filter((n): n is string => typeof n === 'string') : undefined,
       ollama: { ...d.ollama, ...(raw.ollama ?? {}) },
       portkey: { ...d.portkey, ...(raw.portkey ?? {}) },
       // Sections added after 0.1: an older file has none of them, a hand-edited one may have part of one.
       mods: modsSection(d.mods, raw.mods),
       remote: { ...d.remote, ...(isRecord(raw.remote) ? raw.remote : {}) },
       settingsTrusted: isRecord(raw.settingsTrusted) ? (raw.settingsTrusted as Record<string, string>) : {},
+      ...(isRecord(raw.settingsApproved) ? { settingsApproved: approvedFiles(raw.settingsApproved) } : {}),
       dreaming: { ...d.dreaming, ...(isRecord(raw.dreaming) ? raw.dreaming : {}) },
       // Named providers are kept as written, even a broken one: resolving reports what is wrong with it. A bundled
       // entry stays underneath, so config.json's entry of the same name changes only the fields it sets.
       providers: mergeProviders(d.providers, raw.providers),
       browser: normalizeBrowser({ ...d.browser, ...(isRecord(raw.browser) ? raw.browser : {}) }),
       autoMode: normalizeAutoMode({ ...d.autoMode, ...(isRecord(raw.autoMode) ? raw.autoMode : {}) }),
+      subagents: { ...d.subagents, ...(isRecord(raw.subagents) ? raw.subagents : {}) } as AppConfig['subagents'],
     });
   } catch {
     return d;
@@ -368,11 +410,14 @@ export function withWorkDir(cfg: AppConfig): AppConfig {
   const dir = cfg.workingDirectory;
   let usable = false;
   try {
-    usable = Boolean(dir) && path.resolve(dir) !== os.homedir() && fs.statSync(dir).isDirectory();
+    usable = Boolean(dir) && path.resolve(dir) !== os.homedir() && (!!onMachine(dir) || fs.statSync(dir).isDirectory());
   } catch {
     usable = false;
   }
-  return usable ? cfg : { ...cfg, workingDirectory: silo };
+  if (!usable) return { ...cfg, workingDirectory: silo };
+  // The last session worked in a git worktree: the app opens in its project (when it is still there)
+  const project = projectFolder(dir);
+  return project !== dir && fs.existsSync(project) ? { ...cfg, workingDirectory: project } : cfg;
 }
 
 // The dreaming defaults (src/shared is types only: both builds compile it). The tool names and the id pattern are in
@@ -439,8 +484,8 @@ export function normalizeAllowRules(raw: unknown): Record<string, StoredRules> {
 
 /** A known permissionMode (else ask), and autoTitles a boolean (default on). */
 export function normalizeConfig(cfg: AppConfig): AppConfig {
-  const mode: PermissionMode = (MODES as string[]).includes(cfg.permissionMode) ? cfg.permissionMode : 'ask';
-  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode) };
+  const mode: PermissionMode = isPermissionMode(cfg.permissionMode) ? cfg.permissionMode : 'ask';
+  return { ...cfg, permissionMode: mode, autoTitles: cfg.autoTitles !== false, toolActivity: cfg.toolActivity === 'all' ? 'all' : 'summary', thinking: cfg.thinking === 'off' ? 'off' : 'auto', dreaming: normalizeDreaming(cfg.dreaming), providers: isRecord(cfg.providers) ? cfg.providers : {}, browser: normalizeBrowser(cfg.browser), autoMode: normalizeAutoMode(cfg.autoMode), subagents: { ...subagentLimits(cfg), ...(subagentMode(cfg) ? { mode: subagentMode(cfg) } : {}) } };
 }
 
 export function saveConfig(cfg: AppConfig): void {
@@ -453,3 +498,6 @@ export function saveConfig(cfg: AppConfig): void {
   // Owner-only: it may hold a key (the gateway's, a provider's) saved in Settings → Models
   writeJsonAtomic(configPath(), { ...stored, schemaVersion: SCHEMA_VERSION }, { mode: 0o600, space: 2 });
 }
+
+// What plugins set is held against these (plugin-settings.ts)
+useDefaults(baseConfig, normalizeConfig);

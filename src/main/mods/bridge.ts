@@ -13,10 +13,10 @@ import type { SessionMeta, TranscriptItem } from '../../shared/types';
 import type { ContextService, HistoryService, ImagesService, RemoteService, SchedulesService, SubagentsService } from '../app';
 import { kindLabel } from '../outputs';
 import { formatBytes } from '../tools';
-import { gitInfo, listChanges } from '../workspace';
-import { COMPACT_THRESHOLD } from '../sessions';
+import { gitInfo, listChanges, writtenBy } from '../workspace';
+import { COMPACT_THRESHOLD, reserveLabel } from '../sessions';
 import { callSource, chargeSession } from '../providers';
-import { loadSkills, toInfo } from '../workspace';
+import { loadSkills, skillsOn, toInfo } from '../workspace';
 import { latestPlan, toMeta, toTranscript, type Session } from '../sessions';
 import { MOD_METHOD_PERMISSIONS, ModError, isWindowMethod } from './permissions';
 import { ModStorage, StorageError } from './storage';
@@ -90,6 +90,7 @@ export function toModSession(m: SessionMeta, cwd: string): ModSession {
   };
   if (m.parentId) s.parentId = m.parentId;
   if (m.forkedFrom) s.forkedFrom = m.forkedFrom;
+  if (m.agent) s.agent = m.agent;
   if (m.status?.attention) s.attention = m.status.attention;
   return s;
 }
@@ -97,8 +98,13 @@ export function toModSession(m: SessionMeta, cwd: string): ModSession {
 const cut = (s: string, max = TRANSCRIPT_TEXT_MAX) => (s.length > max ? `${s.slice(0, max)} …[${s.length - max} more characters]` : s);
 
 export function toModTranscript(items: TranscriptItem[]): ModTranscriptItem[] {
-  return items.map((i): ModTranscriptItem => {
+  return items.flatMap((i): ModTranscriptItem | [] => {
     switch (i.role) {
+      // The model's thinking is the window's alone: a mod's transcript never had it
+      case 'thinking':
+      // … nor what the window says beside the conversation
+      case 'note':
+        return [];
       case 'user': {
         const item: ModTranscriptItem = { role: 'user', text: cut(i.text) };
         if (i.images?.length) item.images = i.images.length;
@@ -129,14 +135,14 @@ export function toModTranscript(items: TranscriptItem[]): ModTranscriptItem[] {
 }
 
 /** A breakdown from the agent's own estimate, for when no context service is installed. */
-export function simpleBreakdown(info: { tokens: number; limit: number; threshold: number; autoCompact: boolean }, s: Session | undefined, reported: boolean, running = false): ContextBreakdown {
+export function simpleBreakdown(info: { tokens: number; limit: number; threshold: number; autoCompact: boolean; priceStep?: number }, s: Session | undefined, reported: boolean, running = false): ContextBreakdown {
   const limit = Math.max(1, info.limit);
   const used = Math.min(limit, Math.max(0, Math.round(info.tokens)));
   const reserve = Math.max(0, Math.min(limit - used, Math.round(limit * (1 - (info.threshold || COMPACT_THRESHOLD)))));
   const free = Math.max(0, limit - used - reserve);
   const slices: ContextSlice[] = [
     { key: 'messages', label: 'In use', tokens: used },
-    { key: 'reserve', label: 'Reserved for compaction', tokens: reserve },
+    { key: 'reserve', label: reserveLabel(info.priceStep), tokens: reserve },
     { key: 'free', label: 'Free', tokens: free },
   ];
   const last = s?.compactions?.[s.compactions.length - 1];
@@ -145,6 +151,7 @@ export function simpleBreakdown(info: { tokens: number; limit: number; threshold
     limit,
     threshold: info.threshold,
     autoCompact: info.autoCompact,
+    ...(info.priceStep ? { priceStep: info.priceStep } : {}),
     compactable: !running && (s?.messages.length ?? 0) >= 2,
     basis: reported ? 'reported' : 'estimated',
     slices,
@@ -301,7 +308,7 @@ export class ModBridgeHandler {
         const title = str(p, 'title', { max: 200 })!;
         const prompt = str(p, 'prompt', { max: 100_000 })!;
         const svc = this.service<SubagentsService>('subagents', 'Starting sub-sessions');
-        return toModSession(svc.spawn(fg, { title, prompt }), this.cwd());
+        return toModSession(await svc.spawn(fg, { title, prompt }), this.cwd());
       }
       case 'sessions.merge': {
         const id = str(p, 'id', { max: 200 })!;
@@ -328,7 +335,7 @@ export class ModBridgeHandler {
       }
 
       case 'skills.list':
-        return { skills: loadSkills(this.cwd(), this.app.appRoot).map(toInfo) };
+        return { skills: skillsOn(loadSkills(this.cwd(), this.app.appRoot), this.app.config().skillsOff).map((s) => toInfo(s)) };
       case 'skills.usage': {
         const scope = p.scope ?? 'session';
         if (scope !== 'session' && scope !== 'all') throw badParams('scope: must be "session" or "all"');
@@ -336,13 +343,13 @@ export class ModBridgeHandler {
       }
 
       case 'config.get':
-        return publicConfig(this.app.config(), this.meta(fg)?.cwd);
+        return publicConfig(this.app.configFor(fg), this.app.store.get(fg));
       case 'config.set': {
         const patch = p.patch;
         const list = this.o.registry.list();
         applyPublicPatch(this.app.config(), patch, list); // validate before anything is written
-        const next = this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
-        return publicConfig(next, this.meta(fg)?.cwd);
+        this.app.updateConfig((cur) => applyPublicPatch(cur, patch, list));
+        return publicConfig(this.app.configFor(fg), this.app.store.get(fg));
       }
       case 'project.git':
         return gitInfo(this.meta(fg)?.cwd || this.cwd());
@@ -352,7 +359,7 @@ export class ModBridgeHandler {
       case 'schedules.create': {
         const input = obj(p, 'input');
         str(input, 'name', { max: 200 });
-        str(input, 'prompt', { max: 100_000 });
+        str(input, 'prompt', { max: 100_000, optional: input.flow !== undefined });
         const when = obj(input, 'when');
         if (!['at', 'every', 'cron'].includes(String(when.kind))) throw badParams('input.when.kind: must be "at", "every" or "cron"');
         // The user granted this mod the schedules permission, so it creates as the user would (no approval card).
@@ -395,14 +402,19 @@ export class ModBridgeHandler {
     if (s) {
       const cwd = this.meta(fg)?.cwd ?? this.cwd();
       const changes = await listChanges(s, cwd).catch(() => []);
-      for (const c of changes) {
+      // What it wrote itself, or had a sub-session write: not what lay there uncommitted before
+      const all = this.app.store.all();
+      const family = [s];
+      for (const f of family) family.push(...all.filter((o) => o.parentId === f.id && !family.includes(o)));
+      for (const c of writtenBy(changes, family)) {
         let at = 0;
         try {
           at = fs.statSync(c.path).mtimeMs;
         } catch {
           at = s.updatedAt;
         }
-        const detail = c.status === 'deleted' ? `deleted · −${c.deletions}` : `+${c.additions} −${c.deletions}`;
+        // (no lines to count: not text)
+        const detail = c.status === 'deleted' ? `deleted · −${c.deletions}` : c.additions || c.deletions ? `+${c.additions} −${c.deletions}` : c.status;
         out.push({ kind: 'file', id: c.path, title: c.relPath, detail, updatedAt: Math.round(at) });
       }
     }
@@ -419,7 +431,7 @@ export class ModBridgeHandler {
     mine.set(call.requestId, ctrl);
     this.calls.set(mod.key, mine);
     try {
-      const cfg = this.app.config();
+      const cfg = this.app.configFor(this.app.runtime.foregroundId());
       const messages = buildMessages(cfg, call, call.context === 'session' ? this.session()?.messages ?? null : null);
       const sent = Date.now();
       const r = await completeOnce(cfg, messages, call.maxTokens, ctrl.signal, (text) => this.o.emit(mod.key, 'model.delta', { requestId: call.requestId, text }));

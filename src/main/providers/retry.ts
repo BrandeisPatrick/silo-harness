@@ -7,6 +7,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import OpenAI from 'openai';
 import { isContextLengthError } from '../sessions';
 import type { FailKind } from '../agent';
+import { networkCause } from '../platform';
 
 /** The first try and five retries */
 export const MAX_ATTEMPTS = 6;
@@ -27,7 +28,7 @@ const CONNECTION_TEXT = /fetch failed|Connection error|socket hang up|getaddrinf
 /** Error types a provider sends in the body (or in a stream's error event, which has no status) for a passing fault */
 const BUSY_TYPES = new Set(['overloaded_error', 'rate_limit_error', 'api_error', 'server_error', 'timeout_error']);
 /** Out of credit: waiting does not help */
-const QUOTA = /insufficient_quota|billing|credit balance/i;
+const QUOTA = /insufficient_quota|billing|credit balance|subscription_sharing_usage_limit_exceeded/i;
 /** Refusals complete.ts answers with a changed request, never by sending the same one again */
 const FIELD_REFUSAL = /stream_options|include_usage|cache_control|prompt_cache_key|does not support tools/i;
 
@@ -53,6 +54,8 @@ export class RetryGaveUp extends Error {
   constructor(
     readonly lead: string,
     readonly last: unknown,
+    /** The wait the provider asked for (ms) */
+    readonly wait?: number,
   ) {
     super(`${lead} ${last instanceof Error ? last.message : String(last)}`);
     this.name = 'RetryGaveUp';
@@ -108,10 +111,21 @@ export function isConnectionError(err: unknown): boolean {
   return CONNECTION_TEXT.test(String(e?.message ?? '')) || CONNECTION_TEXT.test(String(e?.cause?.message ?? ''));
 }
 
+/** Nothing listens at an address of this computer: no wait helps, something has to be started */
+export function refusedHere(err: unknown): boolean {
+  type E = { code?: string; address?: string; cause?: E; errors?: E[] };
+  const all: E[] = [];
+  for (let e = err as E | undefined; e && all.length < 8; e = e.cause) all.push(e, ...(e.errors ?? []));
+  const at = all.filter((e) => e.code === 'ECONNREFUSED' && e.address).map((e) => e.address!);
+  return at.length > 0 && at.every((a) => /^(127\.|::1$|::ffff:127\.|0\.0\.0\.0$)/.test(a));
+}
+
 /** True when another try of the same request may succeed: a passing fault of the service or the connection. */
 export function isRetryable(err: unknown): boolean {
   if (!err || isAbort(err)) return false;
-  if (isContextLengthError(err)) return false;
+  if (isContextLengthError(err) || refusedHere(err)) return false;
+  // A certificate nobody here knows, a proxy that wants a password: the next try ends the same
+  if (networkCause(err).own?.final) return false;
   const e = err as Loose;
   const message = String(e?.error?.message ?? e?.message ?? '');
   if (QUOTA.test(message) || QUOTA.test(String(e?.code ?? e?.error?.code ?? '')) || QUOTA.test(bodyType(err))) return false;
@@ -179,9 +193,9 @@ export function waitWords(ms: number): string {
 }
 
 /** The status line while waiting: `Connection lost. Retrying in 4 s (2 of 6).` */
-export function retryStatusText(err: unknown, delayMs: number, nextAttempt: number): string {
+export function retryStatusText(err: unknown, delayMs: number, nextAttempt: number, tries = MAX_ATTEMPTS): string {
   const what = isBusy(err) ? 'Provider busy.' : 'Connection lost.';
-  return `${what} Retrying in ${Math.max(1, Math.ceil(delayMs / 1000))} s (${nextAttempt} of ${MAX_ATTEMPTS}).`;
+  return `${what} Retrying in ${Math.max(1, Math.ceil(delayMs / 1000))} s (${nextAttempt} of ${tries}).`;
 }
 
 /** A wait that a fired signal ends at once (rejecting with an AbortError). */
@@ -219,10 +233,10 @@ export interface RetryHooks {
 }
 
 /**
- * Runs `attempt` until it succeeds, fails in a way another try would not mend, or MAX_ATTEMPTS have failed (then
+ * Runs `attempt` until it succeeds, fails in a way another try would not mend, or `tries` have failed (then
  * RetryGaveUp, which says so). A user Stop during a wait ends it at once with an AbortError.
  */
-export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal: AbortSignal, hooks: RetryHooks): Promise<T> {
+export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal: AbortSignal, hooks: RetryHooks, tries = MAX_ATTEMPTS): Promise<T> {
   let waiting = false;
   const clear = () => {
     if (!waiting) return;
@@ -236,10 +250,10 @@ export async function withRetries<T>(attempt: (n: number) => Promise<T>, signal:
       } catch (err) {
         if (signal.aborted || !isRetryable(err)) throw err;
         const delay = retryDelayMs(n, err, retryTiming.random, retryTiming.now());
-        if (delay > MAX_RETRY_AFTER_MS) throw new RetryGaveUp(`${statusOf(err) === 429 ? 'Rate limited.' : 'Provider busy.'} Try again in ${waitWords(delay)}.`, err);
-        if (n >= MAX_ATTEMPTS) throw new RetryGaveUp(`Could not reach the provider after ${MAX_ATTEMPTS} tries:`, err);
+        if (delay > MAX_RETRY_AFTER_MS) throw new RetryGaveUp(`${statusOf(err) === 429 ? 'Rate limited.' : 'Provider busy.'} Try again in ${waitWords(delay)}.`, err, delay);
+        if (n >= tries) throw new RetryGaveUp(`Could not reach the provider after ${tries} tries:`, err);
         waiting = true;
-        hooks.onWait(retryStatusText(err, delay, n + 1), delay, n + 1, err);
+        hooks.onWait(retryStatusText(err, delay, n + 1, tries), delay, n + 1, err);
         await retryTiming.sleep(delay, signal);
       }
     }

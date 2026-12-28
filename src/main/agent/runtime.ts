@@ -1,27 +1,36 @@
-// The session runtime: one Agent per session, any number of sessions running at once (up to MAX_RUNNING), and the
+// The session runtime: one Agent per session, any number of sessions running at once (up to subagents.maxTotal), and the
 // one on screen (the foreground) tracked separately from the ones that run. Every agent event passes through here,
 // tagged with its session, so the runtime always knows what is in flight in each session (LiveState) and whether it
 // needs the user (SessionStatus). No Electron here: the headless tests drive it directly.
 
-import { cardRules, normalizeStoredRules } from '../permissions';
-import type { AgentEvent, AppConfig, McpCallNames, ApprovalScope, ImageAttachment, LiveState, PlanInfo, SendResult, SessionMeta, SessionOrigin, SessionStatus, StoredRules } from '../../shared/types';
+import { randomUUID } from 'node:crypto';
+import { policy, subagentLimits } from '../config';
+import { cardRules, isPermissionMode, narrower, normalizeStoredRules } from '../permissions';
+import { appClosed, projectFolder } from '../platform';
+import { modelOf, sessionConfig } from '../providers';
+import type { AnsweredFrom } from '../../shared/records';
+import type { AgentEvent, AppConfig, ApprovalScope, ErrorHelp, ImageAttachment, LiveState, PermissionMode, PlanInfo, RefusedAction, RunEndReason, SendResult, SessionMeta, SessionAgent, SessionModel, SessionNote, SessionOrigin, SessionStatus } from '../../shared/types';
 import { Agent, PLAN_APPROVED_TEXT, type SendOptions } from './agent';
+import { follow, type Live, liveState, newLive } from './live';
+import { savedBetween, withRule } from './saved-answer';
+import { raiseIt } from './spending';
 import type { App, Disposer } from '../app';
 import type { ArtifactStore } from '../outputs';
 import type { BrowserController } from '../browser';
 import type { McpManager } from '../mcp';
-import { withMcpNames } from '../mcp';
-import { toMeta, type Session, type SessionStore } from '../sessions';
-import type { Skill } from '../workspace';
+import { sessionServers, withMcpNames } from '../mcp';
+import { addNote, type DraftStore, planWaits, shownUserCount, toMeta, type Session, type SessionStore } from '../sessions';
+import { type Skill, withFolder } from '../workspace';
 import type { TerminalManager } from '../tools';
 import type { Tool } from '../tools';
 
-/** How many sessions may run at once. */
-export const MAX_RUNNING = 6;
-
 export interface RuntimeOptions {
   store: SessionStore;
+  /** Keeps what the user sent until the agent has it (without it, bare tests: nothing is kept) */
+  drafts?: DraftStore;
   config: () => AppConfig;
+  /** The config in a folder that may not be the one on screen (App.configIn); without it every session has the app's */
+  configIn?: (cwd: string) => AppConfig;
   /** The skills of a folder (project ones first) */
   skills: (cwd: string) => Skill[];
   /** A session's own browser tabs in the window (made on first use), or null while there is no window */
@@ -34,12 +43,18 @@ export interface RuntimeOptions {
   /** Registered tools (app.tools) */
   tools?: () => Tool[];
   /**
-   * Changes the app's config (app.updateConfig). Answering an approval or a plan may switch the permission mode or
-   * save a project rule; without it (bare tests) those parts are skipped.
+   * Changes the app's config (app.updateConfig). Answering an approval may save a project rule; without it (bare
+   * tests) that part is skipped.
    */
   updateConfig?: (change: (current: AppConfig) => AppConfig) => AppConfig;
+  /** The mode that was chosen for every session and is not one the organisation allows (SettingsLayer.droppedMode) */
+  droppedMode?: () => PermissionMode | null;
+  /** Nobody is there to answer (AgentOptions.unattended): the session and the action refused */
+  unattended?: (sessionId: string, refused: RefusedAction, callId?: string) => void;
+  /** The sessions are in an editor's panel (AgentOptions.editor) */
+  editor?: { questions: boolean };
   /** Registered prompt sections (app.prompt), joined */
-  prompt?: (info: { cwd: string; mode: AppConfig['permissionMode']; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string }) => string;
+  prompt?: (info: { cwd: string; mode: PermissionMode; sessionId: string; essential?: boolean; restricted?: boolean; part?: 'shared' | 'session'; groups?: readonly string[]; onlyGroup?: string; edit?: (id: string, text: string) => string }) => string;
 }
 
 /**
@@ -51,30 +66,23 @@ export type PlanClaim = (sessionId: string, plan: PlanInfo, decision: 'build-ask
 export interface CreateOptions {
   /** Default: the app's folder */
   cwd?: string;
+  /** Other folders it works in */
+  folders?: string[];
   parentId?: string;
   /** Default 'user' */
   origin?: SessionOrigin;
   /** A fixed title (it is not replaced by a derived or generated one) */
   title?: string;
+  /** Its own model from the start (default: the app's until its first reply) */
+  model?: SessionModel;
+  /** Its own permission mode from the start (default: the app's, whatever it is at the time) */
+  mode?: PermissionMode;
+  /** The custom agent it runs as */
+  agent?: SessionAgent;
+  /** The step of a flow it does */
+  flow?: Session['flow'];
   /** Bring it on screen */
   foreground?: boolean;
-}
-
-/** What the runtime keeps per session about the run in progress (see LiveState). */
-interface Live {
-  running: boolean;
-  startedAt?: number;
-  /** When the turn going on now began (a message delivered during the run starts one), and whether one has begun */
-  turnStartedAt?: number;
-  turnSeen?: boolean;
-  text: string;
-  thinking: string;
-  tools: Map<string, { id: string; name: string; args: unknown; mcp?: McpCallNames }>;
-  approvals: Map<string, Extract<AgentEvent, { type: 'approval_request' }>>;
-  /** ask_user cards waiting for an answer */
-  questions: Map<string, Extract<AgentEvent, { type: 'question_request' }>>;
-  /** The last run ended with a plan the user has not decided on yet */
-  planWaiting: boolean;
 }
 
 /**
@@ -96,17 +104,40 @@ function browserHandle(current: () => BrowserController | null): BrowserControll
 export class SessionRuntime {
   private readonly agents = new Map<string, Agent>();
   private readonly lives = new Map<string, Live>();
+  private readonly held = new Set<string>();
+  /** Every session is held: they are about to be deleted (holdAll) */
+  private allHeld = false;
   private fg: string;
   private readonly eventListeners = new Set<(sessionId: string, ev: AgentEvent) => void>();
   private readonly statusListeners = new Set<(sessionId: string, status: SessionStatus) => void>();
   private readonly listListeners = new Set<() => void>();
   private readonly foregroundListeners = new Set<(id: string, prev: string) => void>();
   private readonly forgetListeners = new Set<(id: string) => void>();
+  private readonly modelListeners = new Set<(id: string) => void>();
+  /** The last config made for a session (configFor), good while the app's config and the session's model and mode are the same */
+  private readonly configs = new WeakMap<Session, { app: AppConfig; own: SessionModel | undefined; mode: PermissionMode | undefined; cfg: AppConfig }>();
   private sink: ((sessionId: string, ev: AgentEvent) => void) | null = null;
   private readonly planClaims = new Set<PlanClaim>();
+  /** The sessions that were told that their mode is not allowed */
+  private readonly modeTold = new Set<string>();
+  /** The app quits: no run starts any more, and what one is cut by now is that, not the user */
+  private closing = false;
+  /** Tools made for one session alone, by its id (handTool) */
+  private readonly handed = new Map<string, Tool>();
+  private readonly stopListeners = new Set<() => void>();
+  /** What Undo under a call takes back, by the id of the card that was answered (undoAnswer) */
+  private savedAnswers = new Map<string, () => void>();
+  /** The message a run starts with, until it is in the conversation, by session */
+  private readonly starting = new Map<string, string>();
 
   constructor(private readonly opts: RuntimeOptions) {
     this.fg = opts.store.create({ cwd: opts.config().workingDirectory, origin: 'user' }).id;
+    // Whatever was saving goes on; the user hears of it here, once until it works again (`silo run` says it its own way)
+    if (!opts.unattended) {
+      opts.store.onSaved((s, problem) =>
+        this.dispatch(s.id, problem ? { type: 'error', message: `The conversation could not be saved: ${problem}. Silo keeps trying; until it works, do not quit.` } : { type: 'error', kind: 'notice', message: 'The conversation is saved again.' }),
+      );
+    }
   }
 
   get store(): SessionStore {
@@ -141,6 +172,92 @@ export class SessionRuntime {
     return () => this.foregroundListeners.delete(cb);
   }
 
+  // ---------- A session's own model and permission mode ----------
+
+  /** The app's config as the session runs with it: with its own model and permission mode, once it has them (a mode the organisation allows). */
+  configFor(id: string): AppConfig {
+    const s = this.opts.store.get(id);
+    return s ? this.sessionConfig(s) : this.opts.config();
+  }
+
+  private sessionConfig(s: Session): AppConfig {
+    return policy.held(this.ownConfig(s));
+  }
+
+  private ownConfig(s: Session): AppConfig {
+    // A run goes on in the folder it began in
+    const agent = this.agents.get(s.id);
+    const cwd = s.cwd && agent?.running ? agent.cwd() : s.cwd;
+    const app = (cwd && this.opts.configIn?.(cwd)) || this.opts.config();
+    const own = s.model;
+    const mode = isPermissionMode(s.mode) ? s.mode : undefined;
+    const turns = s.agent?.maxTurns;
+    if (!own && !mode && !turns) return app;
+    const known = this.configs.get(s);
+    if (known && known.app === app && known.own === own && known.mode === mode) return known.cfg;
+    let cfg = sessionConfig(app, own);
+    if (mode && mode !== cfg.permissionMode) cfg = { ...cfg, permissionMode: mode };
+    if (turns && turns < cfg.maxTurns) cfg = { ...cfg, maxTurns: turns };
+    this.configs.set(s, { app, own, mode, cfg });
+    return cfg;
+  }
+
+  /** Gives the session a model of its own: a run in progress keeps the one it began with, the next message has this one. */
+  setModel(id: string, model: SessionModel): void {
+    const s = this.opts.store.get(id);
+    if (!s) throw new Error(`No conversation ${id}`);
+    this.opts.store.setModel(s, model);
+    this.opts.store.save(s, false);
+    for (const cb of [...this.modelListeners]) cb(id);
+    this.listChanged();
+  }
+
+  /** Gives the session a permission mode of its own; a run in progress has it from its next step on. */
+  setMode(id: string, mode: PermissionMode): void {
+    const s = this.opts.store.get(id);
+    if (!s) throw new Error(`No conversation ${id}`);
+    if (!isPermissionMode(mode)) throw new Error(`There is no permission mode "${String(mode)}".`);
+    const no = policy.why('mode', mode);
+    if (no) throw new Error(no);
+    if (s.mode === mode) return;
+    this.opts.store.setMode(s, mode);
+    this.opts.store.save(s, false);
+    for (const cb of [...this.modelListeners]) cb(id);
+    this.listChanged();
+  }
+
+  /**
+   * What works for a session, at any depth, gets no looser mode than `mode` from now on; what is tighter stays so. For where
+   * nobody sees the mode of a sub-session: a run without the window, a flow, an editor's panel.
+   */
+  tightenBelow(id: string, mode: PermissionMode): void {
+    for (const s of this.opts.store.all()) {
+      if (s.parentId !== id) continue;
+      this.setMode(s.id, narrower(this.configFor(s.id).permissionMode, mode));
+      this.tightenBelow(s.id, mode);
+    }
+  }
+
+  /** The mode of new sessions is about to change: a session at work keeps the one it runs in. */
+  keepModes(): void {
+    for (const id of this.running()) if (!this.opts.store.get(id)?.mode) this.setMode(id, this.configFor(id).permissionMode);
+  }
+
+  /** Sets the session's other folders (workspace/folders.ts): a run in progress works in them from its next step on. */
+  setFolders(id: string, folders: string[]): void {
+    const s = this.opts.store.get(id);
+    if (!s) throw new Error(`No conversation ${id}`);
+    s.folders = folders.length ? folders : undefined;
+    this.opts.store.save(s, false);
+    for (const cb of [...this.modelListeners]) cb(id);
+  }
+
+  /** Called when a session's own model, its mode or its folders changed */
+  onModel(cb: (id: string) => void): Disposer {
+    this.modelListeners.add(cb);
+    return () => this.modelListeners.delete(cb);
+  }
+
   // ---------- Sessions and their agents ----------
 
   get(id: string): Session | undefined {
@@ -154,12 +271,18 @@ export class SessionRuntime {
     const session = this.opts.store.get(id);
     if (!session) throw new Error(`No conversation ${id}`);
     const o = this.opts;
-    const agent = new Agent(o.config, browserHandle(() => o.browser(id)), o.store, o.skills, (ev) => this.dispatch(id, withMcpNames(ev, o.mcp?.())), o.terminal, o.artifacts, o.mcp?.() ?? undefined, {
+    const manager = o.mcp?.();
+    const mcp = manager ? sessionServers(manager, () => projectFolder(this.agents.get(id)?.cwd() ?? session.cwd ?? o.config().workingDirectory)) : undefined;
+    const agent = new Agent(() => this.sessionConfig(session), browserHandle(() => o.browser(id)), o.store, o.skills, (ev) => this.dispatch(id, withMcpNames(ev, mcp)), o.terminal, o.artifacts, mcp, {
       session,
       app: o.app,
       foreground: () => this.fg === id,
+      closing: () => this.closing,
       tools: o.tools,
+      handed: () => [this.handed.get(id)].filter((t) => t !== undefined),
       prompt: o.prompt,
+      ...(o.unattended ? { unattended: (refused: RefusedAction, callId?: string) => o.unattended!(id, refused, callId) } : {}),
+      ...(o.editor ? { editor: o.editor } : {}),
     });
     this.agents.set(id, agent);
     return agent;
@@ -167,7 +290,7 @@ export class SessionRuntime {
 
   /** A new session. It is listed once it has messages (send to it, or bring it on screen). */
   create(opts: CreateOptions = {}): SessionMeta {
-    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title });
+    const s = this.opts.store.create({ cwd: opts.cwd ?? this.opts.config().workingDirectory, folders: opts.folders, parentId: opts.parentId, origin: opts.origin ?? 'user', title: opts.title, model: opts.model, mode: opts.mode, agent: opts.agent, flow: opts.flow });
     if (opts.foreground) this.setForeground(s.id);
     this.listChanged();
     return this.meta(s.id);
@@ -192,28 +315,116 @@ export class SessionRuntime {
 
   /**
    * Starts a run in the session, or queues the message when the session is running (it reaches the model after the
-   * current step). Refused while the session compacts and when MAX_RUNNING sessions already run.
+   * current step). Refused while the session compacts or is rewound, when as many sessions run as the settings allow
+   * (subagents.maxTotal), and once the app quits.
    */
   send(id: string, text: string, attachments: ImageAttachment[] = [], opts: SendOptions = {}): SendResult {
-    if (!text.trim() && !attachments.length) return { ok: false, error: 'Nothing to send.' };
+    if (!text.trim() && !attachments.length) return { ok: false, reason: 'empty', error: 'Nothing to send.' };
+    if (this.closing) return { ok: false, reason: 'busy', error: 'The app is closing.' };
     let agent: Agent;
     try {
       agent = this.agentFor(id);
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      return { ok: false, reason: 'gone', error: err instanceof Error ? err.message : String(err) };
     }
-    if (agent.compacting) return { ok: false, error: 'Compacting the context. Send again in a moment.' };
+    const typed = !opts.origin || opts.origin === 'user' || opts.origin === 'queue' || opts.origin === 'remote';
     if (agent.running) {
       const queued = agent.enqueue(text, attachments, { ...opts, origin: opts.origin ?? 'queue' });
+      if (typed) this.opts.drafts?.hold(id, queued, true);
       return { ok: true, queued: true, id: queued.id };
     }
-    if (this.running().length >= MAX_RUNNING) return { ok: false, error: `${MAX_RUNNING} sessions are already running. Stop or wait for one, then send again.` };
-    agent.run(text, attachments, opts).catch((err: unknown) => console.error('[agent] run failed', err));
-    return { ok: true };
+    const wait = this.whyWait(agent);
+    if (wait) return { ok: false, ...wait };
+    const message = { id: randomUUID(), text, attachments, createdAt: Date.now() };
+    if (typed) {
+      this.opts.drafts?.hold(id, message, true);
+      this.starting.set(id, message.id);
+    }
+    const dropped = this.modeNotice(agent.session);
+    agent.run(text, attachments, opts).catch((err: unknown) => {
+      console.error('[agent] run failed', err);
+      this.started(id, false);
+    });
+    if (dropped) this.dispatch(id, { type: 'error', kind: 'notice', message: dropped });
+    return { ok: true, id: message.id };
+  }
+
+  /** The message a run started with is in the conversation, or it never will be (a hook refused it, a stop came first): then it is undelivered */
+  private started(id: string, delivered: boolean): void {
+    const message = this.starting.get(id);
+    if (!message) return;
+    this.starting.delete(id);
+    if (delivered) this.opts.drafts?.release(id, message);
+    else this.dispatch(id, { type: 'queue_dropped', id: message });
+  }
+
+  /** Takes a message out of its queue: the user does not want it sent. */
+  unqueue(messageId: string): boolean {
+    const agent = this.findQueued(messageId);
+    if (!agent?.unqueue(messageId)) return false;
+    this.opts.drafts?.release(agent.session.id, messageId);
+    return true;
+  }
+
+  /** Once per session that worked before: the mode it had is not allowed any more, and it has another */
+  private modeNotice(s: Session): string | null {
+    if (this.modeTold.has(s.id)) return null;
+    // (the app's own counts for a session that has none)
+    const had = [this.ownConfig(s).permissionMode, s.mode ? null : this.opts.droppedMode?.()].find((m) => m && policy.why('mode', m));
+    if (!had) return null;
+    this.modeTold.add(s.id);
+    return s.messages.length ? policy.dropped(had) : null;
+  }
+
+  /** Why no other session can start a run now, or null */
+  full(): string | null {
+    const { maxTotal } = subagentLimits(this.opts.config());
+    return this.running().length >= maxTotal ? `${maxTotal === 1 ? 'A session is' : `${maxTotal} sessions are`} already running. Stop or wait for one, then try again.` : null;
+  }
+
+  /** Why no run can start in this session now, or null. */
+  private whyWait(agent: Agent): { reason: 'busy' | 'full' | 'managed'; error: string } | null {
+    if (agent.compacting) return { reason: 'busy', error: 'Compacting the context. Try again in a moment.' };
+    if (this.held.has(agent.session.id)) return { reason: 'busy', error: 'Rewinding. Try again in a moment.' };
+    if (this.allHeld) return { reason: 'busy', error: 'Deleting the sessions. Try again in a moment.' };
+    const no = policy.why('run');
+    if (no) return { reason: 'managed', error: no };
+    const full = this.full();
+    return full ? { reason: 'full', error: full } : null;
+  }
+
+  /** Runs `work` on an idle session's files and messages: no run starts in it meanwhile. */
+  async hold<T>(id: string, work: () => Promise<T>): Promise<T> {
+    this.held.add(id);
+    try {
+      return await work();
+    } finally {
+      this.held.delete(id);
+      // (a plan that waited may be gone with the messages)
+      this.statusChanged(id);
+    }
+  }
+
+  /** The same for every session at once: what a stopped one reports starts no run in another. */
+  async holdAll<T>(work: () => Promise<T>): Promise<T> {
+    this.allHeld = true;
+    try {
+      return await work();
+    } finally {
+      this.allHeld = false;
+    }
+  }
+
+  isHeld(id: string): boolean {
+    return this.held.has(id);
   }
 
   stop(id: string): void {
     this.agents.get(id)?.stop();
+  }
+
+  toBackground(id: string, call?: string): boolean {
+    return this.agents.get(id)?.toBackground(call) ?? false;
   }
 
   /** SessionEnd for every session that started in this app session (the app quits); resolves when their hooks are done. */
@@ -221,12 +432,44 @@ export class SessionRuntime {
     await Promise.all([...this.agents.values()].map((a) => a.endSession(reason).catch(() => undefined)));
   }
 
-  stopAll(): void {
-    for (const a of this.agents.values()) a.stop();
+  stopAll(why?: Error): void {
+    for (const cb of [...this.stopListeners]) cb();
+    for (const a of this.agents.values()) a.stop(why);
+  }
+
+  /** The app quits: every run is cut and says so in its session, and none starts any more (a stopped sub-session's report would wake its parent). */
+  shutDown(): void {
+    this.closing = true;
+    this.stopAll(appClosed());
+  }
+
+  /** shutDown, and the runs are waited for (`waitMs` at most). */
+  async close(waitMs = 3000): Promise<void> {
+    this.shutDown();
+    for (const until = Date.now() + waitMs; this.running().length && Date.now() < until; ) await new Promise((r) => setTimeout(r, 20));
+  }
+
+  /** Called before stopAll ends every run (the window closed, the app quits): what was cut off is not what a user stopped */
+  onStopAll(cb: () => void): Disposer {
+    this.stopListeners.add(cb);
+    return () => this.stopListeners.delete(cb);
+  }
+
+  /** Offers a tool to this session only, until disposed: a step of a flow hands its result over with it, `silo run --schema` its answer */
+  handTool(id: string, tool: Tool): Disposer {
+    this.handed.set(id, tool);
+    return () => {
+      if (this.handed.get(id) === tool) this.handed.delete(id);
+    };
   }
 
   isRunning(id: string): boolean {
     return this.agents.get(id)?.running === true;
+  }
+
+  /** The project folders sessions are at work in. */
+  busyFolders(): string[] {
+    return [...new Set([...this.agents.values()].filter((a) => a.running).map((a) => projectFolder(a.cwd())))];
   }
 
   /** Ids of the sessions with a run in progress. */
@@ -240,28 +483,16 @@ export class SessionRuntime {
     const st: SessionStatus = { running };
     if (live?.approvals.size) st.attention = 'approval';
     else if (live?.questions.size) st.attention = 'question';
-    else if (live?.planWaiting && !running) st.attention = 'plan';
-    if (this.opts.store.get(id)?.unread) st.unread = true;
+    const s = this.opts.store.get(id);
+    if (!st.attention && !running && s && planWaits(s)) st.attention = 'plan';
+    if (s?.unread) st.unread = true;
+    if (!running && s?.lastRun?.reason === 'error') st.failed = s.lastRun.message ?? 'The run failed.';
     return st;
   }
 
   /** What is in flight in the session (all empty when it is idle). */
   live(id: string): LiveState {
-    const l = this.lives.get(id);
-    const agent = this.agents.get(id);
-    const running = agent?.running === true;
-    if (!l || !running) return { running: false, text: '', thinking: '', tools: [], approvals: [], questions: [], queue: [] };
-    return {
-      running: true,
-      startedAt: l.startedAt,
-      turnStartedAt: l.turnStartedAt,
-      text: l.text,
-      thinking: l.thinking,
-      tools: [...l.tools.values()].map((t) => ({ ...t })),
-      approvals: [...l.approvals.values()].map((a) => ({ ...a })),
-      questions: [...l.questions.values()].map((q) => ({ ...q })),
-      queue: agent?.queue() ?? [],
-    };
+    return liveState(this.lives.get(id), this.isRunning(id), this.agents.get(id)?.queue() ?? []);
   }
 
   meta(id: string): SessionMeta {
@@ -270,9 +501,9 @@ export class SessionRuntime {
     return { ...toMeta(s), status: this.status(id) };
   }
 
-  /** The stored sessions (those with messages), newest first, with their status. */
-  list(): SessionMeta[] {
-    return this.opts.store.list().map((m) => ({ ...m, status: this.status(m.id) }));
+  /** The stored sessions, newest first, with their status. `drafts`: those with nothing but a draft too (the window's list). */
+  list(drafts = false): SessionMeta[] {
+    return this.opts.store.list(drafts).map((m) => ({ ...m, status: this.status(m.id) }));
   }
 
   /** The agent waiting on the approval card `id`. */
@@ -300,40 +531,37 @@ export class SessionRuntime {
 
   /**
    * Answers an approval card, whichever session holds it, with everything the answer implies (a mode switch, a saved
-   * project rule, a browser site always allowed). False when no session has that card any more.
+   * project rule, a browser site always allowed). False when no session has that card any more. `from`: where the person was.
    */
-  respondApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session'): boolean {
+  respondApproval(id: string, ok: boolean, always = false, scope: ApprovalScope = 'session', from?: AnsweredFrom): boolean {
     const agent = this.findApproval(id);
     if (!agent) return false;
-    // The rule belongs to the folder of the session that asked, which need not be the one on screen.
-    const cwd = agent.cwd();
-    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' ? 'project' : 'session');
+    // The rule belongs to the project of the session that asked, which need not be the one on screen.
+    const project = projectFolder(agent.cwd());
+    const outcome = agent.resolveApproval(id, ok, always, scope === 'project' || scope === 'skill' ? scope : 'session', from);
+    if (outcome.folder) {
+      const s = agent.session;
+      const next = withFolder(outcome.folder, agent.cwd(), s.folders);
+      if ('folders' in next) this.setFolders(s.id, next.folders);
+    }
+    if (outcome.setMode) this.setMode(agent.session.id, outcome.setMode);
     const update = this.opts.updateConfig;
     if (!update) return true;
-    if (outcome.setMode) {
-      const mode = outcome.setMode;
-      update((c) => ({ ...c, permissionMode: mode }));
-    }
-    const rule = outcome.rule;
-    if (rule?.kind === 'site') {
-      // "Always allow example.com": saved on this Mac for every project (Settings → Browser lists it), not in allowRules
-      update((c) => ({ ...c, browser: { ...c.browser, alwaysAllowed: [...new Set([...(c.browser?.alwaysAllowed ?? []), ...rule.values])] } }));
-    } else if (rule) {
-      update((c) => {
-        // Saved as rule strings: "Always allow git" is Bash(git:*), edits Edit, a server mcp__server (permissions/rules.ts)
-        const r: StoredRules = normalizeStoredRules(c.allowRules?.[cwd]) ?? {};
-        const add = (list: string[] | undefined, values: string[]) => [...new Set([...(list ?? []), ...values])];
-        if (rule.kind === 'reason') r.reasons = add(r.reasons, rule.values);
-        else {
-          const saved = cardRules(rule.kind as 'program' | 'edits' | 'mcp', rule.values);
-          if (saved.allow.length) r.allow = add(r.allow, saved.allow);
-          if (saved.programs.length) r.programs = add(r.programs, saved.programs);
-          if (saved.mcp.length) r.mcp = add(r.mcp, saved.mcp);
-        }
-        return { ...c, allowRules: { ...(c.allowRules ?? {}), [cwd]: r } };
-      });
-    }
+    const { rule } = outcome;
+    if (!rule) return true;
+    const was = this.opts.config();
+    update((c) => withRule(c, rule, project));
+    const back = savedBetween(was, this.opts.config(), project);
+    if (back) this.savedAnswers.set(id, () => (outcome.forget?.(), void update(back)));
     return true;
+  }
+
+  /** Takes back what "Always allow" on the card `id` saved. False when it saved nothing, or that is undone already. */
+  undoAnswer(id: string): boolean {
+    const undo = this.savedAnswers.get(id);
+    this.savedAnswers.delete(id);
+    undo?.();
+    return !!undo;
   }
 
   /**
@@ -353,14 +581,20 @@ export class SessionRuntime {
   }
 
   /**
-   * Decides a proposed plan of a session; the build decisions switch the permission mode and start the build run.
+   * Decides a proposed plan of a session; the build decisions switch the permission mode and start the build run (when
+   * none can start now they are refused, and the plan still waits).
    * A plan a feature claims (a dream's) is marked decided here and handed to it instead.
    */
-  respondPlan(sessionId: string, planId: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep'): void {
+  respondPlan(sessionId: string, planId: string, decision: 'build-ask' | 'build-acceptEdits' | 'keep', edited?: string): void {
     if (decision !== 'build-ask' && decision !== 'build-acceptEdits' && decision !== 'keep') throw new Error(`Unknown plan decision ${decision}`);
     const agent = this.agentFor(sessionId);
     if (agent.running) throw new Error('Wait for the current run to finish before deciding on the plan.');
-    const plan = agent.respondPlan(planId, decision);
+    const proposed = agent.session.plans?.[planId];
+    // (approving a dream's plan applies it, in whatever mode there is)
+    const builds = decision !== 'keep' && proposed?.status === 'proposed' && !proposed.kind;
+    const no = builds ? (policy.why('mode', decision === 'build-ask' ? 'ask' : 'acceptEdits') ?? this.whyWait(agent)?.error) : null;
+    if (no) throw new Error(no);
+    const plan = agent.respondPlan(planId, decision, edited);
     this.planDecided(sessionId);
     for (const claim of [...this.planClaims]) {
       if (!claim(sessionId, plan, decision)) continue;
@@ -368,19 +602,16 @@ export class SessionRuntime {
       if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
       return;
     }
-    if (decision !== 'keep') this.opts.updateConfig?.((c) => ({ ...c, permissionMode: decision === 'build-ask' ? 'ask' : 'acceptEdits' }));
+    if (decision !== 'keep') this.setMode(sessionId, decision === 'build-ask' ? 'ask' : 'acceptEdits');
     const s = this.opts.store.get(sessionId);
     if (s) this.dispatch(sessionId, { type: 'session_changed', session: toMeta(s) });
     if (decision === 'keep') return;
-    const r = this.send(sessionId, PLAN_APPROVED_TEXT);
+    const r = this.send(sessionId, plan.proposed ? `${PLAN_APPROVED_TEXT} I changed the plan first. Follow this version:\n\n${plan.markdown}` : PLAN_APPROVED_TEXT);
     if (!r.ok) throw new Error(r.error ?? 'Could not start the build.');
   }
 
   /** The session's proposed plan was decided: it no longer waits for the user. */
   planDecided(id: string): void {
-    const l = this.lives.get(id);
-    if (!l?.planWaiting) return;
-    l.planWaiting = false;
     this.statusChanged(id);
   }
 
@@ -412,7 +643,7 @@ export class SessionRuntime {
   private liveOf(id: string): Live {
     let l = this.lives.get(id);
     if (!l) {
-      l = { running: false, text: '', thinking: '', tools: new Map(), approvals: new Map(), questions: new Map(), planWaiting: false };
+      l = newLive();
       this.lives.set(id, l);
     }
     return l;
@@ -426,24 +657,49 @@ export class SessionRuntime {
     this.dispatch(id, ev);
   }
 
+  /** Keeps a line of the window's with the session, at the turn it came in (sessions/notes.ts). */
+  private note(id: string, level: SessionNote['level'], text: string, { details, fix }: ErrorHelp = {}): void {
+    const s = this.opts.store.get(id);
+    if (!s) return;
+    s.notes = addNote(s.notes, { turn: shownUserCount(s) - 1, level, text, at: Date.now(), ...(details ? { details } : {}), ...(fix ? { fix } : {}) });
+    // (the run's end saves the ones it brought)
+    if (!this.isRunning(id)) this.opts.store.save(s, false);
+  }
+
+  /** How the run ended, in words */
+  private endWords(id: string, l: Live, reason: RunEndReason): string | undefined {
+    if (reason === 'error') return l.error;
+    if (reason === 'aborted') return this.closing ? 'Stopped: Silo Harness was closed.' : 'Interrupted.';
+    return reason === 'max_turns' ? `Stopped at the tool turn limit. ${raiseIt('maxTurns', this.configFor(id).maxTurns, 'raise it in Settings').replace(/^./, (c) => c.toUpperCase())}.` : undefined;
+  }
+
   /** Notes what the event changes in the session's LiveState and status, then hands it on. */
-  private dispatch(id: string, ev: AgentEvent): void {
+  private dispatch(id: string, event: AgentEvent): void {
+    // Said before the run's end, and before those that were queued behind it
+    if (event.type === 'run_end' || event.type === 'queue_dropped') this.started(id, false);
     const l = this.liveOf(id);
-    let status = false;
+    const message = event.type === 'run_end' && !event.continued ? this.endWords(id, l, event.reason) : undefined;
+    const ev = message ? ({ ...event, message } as AgentEvent) : event;
+    const { waited, card } = follow(l, ev);
+    const clock = waited ? this.agents.get(id)?.turnClock : undefined;
+    if (clock) clock.startedAt += waited;
+    let status = card;
     switch (ev.type) {
+      case 'error':
+        this.note(id, ev.kind === 'notice' ? 'notice' : 'error', ev.message, ev);
+        break;
       case 'run_start':
-        Object.assign(l, { running: true, startedAt: Date.now(), turnStartedAt: undefined, turnSeen: false, text: '', thinking: '', planWaiting: false });
-        l.tools.clear();
-        l.approvals.clear();
-        l.questions.clear();
+        l.model = this.opts.store.get(id)?.model ? undefined : modelOf(this.opts.config());
         status = true;
         break;
+      case 'queue_delivered':
+        this.opts.drafts?.release(id, ev.id);
+        break;
+      case 'queue_dropped':
+        this.opts.drafts?.dropped(id, ev.id);
+        break;
       case 'user_message': {
-        // The run's first message is its first turn; each one after it starts a turn of its own
-        if (l.running) {
-          if (l.turnSeen) l.turnStartedAt = Date.now();
-          l.turnSeen = true;
-        }
+        this.started(id, true);
         // A message from another session reached a session that is not on screen: the sidebar marks it at once
         const s = ev.origin === 'session' && id !== this.fg ? this.opts.store.get(id) : undefined;
         if (s && !s.unread) {
@@ -451,72 +707,41 @@ export class SessionRuntime {
           this.opts.store.save(s, false);
           status = true;
         }
+        // The report of a sub-session is in its parent now: that one is the news, not the sub-session too
+        const child = ev.origin === 'session' && ev.from ? this.opts.store.get(ev.from) : undefined;
+        if (child?.unread && child.origin === 'spawn' && child.parentId === id) {
+          child.unread = false;
+          this.opts.store.save(child, false);
+          this.statusChanged(child.id);
+        }
         break;
       }
-      case 'text_delta':
-        l.text += ev.text;
+      case 'assistant_message': {
+        // The first reply: the session stays on what answered it, whatever new sessions start with later. Not before,
+        // so a session whose first message failed (no key, Ollama not running) follows the app's settings to the fix.
+        const s = l.model && this.opts.store.get(id);
+        if (s && !s.model) this.opts.store.setModel(s, l.model!);
+        l.model = undefined;
         break;
-      case 'thinking_delta':
-        l.thinking += ev.text;
-        break;
-      case 'reply_discarded':
-        // A failed model call's text and thinking are not the answer: a window that switches here does not see them
-        l.text = '';
-        l.thinking = '';
-        break;
-      case 'thinking_done':
-        // Emitted once the model call is complete: its text is about to become a message (assistant_message) or be
-        // dropped (an empty reply), so nothing of it is in flight any more. A finished thought is not kept: the
-        // transcript does not store thinking, so a window that switches here sees what a reload would.
-        l.text = '';
-        l.thinking = '';
-        break;
-      case 'assistant_message':
-        l.text = '';
-        l.thinking = '';
-        break;
-      case 'tool_start':
-        l.tools.set(ev.id, { id: ev.id, name: ev.name, args: ev.args, ...(ev.mcp ? { mcp: ev.mcp } : {}) });
-        break;
-      case 'tool_end':
-        l.tools.delete(ev.id);
-        break;
-      case 'approval_request':
-        l.approvals.set(ev.id, ev);
-        status = true;
-        break;
-      case 'approval_resolved':
-        status = l.approvals.delete(ev.id);
-        break;
-      case 'question_request':
-        l.questions.set(ev.id, ev);
-        status = true;
-        break;
-      case 'question_resolved':
-        status = l.questions.delete(ev.id);
-        break;
+      }
       case 'plan_proposed':
-        l.planWaiting = true;
         // A plan put on a session between runs (a dream's) waits for the user from now on
         status = !this.isRunning(id);
         break;
       case 'run_end': {
         // Cut by "Send now": the next run starts at once (the agent is still running), so no unread mark, no status
-        if (ev.continued) {
-          l.tools.clear();
-          l.approvals.clear();
-          l.questions.clear();
-          break;
-        }
-        Object.assign(l, { running: false, startedAt: undefined, turnStartedAt: undefined, turnSeen: false, text: '', thinking: '' });
-        l.tools.clear();
-        l.approvals.clear();
-        l.questions.clear();
-        if (ev.reason !== 'plan') l.planWaiting = false;
+        if (ev.continued) break;
         const s = this.opts.store.get(id);
-        if (s && id !== this.fg && !s.unread) {
-          s.unread = true;
-          this.opts.store.save(s, false);
+        if (s) {
+          // A step of a flow that did what the flow told it is no news: the run is, once, when it rests
+          const step = s.origin === 'flow' && !!s.flow && l.origin !== 'user' && l.origin !== 'queue';
+          const unseen = id !== this.fg && !s.unread && !step;
+          // (the usual end, after another usual one, is not worth writing the session again)
+          const news = ev.reason !== 'done' || (s.lastRun?.reason ?? 'done') !== 'done';
+          s.lastRun = { reason: ev.reason, ...(message ? { message } : {}), at: Date.now() };
+          if (message && ev.reason !== 'error') this.note(id, 'info', message);
+          if (unseen) s.unread = true;
+          if (unseen || news) this.opts.store.save(s, false);
         }
         status = true;
         break;
@@ -529,7 +754,11 @@ export class SessionRuntime {
         console.warn('[runtime] an event listener failed:', err);
       }
     }
-    this.sink?.(id, ev);
+    try {
+      this.sink?.(id, ev);
+    } catch (err) {
+      console.warn('[runtime] the window could not be told:', err);
+    }
     if (status) this.statusChanged(id);
   }
 

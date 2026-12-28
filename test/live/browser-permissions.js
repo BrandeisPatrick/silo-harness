@@ -21,7 +21,7 @@ const { check, done } = checker();
   const site = await startSite();
   const otherHost = site.other.replace(/^https?:\/\//, '');
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-live-browser-permissions-'));
-  const args = ['--use-fake-device-for-media-stream'];
+  const args = [...(process.env.SILO_LIVE_ARGS ?? '').split(' ').filter(Boolean), '--use-fake-device-for-media-stream'];
   // A larger page than the default, so the pane can be made wide enough for the bar's one row
   const app = await launch({ profile, mode: 'bypass', mock: true, args, size: { width: 1800, height: 1000 } });
   const file = path.join(profile, 'browser', 'permissions.json');
@@ -116,27 +116,32 @@ const { check, done } = checker();
     check('… it stays with its tab when another comes to the front', (await bars()).length === 0 && (await dbg()).safety.requests.length === 1);
     await app.evaluate(`oc.rpc('browser.activateTab', ${JSON.stringify(secondTab)})`);
     await waitBar(/camera and microphone/, 'the bar again');
-    check('Allow this time answers it', await answer('Allow this time'));
-    check('… the page gets the camera', (await evalAt(ws2, 'window.__cam')) === 'granted');
-    check('… nothing is saved for that site', !saved()[site.other], saved());
-    check('… and it holds for the tab: the page reads it granted', (await evalAt(ws2, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`)) === 'granted');
-    await go(`${site.base}/landing.html`);
-    await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Landing'`, 10_000, 'the tab to leave the site');
-    await go(`${site.other}/camera.html`);
-    const ws3 = await app.pageTarget(`${site.other}/camera.html`);
-    await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Camera'`, 10_000, 'the tab to come back');
-    const state = await evalAt(ws3, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`);
-    check('this time ends when the tab leaves the site, even when it comes back', state !== 'granted', state);
-    await evalAt(ws3, `(window.__cam = requestCamera(), 'asked')`);
-    await waitBar(/camera and microphone/, 'the bar asking again');
-    check('… so the next request asks again', (await bars()).length === 1);
+    // A Mac asks the user once more, in a dialog of its own that nobody here answers: there the bar is only refused
+    let ws3 = ws2;
+    if (process.platform !== 'darwin') {
+      check('Allow this time answers it', await answer('Allow this time'));
+      check('… the page gets the camera', (await evalAt(ws2, 'window.__cam')) === 'granted');
+      check('… nothing is saved for that site', !saved()[site.other], saved());
+      check('… and it holds for the tab: the page reads it granted', (await evalAt(ws2, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`)) === 'granted');
+      await go(`${site.base}/landing.html`);
+      await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Landing'`, 10_000, 'the tab to leave the site');
+      await go(`${site.other}/camera.html`);
+      ws3 = await app.pageTarget(`${site.other}/camera.html`);
+      await app.waitFor(`window.__oc_debug.mods.browser().tabs.find((t) => t.id === ${JSON.stringify(secondTab)})?.title === 'Camera'`, 10_000, 'the tab to come back');
+      const state = await evalAt(ws3, `navigator.permissions.query({ name: 'camera' }).then((s) => s.state)`);
+      check('this time ends when the tab leaves the site, even when it comes back', state !== 'granted', state);
+      await evalAt(ws3, `(window.__cam = requestCamera(), 'asked')`);
+      await waitBar(/camera and microphone/, 'the bar asking again');
+      check('… so the next request asks again', (await bars()).length === 1);
+    }
     await app.evaluate(`document.querySelector('#browser-bars .browser-ask.permission button').focus()`);
     await app.key('Escape');
     check("Escape on the bar answers Don't allow", (await evalAt(ws3, 'window.__cam')) === 'NotAllowedError' && saved()[site.other]?.camera === 'deny', saved()[site.other]);
 
     // ---------- The app's own window ----------
-    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state, geo: (await navigator.permissions.query({ name: 'geolocation' })).state }))()`);
-    check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.camera === 'granted' && own.geo === 'granted' && (await bars()).length === 0, own);
+    const own = await app.evaluate(`(async () => ({ notif: await Notification.requestPermission(), current: Notification.permission, camera: (await navigator.permissions.query({ name: 'camera' })).state, mic: (await navigator.permissions.query({ name: 'microphone' })).state, geo: (await navigator.permissions.query({ name: 'geolocation' })).state }))()`);
+    check("the app's own page keeps its permissions, without a bar", own && own.notif === 'granted' && own.current === 'granted' && own.geo === 'granted' && (await bars()).length === 0, own);
+    check('… but never the camera, nor the microphone while no voice input records', own && own.camera === 'denied' && own.mic === 'denied', own);
     check('nothing was answered behind the user\'s back: the file holds only their answers', JSON.stringify(Object.keys(saved()).sort()) === JSON.stringify([site.base, site.other].sort()), saved());
 
     // ---------- Settings → Browser ----------

@@ -15,7 +15,7 @@ export interface ProposalSink {
 }
 
 /** The reading tools a dream gets besides these (built in, and the session tools when that feature is there) */
-export const READING_TOOLS = ['read_file', 'glob', 'grep', 'list_directory', 'session_list', 'session_read'];
+export const READING_TOOLS = ['read_file', 'glob', 'grep', 'list_directory', 'session_list'];
 export const HISTORY_TOOLS = ['history_read', 'history_search'];
 export const KIND_TOOLS: Record<ProposalKind, string> = { skill: 'propose_skill', memory: 'propose_memory', mod: 'propose_mod' };
 export const WITHDRAW_TOOL = 'withdraw_proposal';
@@ -44,7 +44,7 @@ const STATE_WORDS: Record<DreamProposal['state'], string> = {
   applied: 'the app applied it',
   dismissed: 'the user dismissed it',
   withdrawn: 'withdrawn',
-  reverted: 'the user reverted it',
+  reverted: 'the user undid it',
   failed: 'applying it failed',
 };
 

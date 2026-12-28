@@ -1,8 +1,8 @@
-// Settings → Models: one card for the model sessions run on.
+// Settings → Models: one card for the model new sessions start with (the pills under the chat bar are the session's).
 //
 //   Provider   [ Gateway            ▾ ]   ● Ready
 //   Model      [ claude-opus-5-5    ▾ ]   [Test]
-//   API key    [ ••••••••3f2a         ]   [Replace]
+//   API key    [ ••••••••3f2a         ]   [Replace]     (a ChatGPT plan: its account, chatgpt-rows.ts)
 //   ▸ Connection
 //   + Add provider
 //
@@ -11,18 +11,21 @@
 // main process once, when saved, and never comes back whole (providerView: set or not, and its last four characters).
 // The section's id stays 'model', so openSettings('model') and the old targets still land here.
 
+import type { SettingOwner } from '../../shared/settings-info';
 import type { AppConfig, ProviderView } from '../../shared/types';
 import type { ProviderCatalog, ProviderPresetInfo } from '../../shared/providers';
 import type { CheckModelInfo } from '../../shared/auto-mode';
-import { escapeHtml, h } from '../dom.js';
+import { escapeHtml, formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { parseInteger, parseText, parseUrl } from './model.js';
-import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, checkTestPlan, checkTestWords, cutId, keyFromWords, keyShown, LatestRequests, modelIds, pickableProviders, pickerMatches, providerStatus, shortReason, suggestName, testWords, thinkingWords } from './models-model.js';
-import { advanced as pageAdvanced, button, card, disclosure, iconButton, lockButton, row, sectionTitle, selectControl, type Choice, type Row } from './ui.js';
+import { addFormReady, checkChoices, checkDesc, checkLine, checkModelWords, checkTestPlan, checkTestWords, cutId, keyFromWords, keyShown, LatestRequests, modelIds, pickableProviders, pickerMatches, providerStatus, refusedModel, shortReason, suggestName, testWords, thinkingWords } from './models-model.js';
+import { advanced as pageAdvanced, button, card, disclosure, iconButton, row, sectionTitle, selectControl, type Choice, type Row } from './ui.js';
 import { contextRows } from './config-sections.js';
 import { onPush } from '../rpc.js';
 import { activeProvider, allProviders } from '../bars/index.js';
-import { dot, picker } from './picker.js';
+import { DISCARD } from '../widgets/index.js';
+import { chatGptRows } from './chatgpt-rows.js';
+import { dot, type PickItem, picker } from './picker.js';
 import type { Ctx, Section } from './ctx.js';
 
 /** A list the page fetched less than this long ago is shown again as it is (opening the picker later asks again) */
@@ -46,15 +49,12 @@ export function modelSection(ctx: Ctx): Section {
   /** A control and what sits at its right (a status, a button), the pair lined up across the card's rows */
   const pair = (control: HTMLElement, ...side: HTMLElement[]) => h('div', { class: 'sp-pair' }, control, h('div', { class: 'sp-pair-side' }, ...side));
 
-  /** The lock on a control a project's settings.json sets (your own file is written to, so it does not lock) */
-  function setLock(r: Row, owner: 'user' | 'project' | null): void {
-    let lock = r.control.querySelector<HTMLButtonElement>(':scope > .sp-lock');
-    if (owner === 'project') {
-      if (!lock) {
-        lock = lockButton('', () => ctx.show('developer', { row: 'file-project' }));
-        r.control.querySelector('.sp-saved')!.after(lock);
-      }
-    } else lock?.remove();
+  /** The lock on a control a project's settings.json or an organisation sets (your own file is written to, so it does not lock); true when it is locked */
+  function setLock(r: Row, owner: SettingOwner | null): boolean {
+    r.control.querySelector(':scope > .sp-lock')?.remove();
+    if (!owner || owner === 'user') return false;
+    r.control.querySelector('.sp-saved')!.after(ctx.lock(owner));
+    return true;
   }
 
   // ---------- The lists of models ----------
@@ -63,7 +63,7 @@ export function modelSection(ctx: Ctx): Section {
   const catalogs = new Map<string, { at: number; sig: string; cat: ProviderCatalog }>();
   /** The latest list request per provider: an older one's result is dropped */
   const pending = new LatestRequests<ProviderCatalog>();
-  const sigOf = (p: ProviderView) => [p.type, p.baseURL, p.key, p.keyTail ?? '', p.models.join(','), p.headers.join(',')].join('\u0001');
+  const sigOf = (p: ProviderView) => [p.type, p.baseURL, p.key, p.keyTail ?? '', p.models.join(','), p.headers.join(','), p.chatgpt?.active ?? ''].join('\u0001');
   const viewOf = (name: string) => allProviders(cfgNow()).find((p) => p.name === name);
   const catOf = (name: string) => catalogs.get(name)?.cat;
   const catMap = () => new Map([...catalogs].map(([n, c]) => [n, c.cat]));
@@ -91,7 +91,7 @@ export function modelSection(ctx: Ctx): Section {
   /** "LM Studio" and "lmstudio" name the same thing: no "(lmstudio)" after it */
   const same = (a: string, b: string) => a.toLowerCase().replace(/[^a-z0-9]/g, '') === b.toLowerCase().replace(/[^a-z0-9]/g, '');
   const providerName = (p: ProviderView) =>
-    p.name === 'ollama' ? 'Ollama' : p.builtIn ? p.label : p.error?.startsWith('There is no provider') ? `${p.name} (not defined)` : same(p.label, p.name) || p.label.endsWith(`(${p.name})`) ? p.label : `${p.label} (${p.name})`;
+    p.name === 'ollama' ? 'Ollama' : p.builtIn || p.name === 'chatgpt' ? p.label : p.error?.startsWith('There is no provider') ? `${p.name} (not defined)` : same(p.label, p.name) || p.label.endsWith(`(${p.name})`) ? p.label : `${p.label} (${p.name})`;
   const statusOf = (p: ProviderView) => (pending.has(p.name) && !catOf(p.name) && p.key !== 'missing' ? providerStatus(p, null) : providerStatus(p, catOf(p.name)));
 
   const providerPicker = picker({
@@ -101,7 +101,7 @@ export function modelSection(ctx: Ctx): Section {
     list: () => ({
       items: pickableProviders(allProviders(cfgNow()), catMap(), activeName()).map((p) => {
         const st = statusOf(p);
-        return { value: p.name, label: providerName(p), dot: st.tone, note: st.word === 'Ready' ? '' : st.word, title: st.reason || providerName(p) };
+        return { value: p.name, label: providerName(p), dot: st.tone, note: p.refused ? 'Not allowed' : st.word === 'Ready' ? '' : st.word, title: st.reason || providerName(p), off: p.refused };
       }),
     }),
     onPick: (n) => void useProvider(n),
@@ -134,15 +134,16 @@ export function modelSection(ctx: Ctx): Section {
     providerRow.setDesc(shortReason(st.reason));
     providerRow.descEl.title = st.reason !== shortReason(st.reason) ? st.reason : '';
     providerRow.descEl.classList.toggle('danger', st.tone === 'danger');
-    const owner = ctx.ownerOf('provider');
-    setLock(providerRow, owner);
-    providerPicker.disable(owner === 'project');
+    providerPicker.disable(setLock(providerRow, ctx.ownerOf('provider')));
+    ctx.markPlugin(providerRow, 'provider');
     if (providerPicker.isOpen()) providerPicker.refresh();
   }
 
   // ---------- Model ----------
 
   const modelField = (p: ProviderView) => (p.name === 'ollama' ? 'ollama.model' : p.name === 'portkey' ? 'portkey.model' : `providers.${p.name}.model`);
+  /** Why the organisation does not allow this model, when it does not */
+  const refusedOf = (p: ProviderView, id: string) => refusedModel(p, catOf(p.name))(id);
   const modelPicker = picker({
     id: 'provider-model',
     width: FIELD,
@@ -155,7 +156,7 @@ export function modelSection(ctx: Ctx): Section {
       const cat = catOf(p.name);
       const ids = modelIds(p, cat, [p.model]);
       const m = pickerMatches(ids, q);
-      const items = m.shown.map((id) => ({ value: id, label: cutId(id, id === p.model ? 42 : 50), title: id, note: id === p.model ? 'In use' : '' }));
+      const items: PickItem[] = m.shown.map((id) => ({ value: id, label: p.modelNames?.[id] ?? cutId(id, id === p.model ? 42 : 50), title: id, note: refusedOf(p, id) ? 'Not allowed' : id === p.model ? 'In use' : '', off: refusedOf(p, id) }));
       // What was typed, as it is: first when nothing listed matches, else after the matches (Enter takes the first)
       if (m.typed) items[m.shown.length ? 'push' : 'unshift']({ value: m.typed, label: cutId(m.typed, 38), title: m.typed, note: 'Use as typed' });
       const more = m.matched - m.shown.length;
@@ -224,13 +225,16 @@ export function modelSection(ctx: Ctx): Section {
       lastModelKey = key;
       modelResult.hidden = true;
     }
-    modelPicker.show(p.model ? cutId(p.model, 34) : 'Choose a model', { title: p.model || 'No model chosen', placeholder: !p.model });
-    modelRow.setDesc(!p.model && !p.error?.startsWith('There is no provider') ? 'Choose a model to start.' : '');
-    const owner = ctx.ownerOf(modelField(p));
-    setLock(modelRow, owner);
-    modelPicker.disable(owner === 'project' || Boolean(p.error?.startsWith('There is no provider')));
+    modelPicker.show(p.model ? (p.modelNames?.[p.model] ?? cutId(p.model, 34)) : 'Choose a model', { title: p.model || 'No model chosen', placeholder: !p.model });
+    // A session that has replied keeps its model: said when the one on screen runs on another (which, in the tooltip)
+    const own = cfgNow().providerView?.session;
+    const other = own && (own.name !== p.name || own.model !== p.model);
+    modelRow.setDesc(p.error?.startsWith('There is no provider') ? '' : !p.model ? 'Choose a model to start.' : other ? 'For new sessions. This one keeps its own.' : 'For new sessions.');
+    modelRow.descEl.title = other ? `This session: ${own.model} · ${own.label}` : '';
+    modelPicker.disable(setLock(modelRow, ctx.ownerOf(modelField(p))) || Boolean(p.error?.startsWith('There is no provider')));
+    ctx.markPlugin(modelRow, modelField(p));
     testBtn.disabled = testing || !p.model || p.key === 'missing';
-    testBtn.title = p.key === 'missing' ? 'Add its key first.' : 'Sends one short request';
+    testBtn.title = p.key === 'missing' ? (p.chatgpt ? 'Sign in first.' : 'Add its key first.') : 'Sends one short request';
     if (modelPicker.isOpen()) modelPicker.refresh();
   }
 
@@ -245,6 +249,9 @@ export function modelSection(ctx: Ctx): Section {
   const saveKeyBtn = button('Save', () => void saveKey(), { primary: true });
   const cancelKeyBtn = iconButton('x', 'Cancel', () => editKey(false));
   const keyRow = row({ id: 'provider-apiKey', title: 'API key', keywords: 'token secret password credential environment variable portkey key replace remove save' }, pair(keyField, replaceBtn, removeBtn, saveKeyBtn, cancelKeyBtn));
+  // While a key is in a settings file: one click takes all of them to the Keychain (platform/keychain.ts)
+  const moveBtn = button('Move', () => void moveKeys());
+  const moveRow = row({ id: 'provider-keychain', title: 'Keep keys in your Keychain', desc: 'Your settings files hold them now.', keywords: 'api key keychain move secret security password file' }, moveBtn);
   let editing = false;
 
   function editKey(on: boolean): void {
@@ -295,6 +302,19 @@ export function modelSection(ctx: Ctx): Section {
     }
   }
 
+  async function moveKeys(): Promise<void> {
+    moveBtn.disabled = true;
+    moveRow.problem(null);
+    try {
+      await ctx.call('providers.moveKeys');
+      keyRow.saved();
+    } catch (err) {
+      moveRow.problem(ctx.cleanError(err));
+    } finally {
+      moveBtn.disabled = false;
+    }
+  }
+
   async function removeKey(): Promise<void> {
     const p = active();
     if (!(await ctx.confirm({ title: 'Remove the key?', description: `${providerName(p)} stops working until you add one.`, confirmLabel: 'Remove', danger: true }))) return;
@@ -310,8 +330,9 @@ export function modelSection(ctx: Ctx): Section {
 
   function renderKey(): void {
     const p = active();
-    const takesKey = p.key !== 'none' || Boolean(p.keyEditable);
+    const takesKey = !p.chatgpt && (p.key !== 'none' || Boolean(p.keyEditable));
     keyRow.el.hidden = !takesKey;
+    moveRow.el.hidden = !cfgNow().providerView?.keychain || !(p.keyFrom === 'app' || p.keyFrom === 'settings');
     if (!takesKey) return;
     // No key yet and one can be saved: the field is open
     const open = editing || (p.key === 'missing' && Boolean(p.keyEditable));
@@ -320,14 +341,14 @@ export function modelSection(ctx: Ctx): Section {
     keyText.textContent = keyShown(p);
     keyBox.classList.toggle('none', p.key !== 'set');
     keyBox.title = p.key === 'set' ? (p.keyFrom === 'shell' || p.keyFrom === 'project' ? `${keyFromWords(p)} (${p.keySource})` : keyFromWords(p)) : '';
-    // A key from your shell or a project's settings.json is read-only here: the lock says where it comes from
-    const readOnly = p.key === 'set' && !p.keyEditable && (p.keyFrom === 'shell' || p.keyFrom === 'project');
+    // A key from your shell, a project's settings.json, a command or your organisation is read-only here: the lock says where it comes from
+    const readOnly = p.key === 'set' && !p.keyEditable && (p.keyFrom === 'shell' || p.keyFrom === 'project' || p.keyFrom === 'command' || p.keyFrom === 'managed');
     keyBox.classList.toggle('locked', readOnly);
     keyBox.querySelector('.sp-lock')?.remove();
     if (readOnly) {
-      const where = p.keyFrom === 'shell' ? `Set in your shell${p.keySource ? ` (${p.keySource})` : ''}` : `Set in this project's settings.json${p.keySource ? ` (${p.keySource})` : ''}`;
+      const where = p.keyFrom === 'managed' ? 'Set by your organisation' : p.keyFrom === 'command' ? `Set in your settings.json (${p.keySource})` : p.keyFrom === 'shell' ? `Set in your shell${p.keySource ? ` (${p.keySource})` : ''}` : `Set in this project's settings.json${p.keySource ? ` (${p.keySource})` : ''}`;
       const lock: HTMLElement =
-        p.keyFrom === 'project' ? lockButton('', () => ctx.show('developer', { row: 'file-project' })) : h('span', { class: 'sp-lock', role: 'img', html: icon('lock', 13) });
+        p.keyFrom === 'project' || p.keyFrom === 'managed' ? ctx.lock(p.keyFrom) : h('span', { class: 'sp-lock', role: 'img', html: icon('lock', 13) });
       lock.title = where;
       lock.setAttribute('aria-label', where);
       keyBox.append(lock);
@@ -339,6 +360,8 @@ export function modelSection(ctx: Ctx): Section {
     cancelKeyBtn.hidden = !open || p.key !== 'set';
     if (!editing) keyRow.setDesc(keyFromWords(p));
   }
+
+  const plan = chatGptRows(ctx, { active, width: FIELD, pair });
 
   // ---------- Connection: the address and the rest, per kind of provider ----------
 
@@ -396,7 +419,7 @@ export function modelSection(ctx: Ctx): Section {
 
   async function removeProvider(): Promise<void> {
     const p = active();
-    if (!(await ctx.confirm({ title: `Remove ${providerName(p)}?`, description: 'Its entry and saved key leave your settings.', confirmLabel: 'Remove', danger: true }))) return;
+    if (!(await ctx.confirm({ title: `Remove ${providerName(p)}?`, description: p.chatgpt ? 'Signs you out and takes its entry out of your settings.' : 'Its entry and saved key leave your settings.', confirmLabel: 'Remove', danger: true }))) return;
     removeRow.problem(null);
     try {
       await ctx.call('providers.remove', p.name);
@@ -449,19 +472,10 @@ export function modelSection(ctx: Ctx): Section {
     keyLine,
     urlLine,
     addError,
-    h('div', { class: 'sp-form-actions' }, button('Cancel', () => closeAdd()), submitBtn),
+    h('div', { class: 'sp-form-actions' }, button('Cancel', () => void leaveAdd()), submitBtn),
   );
-  addForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    void submitAdd();
-  });
-  addForm.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      closeAdd();
-    }
-  });
+  addForm.addEventListener('submit', (e) => e.preventDefault());
+  formKeys(addForm, () => void submitAdd(), () => void leaveAdd());
 
   const presetOf = () => presets.find((x) => x.type === typeSelect.select.value);
   /** The gateway type fills the built-in block while that has no key */
@@ -471,7 +485,8 @@ export function modelSection(ctx: Ctx): Section {
     addError.hidden = true;
     if (!presets.length) {
       try {
-        presets = await ctx.call('providers.presets');
+        // (a ChatGPT plan has a row of its own: it signs in)
+        presets = (await ctx.call('providers.presets')).filter((x) => x.type !== 'chatgpt');
       } catch (err) {
         addRow.problem(ctx.cleanError(err));
         return;
@@ -486,6 +501,14 @@ export function modelSection(ctx: Ctx): Section {
     addForm.hidden = false;
     addRow.el.hidden = true;
     typeSelect.select.focus();
+  }
+
+  /** A key is not kept anywhere, so it is not lost to a key or a click either */
+  async function leaveAdd(): Promise<void> {
+    const at = document.activeElement;
+    if (!addKeyInput.value && !urlInput.value) return closeAdd();
+    if (await ctx.confirm(DISCARD)) closeAdd();
+    else if (at instanceof HTMLElement) at.focus();
   }
 
   function closeAdd(): void {
@@ -543,6 +566,8 @@ export function modelSection(ctx: Ctx): Section {
       addRow.saved();
       providerRow.problem(res.note ?? null);
       void catalog(res.name, true);
+      // What is left to do: its model
+      if (res.selected && !viewOf(res.name)?.model) modelPicker.button.focus();
     } catch (err) {
       addError.innerHTML = `${icon('circle-alert', 14)}<span>${escapeHtml(ctx.cleanError(err))}</span>`;
       addError.hidden = false;
@@ -590,7 +615,7 @@ export function modelSection(ctx: Ctx): Section {
     const cfg = cfgNow();
     const name = activeName();
     const checkOn = (n: string) => (checkInfo && !checkInfo.none && checkInfo.provider === n ? (checkInfo.model ?? '') : '');
-    const groups = allProviders(cfg).map((p) => ({ name: p.name, label: p.label, usable: p.key !== 'missing', models: modelIds(p, catOf(p.name), [p.name === name ? p.model : '', checkOn(p.name)].filter(Boolean)) }));
+    const groups = allProviders(cfg).map((p) => ({ name: p.name, label: p.label, usable: p.key !== 'missing', models: modelIds(p, catOf(p.name), [p.name === name ? p.model : '', checkOn(p.name)].filter(Boolean)), refused: refusedModel(p, catOf(p.name)) }));
     const current = String(cfg.autoMode?.model ?? '').trim();
     const next = checkChoices(groups, current);
     checkList.splice(0, checkList.length, ...next.map((c) => ({ value: c.value, label: c.label })));
@@ -601,7 +626,7 @@ export function modelSection(ctx: Ctx): Section {
       const nodes: HTMLElement[] = [];
       let og: HTMLElement | null = null;
       for (const c of next) {
-        const opt = h('option', { value: c.value }, c.label);
+        const opt = h('option', { value: c.value, disabled: !!c.refused, title: c.refused }, c.refused ? `${c.label} (not allowed)` : c.label);
         if (!c.group) {
           og = null;
           nodes.push(opt);
@@ -678,7 +703,7 @@ export function modelSection(ctx: Ctx): Section {
   // ---------- The page ----------
 
   el.append(
-    card(null, providerRow, modelRow, keyRow, connection, addRow, addForm),
+    card(null, providerRow, modelRow, keyRow, moveRow, plan.accountRow, plan.usageRow, connection, plan.offerRow, addRow, addForm),
     pageAdvanced('model', card(null, thinkRow, checkRow), card('Context', ...contextRows(ctx))),
   );
 
@@ -686,6 +711,7 @@ export function modelSection(ctx: Ctx): Section {
     renderProvider();
     renderModel();
     renderKey();
+    plan.render();
     renderConnection();
   }
 
@@ -724,6 +750,10 @@ export function modelSection(ctx: Ctx): Section {
   return {
     id: 'model',
     el,
+    // "Add a key" on the welcome screen and "Add a provider…" in the model menu come for the form, not for its button
+    uncover(target) {
+      if (target === addRow.el) void openAdd();
+    },
     sync(cfg) {
       syncAll(cfg);
       void refreshCheck();
@@ -738,6 +768,7 @@ export function modelSection(ctx: Ctx): Section {
     closed() {
       providerPicker.close();
       modelPicker.close();
+      plan.close();
       editing = false;
       keyInput.value = '';
       addKeyInput.value = '';

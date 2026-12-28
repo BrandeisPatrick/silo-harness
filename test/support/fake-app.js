@@ -55,8 +55,8 @@ function fakeApp(projectDir, opts = {}) {
     status: (id) => status.get(id) || { running: false },
     live: (id) => live.get(id) || emptyLive(),
     list: () => store.list().map((m) => ({ ...m, status: status.get(m.id) || { running: false } })),
-    respondApproval: (id, ok, always, scope) => {
-      calls.push(['respondApproval', id, ok, always, scope]);
+    respondApproval: (id, ok, always, scope, from) => {
+      calls.push(['respondApproval', id, ok, always, scope, from]);
       return opts.onApproval ? opts.onApproval(id, ok, always, scope) : id !== 'gone';
     },
     allowBlocked: (sessionId, id) => {
@@ -168,6 +168,8 @@ function fakeModsApp(projectDir, home) {
   const runtime = {
     fg: session.id,
     foregroundId: () => runtime.fg,
+    onForeground: () => () => {},
+    onModel: () => () => {},
     setForeground: (id) => ((runtime.fg = id), store.get(id)),
     agentFor: () => agent,
     create: () => store.create(),
@@ -184,6 +186,7 @@ function fakeModsApp(projectDir, home) {
     userData,
     appRoot,
     config: () => config,
+    configFor: () => config,
     updateConfig(change) {
       const prev = config;
       config = typeof change === 'function' ? change(config) : { ...config, ...change };

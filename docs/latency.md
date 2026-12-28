@@ -90,7 +90,7 @@ In a narrow chat column (the rail and a pane open) "to interrupt" and then the t
 
 ## Calls that run together
 
-When one reply asks for several tool calls, the read-only ones run at the same time: `read_file`, `grep`, `glob`, `list_directory`, `web_fetch`, and `bash` when the command only reads and the guard has nothing to say about it. Every other call runs alone, after everything before it has ended: edits, writes, other commands, the terminal, the browser, sub-sessions, questions, plans, `web_search` and MCP tools.
+When one reply asks for several tool calls, the read-only ones run at the same time: `read_file`, `grep`, `glob`, `list_directory`, `web_fetch`, `bash` when the command only reads and the guard has nothing to say about it, and an MCP tool its server marks as read-only (`readOnlyHint`, and not `destructiveHint`). Every other call runs alone, after everything before it has ended: edits, writes, other commands, the terminal, the browser, sub-sessions, questions, plans, `web_search` and other MCP tools.
 
 - A call is judged after its PreToolUse hook, on the arguments it will run with.
 - Each call still gets its own permission decision. Cards and Auto mode's checks come one at a time; a call waiting for one does not hold up the reads beside it.

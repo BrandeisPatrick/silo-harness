@@ -79,7 +79,8 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
     await app.click('#sp-nav-model');
     await sleep(600);
     const card = await app.evaluate(`[...document.querySelector('#sp-sec-model .sp-card').children].map((c) => c.dataset.row || (c.classList.contains('sp-advanced') ? 'connection' : c.id || c.className))`);
-    check('one card: Provider, Model, API key, Connection, Add provider (and the closed form)', card.slice(0, 5).join() === 'provider,provider-model,provider-apiKey,connection,provider-add', card);
+    check('one card: Provider, Model, API key and the offer to move it to the Keychain (or a ChatGPT account), Connection, the offer of a ChatGPT plan, Add provider (and the closed form)', card.slice(0, 9).join() === 'provider,provider-model,provider-apiKey,provider-keychain,chatgpt-account,chatgpt-usage,connection,chatgpt-offer,provider-add', card);
+    check('without a ChatGPT plan its account stays out, and the plan is offered', await app.evaluate(`document.querySelector('#sp-row-chatgpt-account').hidden && document.querySelector('#sp-row-chatgpt-usage').hidden && !document.querySelector('#sp-row-chatgpt-offer').hidden`));
     check('Connection and Advanced are closed', !(await app.evaluate(`document.querySelector('#sp-sec-model .sp-connection').classList.contains('open')`)) && !(await app.evaluate(`document.querySelector('#sp-sec-model .sp-page-advanced').classList.contains('open')`)));
     check('the old groups are gone: no In use, Connected or per-model rows', !(await app.exists('#sp-sec-model .sp-provider')) && !(await app.exists('#sp-sec-model .sp-model')));
 
@@ -209,7 +210,7 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
     check('Add: the entry and its key go in your settings.json, and it is in use', Boolean(added) && us.providers?.local2?.type === 'openai-compatible' && us.providers.local2.apiKey === LOCAL_KEY, us.providers);
     check('… that file is owner-only (600)', (fs.statSync(userSettings).mode & 0o777) === 0o600);
     check('… the form is closed and forgot the key; the window never had it back', !(await shown('#provider-add-form')) && (await noWholeKey(LOCAL_KEY)));
-    await until(async () => (await status()) === 'Ready');
+    check('… without a model it asks for one', Boolean(await until(async () => (await status()) === 'Choose a model')), await status());
     await app.click('#provider-model');
     await sleep(300);
     await pickOption('claude-sonnet-5-5');
@@ -294,7 +295,6 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
       ['ollama-model', 'provider-model'],
       ['portkey-model', 'provider-model'],
       ['provider-service', 'provider'],
-      ['provider-files', 'provider-add'],
       ['autoMode-checkTest', 'autoMode-model'],
       ['portkey-contextWindow', 'portkey-contextWindow'],
       ['ollama-fields', 'provider'],
@@ -303,6 +303,9 @@ const LOCAL_KEY = 'local-SECRET-key-0123456789';
       const at = await land(target);
       check(`openSettings('${target}') lands on Models, row ${row}, on screen`, at.section === 'model' && at.row === row && at.visible, at);
     }
+    await land('provider-files');
+    check('… to add a provider: its form is open, the focus in it', Boolean(await until(async () => (await shown('#provider-add-form')) && app.evaluate(`document.querySelector('#provider-add-form').contains(document.activeElement)`))));
+    await app.evaluate(`document.querySelector('#provider-add-form .btn:not(.primary)').click()`);
     check("… a row inside Connection opens it", await app.evaluate(`document.querySelector('#sp-sec-model .sp-connection').classList.contains('open')`));
 
     // --- On Anthropic's own API (an entry of your settings.json, here the gateway's mock): Think before acting shows ---

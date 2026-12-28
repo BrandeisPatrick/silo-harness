@@ -3,11 +3,12 @@
 // (tool rows, approvals, plans, artifacts) are drawn by their own modules and appended through addNode; a finished
 // reply tells replyEnded, which puts the pull request and document cards it names under it (chat-cards.ts).
 
-import type { ChangesApi, CompactionInfo, ImageAttachment } from '../../shared/types';
+import type { ChangesApi, CommandResult, CompactionInfo, ImageAttachment } from '../../shared/types';
 import { attachmentLabel } from '../composer/index.js';
 import { createCompactionDivider } from './context.js';
 import { basename, byId, copyWithFeedback, escapeHtml } from '../dom.js';
 import { icon } from '../icons.js';
+import { usageLink } from '../widgets/index.js';
 import { renderMarkdown } from '../markdown.js';
 import { appendWithMentions } from '../composer/index.js';
 
@@ -42,13 +43,20 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
   function showJump(v: boolean): void {
     jumpBtn.hidden = !v;
   }
-  jumpBtn.onclick = () => scrollToBottom(true);
+  jumpBtn.onclick = () => {
+    scrollToBottom(true);
+    // The button is gone, and what comes next is a message
+    byId('input').focus();
+  };
 
   messagesEl.addEventListener(
     'scroll',
     () => {
-      stick = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 64;
+      const below = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight;
+      stick = below < 64;
       if (stick) showJump(false);
+      // The way back down, with nothing new there too
+      else if (below > messagesEl.clientHeight) showJump(true);
     },
     { passive: true },
   );
@@ -235,7 +243,9 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     const el = document.createElement('div');
     el.className = `msg system${kind === 'info' ? '' : ` ${kind}`}`;
     // Line breaks kept: /sessions, /merge and a name that fits several sessions answer with one session per line
-    el.innerHTML = `${icon(kind === 'error' ? 'circle-alert' : 'info', kind === 'error' ? 16 : 14)}<span>${escapeHtml(text).replace(/\n/g, '<br>')}</span>`;
+    const usage = usageLink(text);
+    el.innerHTML = `${icon(kind === 'error' ? 'circle-alert' : 'info', kind === 'error' ? 16 : 14)}<span>${escapeHtml(usage?.text ?? text).replace(/\n/g, '<br>')}</span>`;
+    if (usage) el.append(usage.button);
     if (group) {
       el.dataset.group = group;
       let prev = messagesEl.lastElementChild as HTMLElement | null;
@@ -249,11 +259,11 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     return el;
   }
 
-  /** A left-aligned notice card rendered from Markdown (used for /skills). */
-  function addNoticeCard(markdown: string): void {
+  /** A left-aligned notice card rendered from Markdown (used for /skills); `fold`: what is under it, behind a click. */
+  function addNoticeCard(markdown: string, fold?: CommandResult['fold']): void {
     const el = document.createElement('div');
     el.className = 'msg system notice card';
-    el.innerHTML = `<div class="md">${renderMarkdown(markdown)}</div>`;
+    el.innerHTML = `<div class="md">${renderMarkdown(markdown)}</div>${fold ? `<details class="flow-change-all"><summary>${escapeHtml(fold.label)}</summary><div class="md">${renderMarkdown(fold.card)}</div></details>` : ''}`;
     addNode(el);
   }
 
@@ -388,14 +398,26 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
   }
 
+  function thinkingNode(label: string, live: boolean): HTMLDetailsElement {
+    const el = document.createElement('details');
+    el.className = live ? 'thinking live' : 'thinking';
+    el.innerHTML =
+      `<summary><span class="tool-chevron">${icon('chevron-right')}</span><span class="think-icon">${icon('lightbulb')}</span>` + `<span class="think-label">${label}</span></summary><div class="body"></div>`;
+    return el;
+  }
+
+  /** The thinking of a reply that is there already (a session opened again) */
+  function addThinking(text: string, ms?: number): void {
+    endAssistant();
+    const el = thinkingNode(ms === undefined ? 'Thought' : `Thought for ${seconds(ms)}`, false);
+    el.querySelector('.body')!.textContent = text;
+    addNode(el);
+  }
+
   function appendThinking(delta: string): void {
     if (!currentThinking) {
       endAssistant();
-      const el = document.createElement('details');
-      el.className = 'thinking live';
-      el.innerHTML =
-        `<summary><span class="tool-chevron">${icon('chevron-right')}</span><span class="think-icon">${icon('lightbulb')}</span>` +
-        `<span class="think-label">Thinking<span class="ellipsis"><i>.</i><i>.</i><i>.</i></span></span></summary><div class="body"></div>`;
+      const el = thinkingNode('Thinking<span class="ellipsis"><i>.</i><i>.</i><i>.</i></span>', true);
       currentThinking = { el, label: el.querySelector('.think-label')!, body: el.querySelector('.body')!, raw: '', startedAt: Date.now() };
       attemptNodes.push(el);
       addNode(el);
@@ -475,6 +497,7 @@ export function createTranscript({ messages: messagesEl, emptyState, workingDire
     appendAssistantText,
     endAssistant,
     appendThinking,
+    addThinking,
     finishThinking,
     keepReply,
     discardReply,

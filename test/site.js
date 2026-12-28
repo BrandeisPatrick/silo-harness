@@ -2,8 +2,10 @@
 // href and src resolves to a file in the repository; every <img> has alt text, and a width and height in the ratio of
 // the file's real pixels; each themed picture has its light and its dark file, the same size; exactly one h1 and no
 // skipped heading level; nothing is loaded from another origin (links to github.com are fine, resources are not);
-// the page, its stylesheet and its script together weigh under 60 KB; the Copy buttons point at blocks that exist; the
-// page tells one story, the self-improving agent harness, with Dreaming and Mods up front and said once each.
+// the page, its stylesheet and its script together weigh under 72 KB; the Copy buttons point at blocks that exist; the
+// page tells one story, the self-improving agent harness: agents that work together from a file (the very flow the
+// picture beside it was taken of, and one that Silo can read), sessions that make the next one better, and a setup for
+// a team or a customer, each said once.
 // Run: node test/site.js [repo]
 const fs = require('node:fs');
 const path = require('node:path');
@@ -75,7 +77,7 @@ for (const tag of imgs) {
     const real = !isRemote(f) && fs.existsSync(path.join(DOCS, local(f))) ? size(path.join(DOCS, local(f))) : null;
     if (w && h && (!real || Math.abs(w / h - real.w / real.h) > 0.01 * (real.w / real.h))) bad.push(`${f}: ${w}x${h} vs ${real && `${real.w}x${real.h}`}`);
   }
-  const hero = /screenshots\/hero/.test(src);
+  const hero = /screenshots\/flow-window/.test(src);
   if (/screenshots\//.test(src) && (attr(tag, 'decoding') !== 'async' || (!hero && attr(tag, 'loading') !== 'lazy'))) bad.push(`${src}: decoding/loading`);
 }
 check('every <img> has alt text, and a width and height in the ratio of its file', bad.length === 0 && imgs.length >= 8, bad);
@@ -101,24 +103,25 @@ check('every themed picture has its light and its dark file, the same size, and 
 const themed = themedImgs.map((t) => attr(t, 'data-src'));
 const unthemed = [...new Set(imgs.map(fileOf).filter((f) => /^screenshots\//.test(f) && !/-dark\.png$/.test(f) && !themed.includes(f)))];
 check('every screenshot is themed but Hyperspace, which is dark by design', JSON.stringify(unthemed) === JSON.stringify(['screenshots/hyperspace.png']), unthemed);
-check('the main window picture has both themes', themed.includes('screenshots/hero.png'));
-// The features are cards: a heading and its words, and one picture in a frame that names its crop; every card's
-// picture has both themes but Hyperspace's.
+check('the main window picture has both themes', themed.includes('screenshots/flow-window.png') && /<div class="window">[\s\S]*?data-src="screenshots\/flow-window\.png"/.test(html));
+// The features are cards: a heading and its words, and one picture in a frame that names its crop (two for the spaces:
+// a window for each customer); every card's picture has both themes but Hyperspace's.
 const cards = [...html.matchAll(/<article class="card">([\s\S]*?)<\/article>/g)].map((m) => m[1]);
 const cardBad = cards.filter((c) => {
-  const frame = /<div class="card-frame[^"]*" style="([^"]*)">/.exec(c);
+  const frames = [...c.matchAll(/<div class="card-frame[^"]*" style="([^"]*)">/g)];
   const pics = (c.replace(/<noscript>[\s\S]*?<\/noscript>/g, '').match(/<img\b[^>]*>/g) || []);
-  const pic = pics[0] || '';
-  const themedOk = attr(pic, 'data-src-dark') !== null || attr(pic, 'src') === 'screenshots/hyperspace.png';
-  return !/<h3>[^<]+<\/h3>\s*<p>/.test(c) || !frame || !/--w:\s*\d+px/.test(frame[1]) || pics.length !== 1 || !themedOk;
+  const themedOk = pics.every((pic) => attr(pic, 'data-src-dark') !== null || attr(pic, 'src') === 'screenshots/hyperspace.png');
+  const many = /screenshots\/space-/.test(c) ? 2 : 1;
+  return !/<h3>[^<]+<\/h3>\s*<p>/.test(c) || frames.length !== many || !frames.every((f) => /--w:\s*\d+px/.test(f[1])) || pics.length !== many || !themedOk;
 });
-check('four feature cards, each with a heading, its words and one framed picture in both themes (Hyperspace is dark only)', cards.length === 4 && cardBad.length === 0, cardBad.map((c) => /<h3>([^<]*)/.exec(c)?.[1]));
+check('four cards for a team or a customer and four features, each with a heading, its words and its framed picture in both themes (Hyperspace is dark only)', cards.length === 8 && cardBad.length === 0, cardBad.map((c) => /<h3>([^<]*)/.exec(c)?.[1]));
 check('no <picture> outside a <noscript> (the preload scanner would fetch it in the system scheme)', html.replace(/<noscript>[\s\S]*?<\/noscript>/g, '').indexOf('<picture') === -1);
 
 // ---- the story: the self-improving agent harness ----
-// The hero and the head say the line; right after the main picture the loop (work, dream, keep what helps, start the
-// next session better) leads into Dreaming and Mods as two wide cards, and the grid below says everything else, so
-// neither is a feature twice. Every feature says itself in one or two sentences.
+// The hero and the head say the line. Right after the main picture comes a flow, as its file and as its run; then the
+// loop (work, dream, keep what helps, start the next session better) leads into Dreaming, Mods and Customize as three
+// wide cards; then the setup for a team or a customer; the grid below says everything else, so none of them is a
+// feature twice. Every feature says itself in one or two sentences.
 const text = (s) => (s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim();
 const sentences = (s) => (s.match(/[.!?](?=\s|$)/g) || []).length;
 const lede = /<h1 id="title">[^<]*<\/h1>\s*<p class="lede">([^<]*)<\/p>/.exec(html)?.[1];
@@ -127,7 +130,12 @@ check('"in the style of Claude Code" stays, on a smaller line under it', /<p cla
 const head = [/<title>([^<]*)<\/title>/, /<meta name="description" content="([^"]*)"/, /<meta property="og:description" content="([^"]*)"/, /<meta property="og:image:alt" content="([^"]*)"/].map((re) => re.exec(html)?.[1] || '');
 check('the title, the description, the og description and the preview\'s alt text carry the line', head.every((s) => /self-improving agent harness/i.test(s)), head);
 check('no "RSI" and no "recursive self-improvement" on the page', !/\bRSI\b/.test(html) && !/recursive self-improvement/i.test(html));
-check('right after the main picture comes the section on getting better', /<div class="window">[\s\S]*?<\/div><\/div>\s*<section class="better"/.test(html) && html.indexOf('<section class="better"') < html.indexOf('<section class="features"'));
+const order = [...html.matchAll(/<section class="[^"]*" aria-labelledby="([^"]+)"/g)].map((m) => m[1]);
+check('the sections in the order of the story', /<div class="window">[\s\S]*?<\/div><\/div>\s*<section class="flows"/.test(html) && JSON.stringify(order) === JSON.stringify(['title', 'flows', 'better', 'work', 'features', 'start', 'mod', 'more']), order);
+const shownFlow = (/<pre id="code-flow"><code>([\s\S]*?)<\/code>/.exec(html)?.[1] || '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+check('the flow on the page is the one its picture was taken of', shownFlow.length > 200 && shownFlow === require(path.join(root, 'scripts', 'work-shots.js')).FLOW.trimEnd());
+const read = require(path.join(root, 'dist', 'main', 'flows', 'index.js')).parseFlow(shownFlow, { file: 'claim.md' });
+check('… and Silo can read it, without a mistake', read.problems.length === 0 && read.steps.length >= 4, read.problems);
 const steps = [...(/<ol class="loop">([\s\S]*?)<\/ol>/.exec(html)?.[1] || '').matchAll(/<li><h3>([^<]+)<\/h3><p>([^<]+)<\/p><\/li>/g)];
 check('the loop: work, dream, keep what helps, start the next session better', JSON.stringify(steps.map((m) => m[1])) === JSON.stringify(['Work', 'Dream', 'Keep what helps', 'Start the next session better']), steps.map((m) => m[1]));
 const wides = [...html.matchAll(/<article class="card wide">([\s\S]*?)<\/article>/g)].map((m) => {
@@ -139,7 +147,7 @@ const wides = [...html.matchAll(/<article class="card wide">([\s\S]*?)<\/article
   const ok = pics.length === 1 && attr(pics[0], 'data-src-dark') !== null && !!frame && /--w:\s*\d+px/.test(frame[1]) && points >= 1 && points <= 3;
   return { name: /<h3>([^<]+)<\/h3>/.exec(c)?.[1], pic: pics[0] && attr(pics[0], 'data-src'), words, ok };
 });
-check('Dreaming and Mods as two wide cards, each with its picture in both themes, its words and at most three points', JSON.stringify(wides.map((w) => [w.name, w.pic])) === '[["Dreaming","screenshots/dreaming.png"],["Mods","screenshots/mods.png"]]' && wides.every((w) => w.ok), wides);
+check('Dreaming, Mods and Customize as three wide cards, each with its picture in both themes, its words and at most three points', JSON.stringify(wides.map((w) => [w.name, w.pic])) === '[["Dreaming","screenshots/dreaming.png"],["Mods","screenshots/mods.png"],["Customize","screenshots/customize.png"]]' && wides.every((w) => w.ok), wides);
 const features = [...html.matchAll(/<article class="card[^"]*">[\s\S]*?<h3>([^<]+)<\/h3>/g)].map((m) => m[1]);
 const once = (f) => (html.replace(/<noscript>[\s\S]*?<\/noscript>/g, '').match(new RegExp(`data-src="${f}"`, 'g')) || []).length === 1;
 check('Dreaming and Mods are features once each, their pictures on the page once each', features.filter((n) => /dream/i.test(n)).length === 1 && features.filter((n) => /\bmods?\b/i.test(n)).length === 1 && once('screenshots/dreaming.png') && once('screenshots/mods.png'), features);
@@ -147,9 +155,9 @@ const featureWords = [
   ...cards.map((c) => /<h3>[^<]+<\/h3>\s*<p>([\s\S]*?)<\/p>/.exec(c)?.[1]),
   ...wides.map((w) => w.words),
   ...steps.map((m) => m[2]),
-  ...[...(/<ul class="also"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] || '').matchAll(/<p>([\s\S]*?)<\/p>/g)].map((m) => m[1]),
+  ...[...html.matchAll(/<ul class="also"[^>]*>([\s\S]*?)<\/ul>/g)].flatMap((u) => [...u[1].matchAll(/<p>([\s\S]*?)<\/p>/g)].map((m) => m[1])),
 ].map(text);
-check('every feature says itself in one or two sentences', featureWords.length === 4 + 2 + 4 + 6 && featureWords.every((t) => sentences(t) >= 1 && sentences(t) <= 2), featureWords.filter((t) => sentences(t) < 1 || sentences(t) > 2));
+check('every feature says itself in one or two sentences', featureWords.length === 8 + 3 + 4 + 3 + 9 && featureWords.every((t) => sentences(t) >= 1 && sentences(t) <= 2), featureWords.filter((t) => sentences(t) < 1 || sentences(t) > 2));
 
 // ---- headings ----
 const heads = [...html.matchAll(/<h([1-6])\b/g)].map((m) => Number(m[1]));
@@ -201,7 +209,7 @@ check('the theme-colour metas follow the canvas', /<meta name="theme-color" cont
 
 // ---- weight ----
 const bytes = [path.join(DOCS, 'index.html'), ...css.map((f) => path.join(DOCS, f)), ...js.map((f) => path.join(DOCS, f))].reduce((n, f) => n + fs.statSync(f).size, 0);
-check('the page, its stylesheet and its script weigh under 60 KB', bytes < 60 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
+check('the page, its stylesheet and its script weigh under 72 KB', bytes < 72 * 1024, `${(bytes / 1024).toFixed(1)} KB`);
 
 // ---- the controls ----
 const copies = tags('button').filter((t) => /class="copy"/.test(t));

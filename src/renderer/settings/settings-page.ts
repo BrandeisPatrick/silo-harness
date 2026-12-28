@@ -6,23 +6,32 @@
 
 import type { AppConfig } from '../../shared/types';
 import type { RpcMethods } from '../../shared/rpc';
-import type { AppInfo, SettingsInfo } from '../../shared/settings-info';
-import type { HistoryStats, TrashEntry } from '../../shared/history';
+import type { ManagedFeature, SettingOwner, SettingsInfo } from '../../shared/settings-info';
 import type { ConfirmOptions } from '../side-pane/index.js';
 import type { McpPanel } from '../mcp/index.js';
 import type { RulesPanel } from './rules.js';
-import { h } from '../dom.js';
+import { closeOutside, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
-import { getPath, landingFor, matchesQuery, movedRow, patchFor, SECTIONS, type SectionId } from './model.js';
-import { lockButton, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures, type Row } from './ui.js';
+import { getPath, landingFor, matchesQuery, movedRow, type PageTarget, patchFor, SECTIONS, type SectionId } from './model.js';
+import { mockCall, type SettingsMock, unknownError } from './settings-mock.js';
+import { lockButton, ownerWords, refuseRow, type Row, row, segmented, selectControl, switchControl, textControl, uncoverDisclosures } from './ui.js';
 import type { Call, Ctx, Section } from './ctx.js';
+import { markPlugin, pluginOf } from './plugin-sets.js';
 import { generalSection, permissionsSection } from './config-sections.js';
 import { modelSection } from './models-section.js';
 import { modsSection } from './mods-section.js';
-import { pagesSection, remoteSection, skillsSection } from './feature-sections.js';
+import { agentsSection } from './agents-section.js';
+import { hooksSection } from './hooks-section.js';
+import { instructionsSection } from './instructions-section.js';
+import { toolsSection } from './tools-section.js';
+import { pluginsSection } from './plugins-section.js';
+import { pagesSection, remoteSection } from './feature-sections.js';
+import { flowsSection } from './flows-section.js';
+import { skillsSection } from './skills-section.js';
 import { appearanceSection, historySection, mcpSection } from './info-sections.js';
+import { usageSection } from './usage-section.js';
 import { developerSection } from './developer-section.js';
 import { browserSection } from './browser-section.js';
 
@@ -40,8 +49,8 @@ export interface SettingsPageDeps {
   currentSessionId(): string;
   /** Brings a session on screen (Settings closes first) */
   openSession(id: string): void;
-  /** Opens the Scheduled tasks page (and its New task form) or the Dreaming page; Settings closes first */
-  openPage(target: 'scheduled' | 'scheduled:new' | 'dreaming'): void;
+  /** Opens the Customize, Scheduled tasks (and its New task form) or Dreaming page; Settings closes first */
+  openPage(target: PageTarget): void;
   sessionTitle(id: string): string | undefined;
   /** Puts text in the composer (Settings closes first) */
   fillComposer(text: string): void;
@@ -51,16 +60,6 @@ export interface SettingsPageDeps {
   beforeOpen(): boolean;
   /** After it closed (the browser view may come back) */
   afterClose(): void;
-}
-
-/** Fake data for features this build does not have (window.__oc_debug.settings.mock). */
-export interface SettingsMock {
-  /** settings.info and the rest of the settings.* methods work on this copy */
-  info?: SettingsInfo | null;
-  app?: AppInfo | null;
-  history?: { stats: HistoryStats; trash: TrashEntry[] } | null;
-  /** Methods to treat as unknown, to see a section hide itself */
-  absent?: string[];
 }
 
 export interface SettingsDebug {
@@ -79,6 +78,8 @@ export interface OpenOptions {
   tab?: string;
   /** On a look tab: the version to show in its preview ("<mod key>/<id>") */
   preview?: string;
+  /** Whom something new made there is for, to start with (the Customize page's switch) */
+  scope?: 'user' | 'project';
 }
 
 export interface SettingsPage {
@@ -98,9 +99,17 @@ interface Binding {
   field: string;
   row: Row;
   set(value: unknown): void;
-  /** The controls a settings.json file can lock */
+  /** The controls a settings file can lock */
   controls(): (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement)[];
+  /** Called after they are locked or not: some choices stay out of reach */
+  after?(): void;
 }
+
+/** The fields of a feature an organisation can turn off */
+const FEATURE_FIELDS: readonly [string, ManagedFeature][] = [
+  ['voice.', 'voice'],
+  ['browser.', 'browser'],
+];
 
 export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   const { dialog } = deps;
@@ -127,18 +136,19 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   const bindings: Binding[] = [];
   let owned: SettingsInfo['owned'] = {};
   let ownedFiles: Record<string, string> = {};
+  let fromPlugins: SettingsInfo['plugins'];
   let mock: SettingsMock | null = null;
+  let forWhom: 'user' | 'project' = 'user';
   const callLog: { method: string; args: unknown[] }[] = [];
 
   // ---------- The bridge, with the mock in front ----------
 
-  const unknownError = (method: string) => new Error(`Unknown RPC method ${method}`);
   const isUnknown = (err: unknown) => /Unknown RPC method|No handler registered/.test(err instanceof Error ? err.message : String(err));
 
   const call = (async (method: keyof RpcMethods, ...args: unknown[]) => {
     if (mock) {
       if (mock.absent?.includes(method)) throw unknownError(method);
-      const handled = mockCall(method, args);
+      const handled = mockCall(mock, method, args);
       if (handled) {
         callLog.push({ method, args });
         return await handled.value;
@@ -146,65 +156,6 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     }
     return (rpc as (m: string, ...a: unknown[]) => Promise<unknown>)(method, ...args);
   }) as Call;
-
-  /** The mocked methods; null for a method the mock does not cover (it goes to the main process). */
-  function mockCall(method: keyof RpcMethods, args: unknown[]): { value: unknown } | null {
-    const m = mock!;
-    const ns = method.split('.')[0];
-    if (ns === 'settings' && m.info !== undefined) {
-      if (!m.info) throw unknownError(method);
-      const info = m.info;
-      switch (method) {
-        case 'settings.info':
-        case 'settings.reload':
-          return { value: structuredClone(info) };
-        case 'settings.trustProject': {
-          const trust = Boolean(args[0]);
-          for (const f of info.files) {
-            if (f.scope !== 'project' || !f.exists || f.error) continue;
-            f.trusted = trust;
-            f.applied = trust;
-            f.changed = false;
-            for (const k of f.keys) {
-              if (trust) info.owned[k] = 'project';
-              else if (info.owned[k] === 'project') delete info.owned[k];
-            }
-          }
-          return { value: structuredClone(info) };
-        }
-        case 'settings.open':
-          return { value: undefined };
-      }
-    }
-    if (ns === 'app' && m.app !== undefined) {
-      if (!m.app) throw unknownError(method);
-      if (method === 'app.info') return { value: { ...m.app } };
-      if (method === 'app.reveal') return { value: undefined };
-    }
-    if (ns === 'history' && m.history !== undefined) {
-      if (!m.history) throw unknownError(method);
-      const hist = m.history;
-      switch (method) {
-        case 'history.stats':
-          return { value: { ...hist.stats, trash: hist.trash.length, trashBytes: hist.trash.reduce((n, e) => n + e.bytes, 0) } };
-        case 'history.trash':
-          return { value: hist.trash.map((e) => ({ ...e })) };
-        case 'history.restore': {
-          const e = hist.trash.find((x) => x.id === args[0]);
-          if (!e) throw new Error('That session is no longer in the trash.');
-          hist.trash = hist.trash.filter((x) => x !== e);
-          hist.stats.sessions++;
-          return { value: { id: e.id, title: e.title, createdAt: e.deletedAt, updatedAt: e.deletedAt, messageCount: e.messageCount } };
-        }
-        case 'history.purge':
-          hist.trash = args[0] ? hist.trash.filter((x) => x.id !== args[0]) : [];
-          return { value: hist.trash.map((e) => ({ ...e })) };
-        case 'history.reveal':
-          return { value: undefined };
-      }
-    }
-    return null;
-  }
 
   // ---------- Saving ----------
 
@@ -229,24 +180,22 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
 
   // ---------- Bound fields ----------
 
-  function bind(field: string, r: Row, set: (v: unknown) => void): void {
-    bindings.push({ field, row: r, set, controls: () => [...r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button')] });
+  function bind(field: string, r: Row, set: (v: unknown) => void, after?: () => void): void {
+    bindings.push({ field, row: r, set, controls: () => [...r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button:not(.sp-lock)')], after });
   }
 
   const ctx: Ctx = {
     config: () => deps.config(),
-    call,
-    isUnknown,
     cleanError: deps.cleanError,
     confirm: deps.confirm,
-    save,
-    savePatch,
-    adopt,
-    isOwned: (field) => isOwned(field),
-    ownerOf: (field) => ownerOf(field),
+    call, isUnknown, save, savePatch, adopt, isOwned, ownerOf,
+    lock: (owner) => lockButton(ownerWords(owner), ownedFiles[owner] ?? '', () => ctx.show('developer', { row: `file-${owner}` })),
+    managed: () => deps.config()?.managed ?? null,
+    refuse: (r, why) => refuseRow(r, why, () => ctx.show('developer', { row: 'file-managed' })),
+    markPlugin: (r, field, what) => markPlugin(r, ownerOf(field) ? null : pluginOf(fromPlugins, field), (path) => void usePlugin(r, path), what),
     switchField(o) {
       // Two named values: off only when the field holds the `off` one (absent reads as on, the default)
-      const isOn = (v: unknown) => (o.values ? v !== o.values.off : Boolean(v)) !== Boolean(o.invert);
+      const isOn = (v: unknown) => (o.values ? v !== o.values.off : Boolean(v ?? o.unset)) !== Boolean(o.invert);
       const read = () => isOn(getPath(deps.config(), o.field));
       const value = (on: boolean) => (o.values ? (on !== Boolean(o.invert) ? o.values.on : o.values.off) : o.invert ? !on : on);
       const input = switchControl(read(), (on) => void save(r, o.field, value(on)).then((ok) => !ok && (input.checked = read())));
@@ -295,7 +244,9 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       }, o.width);
       if (o.inputId) ctl.select.id = o.inputId;
       const r = row(o, ctl);
-      bind(o.field, r, (v) => ctl.set(read(v)));
+      const refuse = () => ctl.refuse(o.refused?.() ?? {});
+      refuse();
+      bind(o.field, r, (v) => ctl.set(read(v)), refuse);
       return r;
     },
     segField(o) {
@@ -307,7 +258,9 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
         });
       });
       const r = row(o, ctl);
-      bind(o.field, r, (v) => ctl.set(read(v)));
+      const refuse = () => ctl.refuse(o.refused?.() ?? {});
+      refuse();
+      bind(o.field, r, (v) => ctl.set(read(v)), refuse);
       return r;
     },
     show: (id, opts) => {
@@ -316,6 +269,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       if (opts?.tab) sections.find((s) => s.id === id)?.showTab?.(opts.tab);
       if (opts?.row) reveal(rowElement(opts.row));
     },
+    scope: () => forWhom,
     refreshSearch: () => {
       if (query) applySearch();
     },
@@ -347,13 +301,20 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     sections = [
       generalSection(ctx),
       modelSection(ctx),
+      instructionsSection(ctx),
+      toolsSection(ctx),
       permissionsSection(ctx, document.getElementById('rules-section')!),
       appearanceSection(ctx, mods.looks),
       browserSection(ctx),
       remoteSection(ctx),
       mods.section,
-      mcpSection(ctx, document.getElementById('mcp-section')!),
+      mcpSection(ctx, document.getElementById('mcp-section')!, deps.mcpPanel),
       skillsSection(ctx),
+      agentsSection(ctx),
+      flowsSection(ctx),
+      hooksSection(ctx),
+      pluginsSection(ctx),
+      usageSection(ctx),
       historySection(ctx),
       developerSection(ctx, { onInfo: (info) => applyOwned(info), onVersion: (v) => (footer.textContent = v ? `Silo Harness ${v}` : 'Silo Harness') }),
     ];
@@ -493,6 +454,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   /** Scrolls a row (or the row holding an element) into view, on its tab and with its Advanced open, and gives it a brief highlight. */
   /** The row the page last brought on screen for a target or a search hit (the live tests read it) */
   let lastRevealed = '';
+  let newest: HTMLElement | null = null;
   function reveal(el: HTMLElement | null): void {
     if (!el) return;
     const owner = el.closest<HTMLElement>('.sp-section')?.dataset.section;
@@ -500,12 +462,14 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     const r = el.closest<HTMLElement>('.sp-row') ?? el;
     lastRevealed = r.dataset.row ?? r.id;
     uncoverDisclosures(r);
+    newest = r;
     requestAnimationFrame(() => {
+      if (newest !== r) return; // (another row was asked for before this frame came: the focus is there)
       r.scrollIntoView({ block: 'center' });
       r.classList.remove('flash');
       void r.offsetWidth;
       r.classList.add('flash');
-      const focusable = el.matches('input, select, textarea, button') ? el : r.querySelector<HTMLElement>('input:not([type=hidden]), select, textarea');
+      const focusable = el.matches('input, select, textarea, button') ? el : r.querySelector<HTMLElement>('.sp-open, input:not([type=hidden]), select, textarea');
       focusable?.focus({ preventScroll: true });
     });
   }
@@ -575,8 +539,8 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     const owner = r.closest<HTMLElement>('.sp-section');
     if (!owner) return;
     // A row that stands for a page (Scheduled tasks, Dreaming) opens that page
-    const page = r.dataset.page;
-    if (page === 'scheduled' || page === 'scheduled:new' || page === 'dreaming') {
+    const page = r.dataset.page as PageTarget | undefined;
+    if (page) {
       clearSearch(false);
       dialog.close();
       deps.openPage(page);
@@ -594,7 +558,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     if (!query) return;
     const t = e.target as HTMLElement;
     const r = t.closest<HTMLElement>('.sp-row.hit');
-    if (!r || t.closest('input, select, textarea, button, a, label, .sp-row-control, .sp-mod-detail')) return;
+    if (!r || t.closest('input, select, textarea, button:not(.sp-open), a, label, .sp-row-control, .sp-part-detail')) return;
     goTo(r);
   });
 
@@ -604,7 +568,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     return ownerOf(field) !== null;
   }
 
-  function ownerOf(field: string): 'user' | 'project' | null {
+  function ownerOf(field: string): SettingOwner | null {
     const parts = field.split('.');
     for (let i = parts.length; i > 0; i--) {
       const o = owned[parts.slice(0, i).join('.')];
@@ -613,25 +577,38 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
     return null;
   }
 
+  /** Takes your own value away, so the plugin's is used again */
+  async function usePlugin(r: Row, path: string): Promise<void> {
+    try {
+      applyOwned(await call('settings.usePlugin', path));
+      adopt(await window.oc.getConfig());
+      r.saved();
+    } catch (err) {
+      r.problem(deps.cleanError(err));
+    }
+  }
+
   function applyOwned(info: SettingsInfo | null): void {
     owned = info?.owned ?? {};
+    fromPlugins = info?.plugins;
     ownedFiles = {};
     for (const f of info?.files ?? []) ownedFiles[f.scope] = f.path;
+    if (info?.managed) ownedFiles.managed = info.managed.path;
     for (const b of bindings) {
-      const owner = ownerOf(b.field);
+      const feature = FEATURE_FIELDS.find(([start]) => b.field.startsWith(start))?.[1];
+      const why = feature && info?.managed?.features[feature];
+      const owner = why ? 'managed' : ownerOf(b.field);
       for (const c of b.controls()) c.disabled = Boolean(owner);
+      b.after?.();
       b.row.el.classList.toggle('owned', Boolean(owner));
-      let lock = b.row.control.querySelector<HTMLButtonElement>(':scope > .sp-lock');
+      // A small lock on the control; its tooltip says why, a click opens the file's row in Developer
+      b.row.control.querySelector(':scope > .sp-lock')?.remove();
       if (owner) {
-        const path = ownedFiles[owner] ?? '';
-        // A small lock on the control; its tooltip says why, a click opens the file's row in Developer
-        if (!lock) {
-          lock = lockButton(path, () => ctx.show('developer', { row: (lock?.dataset.owner ?? 'user') === 'project' ? 'file-project' : 'file-user' }));
-          b.row.control.querySelector('.sp-saved')!.after(lock);
-        }
+        const lock = why ? lockButton(why, '', () => ctx.show('developer', { row: 'file-managed' })) : ctx.lock(owner);
         lock.dataset.owner = owner;
-        lock.setAttribute('aria-label', `Set in settings.json${path ? ` (${path})` : ''}`);
-      } else lock?.remove();
+        b.row.control.querySelector('.sp-saved')!.after(lock);
+      }
+      ctx.markPlugin(b.row, b.field);
     }
     // Rows a section builds itself (Models) lock from the same facts
     const cfg = deps.config();
@@ -667,6 +644,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
 
   function open(target?: string, opts?: OpenOptions): void {
     const t = typeof target === 'string' ? target : '';
+    forWhom = opts?.scope ?? 'user';
     if (!dialog.open) {
       if (!deps.beforeOpen()) return;
       build();
@@ -713,9 +691,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
       searchInput.focus();
     }
   });
-  dialog.addEventListener('click', (e) => {
-    if (e.target === dialog) dialog.close();
-  });
+  closeOutside(dialog);
   dialog.addEventListener('close', () => {
     // The event comes a moment after close(); when the page was opened again in between (closed, then a link in the
     // chat opened it), it is old news: running it would stop the page that is on screen now
@@ -727,6 +703,7 @@ export function createSettingsPage(deps: SettingsPageDeps): SettingsPage {
   // The files can change while the page is open (an edit, a trust answer elsewhere).
   onPush('settings:changed', (info) => {
     if (!mock?.info) applyOwned(info);
+    if (dialog.open) void deps.rulesPanel.refresh();
   });
 
   return {

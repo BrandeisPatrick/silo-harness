@@ -2,16 +2,14 @@
 // bundled mod into the user folder to customise it. Everything that lands is validated with the same rules as
 // any other mod, and a user or project mod starts off.
 
-import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ModLookTarget, ModManifest, ModSeat } from '../../shared/mods';
+import { isGitUrl, safeGit } from '../platform';
 import { MOD_ID_RE, readManifest } from './manifest';
 import { MOD_LOOK_TARGETS, MOD_SEATS } from './permissions';
-
-const GIT_TIMEOUT_MS = 90_000;
 
 export class ManageError extends Error {}
 
@@ -184,26 +182,6 @@ export function createMod(root: string, input: { id: unknown; name: unknown; sea
   return dir;
 }
 
-/** Whether `source` names a Git repository rather than a folder */
-export function isGitUrl(source: string): boolean {
-  return /^(https:\/\/|ssh:\/\/|git@[\w.-]+:)/i.test(source.trim());
-}
-
-function run(cmd: string, args: string[], cwd: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      cmd,
-      args,
-      { cwd, timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: 'echo', GIT_CONFIG_NOSYSTEM: '1' }, maxBuffer: 1024 * 1024 },
-      (err, _out, stderr) => {
-        if (!err) return resolve();
-        const timedOut = (err as { killed?: boolean }).killed;
-        reject(new ManageError(timedOut ? `git clone took longer than ${GIT_TIMEOUT_MS / 1000} s and was stopped.` : `git clone failed: ${String(stderr || err.message).trim().split('\n').slice(-3).join(' ')}`));
-      },
-    );
-  });
-}
-
 /**
  * Installs a mod into `root` from a folder (copied) or a Git URL (cloned, shallow, without hooks or other
  * transports). Refuses ids in `taken`. Returns the new folder; the caller rescans.
@@ -217,11 +195,9 @@ export async function installMod(root: string, source: string, taken: (id: strin
   try {
     if (isGitUrl(src)) {
       if (/^-/.test(src)) throw new ManageError('That is not a Git URL.');
-      await run(
-        'git',
-        ['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always', 'clone', '--depth', '1', '--no-recurse-submodules', '--template=', '--', src, stage],
-        root,
-      );
+      await safeGit(['clone', '--depth', '1', '--no-recurse-submodules', '--template=', '--', src, stage], root).catch((err: Error) => {
+        throw new ManageError(`${err.message}.`);
+      });
     } else {
       const local = /^file:\/\//i.test(src) ? fileURLToPath(src) : src.replace(/^~(?=\/|$)/, process.env.HOME ?? '~');
       if (!path.isAbsolute(local)) throw new ManageError(`Give the full path of the mod's folder (or an https/ssh Git URL), not ${src}.`);

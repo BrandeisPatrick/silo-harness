@@ -1,5 +1,338 @@
 # Changelog
 
+## 0.23.0 — 2026-12-27
+
+Plugins from a Git link, Silo on your ChatGPT plan, flows that wait for your signature, and work that goes on without you, from a script or towards a goal.
+
+### Highlights
+
+- **Plugins from a link.** Paste a Git link in "Plugins" and get skills, commands, agents, hooks, servers and mods, after seeing every command they run ([details](docs/plugins.md)).
+- **Your ChatGPT plan.** "Continue with ChatGPT" signs in in your browser, and Silo runs on the plan you already pay for, with no API key ([details](docs/configure.md#subscription-plans)).
+- **Work without you.** `silo run` runs the agent once from a script or CI job, and `/goal` keeps a session at work until a condition holds ([details](docs/reference.md#goals)).
+
+### New
+
+- **A model per session.** Each session keeps its own model and effort, so a small and a large model can work side by side ([details](docs/reference.md#a-model-per-session)).
+- **Custom agents.** A file in `.claude/agents` gives a sub-session its own instructions, tools and model; Claude Code's files work as they are ([details](docs/agents.md)).
+- **Git worktrees.** "Worktree" on the welcome screen starts the session in a copy of the repository on its own branch ([details](docs/reference.md#git-worktrees)).
+- **Sub-sessions in worktrees.** The agent can give each sub-session a worktree, and merging one names the branch to merge.
+- **The `/worktree` command.** It lists a project's worktrees, starts a session in one, or removes one with nothing left to commit.
+- **Comments on the diff.** Comment on lines in the Diff pane and send them to the agent as one message ([details](docs/reference.md#comments-on-the-diff)).
+- **Fix failing checks.** The pull request card sends the agent what failed, once with "Fix" or up to three times with "Keep fixing until green" ([details](docs/reference.md#pull-requests)).
+- **Skill switches.** "Skills" in Settings turns each skill on or off ([details](docs/skills.md#turning-a-skill-off)).
+- **Skills for certain files.** A skill with `paths` is offered when the agent gets to a file it is for ([details](docs/skills.md#skills-for-certain-files)).
+- **Coming from Claude Code or Codex.** One page says what of your files, rules, commands and keys works here, what does it instead, and what is different on purpose; the first start links to it ([details](docs/coming-from.md)).
+- **The commands you know.** `/clear`, `/model`, `/resume`, `/rewind`, `/diff`, `/plan`, `/commit`, `/init` and the rest do here what they do in Claude Code and Codex; a `/word` nothing knows stays in the chat bar instead of going to the model ([details](docs/coming-from.md)).
+- **A card shows what changes in the file.** A write or an edit is compared with the file on the disk, line by line, and one that replaces a file asks to overwrite it; its row and the turn's list count the same, on the phone too ([details](docs/reference.md#approval-cards)).
+- **See what a command prints while it runs.** Its last five lines stand under its line, more in the opened row; **Run in background** or `⌃B` lets it go on in the Terminal pane while the agent works on, which is told when it ends ([details](docs/reference.md#sessions)).
+- **`↑` brings back what you sent.** In an empty chat bar the last message, again for the one before, `↓` back again; with something typed `⌘↑` still does it ([details](docs/reference.md#keyboard)).
+- **A single call says its name.** Its line reads `npm test · exit 1` or "Read src/cart.js", not "Ran a command", and one you stopped says "stopped", in grey, where it had a red mark ([details](docs/reference.md#tools)).
+- **Deny with your words.** With something typed while a card waits, `Esc` denies and sends it, so the agent reads why; before, it stayed in the chat bar. The line over the bar says so, and **Deny** on the card only denies ([details](docs/reference.md#approval-cards)).
+- **Go back to any message by keyboard.** `Esc` `Esc` or `/rewind` lists your messages; the question names the files that go back, and can take back only the conversation or only the files ([details](docs/reference.md#undoing-changes)).
+- **What Claude Code's settings forbid is forbidden here.** The deny and ask rules of `.claude/settings.json`, `settings.local.json` and `~/.claude/settings.json` hold; allow rules, hooks and variables are shown and copied when you say so; `~/.claude/CLAUDE.md` is read ([details](docs/reference.md#claude-codes-files)).
+- **"Always allow npm test", not all of npm.** A card offers what the command does: the sub-command, the script or the package; exactly the command where its words do not say, and nothing wider for `python -c`. What you saved before holds as it did ([details](docs/reference.md#what-a-card-offers)).
+- **A flow step that only looks like a setting is a mistake.** `- a person signs` without its colon is named by its line, with what it was meant as, and so is `$ARGUMENTS`; under a flow's text in Settings a line says who does each step ([details](docs/flows.md#the-file)).
+- **Text size.** Settings → Appearance makes the window's text larger or smaller, `⌘+` `⌘−` `⌘0` are the same thing, and it is kept. The page in the Browser pane stays in its place, which it did not when the window was zoomed ([details](docs/reference.md#text-size)).
+- **The rail shows what has something in it.** Tasks, Plan, Outputs and Sub-sessions come once there is one, and a mod you turn on brings its panel into view; a mod's own panel can do the same with `ui.setEmpty` ([details](docs/mods.md)).
+- **Outputs has what the session wrote.** What was uncommitted in the folder before it is no longer in that list, only in the Diff pane ([details](docs/reference.md#mods)).
+- **The same keys in every form.** `↵` in a one-line field and `⌘↵` anywhere do what the main button does, `Esc` asks before what you typed is gone ([details](docs/reference.md#keyboard)).
+- **`silo .` opens a folder.** In the window that is open, or a new one, and in the space the folder belongs to; a word the command does not know is answered with what to type ([details](docs/configure.md#open-a-folder)).
+- **What waits for you is one key away.** `⌘J` goes to the next session that waits, and `⌘K` lists those first, then those that ended in an error ([details](docs/reference.md#keyboard)).
+- **Customize shows every part you can change.** The page lists the model, instructions, tools, rules, agents, hooks and the rest, with what holds now and whose it is; the wallpaper is under Window ([details](docs/customize.md)).
+- **Pages for instructions, tools and hooks.** Settings shows every file the agent is told first, with an editor; every tool, with a switch; and your hooks, with a form that adds one ([details](docs/customize.md#instructions)).
+- **One pattern for what you add.** Agents, skills, flows, mods, servers and plugins are lists of the same kind: by whose they are, a line and a switch each, a click opens the editor, and New has Import and Open folder ([details](docs/customize.md#agents-skills-flows-mods-servers-plugins)).
+- **Skills and flows in Settings.** Write, change, copy and import them there; a flow can be turned off ([details](docs/flows.md#in-settings)).
+- **A plugin says what it waits for.** Its row names the settings that need your yes and the token that is empty ([details](docs/plugins.md#installing-one)).
+- **Write an agent in Settings.** New agent, Edit and Copy are one form, saved as the same Markdown file; Try it opens a session that runs as the agent. Explore, Plan and General come with the app ([details](docs/agents.md#settings--agents)).
+- **Flows.** Several agents work together after a file you can read and change: checks that send work back, limits, and a person who signs ([details](docs/flows.md)).
+- **Flows on a schedule.** A scheduled task can start a flow; it says how the run stands, and one that waits for you holds up nothing ([details](docs/flows.md#on-a-schedule)).
+- **The record of a flow.** Export in the Flow tab, or `silo flow record`, writes what each step did, with which model and at what cost, and who signed what, into one file to keep ([details](docs/flows.md#the-record-of-a-run)).
+- **Cases.** Your own examples with what a good answer has: `silo cases` and Customize → Cases show which come out right, and **Save as a case…** in a session's menu makes one of a mistake. They run in a copy, where tools and commands that would change the project or reach somebody are switched off, and the result says which ([details](docs/cases.md)).
+- **Runs you can tell apart.** A run is called by its flow and what you started it with, "claim · 1042", in the sidebar, its search, the Flow tab, notifications, on your phone, in the record and the audit log ([details](docs/flows.md#in-the-sidebar)).
+- **You sign for what this run changed.** What another run or session wrote in the same folder meanwhile stands apart by name and no longer holds up the signature; what nobody can be named for is signed for ([details](docs/flows.md#signatures)).
+- **Pause a flow.** The button of a running flow holds it and Go on takes it up where it was. End run, which asks once, ends one that stands still, on your phone too, and Start again keeps the answers ([details](docs/flows.md#how-it-runs)).
+- **A limit that cannot hold says so first.** Without a price for the model, a flow's limit in dollars stops nobody: the start page, `silo run --flow` and `silo plugin check` say it before the money is spent ([details](docs/flows.md#limits)).
+- **Mistakes in a flow file, found sooner.** A step's model that its provider does not list is one, and an example in a question, "such as 1042", is no longer taken for the answer ([details](docs/flows.md#the-file)).
+- **Commands you can paste.** What Silo prints to go on with does the same in zsh and bash, names a limit above what is spent, and has `--space` in it from within a space ([details](docs/flows.md#without-the-window)).
+- **Hooks for a step.** A hook knows the flow, the step and the agent it runs in, and a `TaskCompleted` hook can send a result back before it counts ([details](docs/hooks.md#events)).
+- **A flow gets through the night.** One bad entry of sixty no longer stops the others: there is one question at the end, with Try these again, Go on without them and End. A provider that does not answer is tried again after 1, 10 and 30 minutes, then every hour ([details](docs/flows.md#what-could-not-be-done)).
+- **Let through is not done.** What a flow went on without is counted apart, "59 of 60, 1 let through", and stands above every later signature with the name of who said so ([details](docs/flows.md#what-could-not-be-done)).
+- **Commands know of each other.** What another run of `silo run --flow`, or the app, wrote in the same folder stands apart by name at a signature on the command line too, and asks nobody again ([details](docs/flows.md#signatures)).
+- **One run for each.** `silo run --flow claim --each "claim=claims/*.pdf"` runs a flow for each file, or for each line of a list, a few at a time: each with its own signature, and one table and exit code for all ([details](docs/flows.md#one-run-for-each)).
+- **Six claims, one card.** The agent, or you on the flow's page, start a flow for several cases in one go. Each is a run with its own signature; together they are one row in the sidebar, you hear of them once, and Next goes from one that waits to the other ([details](docs/flows.md#how-it-runs)).
+- **Sign in the app what a command started.** A run of `silo run --flow` that waits stands under Waiting for you, shows what the command showed, and goes on in the app when you answer it there ([details](docs/flows.md#without-the-window)).
+- **Change the flow, keep the work.** "Legal has to sign too", after forty contracts are read: a run goes on with the changed flow and keeps what is as it was, entry by entry. It says before what is kept and what is done anew, and asks everybody who signed again ([details](docs/flows.md#when-the-flow-changes)).
+- **Sign from your phone.** The phone page shows which flows wait for you, with the text to sign, Approve and Send back ([details](docs/flows.md#signatures)).
+- **Narrow windows.** The chat, the details and the right pane fit side by side from about 1,180 points; below that the details step aside until there is room.
+- **Speak to it.** A microphone in the chat bar writes down what you say, through your own OpenAI, Groq or local service ([details](docs/reference.md#voice-input)).
+- **Work on another machine.** A session can work in a folder on a server or another Mac, over your own SSH ([details](docs/reference.md#another-machine)).
+- **A GitHub Action.** Silo reviews each pull request with your model and key, in one comment that later pushes update ([details](docs/github-action.md)).
+- **The command on Linux.** `silo run` and `silo acp` install from one file, with Node and without the app ([details](docs/configure.md#silo-run-in-ci)).
+- **Silo in your editor.** The agent runs in the agent panel of Zed and the JetBrains IDEs, with your models, rules and skills ([details](docs/editors.md)).
+- **Mods that give the agent tools.** A mod's page can answer tools the agent calls, such as adding to a notes panel ([details](docs/mods.md#tools)).
+- **Cheaper long sessions.** On a model that costs more past a length, such as Claude Haiku 5.5 over 100K tokens, a session is shortened just before it ([details](docs/reference.md#context-and-compaction)).
+- **Commit from the Diff pane.** Tick files, take or change the message the model writes, and commit; one more button opens the pull request ([details](docs/reference.md#committing)).
+- **Fixed-shape answers.** `silo run --schema <file>` answers with JSON that fits your schema, for scripts to read ([details](docs/reference.md#silo-run)).
+- **More than one folder.** `/add-dir`, the top bar or the card lets a session work in a second repository, without a question for each edit ([details](docs/reference.md#more-than-one-folder)).
+- **A whole setup in one plugin.** A plugin can also bring settings, rules, instructions and parts of the system prompt, under your own; what loosens something or sends your work somewhere waits for your yes ([details](docs/plugins.md#a-whole-setup-in-one-plugin)).
+- **Make a plugin.** `silo plugin new` writes a folder to start from, on top of another plugin if you like, and `silo plugin check` says what is wrong with one, by file and line ([details](docs/plugins.md#making-one)).
+- **Plugin settings.** A plugin's token, address or choices are filled in on its card; secrets never reach a model ([details](docs/plugins.md#settings-a-plugin-asks-for)).
+- **Plugins that need others.** What a plugin needs from its marketplace comes with it, each shown in full first.
+- **Signed plugins.** `silo plugin sign` puts your signature on a plugin's files; the review says whose it is, and an update without it is refused ([details](docs/plugins.md#signing-one)).
+- **A lost signing key.** A marketplace's list can name it as withdrawn: what it signed is no longer installed or updated, and one you have says so ([details](docs/plugins.md#signing-one)).
+- **Plugins of many machines in one table.** `silo plugin list --json` has the hash of each, what was changed in it, whose yes it has and what waits for one ([details](docs/plugins.md#a-table-of-many-machines)).
+- **A permission mode per session.** Let one session plan while another works in Auto; the mode under the chat bar is that session's alone ([details](docs/reference.md#permission-modes)).
+- **A mode for each sub-session.** An agent's file or the call can name one; the card always says which, and a looser one is yours to allow ([details](docs/agents.md#permission-mode)).
+- **Sub-sessions in Auto mode.** They start without a card; Auto mode's check now also reads what you wrote in the session above ([details](docs/reference.md#auto-mode)).
+- **More sub-sessions.** Set how many run at once, how many a session may start and how deep they nest, in Settings → Agents ([details](docs/configure.md#the-other-settings)).
+- **Thinking is kept.** "Thought for 12s" is still there when you open a session again.
+- **PDFs and notebooks.** The agent reads a PDF as the text of its pages and a Jupyter notebook as its cells, which it can also edit ([details](docs/reference.md#tools)).
+- **Worktrees that are ready to run.** A new worktree gets copies of the ignored files you name, such as `.env`, and runs your setup command first ([details](docs/reference.md#git-worktrees)).
+- **Long commands report back.** When a build or test the agent left in the Terminal pane ends, the agent is told and goes on.
+- **Agents at work in the sidebar.** A flow is one row with its state, and a sub-session's row says what it does, its time and cost, and then what came of it ([details](docs/reference.md#sessions)).
+- **Sub-sessions ask in one place.** Several starts in one reply are one card, and a card a sub-session waits for shows in the session above too ([details](docs/reference.md#sessions)).
+- **See agents work together.** The new Flow tab draws a session's sub-sessions and running flows live, step by step, and is where you sign ([details](docs/reference.md#flow-tab)).
+- **A spending limit.** Say what one request may cost, in dollars or tokens, its sub-sessions included, and the agent stops there and asks; `silo run` takes `--max-usd` and `--max-tokens` ([details](docs/reference.md#a-spending-limit)).
+- **Behind a company's proxy.** Silo takes your proxy, certificate authority and client certificate from macOS or a `network` block, and `offline` keeps it off the public internet ([details](docs/configure.md#the-network)).
+- **Check connections.** Settings → Developer, or `silo doctor --reach`, calls everything you use and says what answers and what to do about the rest ([details](docs/configure.md#check-the-connections)).
+- **Keys from a command.** A provider's `keyCommand` fetches a key that ends after an hour, and fetches the next one in time ([details](docs/configure.md#a-key-from-a-command)).
+- **Spaces.** One closed place per customer: a window with its own sessions, keys, sign-ins, approvals and settings, and a receipt when you remove it ([details](docs/spaces.md)).
+- **Undo one change.** In the Diff pane, Undo on a changed line takes back that change and leaves the rest of the file ([details](docs/reference.md#undoing-changes)).
+- **Settings for an organisation.** One file an administrator puts on the Mac sets what nobody else can change: models, modes, rules, servers, plugins, websites; `silo doctor --policy` tries each lock ([details](docs/enterprise.md)).
+- **Plugins everybody in an organisation has.** Its file names them; they are installed at the next start, and stay on ([details](docs/enterprise.md#plugins-everybody-has)).
+- **Only plugins your organisation signed.** Its file names its own keys, and `{ "signedBy": "Acme" }` in the list of plugins, or on one it requires, lets in what they signed and nothing else ([details](docs/enterprise.md#plugins-we-signed)).
+- **Tools you turn off.** `tools.off` in your settings names tools the agent goes without, such as `browser_*`; the model is not even told of them ([details](docs/configure.md#the-other-settings)).
+- **A smaller model for small jobs.** `models` in your settings gives summaries, titles, goal checks, commit messages and merge reports a model of their own, with the session's behind it ([details](docs/configure.md#the-other-settings)).
+- **A goal a command checks.** `/goal --check "npm test" the tests pass` goes by the command's exit code instead of a model's reading, and so does `silo run --check` ([details](docs/reference.md#goals)).
+- **A system prompt of your own.** Replace the parts that make it a coding agent, for support or analysis, in your settings, in files or in an agent's file; `/prompt` shows the result ([details](docs/configure.md#the-system-prompt)).
+- **A hook can answer an approval card.** `PermissionRequest` runs before the card, and in `silo run` before the refusal: it allows, denies with a reason, or leaves it to the person. `PermissionDenied` hears of every refusal. An allow never beats a deny rule, Plan mode, a protected path or a purchase. ([details](docs/hooks.md#answering-an-approval-card))
+- **Your own policy service can be Auto mode's check.** A `SafetyCheck` hook, a command or an address of yours, judges each action in place of the model. It fails closed: no answer blocks. ([details](docs/hooks.md#checking-actions-in-auto-mode))
+- **A hook can say whether a goal is met, or write a compaction's summary.** `GoalCheck` decides in the model's place, and no answer pauses the goal. `Compact` gets the messages and returns the summary; without one the model writes it. ([details](docs/hooks.md#checking-a-goal))
+- **A hook can refuse a sub-session.** `SubagentStart` runs before one starts, whoever asked for it, with its title, brief, mode and custom agent; it may refuse it with a reason or add context to it. ([details](docs/hooks.md#events))
+- **A hook can take things out of a tool's result.** `updatedToolOutput` of a `PostToolUse` hook stands for what the call returned: in the chat, for the model and in the saved conversation. With `failClosed` the result is withheld when the hook breaks. ([details](docs/hooks.md#changing-what-a-tool-returned))
+- **What each customer cost.** `silo space cost` prints the runs, tokens and dollars of every space for a month ([details](docs/spaces.md#what-a-customer-cost)).
+- **An audit log.** What the agent did and what allowed it, a rule, a person or the mode, in small local files that deleting a session leaves alone; `silo audit` prints them ([details](docs/records.md#the-audit-log)).
+- **What it all costs.** Settings → Usage adds up the last 7 and 30 days by project and model, for one customer in a space, and exports them as CSV, as `silo usage` does, with a label per project for invoices ([details](docs/records.md#usage)).
+- **Numbers for your own dashboard.** `telemetry` in your settings.json, or your organisation's file, sends runs, model calls and tool calls with their tokens, dollars and times to an OpenTelemetry server of yours: names and numbers, never a text; off unless set ([details](docs/telemetry.md)).
+- **Keep things as long as you want.** `retention` in your settings.json moves old sessions to the trash and removes old runs and days of the audit log; what runs or waits for you stays ([details](docs/records.md#how-long-things-are-kept)).
+- **Sub-sessions and custom agents in `silo run` and in your editor.** A script's run and an editor's thread start them as the app does, and wait for what they report; `silo run --agent <name>` runs as one of your agents ([details](docs/reference.md#silo-run)).
+- **Word, Excel and PowerPoint.** The agent reads these files with their comments, tracked changes and formulas, and a preview of them opens beside the chat ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **Documents it writes.** It makes Word, Excel and PDF files, also from your own template, and changes a contract as tracked changes in your name. The card says how many places change, whether a file is replaced and whether it is open in Word ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **What changed in a document.** The Diff pane compares the text of a Word, Excel or PowerPoint file, and Revert brings the file back ([details](docs/reference.md#undoing-changes)).
+- **Two skills for reports and numbers.** `/source-report` writes a report with a numbered list of its sources, and `/check-spreadsheet` looks for what is wrong in a workbook ([details](docs/skills.md#writing-a-good-skill)).
+- **Who may sign in a flow.** An organisation, you or the flow can name the accounts: `flows.signers`, or `person: finance director (mriedel)`. Anybody else sees the page without Approve, and who has to sign. `other than: Finance signs` wants another account than that step had, and where one account signs as two people, the page and the record say so ([details](docs/flows.md#who-may-sign)).
+- **A plugin made of a project.** `silo plugin new my-setup --from ~/work/purchasing` takes its flows, agents, skills, commands, cases with their files, the scripts they run and its settings, writes the paths so that they lead there from any project, and lists what it took and what it left behind: nothing that looks like a key, nothing that names a folder of your Mac ([details](docs/plugins.md#making-one)).
+
+### Improved
+
+- **Long command output.** Output too long for the model is kept whole in a file that the agent can search and read.
+- **Read-only MCP calls.** Several of them in one reply run together ([details](docs/latency.md#calls-that-run-together)).
+- **Slips in tool calls.** A slip with one clear meaning, such as `Read` for `read_file`, is put right instead of refused.
+- **Small things on the command line.** `silo space list` shows which version of a plugin each space runs, `silo config get limits` prints the block, the review of `silo plugin install --set` shows the values you gave, and the README of `silo plugin new` names `cases/`.
+- **What an update ends is said.** Where a new version asks for another value than the one you had agreed to, its card says what holds until you agree again ([details](docs/plugins.md#what-needs-your-yes)).
+- **A file you changed that an update changed too stays marked.** The plugin's row and `silo plugin list` say so until you look at both changes, on its page or with `silo plugin diff`, or take the plugin's own ([details](docs/plugins.md#updating-turning-off-removing)).
+- **What a space holds of flows.** `silo space show` and `silo space remove` count its runs of flows, those that wait for a signature and those that were signed, and so does the receipt; `silo flow list` names every run, and `silo flow record --all <folder>` writes the record of each ([details](docs/spaces.md#removing-one)).
+- **`silo plugin check` and a kit's cases.** A case is held against the kit's own flows and agents, as `silo cases` does it: a renamed step, an answer nobody asks for or a flow that is not there is found before a customer has the kit ([details](docs/cases.md#the-file)).
+- **Cases of a flow that somebody signs.** A case that ends at the signature says so, with the steps that were not tried; `sign: approve` in it goes on past every signature, in its copy ([details](docs/cases.md#where-a-person-signs)).
+- **Whose flow runs.** A flow, agent or skill of yours with the name of a plugin's is named on the plugin's row, in `silo plugin list` and in the first line of a run; `claims-kit:claim` starts the plugin's own ([details](docs/flows.md#where-the-files-are)).
+- **What your organisation holds.** Customize says of each part when it is off or limited, and how; pages that are off say so and no longer offer to start something ([details](docs/customize.md)).
+- **What an agent hears of its flow** is one quiet line in the chat, "Flow claim · 1042 waits for you: Sign", whose name shows the run, not a bubble with the text written for the agent ([details](docs/flows.md#how-it-runs)).
+- **New flow** opens the flow it made and says where the file is.
+- **Settings for a project.** Customize → This project has a form for its model, tools, rules, limits and look, written to the project's `settings.json` ([details](docs/customize.md#this-project)).
+- **A spending limit in Settings.** General has the model calls, dollars and tokens a request may take, side by side; a search for "budget" or "cost" finds them ([details](docs/reference.md#a-spending-limit)).
+- **What a setting does is never cut.** Its words wrap, and a cut line in the lists of agents and skills shows the whole description when you point at it.
+- **A hook can be changed** in Settings → Hooks, not only deleted and made again, and the list says when it runs in the words of the form ([details](docs/hooks.md)).
+- **One word for one thing.** The permission modes have the same names in the same order everywhere (Ask, Accept edits, Auto, Plan, Bypass), a file in the Diff pane and a dream's suggestion have Undo, not Revert, and the panel beside the chat calls a provider what the rest of the app does.
+- **Settings says whose they are.** In a [space](docs/spaces.md) its title has the space's name and dot, and a new space starts with a colour no other has.
+- **A command palette** (`⌘K`): one field for the window's actions, your sessions, the pages of Settings, and skills and commands. The chat bar is `⌘L` now ([details](docs/reference.md#keyboard)).
+- **Dreaming says what it is** under its title, and a tag no longer looks like a button.
+- **Local models.** Silo goes by the window LM Studio, Ollama, llama.cpp or vLLM really gives a model, and says when it is too small to work in.
+- **Sessions that wait for you.** They have an amber dot, also while they run or sit in a folded session, and a group of their own on top of the sidebar ([details](docs/reference.md#sessions)).
+- **One sign that a card waits.** The line over the chat bar says so with the card's keys, nothing spins, and the turn's time leaves out your own ([details](docs/reference.md#approval-cards)).
+- **What a turn changed.** Its line names the files, failures and denials first, and a card under the answer lists the files, with Review and Undo ([details](docs/reference.md#undoing-changes)).
+- **Each changed file has its line.** An edit is never folded in with commands or reads, so its +/− stands by its own name ([details](docs/reference.md#tools)).
+- **Your answers stay.** A question and what you answered remain in the conversation, and the Markdown export has them, and your decisions on plans, with the time ([details](docs/reference.md#questions)).
+- **Change a plan before it is built.** Edit on the plan card makes it a text field; Build it builds your version ([details](docs/reference.md#plans)).
+- **Undo a saved rule.** After "Always allow" on a card a line under the call says what was saved, with Undo ([details](docs/reference.md#approval-cards)).
+- **Errors you can act on.** One message in plain words with the button that helps, such as Start Ollama or Change key, and the codes under Details ([details](docs/reference.md#retries)).
+- **Actions Auto mode blocked.** The row says why, and allows the action once with a retry, or always in this project ([details](docs/reference.md#auto-mode)).
+- **Pictures and binaries.** Reading a file that is not text says what it is instead of filling the conversation with its bytes.
+- **Plugins you changed.** An update keeps the plugin files you edited, shows the text of what it changes, and one click goes back to the version before ([details](docs/plugins.md#updating-turning-off-removing)).
+- **When a run goes in circles.** How often a cut reply is continued, and after how many identical calls the agent is stopped, are settings now ([details](docs/reference.md#retries)).
+- **Titles, summaries and commit messages on Claude.** With Anthropic's own API they also work on models that always think, and on every service they are tried again when it is busy.
+- **Undo for large files.** A changed file of up to 50 MB can be brought back, before it was 2 MB. One that is larger goes to the Trash first, and the card says so ([details](docs/reference.md#undoing-changes)).
+- **A change of a flow says what is different.** The card begins with it: a signature taken out, another signer, a command, a limit, then the changed lines, with the steps folded. So do the Flow tab, `/flow`, `silo run --flow` and the review of a plugin’s update ([details](docs/flows.md#flows-that-came-with-a-project)).
+- **Which version of a plugin a run goes by.** It stands in the first line of `silo run --flow`, in `silo flow list`, the record and the audit log. A run that waits says at the signature when another version is installed by now, or when its flow file has changed, and the audit log says "rolled back" with both versions ([details](docs/flows.md#signatures)).
+- **What a flow read.** The record names under each step the files its agent opened or was given, with their SHA-256 at that moment, and at the top the Git commit the folder was at and what was not in it ([details](docs/flows.md#the-record-of-a-run)).
+- **`silo plugin check` finds a path that will not lead there.** `python3 tools/totals.py` in a flow, a hook, a server or a rule works where the plugin was made and nowhere else: it says so, with the line to write, and names the case whose folder is not in the plugin ([details](docs/plugins.md#making-one)).
+
+### Fixed
+
+- **Allow rules and pipes.** `Bash(npm test:*)` also covers `npm test 2>&1 | tail -20`, where the rest of the line only reads.
+- **Incomplete tool calls.** A call with a missing or wrong argument does not run, so a write without its content no longer empties the file.
+- **Overwriting unread files.** The agent replaces a file only when it has read all of it as it is now.
+- **Edits without new text.** An edit with the new text left out is refused instead of deleting the old text.
+- **Skills in long sessions.** A loaded skill's instructions stay whole after many tool results and after a compaction.
+- **Skill arguments.** Skills that count their arguments from `$0` get the right ones, and the agent can pass arguments itself.
+- **Skill files.** Starting a skill with its `/name` tells the agent where the skill's own files are.
+- **Checks that ran again.** The pull request card counts each check once, as it ended last, and follows checks that are still running.
+- **Model changes mid-conversation.** A new model in Settings leaves open conversations on the model that answered them.
+- **Deleting the open session.** The new session that takes its place comes on screen like any other.
+- **After a commit you are back in the chat bar.** The words typed next went nowhere before; `Esc` out of a form opened with `/commit` goes there too ([details](docs/reference.md#committing)).
+- **Esc and ⌘↵ answer a card from the chat only.** In the sidebar's search and in the right pane they no longer deny or allow the one that waits beside it; opening a session puts the focus into its chat bar ([details](docs/reference.md#approval-cards)).
+- **Closed while a flow waited for your yes.** The run said that its command had been in the middle; it says now that it waited and nothing had run ([details](docs/flows.md#how-it-runs)).
+- **What a flow runs, before you agree.** The card of `/flow` said that a flow "came with came with a plugin"; it names the plugin.
+- **A printed command does it in the space you are in.** What `silo plugin`, `silo provider`, `silo config` and `silo doctor` print to be pasted has `--space <name>` in a space. Without it, a pasted `silo plugin agree` was for your own setup, outside the space.
+- **A plugin can move to another address.** Installing the version you have from somewhere else said "this is the same version" and went on looking for updates in the old place; now the address changes, it says so, and what you filled in stays ([details](docs/plugins.md#updating-turning-off-removing)).
+- **`refused` of `silo run --json` has everything that was refused,** with by whom and why: a deny rule, your organisation and its list of websites, a hook, Plan mode, a flow's step. It had only what nobody was there to allow, and the text called the others failed, or ok ([details](docs/reference.md#silo-run)).
+- **Why a try did not run** is on the page of `silo cases --report` too when a part of the case had held by then ([details](docs/cases.md#the-command)).
+- **What a group came to, in a case.** `expect: Second look: approved` counts where steps run side by side, as it does in the flow, and one of them can be named; so does a command that nobody waits for a verdict of ([details](docs/cases.md#the-file)).
+- **The plugin's name.** Settings → Flows said "Comes with the plugin claim", which is the flow's name; it names the plugin now.
+- **A question about a whole group.** When steps side by side are stuck, or do not approve, what you decide stands in their box, not in one of them ([details](docs/reference.md#flow-tab)).
+- **Forms in Settings keep your text.** An agent, a skill, a flow, a hook or an instructions file you are writing is there again after a reload or a quit; Escape asks before it goes, and dragging a selection past the edge no longer closes Settings.
+- **The right project.** A form left open for one project is saved there, or refused with its name, when another project is on screen by then ([details](docs/agents.md#settings--agents)).
+- **Your files stay yours.** Adding a hook, a key or a server changes only those lines of `settings.json` and `.mcp.json`; an instructions or agent file keeps its encoding and line ends ([details](docs/customize.md#instructions)).
+- **Your own variables stay.** `silo` started from inside a space for another one took out a variable your script or shell profile had set, when the space's settings set one of that name; now only one that still has their value goes ([details](docs/spaces.md#what-is-apart)).
+- **Fewer false alarms.** `gh pr review --repo acme/silo --approve` no longer counts as signing a flow, nor a commit message, a search or an `echo` that mentions a space's folder as reaching into it; `silo space list` and other programs' `--space` do not ask. `F=a.txt; cat $F` is a read again in Auto and Plan mode ([details](docs/spaces.md#what-is-apart)).
+- **Fewer questions for plain commands.** `cp .env.example .env` no longer counts as reading secrets, and Plan mode also runs `comm`, `strings`, `xxd`, `unzip -l` and `tar t`.
+- **Long scripts no longer hold the app up.** Judging a command with loops, variables or a long here-document takes milliseconds; it could stop every window for seconds.
+- **Keys with special characters.** A key with an accent, a space at its end or a line break is kept in the Keychain too, and one macOS does not give back leaves no copy there.
+- **What you type stays.** Each session keeps its text and images over a switch, a reload and a quit, and a message that did not arrive comes back ([details](docs/reference.md#sessions)).
+- **The right session.** A message, a commit or a pull request goes to the session you made it in, also when you open another one meanwhile.
+- **Why a run stopped.** An error stays in its conversation, and a session that failed out of sight has a red mark in the sidebar ([details](docs/reference.md#sessions)).
+- **Closing the window.** On a Mac the sessions go on when you close it, and quitting asks first while any of them works ([details](docs/reference.md#sessions)).
+- **What Auto mode says.** The mode menu said that risky actions ask; they are blocked, and it says so now ([details](docs/reference.md#auto-mode)).
+- **A gateway that is down.** The error says which address could not be reached instead of "Connection error."
+- **Compacting one session.** `/compact` and slow commands no longer block the chat bar of every other session.
+- **Typing never answers a card.** A letter typed in the chat bar while a card waits stays text, and a card you cannot see takes no key ([details](docs/reference.md#approval-cards)).
+- **One press too many.** A second ⌘↵, or one held down, no longer allows the next card before you could read it, and does not send a half-written message ([details](docs/reference.md#approval-cards)).
+- **A key on the first screen.** "Use an API key" opens the form that adds a provider, the lines fit a narrow window, and where Ollama is not installed the button is "Get Ollama" instead of one that starts nothing.
+- **A way on without Ollama.** "Use another model" offers "Add a provider…" while only one is set up.
+- **Undo for documents.** A turn that changed a Word or Excel file or a flow has the card with Undo and Review too, and the question names exactly the files that go back ([details](docs/reference.md#undoing-changes)).
+- **The Context panel names each part once.** What is in one, such as each instructions file, opens under its own row instead of in a second list below ([details](docs/reference.md#context-and-compaction)).
+- **Documents are easy to tell apart.** The card of a document has its file name ("offer.docx", "offer.pdf") with the whole width for it. In the Diff pane a tracked change of a Word document is struck through or underlined, and a PDF has "Open preview" ([details](docs/reference.md#word-excel-and-powerpoint)).
+- **You can go on typing.** After "Always allow…", after Undo and after "Build it" the chat bar has the focus again; it was nowhere, and the next keys were lost.
+- **"Jump to latest" is there when you need it.** It comes as soon as you are more than a screen above the end, not only with new content.
+- **A search result opens at its text.** The conversation scrolls to the message or call the result quotes and marks the words for a moment, instead of opening at its end ([details](docs/reference.md#history)).
+- **A flagged card looks flagged.** Why a card asks ("it pipes a download into a shell", "signs for a person") is the first line on it, with a warning sign and an amber outline, instead of the palest text ([details](docs/reference.md#approval-cards)).
+- **Not run is told as not run.** A command whose card was open when the app closed or the run was stopped says so, instead of "failed", and the model reads it too; a row no longer says "Ran a command" while its card waits ([details](docs/reference.md#history)).
+- **A new provider asks for its model.** It is "Ready" only once one is chosen, an error without a model has the button "Choose a model", and an error goes once you choose a model that works.
+- **Building a plan takes ⌘↵.** As every other card; Enter in an empty chat bar no longer builds it ([details](docs/reference.md#plans)).
+- **Two projects at once.** A session keeps its own project's settings, variables, hooks and MCP servers when another project is on screen ([details](docs/reference.md#sessions)).
+- **A full disk.** A conversation that cannot be saved no longer keeps its session busy for good: you are told, the run ends as it should, and it is saved as soon as that works ([details](docs/reference.md#sessions)).
+- **Messages at the end of a turn.** What comes in while a Stop hook or a goal's check runs, such as a sub-session's report, is answered in the same run instead of being dropped ([details](docs/hooks.md)).
+- **Stop is obeyed.** Stop ends a run that waits for a hook or a merge at once and takes back a "Send now"; a message that was not sent yet is in the composer again ([details](docs/hooks.md)).
+- **What a stopped reply said.** The text you saw before Stop stays in the conversation, so "go on from there" works, and the model no longer reads that it returned nothing ([details](docs/reference.md#sessions)).
+- **Screenshots beside other calls.** With "Send browser screenshots" on, a screenshot taken together with another call no longer makes the service refuse the session; one that was refused works again.
+- **A plan that had to wait.** "Build" refused because six sessions were running leaves the plan as it was, so you can approve it a moment later.
+- **Merging a fork that compacted.** The merge reads everything the fork did since it split off, also what was compacted away or came after a rewind.
+- **Session names.** A session whose start hook adds context is named after your message again, not after the hook's note.
+- **Reports from sub-sessions.** None is lost when the parent is busy compacting or as many sessions run as may, and a goal that waits for it goes on ([details](docs/reference.md#sessions)).
+- **Quitting.** Closing the app while a sub-session waits for you, or right after "Send now", no longer starts a run; a report is there with your next message.
+- **Goals that wait.** A goal no longer stays on "Waiting for its sub-sessions" when you drove the last one yourself, merged it before or deleted it.
+- **Long commands.** The news that a command ended is no longer lost when every session slot is busy for long, or when you quit.
+- **Rewind and Revert keep your work.** A file that you or another session changed after the agent stays unless you say so, and what is replaced then goes to the Trash ([details](docs/reference.md#undoing-changes)).
+- **Rewind after a crash.** The file changes of a run that a crash cut short are in the Diff pane and can be undone.
+- **Revert of a staged new file.** It moves the file to the Trash and takes it out of git's index, instead of failing.
+- **Files that are not UTF-8.** Editing one keeps every other byte as it was, and Windows line ends and byte order marks stay.
+- **Scheduled tasks wait their turn.** One that is due while six sessions run starts as soon as one ends, instead of being dropped; a run that gave no answer no longer counts as done ([details](docs/reference.md#scheduled-tasks)).
+- **Plans after a restart.** A session whose plan waits for you still says so when you open Silo again.
+
+- **MCP servers after a lost network.** A server that could not be reached for half a minute comes back by itself, also when only its sign-in server is away, and the model keeps its tools meanwhile ([details](docs/mcp.md#statuses)).
+- **`/worktree` through a link.** In a project opened by a path with a link in it, `/worktree` names the sessions and `/worktree remove` takes them back to the project.
+- **Broken downloads in the sandbox.** A plain `http://` download that is cut off midway fails at once instead of waiting for the command's timeout.
+- **Git LFS.** The Diff pane and Revert find `git-lfs`, and other filters, when Homebrew put them there and Silo was opened from the Dock.
+- **One MCP sign-in per project.** Two projects that each have a server of the same name no longer share or delete each other's sign-in.
+- **A killed `silo run --flow`** no longer keeps its run from going on when another program has its process number.
+- **`silo run` that does not start** ends as soon as it has said why, not three seconds later.
+- **`usd` in `silo run --json`** is there when all prices are known, also when a part of the run ended at a limit before it asked a model.
+- **The list of your plugins.** When its file cannot be read, it is kept beside the new one and the Plugins page says so; it was replaced by an empty one.
+- **A signed run of a flow does not go because there are fifty newer ones.** `silo run --flow` keeps every run that waits or that somebody signed until the days you set, and the audit log names each run that goes ([details](docs/records.md#how-long-things-are-kept)).
+- **A skill that a plugin's agent names** goes along with it. `skills: letter` in an agent of a plugin was "not available", though `silo plugin check` found it ([details](docs/plugins.md#its-parts-once-installed)).
+- **A case signs as a case.** The audit log called the signature that `silo cases` gives in its copy a person's on the command line, and noted trust that nobody gave. It says "approved by the case" now, and nothing about trust ([details](docs/records.md#the-audit-log)).
+- **A rule that came with a plugin has its name in the audit log.** What such a rule allowed was put down to the permission mode; it says "by the rule Bash(npm test:*) of the plugin acme-kit" now ([details](docs/records.md#the-audit-log)).
+- **What is stuck is asked once.** `silo run --flow` printed the question twice and left out which entry of an `each` it was about and why; now it says both, a line each ([details](docs/flows.md#without-the-window)).
+- **The review of a plugin shows what it tells every session** with the values you give by `--set`, and with the name of a setting that has none yet; there was a hole in the sentence.
+
+### Security
+
+- **Tools a skill needs.** A skill's `allowed-tools` count only after you agree to the list on a card; "Skills" takes it back ([details](docs/skills.md#tools-a-skill-asks-for)).
+- **A removed space leaves no key in the Trash.** `silo space remove` takes the keys that were in the space's settings files out of them before its folder goes there, as it said it did, and the receipt names them ([details](docs/spaces.md#removing-one)).
+- **Adding a hook approves only that hook.** When a pull brought another one a moment before, the project's file asks to be reviewed again. A project's `settings.json` that links outside the project is not written ([details](docs/configure.md#trusting-a-projects-file)).
+- **A link out of the project asks.** A repository can bring a link that leads to a folder elsewhere on your Mac. An edit or a redirect through it ran without a question in Accept edits, or where a rule covered the command; it is now judged by where it lands, and the card says where that is.
+- **A value too many.** A variable a line sets to more than 64 things, or more loops than Silo goes through, no longer hides the ones left out: a key, another space or a protected file among them asks as before.
+- **Commands read as the shell reads them.** Quotes, comments, line ends and `<<EOF` texts no longer hide a command from the guard, your deny and ask rules, hooks and Plan mode: `cd app && \` with the command on the next line, `echo \>& cmd`, `$'it\'s'`, `# don't`. What a here-document only keeps is no longer read as commands ([details](docs/reference.md#permission-rules)).
+- **Lines nobody can read.** A command that ends inside a quote, a bracket or a here-document, or that runs a text no one can see, runs in no mode. Nor does one that Silo itself breaks on: the agent is told to write it more simply, and the run goes on ([details](docs/reference.md#permission-rules)).
+- **zsh's `=ls`.** `echo x >=ls` writes over the program itself, so it asks as any write outside the project does.
+- **Too many commands to check.** A line that holds more commands than Silo reads (5,000, or some more than four inside each other) runs in no mode; the ones past the 200th used to run without the guard and your deny rules having seen them. A command that names more than about 5,000 files asks, in every mode where it writes or deletes them.
+- **Functions and variables of the line itself.** `run() { "$@"; }; run git push`, `g=git; $g push` and `${GIT:-git} push` are seen as `git push`, by the guard and by your deny rules. So are `git push$x` and `git $x push`, which are that where `$x` is empty.
+- **A `Read` rule holds from the folder above too.** `grep`, `glob` and a folder's listing leave out the files a `Read` rule closes or asks about, and say how many; an `@`-file, an `@import` and the Browser pane follow the rule as well ([details](docs/reference.md#permission-rules)).
+- **A flow's file from elsewhere is not your own.** `silo run --flow <path>` shows what it runs and needs `--yes`, unless the file lies in your own flows folder ([details](docs/flows.md#without-the-window)).
+- **What a flow's commands may have done outside.** The record lists every `run:` command with its exit code, and `may: act outside` on one says it for sure ([details](docs/flows.md#the-record-of-a-run)).
+- **A hook that takes something out of a long result** now sees all of it, and what it took out stays in no file on this computer ([details](docs/hooks.md#changing-what-a-tool-returned)).
+- **Going on never loosens.** `silo run --resume` with a tighter `--mode`, and a tighter mode in an editor's panel, hold for the sub-sessions of before too; a run of an agent keeps its file's mode when the file is gone ([details](docs/agents.md#permission-mode)).
+- **What a signature covers.** Files a command changed in a folder without git, and files git ignores, are shown and signed too, and so are git's own settings and hooks and files it was told not to look at: what matters most first, a build's output as a number, and all of it by name with Show all. What cannot be looked at is named beside the signature, and a log that a program keeps writing can be left out by its name ([details](docs/flows.md#signatures)).
+- **A person signs.** `silo run --approve` and `--send-back` refuse in a command an agent runs; every such command can tell by `SILO_AGENT_SESSION` ([details](docs/flows.md#signatures)).
+- **One customer's files from another's space.** A command that gets there by a variable, by taking a folder above whole or through `silo` itself now asks as one that names the folder does ([details](docs/spaces.md#what-is-apart)).
+- **A flow beside a signed one.** Where your organisation requires a plugin as it was signed, its flows run by their names, with their own agents: a file of the same name no longer takes the signature out of `silo run --flow` ([details](docs/enterprise.md#plugins-we-signed)).
+- **One customer's project from another's space.** A folder a space has worked in is that customer's: in another space, and outside all of them, reading, searching or writing there asks first, and `silo run` refuses it ([details](docs/spaces.md#what-is-apart)).
+- **More ways into another space ask.** `env -C <folder>`, a character class in a name (`[[:alpha:]]paces`) and git told to work there got past the card in Auto and Plan mode, and to files with keys as well. So did what a program is given to read: `xargs cat <<< <path>`, `bash <<< "…"`, `echo "…" | sh` ([details](docs/spaces.md#what-is-apart)).
+- **A customer's key stays in its space.** A key in the `env` block of one space's settings no longer goes along when `silo` is started from there for another space ([details](docs/spaces.md#what-is-apart)).
+- **An organisation's audit log outlives a space.** `silo space remove` moves the space's log beside your own before anything is deleted, and `silo audit --removed <name>` prints it; the receipt says where it is ([details](docs/spaces.md#removing-one)).
+- **A receipt with all that was deleted.** When a removal is stopped halfway, by a locked Keychain for example, the receipt of the one that finishes also lists what the first had deleted ([details](docs/spaces.md#removing-one)).
+- **Removing a space deletes what it says.** Keys and sign-ins go first, those of the Browser pane too; with a locked Keychain the space stays, to be removed again. Its audit log is named before it goes, and your own notes the removal ([details](docs/spaces.md#removing-one)).
+- **An audit log without its beginning.** `silo audit` now says so when the first lines or days are gone; days that went for their age leave a line that explains it, and that tells of a gap there was among them ([details](docs/records.md#the-audit-log)).
+- **What a command did, in the audit log.** A text on the lines below a command is told, for `crontab -`, `kubectl apply -f -` or a `Makefile` before `make` too, unless the command only stores it; a long command keeps its end, and what is left out is said with a hash of the whole ([details](docs/records.md#the-audit-log)).
+- **Whose work, and where it was signed.** `silo audit --session` shows sub-sessions of sub-sessions too, and a flow's signature says whether it came from the window, a phone or the command line ([details](docs/records.md#the-audit-log)).
+- **The command on the Usage page is the space's.** In a space it reads `silo --space acme usage --csv`; without the name it would print your own numbers ([details](docs/records.md#usage)).
+- **Usage that cannot be read is said.** `silo usage` and Settings → Usage name a day's file they could not read, instead of showing less ([details](docs/records.md#usage)).
+- **`--space` on every command.** `silo --space acme audit`, `usage` and `flow record` refused it; `silo run --stream` with it in front now ends a failure with its line of JSON too ([details](docs/spaces.md)).
+- **No agent signs for you.** A command that answers a flow's signature asks you in every mode, Bypass too, and `silo run` refuses it, also when the agent types it in a terminal tab you opened ([details](docs/reference.md#signing-for-you)).
+- **Variables in a command.** `S=~/.aws; cat $S/credentials` is judged as the file it reads, and a line that only starts with a variable is no longer let through as if a rule covered it ([details](docs/reference.md#auto-mode)).
+- **An agent keeps to its tools.** An agent file whose list of tools had its dashes at the edge gave the agent every tool; now it gets those listed ([details](docs/agents.md#tools)).
+- **Reading other sessions.** The agent lists only sessions of its own project, and asks before it reads one that is not its parent, a sub-session or a fork ([details](docs/reference.md#tools)). A card for a message to a session elsewhere names its folder.
+- **Repositories from strangers.** Opening a folder no longer starts programs its git config names, such as a file monitor or a content filter, and the agent's `git status` asks before one runs ([details](docs/reference.md#programs-a-repository-names)).
+- **Reads that were more.** Some commands that write or start something passed for plain reads, such as `sort --outp=x`, `git remote -v update` and `go list -toolexec`. They no longer do.
+- **A link to a file that is not there yet.** Your rules now judge it as the file it leads to, like any other link: a deny rule for that place missed it, and an allow rule for the project alone covered it ([details](docs/reference.md#permission-rules)).
+- **Links to keys.** A link in a project that leads to a key or credentials now asks as the file itself does, also when `grep -R` or `cp -RL` follows it through a folder ([details](docs/access.md#files)), and an `AGENTS.md` that is one is not read.
+- **What a plugin's update asks.** One that would hand a saved secret to a hook that is new or starts something else, or raise or drop a spending limit the plugin set, waits for your yes; until then the new version goes without the secret, and the lower limit stays ([details](docs/plugins.md#what-needs-your-yes)).
+- **The plugin you looked at.** When two plugins of a marketplace were opened one after the other, Install could put in the other one. It installs the one on screen, or says so.
+- **HTTPS for the phone page.** One switch encrypts it; each phone installs Silo's certificate once ([details](docs/reference.md#remote-control)).
+- **Websites for the sandbox.** List the sites sandboxed commands may reach, such as npm's registry; installs then run inside, with nothing else open ([details](docs/reference.md#the-shell-sandbox)).
+- **Keys in the Keychain.** API keys you enter are kept in the macOS Keychain, and one click moves those in your settings files ([details](docs/configure.md#keys-in-the-keychain)).
+- **Printed keys.** A command that shows a key, such as `echo $OPENAI_API_KEY`, now asks first in Plan and Auto mode too.
+- **Keys in scripts.** `silo run --no-secrets` keeps keys and tokens from the agent's commands, and no answer shows the key a run used.
+- **Your hooks stay on.** `disableAllHooks` in a project's settings file turns off that project's hooks only, never yours or a plugin's ([details](docs/hooks.md#where-hooks-come-from)).
+- **What a repository may set.** A project's settings file can tighten what you allow and no longer loosen it: not Auto or Bypass, not your limits, web search or trash ([details](docs/configure.md#what-a-projects-file-may-set)).
+- **Rules that come with a repository.** A project's settings file may refuse commands or ask first, such as `terraform apply`; its rules hold at once and never allow anything ([details](docs/configure.md#permission-rules)).
+- **See what a project changes.** Before its settings apply you see each value before and after and every command; a provider's own address needs a tick of its own ([details](docs/configure.md#trusting-a-projects-file)).
+- **A project's hook can no longer allow a tool call.** A repository's hooks may refuse, ask and add, as its permission rules may; only yours, your plugins' and your mods' can say yes. `failClosed: true` on a hook refuses the action when the hook itself breaks. ([details](docs/hooks.md#where-hooks-come-from))
+- **A hook's `allow` no longer covers a protected path.** Writing to `.git`, `.vscode/tasks.json`, `~/.zshrc` and the like asks you, or goes to Auto mode's check, also when a `PreToolUse` hook allows the call. ([details](docs/hooks.md#answering-an-approval-card))
+- **The flow of a signed plugin goes first, required or not.** Where your organisation allows a plugin only for who signed it, its flows run before a file of the same name, with the plugin's own agents and skills. Until now that held only for one it requires ([details](docs/enterprise.md#plugins-we-signed)).
+
+### For developers
+
+- **The `silo plugin` command.** `silo plugin install owner/repo` shows what a plugin holds and runs, asks, and installs it ([details](docs/plugins.md)).
+- **Results for scripts.** `silo run --json` ends with one JSON object, and `--stream` prints one for everything that happens ([details](docs/reference.md#silo-run)).
+- **Agent of a session.** Mods read the name of a session's custom agent as `agent` in `harness.session.get()`.
+- **Model of a session.** `harness.config.get()` gives a mod the model of the session on screen; in the source, `app.configFor(sessionId)` does.
+- **Running without Electron.** `src/main/run.ts` builds the app for `silo run`; an `App` made with `unattended` refuses whatever would ask.
+- **Message origin `checks`.** Messages from "Keep fixing until green" carry it in hooks, the history log and the phone page.
+- **Tool argument checks.** Each call is checked against the tool's `parameters`; a tool that words its own problems sets `checksArgs`.
+- **Saved output.** `saveOutput` in `src/main/tools/saved-output.ts` keeps a long result in a private file, for commands and MCP results.
+- **Folders and projects.** What is stored per project goes by `projectFolder(cwd)`, so a worktree counts as its project.
+
+### Upgrade notes
+
+- **Settings files in your repositories.** One that sets `auto` or `bypass`, `dreaming`, `webSearch` or a higher `maxTurns` no longer does; put those in your own `settings.json`. What is skipped is listed under the file in Settings → Developer. One you trusted that names an address for a provider goes on; when it changes, you are asked about the address.
+- **Delete all sessions starts nothing.** A stopped sub-session no longer sets its parent to work again on the way out.
+
+### Known issues
+
+- **ChatGPT plan untried.** The sign-in is tested against a stand-in for OpenAI, not yet with a real account.
+- **Questions that are not needed.** Some plain writes inside the project, such as `cd sub; echo a > ../f`, or through a link that stays in it, can ask as if they were outside.
+- **Trimming in long sessions.** In two tests with a real model and a very small context window, old tool results were not trimmed automatically; `/compact` works.
+
 ## 0.22.0 — 2026-12-20
 
 Safer saves and one set of protection rules, on code reorganised into one folder per feature; nothing looks different.

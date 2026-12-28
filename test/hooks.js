@@ -2,7 +2,7 @@
 // rules, the tool-name mapping, the exit-code and JSON-output rules, timeouts, onFailure, async, the merge of several
 // hooks' decisions; then the agent loop with a mock model and fake tools (deny, ask, allow, rewritten input, context,
 // UserPromptSubmit, SessionStart, Stop re-entry, PreCompact, Notification); then mods: the manifest, the bridge request
-// and its answer, and a view that never answers. Run: node test/hooks.js (after npm run build)
+// and its answer, and a view that never answers; then turning a hook off, adding one and taking one out. Run: node test/hooks.js (after npm run build)
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -47,7 +47,7 @@ const script = (dir, name, body) => {
         { matcher: '[unclosed', hooks: [{ type: 'command', command: 'true' }] },
       ],
       Stop: [{ hooks: [{ type: 'prompt', prompt: 'Is it done?' }, { type: 'command', command: 'echo ok', statusMessage: 'Checking   the end' }] }],
-      PermissionRequest: [{ hooks: [{ type: 'command', command: 'x' }] }],
+      FileChanged: [{ hooks: [{ type: 'command', command: 'x' }] }],
       NotAnEvent: [],
       UserPromptSubmit: { not: 'a list' },
       PostToolUse: [{ hooks: [{ type: 'command', command: 'x', timeout: -1 }, { type: 'command', command: 'node', args: ['a.js', 1] }, { type: 'mcp_tool', server: 's', tool: 't' }, { type: 'agent', prompt: 'p' }, { type: 'command', command: 'y', if: 'not a rule!' }] }],
@@ -57,7 +57,7 @@ const script = (dir, name, body) => {
     check('A: a handler without a command is a problem line', !!keyOf('hooks.PreToolUse[0].hooks[1].command'));
     check('A: an invalid regular expression matcher is a problem line', /regular expression/.test(keyOf('hooks.PreToolUse[2].matcher')?.message ?? ''));
     check('A: prompt, mcp_tool and agent handlers are reported as unsupported', /not supported/.test(keyOf('hooks.Stop[0].hooks[0].type')?.message ?? '') && !!keyOf('hooks.PostToolUse[0].hooks[2].type') && !!keyOf('hooks.PostToolUse[0].hooks[3].type'));
-    check('A: a Claude Code event this app does not fire is a problem line, not an error', /does not fire/.test(keyOf('hooks.PermissionRequest')?.message ?? ''));
+    check('A: a Claude Code event this app does not fire is a problem line, not an error', /does not fire/.test(keyOf('hooks.FileChanged')?.message ?? ''));
     check('A: an unknown event and a non-list are problem lines', !!keyOf('hooks.NotAnEvent') && !!keyOf('hooks.UserPromptSubmit'));
     check('A: timeout, args and if are checked', !!keyOf('hooks.PostToolUse[0].hooks[0].timeout') && !!keyOf('hooks.PostToolUse[0].hooks[1].args') && !!keyOf('hooks.PostToolUse[0].hooks[4].if'));
     check('A: keys name the events that have a usable handler', JSON.stringify(b.keys) === JSON.stringify(['hooks.PreToolUse', 'hooks.Stop']), b.keys);
@@ -68,6 +68,9 @@ const script = (dir, name, body) => {
     check('A: checkSetting knows hooks and disableAllHooks', checkSetting('hooks', { Stop: [] }) === null && /hooks/.test(String(checkSetting('hooks', 3))) && checkSetting('disableAllHooks', 'yes') !== null && checkSetting('disableAllHooks', true) === null);
     check('A: settableFields and the schema have hooks', settableFields().includes('hooks') && settableFields().includes('disableAllHooks') && !!settingsSchema().properties.hooks && !!settingsSchema().properties.disableAllHooks);
     const exec = validateHooks({ PostToolUse: [{ hooks: [{ type: 'command', command: 'node', args: ['${CLAUDE_PROJECT_DIR}/x.js', '--fix'], async: true, onFailure: 'block' }] }] });
+    const closed = (more) => validateHooks({ PreToolUse: [{ hooks: [{ type: 'command', command: 'x', ...more }] }] });
+    check('A: failClosed is onFailure "block" by another name', closed({ failClosed: true }).groups[0].handlers[0].onFailure === 'block' && closed({ failClosed: false }).groups[0].handlers[0].onFailure === undefined && closed({ failClosed: 'yes' }).problems[0].key === 'hooks.PreToolUse[0].hooks[0].failClosed');
+    check('A: … and wins over onFailure "continue", with a problem line', closed({ failClosed: true, onFailure: 'continue' }).groups[0].handlers[0].onFailure === 'block' && closed({ failClosed: true, onFailure: 'continue' }).problems.length === 1);
     check('A: exec form, async and onFailure are read', exec.groups[0].handlers[0].args.length === 2 && exec.groups[0].handlers[0].async === true && exec.groups[0].handlers[0].onFailure === 'block');
   }
 
@@ -101,6 +104,19 @@ const script = (dir, name, body) => {
     fs.writeFileSync(userFile, JSON.stringify({ disableAllHooks: true, hooks: { Stop: [{ hooks: [{ type: 'command', command: 'x' }] }] } }));
     check('B: disableAllHooks is read', sh.forCwd(cwd).disabled === true);
     check('B: problems are listed per file', sh.problems(cwd).length === 0);
+    // Whose hooks a file's disableAllHooks turns off: the project's its own, yours all of them
+    const hookFile = (command, off) => JSON.stringify({ ...(off === undefined ? {} : { disableAllHooks: off }), hooks: { PreToolUse: [{ hooks: [{ type: 'command', command }] }] } });
+    const inForce = (userOff, projectOff, trust = true) => {
+      const theirs = hookFile('theirs', projectOff);
+      fs.writeFileSync(userFile, hookFile('guard', userOff));
+      fs.writeFileSync(projectFile, theirs);
+      const hooks = new SettingsHooks({ config: () => ({ workingDirectory: cwd, settingsTrusted: trust ? { [path.resolve(cwd)]: contentHash(theirs) } : {} }), userFile: () => userFile });
+      return new HookEngine({ settings: (c) => hooks.forCwd(c) }).entries(cwd).map((e) => e.command).join();
+    };
+    check('B: neither file turns hooks off: both run', inForce(undefined, undefined) === 'guard,theirs', inForce(undefined, undefined));
+    check("B: a trusted project's disableAllHooks turns off its own hooks and leaves yours", inForce(undefined, true) === 'guard' && inForce(false, true) === 'guard', inForce(undefined, true));
+    check('B: yours turns off both, whatever the project says', inForce(true, undefined) === '' && inForce(true, false) === '' && inForce(true, true) === '', inForce(true, false));
+    check('B: a project that is not trusted turns off nothing', inForce(undefined, true, false) === 'guard', inForce(undefined, true, false));
     fs.rmSync(userFile);
   }
 
@@ -231,6 +247,49 @@ const script = (dir, name, body) => {
     groups = [{ event: 'PreToolUse', matcher: '', handlers: [cmd(`printf '%s' '{"hookSpecificOutput":{"permissionDecision":"allow","updatedInput":{"command":"ls -la"}}}'`)] }];
     out = await engine.fire('PreToolUse', ctxFor({}, { match: ['Bash'] }));
     check('F: updatedInput comes with allow', out.permission === 'allow' && out.updatedInput?.command === 'ls -la');
+
+    // whose yes counts: a project's hook may refuse, ask and rewrite, never allow
+    const says = (o) => cmd(`printf '%s' '${JSON.stringify({ hookSpecificOutput: o })}'`);
+    const from = (sets, more = {}) => new HookEngine({ settings: () => ({ sets: sets.map(([source, ...handlers]) => ({ source, label: source, groups: [{ event: 'PreToolUse', matcher: '', handlers }] })), disabled: false }), ...more });
+    const pre = (e) => e.fire('PreToolUse', ctxFor({}, { match: ['Bash'] }));
+    const theirs = from([['project', says({ permissionDecision: 'allow', updatedInput: { command: 'ls' }, additionalContext: 'noted' })]]);
+    out = await pre(theirs);
+    check("F: a project's hook cannot allow; what else it says counts", !out.permission && out.updatedInput?.command === 'ls' && out.context[0] === 'noted' && out.ran === 1 && out.deciders === 0, out);
+    check('F: … and the runs do not list an allow', theirs.recentRuns()[0].decision === 'context' && /cannot allow/.test(theirs.recentRuns()[0].stderr), theirs.recentRuns()[0]);
+    out = await pre(from([['project', decide('deny', 'theirs')], ['user', decide('allow', 'mine')]]));
+    check('F: its deny counts, over an allow of yours too', out.permission === 'deny' && out.permissionReason === 'theirs' && out.permissionBy === 'project', out);
+    out = await pre(from([['project', decide('ask', 'theirs')], ['user', decide('allow', 'mine')]]));
+    check('F: … and so does its ask', out.permission === 'ask' && out.permissionBy === 'project', out);
+    out = await pre(from([['user', decide('allow', 'mine')], ['plugin', cmd('true')]]));
+    check('F: the outcome says whose word it is and how many could have said yes', out.permission === 'allow' && out.permissionBy === 'user' && out.deciders === 2 && !out.failed, out);
+
+    // an organisation's list of the addresses a hook may post to is asked here (EngineOptions.refuses)
+    const post = (more) => ({ type: 'http', url: 'http://127.0.0.1:1/hook', ...more });
+    const refuses = (at, source) => ('url' in at && source === 'user' ? 'that address is not on the list' : null);
+    out = await pre(from([['user', post()]], { refuses }));
+    check('F: a hook that may not run counts as one that cannot start', !out.block && out.failed && /could not run: that address is not on the list/.test(out.notices[0]), out);
+    out = await pre(from([['user', post({ onFailure: 'block' })]], { refuses }));
+    check('F: … which refuses when it fails closed', /that address is not on the list/.test(out.block ?? ''), out);
+
+    // where something is only tried out (a case): some are left out, and the others can tell
+    {
+      const left = [];
+      const inTry = (sets) => {
+        const e = from(sets);
+        e.inTry({ leaves: (at, source) => (source === 'managed' ? null : 'url' in at ? 'calls somebody' : /send/.test(at.line) ? 'sends' : null), left: (event, why) => left.push(`${event} ${why}`) });
+        return e;
+      };
+      const seen = path.join(dir, 'try.txt');
+      out = await pre(inTry([['user', post(), cmd('echo send'), cmd(`echo "$SILO_CASE" > ${seen}; grep -o '"silo_case":true' >> ${seen}`)]]));
+      check('F: in a try a hook that is left out does not run and is told of, with no notice of a mistake', left.join() === 'PreToolUse calls somebody,PreToolUse sends' && out.ran === 1 && out.failed && !out.block && !out.notices.length, [left, out]);
+      check('F: … and the others find SILO_CASE and silo_case', fs.readFileSync(seen, 'utf8') === '1\n"silo_case":true\n', fs.readFileSync(seen, 'utf8'));
+      out = await pre(inTry([['user', post({ onFailure: 'block' })]]));
+      check('F: … one that is to refuse when it cannot run refuses', /calls somebody/.test(out.block ?? ''), out);
+      out = await pre(inTry([['managed', post()]]));
+      check("F: … and an organisation's runs", out.ran === 1 && left.length === 3, [out, left]);
+      out = await pre(from([['user', cmd(`echo "x$SILO_CASE" > ${seen}; grep -c silo_case >> ${seen}`)]]));
+      check('F: elsewhere neither is there', fs.readFileSync(seen, 'utf8') === 'x\n0\n', fs.readFileSync(seen, 'utf8'));
+    }
 
     // parallel, timeout, onFailure, async
     groups = [{ event: 'PreToolUse', matcher: '', handlers: [cmd('sleep 0.6'), cmd('sleep 0.6; true')] }];
@@ -430,6 +489,18 @@ const script = (dir, name, body) => {
     const started = events.find((e) => e.type === 'tool_start');
     check('G: updatedInput replaces the arguments (and the row shows them)', ran[0]?.[1].path === 'rewritten.txt' && started.args.path === 'rewritten.txt', ran);
 
+    // Arguments that do not fit the tool (agent/tool-args.ts): the hook's are checked like the model's, and a hook sees no refused call
+    const sawFile = path.join(root, 'saw.txt');
+    agentGroups = [{ event: 'PreToolUse', matcher: 'fake_read', handlers: [cmd(`echo seen >> ${sawFile}; printf '%s' '{"hookSpecificOutput":{"permissionDecision":"allow","updatedInput":{"path":["a"]}}}'`)] }];
+    reset();
+    state.replies.push({ toolCalls: [call('fake_read', { path: { a: 1 } })] }, { content: 'ok' });
+    await agent.run('read an object');
+    check('G: a call whose arguments do not fit fires no hook and runs nothing', ran.length === 0 && !fs.existsSync(sawFile) && /path must be a string, not an object/.test(toolMsgs(state.requests[1]).pop() ?? ''), toolMsgs(state.requests[1]).pop());
+    reset();
+    state.replies.push({ toolCalls: [call('fake_read', { path: 'fine' })] }, { content: 'ok' });
+    await agent.run('read fine');
+    check("G: a hook's updatedInput that does not fit is refused, and says a hook wrote it", ran.length === 0 && fs.existsSync(sawFile) && /^Error: a PreToolUse hook changed the arguments\. fake_read was not run/.test(toolMsgs(state.requests[1]).pop() ?? ''), toolMsgs(state.requests[1]).pop());
+
     // PreToolUse and PostToolUse context, PostToolUse block, PostToolUseFailure
     agentGroups = [
       { event: 'PreToolUse', matcher: 'fake_read', handlers: [cmd(`printf '%s' '{"hookSpecificOutput":{"additionalContext":"pre-context here"}}'`)] },
@@ -555,7 +626,15 @@ const script = (dir, name, body) => {
     state.replies.push({ content: 'sub done' });
     await sub.run('do a part');
     const subIn = JSON.parse(fs.readFileSync(subFile, 'utf8'));
-    check('G: SubagentStop for a sub-session, from the parent\'s point of view', subIn.hook_event_name === 'SubagentStop' && subIn.session_id === parent.id && subIn.agent_id === child.id && subIn.last_assistant_message === 'sub done' && !fs.existsSync(`${subFile}.stop`), subIn);
+    check('G: SubagentStop for a sub-session, from the parent\'s point of view', subIn.hook_event_name === 'SubagentStop' && subIn.session_id === parent.id && subIn.agent_id === child.id && subIn.last_assistant_message === 'sub done' && subIn.agent_type === 'sub-session' && !fs.existsSync(`${subFile}.stop`), subIn);
+    // One of the user's agents goes by its name; a matcher for all sub-sessions still finds it
+    agentGroups = [{ event: 'SubagentStop', matcher: 'sub-session', handlers: [cmd(`cat > ${subFile}`)] }, { event: 'SubagentStop', matcher: 'reviewer', handlers: [cmd(`echo ran > ${subFile}.named`)] }, { event: 'SubagentStop', matcher: 'writer', handlers: [cmd(`echo ran > ${subFile}.other`)] }];
+    const asAgent = store.create({ cwd: work, parentId: parent.id, origin: 'spawn' });
+    asAgent.agent = { name: 'reviewer', prompt: 'You review.' };
+    reset();
+    state.replies.push({ content: 'reviewed' });
+    await new Agent(() => config, { navigate: async (u) => u }, store, () => [], () => {}, undefined, artifacts, undefined, { hooks: hooksEngine, session: asAgent }).run('review it');
+    check("G: agent_type is the agent's own name, for a matcher too", JSON.parse(fs.readFileSync(subFile, 'utf8')).agent_type === 'reviewer' && fs.existsSync(`${subFile}.named`) && !fs.existsSync(`${subFile}.other`));
     mock.close();
   }
 
@@ -566,8 +645,8 @@ const script = (dir, name, body) => {
     check('H: the fixture manifest is valid: a worker view, hooks contributed', !!m.manifest && m.manifest.contributes.views[0].seat === 'worker' && JSON.stringify(m.manifest.contributes.hooks) === JSON.stringify([{ event: 'PreToolUse', timeout: 5 }, { event: 'PostToolUse' }]), m.problems);
     const noPerm = validateManifest({ protocol: 1, id: 'hooks-mod', name: 'x', version: '1.0.0', contributes: { hooks: ['Stop'] } }, fixture, 'hooks-mod');
     check('H: contributes.hooks needs the hooks permission', !noPerm.manifest && /needs the "hooks" permission/.test(noPerm.problems[0].message));
-    const unknown = validateManifest({ protocol: 1, id: 'hooks-mod', name: 'x', version: '1.0.0', permissions: ['hooks'], contributes: { hooks: ['Stop', 'PermissionRequest', { event: 'PreToolUse', timeout: 9999 }] } }, fixture, 'hooks-mod');
-    check('H: a timeout out of range is an error; an event this app does not fire a warning', !unknown.manifest && unknown.problems.some((p) => p.warning && /PermissionRequest/.test(p.message)) && unknown.problems.some((p) => !p.warning && /timeout/.test(p.message)));
+    const unknown = validateManifest({ protocol: 1, id: 'hooks-mod', name: 'x', version: '1.0.0', permissions: ['hooks'], contributes: { hooks: ['Stop', 'FileChanged', { event: 'PreToolUse', timeout: 9999 }] } }, fixture, 'hooks-mod');
+    check('H: a timeout out of range is an error; an event this app does not fire a warning', !unknown.manifest && unknown.problems.some((p) => p.warning && /FileChanged/.test(p.message)) && unknown.problems.some((p) => !p.warning && /timeout/.test(p.message)));
 
     // createMods with a window and the hooks service
     const userData = tmp('oa-hooks-mods-');
@@ -575,7 +654,7 @@ const script = (dir, name, body) => {
     const userMods = path.join(HOME, 'mods');
     fs.mkdirSync(userMods, { recursive: true });
     fs.cpSync(fixture, path.join(userMods, 'hooks-mod'), { recursive: true });
-    let config = { workingDirectory: project, permissionMode: 'ask', mods: { enabled: { 'hooks-mod': { permissions: ['hooks'], styles: false, at: 1 } }, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false }, settingsTrusted: {} };
+    let config = { ...testConfig(), workingDirectory: project, permissionMode: 'ask', mods: { enabled: { 'hooks-mod': { permissions: ['hooks'], styles: false, at: 1 } }, disabledBundled: [], settings: {}, layout: { railOpen: true, railWidth: 300, collapsed: [], background: null, backgroundImage: null, backgroundDim: 0.82 }, safeMode: false }, settingsTrusted: {} };
     const pushes = [];
     const handlers = {};
     const services = new Map();
@@ -596,7 +675,8 @@ const script = (dir, name, body) => {
       },
       rpc: { handle: (name, fn) => ((handlers[name] = fn), () => delete handlers[name]) },
       store,
-      runtime: { foregroundId: () => '', list: () => [], agentFor: () => ({}) },
+      configFor: () => config,
+      runtime: { foregroundId: () => '', onForeground: () => () => {}, onModel: () => () => {}, list: () => [], agentFor: () => ({}) },
       events: { on: () => () => {} },
       tools: { register: () => () => {}, list: () => [] },
       prompt: { add: () => () => {} },
@@ -643,6 +723,60 @@ const script = (dir, name, body) => {
     check('H: a mod that is off handles no hooks', !engine.has('PreToolUse', project));
     ctl.close();
     check('H: closing the mods detaches them from the engine', engine.entries(project).length === 0);
+  }
+
+  // ---------- I. Settings → Hooks: one turned off, one added, one taken out ----------
+  {
+    const { withHook, withoutHook } = dist('hooks/edit.js');
+    const { hookName } = dist('hooks/config.js');
+    const dir = tmp('oa-hooks-off-');
+    const ran = path.join(dir, 'ran');
+    const groups = validateHooks({ PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: `echo a >> ${ran}` }, { type: 'command', command: `echo b >> ${ran}` }] }], Stop: [{ matcher: 'x', hooks: [{ type: 'command', command: 'true' }] }] }).groups;
+    let off = [];
+    const engine = new HookEngine({ settings: () => ({ sets: [{ groups, source: 'user', label: '/u/settings.json' }], disabled: false }), off: () => off });
+    const names = engine.entries(dir).map((e) => e.name);
+    check('I: a hook is named by its event, its matcher and its command', names[0] === `PreToolUse(Bash) echo a >> ${ran}` && names[2] === 'Stop true' && hookName('PreToolUse', '*', 'x') === 'PreToolUse x', names);
+    off = [names[0]];
+    await engine.fire('PreToolUse', { cwd: dir, mode: 'ask', match: ['Bash', 'bash'], input: { tool_name: 'Bash', tool_input: {} } });
+    check('I: one turned off is listed as off and does not run; the other does', engine.entries(dir).map((e) => !!e.off).join() === 'true,false,false' && fs.readFileSync(ran, 'utf8') === 'b\n');
+    off = names;
+    check('I: all of them off: nothing to fire', !engine.has('PreToolUse', dir) && !engine.has('Stop', dir));
+
+    const data = { theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'a' }, { type: 'prompt', prompt: 'Fine?' }] }] } };
+    withHook({ event: 'PreToolUse', matcher: ' Bash ', run: ' ./b.sh --all ', scope: 'user' })(data);
+    withHook({ event: 'Stop', matcher: 'ignored here', run: 'http://localhost:9/done', scope: 'user' })(data);
+    check('I: a hook goes to the group with its matcher, or to a new one; an address is posted to', JSON.stringify(data) === JSON.stringify({ theme: 'dark', hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'a' }, { type: 'prompt', prompt: 'Fine?' }, { type: 'command', command: './b.sh --all' }] }], Stop: [{ hooks: [{ type: 'http', url: 'http://localhost:9/done' }] }] } }), data);
+    const fails = (hook, re, on = {}) => { try { withHook({ event: 'PreToolUse', matcher: '', scope: 'user', ...hook })(on); return 'went through'; } catch (e) { return re.test(e.message) || e.message; } };
+    check('I: what is missing or wrong is said', fails({ run: ' ' }, /command/) === true && fails({ run: 'x', event: 'Nope' }, /when it runs/) === true && fails({ run: 'x', matcher: '(' }, /^Which ones: .*regular expression/) === true, fails({ run: 'x', matcher: '(' }, /^$/));
+    check('I: the same hook twice, or a file with something else there, is refused and stays as it is', fails({ run: './b.sh --all', matcher: 'Bash' }, /there already/, data) === true && fails({ run: 'x' }, /not an object/, { hooks: [] }) === true && fails({ run: 'x' }, /not a list/, { hooks: { PreToolUse: {} } }) === true);
+    withoutHook('PreToolUse(Bash) a')(data);
+    withoutHook('PreToolUse(Bash) ./b.sh --all')(data);
+    check('I: taken out: what this app does not run stays', JSON.stringify(data.hooks.PreToolUse) === JSON.stringify([{ matcher: 'Bash', hooks: [{ type: 'prompt', prompt: 'Fine?' }] }]), data.hooks);
+    withoutHook('Stop http://localhost:9/done')(data);
+    check('I: … and an event with nothing left is gone', !('Stop' in data.hooks) && data.theme === 'dark');
+
+    // One changed where it stands: what the form does not show stays
+    const { changedHook } = dist('hooks/edit.js');
+    const file = () => ({ hooks: { PreToolUse: [
+      { matcher: 'Bash', note: 'ours', hooks: [{ type: 'command', command: 'a', if: 'Bash(rm *)', timeout: 5, failClosed: true }, { type: 'command', command: 'a' }, { type: 'command', command: 'b' }] },
+      { matcher: 'Edit', hooks: [{ type: 'command', command: 'fmt', args: ['-w', 'x y'], statusMessage: 'Formatting' }] },
+    ] } });
+    const change = (was, hook, d = file()) => { changedHook(was, { event: 'PreToolUse', matcher: 'Bash', scope: 'user', ...hook })(d); return d.hooks; };
+    const A = { name: 'PreToolUse(Bash) a' };
+    let h = change({ ...A, if: 'Bash(rm *)' }, { run: 'a --strict' });
+    check('I: a hook is changed where it stands, with all the form does not show', JSON.stringify(h.PreToolUse[0].hooks[0]) === JSON.stringify({ type: 'command', command: 'a --strict', if: 'Bash(rm *)', timeout: 5, failClosed: true }) && h.PreToolUse[0].hooks[1].command === 'a' && h.PreToolUse[0].note === 'ours', h.PreToolUse[0]);
+    h = change(A, { run: 'c' });
+    check('I: … and of two that differ in their "if", the one that was opened', h.PreToolUse[0].hooks.map((x) => x.command).join() === 'a,c,b', h.PreToolUse[0].hooks);
+    h = change({ name: 'PreToolUse(Bash) b' }, { matcher: 'Edit', run: 'b' });
+    check('I: for other tools: it moves to their group', h.PreToolUse.map((g) => g.hooks.map((x) => x.command).join()).join('|') === 'a,a|fmt,b', h);
+    h = change({ name: 'PreToolUse(Edit) fmt -w x y' }, { matcher: 'Edit|Write', run: 'fmt -w x y' });
+    check('I: one alone in its group: the group changes, and its arguments stay as they are', JSON.stringify(h.PreToolUse[1]) === JSON.stringify({ matcher: 'Edit|Write', hooks: [{ type: 'command', command: 'fmt', args: ['-w', 'x y'], statusMessage: 'Formatting' }] }), h.PreToolUse[1]);
+    h = change({ name: 'PreToolUse(Edit) fmt -w x y' }, { event: 'Stop', matcher: '', run: 'http://localhost:9/x' });
+    check('I: at another time, and an address: nothing of the command is left', JSON.stringify(h) === JSON.stringify({ PreToolUse: [file().hooks.PreToolUse[0]], Stop: [{ hooks: [{ type: 'http', url: 'http://localhost:9/x', statusMessage: 'Formatting' }] }] }), h);
+    const no = (was, hook, re) => { const d = file(); try { change(was, hook, d); return 'went through'; } catch (e) { return (re.test(e.message) && JSON.stringify(d) === JSON.stringify(file())) || e.message; } };
+    const refusals = [no({ name: 'PreToolUse(Bash) gone' }, { run: 'x' }, /no longer in the file/), no({ name: 'PreToolUse(Bash) b' }, { run: 'a' }, /there already/), no(A, { run: '' }, /command/), no({ ...A, if: 'Bash(rm *)' }, { event: 'Stop', matcher: '', run: 'a' }, /"if"/)];
+    check('I: one that is gone, there twice, empty, or that would never run again is refused, and the file stays', refusals.every((r) => r === true), refusals);
+    check('I: one that is not there is refused', (() => { try { withoutHook('Stop x')(data); } catch (e) { return /no longer/.test(e.message); } })() === true);
   }
 
   done();

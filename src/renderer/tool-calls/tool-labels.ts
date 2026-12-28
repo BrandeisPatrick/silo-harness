@@ -7,6 +7,7 @@
 // Schedules, Update schedule, Delete schedule, Check mod.
 
 import type { IconName } from '../icons.js';
+import type { ApprovalScope } from '../../shared/types';
 
 type Args = Record<string, unknown>;
 
@@ -26,6 +27,7 @@ export function setNameLookup(l: Partial<NameLookup>): void {
 export const AGENT_TOOLS = new Set([
   'session_spawn', 'session_send', 'session_list', 'session_read', 'session_merge', 'session_rename',
   'schedule_create', 'schedule_list', 'schedule_update', 'schedule_delete',
+  'flow_write', 'flow_start', 'finish_step',
   'mod_check', 'submit_plan', 'next_step',
   'history_read', 'history_search', 'propose_skill', 'propose_memory', 'propose_mod', 'withdraw_proposal',
 ]);
@@ -98,7 +100,7 @@ const row = (verb: string, arg: string, icon: IconName, mono = false): AgentRow 
 /** The row's verb and argument from the call's arguments; null for a tool this module does not label. */
 export function agentToolLabel(name: string, a: Args, now = Date.now()): AgentRow | null {
   switch (name) {
-    case 'session_spawn': return row('Sub-session', str(a, 'title'), 'sub-session');
+    case 'session_spawn': return row('Sub-session', joinName(str(a, 'title'), str(a, 'agent')), 'sub-session');
     case 'session_send': {
       const to = str(a, 'to');
       return row('Message', to ? `to ${sessionName(to)}` : '', 'message');
@@ -111,6 +113,10 @@ export function agentToolLabel(name: string, a: Args, now = Date.now()): AgentRo
     case 'schedule_list': return row('Schedules', '', 'clock');
     case 'schedule_update': return row('Update schedule', scheduleName(str(a, 'id')), 'clock');
     case 'schedule_delete': return row('Delete schedule', scheduleName(str(a, 'id')), 'trash');
+    case 'flow_write': return row('Write flow', /^name:\s*(.+)$/m.exec(str(a, 'text'))?.[1] ?? '', 'list');
+    case 'flow_start': return row('Start flow', str(a, 'name'), 'list');
+    // How a step of a flow hands over
+    case 'finish_step': return row('Hand over', str(a, 'why') || str(a, 'result'), 'arrow-right');
     case 'mod_check': {
       const id = str(a, 'id');
       return row('Check mod', id || 'all mods', 'puzzle', Boolean(id));
@@ -165,6 +171,8 @@ export function agentArgFromApproval(name: string, detail: string): string | nul
   switch (name) {
     case 'session_send':
       return (m = /^Send to session "(.*)" \([^()\n]+\):/.exec(detail)) ? `to ${m[1]}` : null;
+    case 'session_read':
+      return (m = /^Read session "(.*)" \([^()\n]+\)$/m.exec(detail)) ? m[1] : null;
     case 'schedule_create': {
       const n = /^Create schedule "(.*)"$/m.exec(detail);
       const w = /^When: (.+?)(?: \(first run [^)]*\))?$/m.exec(detail);
@@ -179,8 +187,11 @@ export function agentArgFromApproval(name: string, detail: string): string | nul
 
 /** What the agent hands over, shown in the row's body above the result: a brief, a message, a schedule's prompt. */
 export function agentBrief(name: string, a: Args): string {
+  if (name.startsWith('schedule_') && str(a, 'flow')) return [`Starts the flow "${str(a, 'flow')}"`, ...Object.entries((a.answers ?? {}) as Args).map(([k, v]) => `${k}: ${String(v)}`)].join('\n');
   if (name === 'session_spawn' || name === 'schedule_create' || name === 'schedule_update') return typeof a.prompt === 'string' ? a.prompt.trim() : '';
   if (name === 'session_send') return typeof a.message === 'string' ? a.message.trim() : '';
+  if (name === 'flow_write') return str(a, 'text');
+  if (name === 'finish_step') return [str(a, 'why') || str(a, 'result'), ...(Array.isArray(a.problems) ? a.problems.map((p, i) => `${i + 1}. ${String(p)}`) : [])].filter(Boolean).join('\n');
   return '';
 }
 
@@ -188,7 +199,7 @@ export function agentBrief(name: string, a: Args): string {
 
 /** A tool's own approval came back denied: "Not started: Not permitted: …" (as /^Not permitted/ for the others). */
 export function isDeniedResult(r: string): boolean {
-  return /^Not (?:started|sent|scheduled|changed): Not permitted/.test(r.trim());
+  return /^Not (?:started|sent|read|scheduled|changed|written): Not permitted/.test(r.trim());
 }
 
 export interface AgentMeta {
@@ -214,7 +225,7 @@ export function agentToolMeta(name: string, a: Args, result: string): AgentMeta 
       return { text: n ? plural(n, 'session') : 'no other sessions' };
     }
     case 'session_read':
-      return (m = /: the last (\d+) messages? of \d+\./.exec(r)) ? { text: plural(Number(m[1]), 'message') } : { text: 'read' };
+      return (m = /: the last (\d+) messages? of \d+\./.exec(r)) ? { text: plural(Number(m[1]), 'message') } : { text: /^Not read:/.test(r) ? 'not read' : 'read' };
     case 'session_merge':
       return { text: /^\[Merged from "/.test(r) ? 'merged' : 'not merged' };
     case 'session_rename':
@@ -229,6 +240,12 @@ export function agentToolMeta(name: string, a: Args, result: string): AgentMeta 
       return { text: /^Updated:/.test(r) ? 'updated' : 'not updated' };
     case 'schedule_delete':
       return { text: /^Deleted schedule/.test(r) ? 'deleted' : 'not deleted' };
+    case 'flow_write':
+      return { text: /^(?:Written|Created):/.test(r) ? 'written' : 'not written' };
+    case 'flow_start':
+      return { text: /^Started the flow/.test(r) ? 'started' : 'not started' };
+    case 'finish_step':
+      return { text: a.outcome === 'stuck' ? 'stuck' : a.approved === true ? 'approved' : a.approved === false ? 'not approved' : 'done' };
     case 'mod_check': {
       if (/^No mod with the id/.test(r)) return { text: 'not found', err: true };
       if (/^No user or project mods/.test(r)) return { text: 'no mods' };
@@ -269,6 +286,9 @@ export function agentStatusVerb(name: string): string | null {
     case 'schedule_list': return 'Listing schedules…';
     case 'schedule_update': return 'Updating the schedule…';
     case 'schedule_delete': return 'Deleting the schedule…';
+    case 'flow_write': return 'Writing the flow…';
+    case 'flow_start': return 'Starting the flow…';
+    case 'finish_step': return 'Handing over…';
     case 'mod_check': return 'Checking the mod…';
     case 'submit_plan': return 'Writing the plan…';
     case 'next_step': return 'Writing the next step…';
@@ -318,7 +338,7 @@ export function browserApproval(b: BrowserCardRef): AgentApproval {
  * What a browser card's answer reads as, on the call's row or the decided line: "Allowed once on example.com",
  * "Allowed example.com for this session", "Always allowed example.com", "Denied on example.com".
  */
-export function browserDecision(b: BrowserCardRef, ok: boolean, scope: 'once' | 'session' | 'project'): string {
+export function browserDecision(b: BrowserCardRef, ok: boolean, scope: 'once' | ApprovalScope): string {
   const site = (typeof b.site === 'string' && b.site.trim()) || 'this page';
   if (!ok) return `Denied on ${site}`;
   if (scope === 'session') return `Allowed ${site} for this session`;
@@ -335,12 +355,18 @@ export function agentApproval(name: string, detail: string): AgentApproval | nul
   const named = (re: RegExp) => re.exec(first)?.[1] ?? '';
   switch (name) {
     case 'session_spawn': {
+      const n = named(/^Start (\d+) sub-sessions$/);
+      if (n) return { title: `Start ${n} sub-sessions?`, subject: `start ${n} sub-sessions`, icon: 'sub-session' };
       const t = named(/^Start sub-session "(.*)"$/);
       return { title: t ? `Start the sub-session ${quote(t)}?` : 'Start a sub-session?', subject: t ? `start sub-session ${quote(short(t, 60))}` : 'start a sub-session', icon: 'sub-session' };
     }
     case 'session_send': {
       const t = named(/^Send to session "(.*)" \([^()]+\):$/);
       return { title: t ? `Send a message to ${quote(t)}?` : 'Send a message to another session?', subject: t ? `message ${quote(short(t, 60))}` : 'send a message', icon: 'message' };
+    }
+    case 'session_read': {
+      const t = named(/^Read session "(.*)" \([^()]+\)$/);
+      return { title: t ? `Read the session ${quote(t)}?` : 'Read another session?', subject: t ? `read ${quote(short(t, 60))}` : 'read a session', icon: 'eye' };
     }
     case 'session_merge': {
       return { title: 'Merge this session?', subject: 'merge a session', icon: 'git-merge' };
@@ -355,6 +381,14 @@ export function agentApproval(name: string, detail: string): AgentApproval | nul
     }
     case 'schedule_delete':
       return { title: 'Delete a schedule?', subject: 'delete a schedule', icon: 'trash' };
+    case 'flow_write': {
+      const m = /^(Write|Change) the flow "([^"]*)"/.exec(first);
+      return { title: m ? `${m[1]} the flow ${quote(m[2])}?` : 'Write a flow?', subject: m ? `${m[1].toLowerCase()} flow ${quote(short(m[2], 60))}` : 'write a flow', icon: 'list' };
+    }
+    case 'flow_start': {
+      const t = named(/^Start the flow "([^"]*)"/);
+      return { title: t ? `Start the flow ${quote(t)}?` : 'Start a flow?', subject: t ? `start flow ${quote(short(t, 60))}` : 'start a flow', icon: 'list' };
+    }
     default:
       return null;
   }

@@ -14,7 +14,7 @@ import type { HookEvent } from './hooks';
 export type ModProtocolVersion = 1;
 
 /** bundled: ships in the app's mods/ folder. user: <configDir>/mods. project: <project>/.silo-harness/mods. */
-export type ModScope = 'bundled' | 'user' | 'project';
+export type ModScope = 'bundled' | 'user' | 'plugin' | 'project';
 
 export type ModPermission =
   | 'session:read'
@@ -28,7 +28,8 @@ export type ModPermission =
   | 'schedules'
   | 'remote'
   | 'network'
-  | 'hooks';
+  | 'hooks'
+  | 'tools';
 
 /**
  * rail: a section in the right-hand rail. tab: a tab in the side pane. composer: a strip above the composer.
@@ -39,6 +40,20 @@ export type ModSeat = 'rail' | 'tab' | 'composer' | 'background' | 'worker';
 /** An event a mod handles (contributes.hooks), and how long its handler may take (seconds; default 10) */
 export interface ModHookContribution {
   event: HookEvent;
+  timeout?: number;
+}
+
+/** A tool the agent can call, answered by a view with harness.tools.on (contributes.tools; needs the tools permission) */
+export interface ModToolManifest {
+  /** Lower-case letters, digits and _ */
+  name: string;
+  /** What the agent reads to decide when to use it */
+  description: string;
+  /** JSON schema of its input, an object */
+  parameters: Record<string, unknown>;
+  /** It changes nothing: it runs without a card, unless the mod may reach the internet or change something */
+  readOnly?: boolean;
+  /** Seconds a call may take (default 60) */
   timeout?: number;
 }
 
@@ -53,6 +68,8 @@ export interface ModViewManifest {
   order?: number;
   /** rail: the tallest the section grows before it scrolls (default 360) */
   maxHeight?: number;
+  /** rail: not shown before the view says that it has something (ui.setEmpty) */
+  startsEmpty?: boolean;
   /** A built-in icon name or an SVG file in the mod (default: the mod's icon) */
   icon?: string;
   /** background: a picture of it (PNG, JPEG, WebP, GIF or SVG in the mod) for its card in Settings → Mods → Background */
@@ -116,6 +133,8 @@ export interface ModManifest {
     settings?: ModSettingField[];
     /** Hook events its views handle (needs the hooks permission) */
     hooks?: ModHookContribution[];
+    /** What the agent can call (needs the tools permission) */
+    tools?: ModToolManifest[];
   };
 }
 
@@ -140,10 +159,12 @@ export type ModState = 'on' | 'off' | 'paused' | 'invalid';
 
 /** One installed mod, as Settings and the host see it. */
 export interface ModInfo {
-  /** Stable handle across scopes: "<id>" for bundled and user mods, "<id>@<project folder>" for project mods */
+  /** Stable handle across scopes: "<id>" for bundled and user mods, "<id>@<project folder>" for project mods, "<id>@plugin:<plugin>" for a plugin's */
   key: string;
   id: string;
   scope: ModScope;
+  /** Scope plugin: the plugin it came with */
+  plugin?: string;
   /** Absolute folder */
   dir: string;
   /** The last manifest that validated (null when there never was one) */
@@ -241,6 +262,8 @@ export interface ModSession {
   origin: SessionOrigin;
   parentId?: string;
   forkedFrom?: string;
+  /** The custom agent it runs as */
+  agent?: string;
   messageCount: number;
   createdAt: number;
   updatedAt: number;
@@ -273,9 +296,13 @@ export interface OutputItem {
 /** The settings a mod may read. Never contains keys or other secrets. */
 export interface PublicConfig {
   provider: string;
+  /** What the app calls it: "Ollama", "Portkey", the label its entry has */
+  providerLabel: string;
   model: string;
   /** The folder of the session on screen */
   workingDirectory: string;
+  /** The other folders that session works in */
+  folders: string[];
   /** The user's home folder, for showing paths as ~/… */
   home: string;
   permissionMode: PermissionMode;
@@ -320,12 +347,17 @@ export interface ModBridge {
   /** The view handles these hook events (the host then sends it "hook" requests) */
   'hooks.subscribe': (p: { events: string[] }) => void;
   'hooks.unsubscribe': (p: { events: string[] }) => void;
+  /** The view answers these tools (the host then sends it "tool" requests) */
+  'tools.subscribe': (p: { tools: string[] }) => void;
+  'tools.unsubscribe': (p: { tools: string[] }) => void;
   'log.error': (p: { message: string; stack?: string }) => void;
 
   'ui.theme': () => ModTheme;
   'ui.resize': (p: { height: number }) => void;
   'ui.setTitle': (p: { title: string }) => void;
   'ui.setBadge': (p: { badge: string | number | null }) => void;
+  /** rail: a section with nothing in it is not shown until it has something */
+  'ui.setEmpty': (p: { empty: boolean }) => void;
   'ui.toast': (p: { text: string; kind?: 'info' | 'error' }) => void;
   'ui.open': (p: { view?: string }) => void;
   'ui.copy': (p: { text: string }) => boolean;
@@ -487,7 +519,7 @@ export interface ModsRpc {
   /** Copies a bundled mod into the user folder so it can be edited; returns the new list */
   'mods.customise': (key: string) => ModInfo[];
   /** Writes a starter mod into the user folder (or the project's) and returns it: a view in `seat`, or a look for `look` */
-  'mods.create': (input: { id: string; name: string; seat?: ModSeat; look?: ModLookTarget; scope: 'user' | 'project' }) => ModInfo;
+  'mods.create': (input: { id: string; name: string; seat?: ModSeat; look?: ModLookTarget; scope: 'user' | 'project'; folder?: string }) => ModInfo;
   /** Installs from a folder (copied) or a Git URL (cloned) into the user folder */
   'mods.install': (source: string) => ModInfo;
   /** Moves a user mod's folder to the Trash */
@@ -505,11 +537,26 @@ export interface ModsRpc {
   'mods.call': (caller: ModCaller, method: string, params: unknown) => { result?: unknown; error?: { code: number; message: string; data?: unknown } };
   /** A page reported an uncaught error */
   'mods.report': (caller: ModCaller, problem: { message: string; stack?: string }) => void;
+  /** A view answered a tool call (the window relays it) */
+  'mods.toolResult': (id: string, reply: { result?: unknown; error?: string; skipped?: string }) => void;
   /** The active look of each region (its mod on, chosen in the layout), already scoped to the region */
   'mods.looks': () => { target: ModLookTarget; ref: string; mod: string; css: string }[];
 }
 
+/** A tool call for a mod's views: the window sends it to the first that answers `tool` */
+export interface ModToolRequest {
+  id: string;
+  /** ModInfo.key */
+  mod: string;
+  tool: string;
+  input: unknown;
+  sessionId?: string;
+  timeoutMs: number;
+}
+
 export interface ModsEvents {
+  /** Ask a mod's views to answer a tool call; the answer comes back with mods.toolResult */
+  'mods:tool': ModToolRequest;
   /** The list changed: a mod appeared, went away, was edited, turned on or off */
   'mods:changed': ModInfo[];
   /** An event for mod views, already filtered by permission: the renderer hands it to the views of `mod` that subscribed (all mods when `mod` is absent) */

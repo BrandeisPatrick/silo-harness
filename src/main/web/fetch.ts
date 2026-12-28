@@ -5,6 +5,9 @@
 // (registrable domain) is handed back to the model so the new site gets its own approval. Bodies stop at 5 MB,
 // decompressed; a call gives up after 30 s or when the run is stopped.
 //
+// Behind a proxy (platform/network.ts) the proxy looks names up, and often this machine cannot: what it does know of a
+// name still counts, so one that is private here is refused there too. With network.offline nothing public is asked.
+//
 // `NetHooks` let tests point the fetcher at mock servers on 127.0.0.1. They are an argument of the functions here
 // only: the tools never pass them from their arguments or the settings.
 
@@ -16,7 +19,9 @@ import path from 'node:path';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 import type { Readable } from 'node:stream';
+import { policy } from '../config';
 import { blockedReason, isLocalName, registrableDomain } from './address';
+import { asRefusal, inWords, isOffline, offlineIsTheirs, offlineWhy, openSocket, proxyHeaders, waysTo } from '../platform';
 
 /** Test seams: not reachable from a tool's arguments or the settings. */
 export interface NetHooks {
@@ -61,6 +66,12 @@ export function userAgent(): string {
   return cachedVersion ? `SiloHarness/${cachedVersion}` : 'SiloHarness';
 }
 
+/** One sentence for whoever reads it: why nothing public is asked */
+function offline(host: string): BlockedError {
+  const err = new BlockedError(`${host} is on the public internet, and ${offlineWhy()}.`);
+  return offlineIsTheirs() ? asRefusal(err, 'network.offline') : err;
+}
+
 const LOCAL_HINT = 'web_fetch only reaches public sites; for a local or private server use the browser.';
 
 /**
@@ -84,6 +95,16 @@ export function checkUrl(raw: string, hooks: NetHooks = {}): URL {
   } else if (isLocalName(host) && !hooks.allowAddress?.(host, host)) {
     throw new BlockedError(`${host} is a local name. ${LOCAL_HINT}`);
   }
+  // (a private address that is allowed, the user's SearXNG, is told from a public one once it is looked up)
+  if (isOffline() && !hooks.allowAddress?.(host, host)) throw offline(host);
+  return u;
+}
+
+/** checkUrl for a page the agent reads: also a site the organisation allows (config/policy.ts) */
+export function checkSite(raw: string, hooks: NetHooks = {}): URL {
+  const u = checkUrl(raw, hooks);
+  const no = policy.why('web', u.href);
+  if (no) throw asRefusal(new BlockedError(no), no);
   return u;
 }
 
@@ -107,8 +128,24 @@ export async function resolvePublic(host: string, hooks: NetHooks = {}): Promise
     const why = blockedReason(a);
     if (why && !hooks.allowAddress?.(a, bare)) throw new BlockedError(`${bare} resolves to a ${why} address (${a}). ${LOCAL_HINT}`);
   }
+  if (isOffline() && addresses.some((a) => !blockedReason(a))) throw offline(bare);
   const address = addresses[0];
   return { address, family: net.isIPv6(address) ? 6 : 4 };
+}
+
+/** How long this machine may take to look a name up that a proxy will look up again */
+const LOOKUP_MS = 3000;
+
+/** The checked address to connect to, or null when a proxy connects and this machine does not know the name */
+async function addressOf(url: URL, hooks: NetHooks): Promise<{ address: string; family: 4 | 6 } | null> {
+  if (hooks.resolve || (await waysTo(url))[0] === null) return resolvePublic(url.hostname, hooks);
+  const known = resolvePublic(url.hostname, hooks).catch((err: unknown) => {
+    if (err instanceof BlockedError) throw err;
+    return null;
+  });
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), LOOKUP_MS)));
+  return Promise.race([known, late]).finally(() => clearTimeout(timer));
 }
 
 export interface RawResponse {
@@ -134,7 +171,7 @@ export interface RequestOptions {
   /** Give up connecting after this long (the https attempt before falling back to http) */
   connectTimeoutMs?: number;
   /** The address already resolved and checked for this host (one hop's https and http attempts share it) */
-  pinned?: { address: string; family: 4 | 6 };
+  pinned?: { address: string; family: 4 | 6 } | null;
 }
 
 /** A connection-level failure before any response: what makes an upgraded https attempt fall back to http. */
@@ -144,7 +181,7 @@ export class ConnectError extends Error {}
 export async function request(url: URL, opts: RequestOptions): Promise<RawResponse> {
   const hooks = opts.hooks ?? {};
   checkUrl(url.href, hooks);
-  const { address, family } = opts.pinned ?? (await resolvePublic(url.hostname, hooks));
+  const pinned = opts.pinned === undefined ? await addressOf(url, hooks) : opts.pinned;
   const maxBytes = hooks.maxBytes ?? MAX_BODY_BYTES;
   const mod = url.protocol === 'https:' ? https : http;
   const headers: Record<string, string> = {
@@ -156,18 +193,26 @@ export async function request(url: URL, opts: RequestOptions): Promise<RawRespon
   };
   if (opts.body !== undefined) headers['Content-Length'] = String(Buffer.byteLength(opts.body));
   // Pinned: whatever the socket asks for, it gets the address checked above.
-  const lookup = (_host: string, o: dns.LookupOptions | ((...a: unknown[]) => void), cb?: (...a: unknown[]) => void) => {
-    const done = (typeof o === 'function' ? o : cb)!;
-    const all = typeof o === 'object' && o?.all;
-    if (all) done(null, [{ address, family }]);
-    else done(null, address, family);
-  };
+  const lookup: net.LookupFunction | undefined = pinned
+    ? (_host, o, done) => {
+        if (o.all) done(null, [pinned]);
+        else done(null, pinned.address, pinned.family);
+      }
+    : undefined;
+  const late = new AbortController();
+  const connectTimer = opts.connectTimeoutMs ? setTimeout(() => late.abort(new ConnectError('Timed out connecting.')), opts.connectTimeoutMs) : null;
+  const stop = AbortSignal.any([opts.signal, late.signal]);
+  const { socket, way } = await openSocket(url, { ...(lookup ? { lookup } : {}), signal: stop }).catch((err: Error) => {
+    if (connectTimer) clearTimeout(connectTimer);
+    throw stop.aborted ? abortedOr(err, stop) : new ConnectError(err.message, { cause: err });
+  });
   return new Promise<RawResponse>((resolve, reject) => {
     let settled = false;
     let gotResponse = false;
     const fail = (err: Error) => {
       if (settled) return;
       settled = true;
+      if (connectTimer) clearTimeout(connectTimer);
       reject(err);
     };
     const req = mod.request(
@@ -175,13 +220,14 @@ export async function request(url: URL, opts: RequestOptions): Promise<RawRespon
         protocol: url.protocol,
         hostname: url.hostname.replace(/^\[|\]$/g, ''),
         port: url.port || undefined,
-        path: `${url.pathname}${url.search}`,
+        // (with a socket of our own Node takes 80 for the usual port, and names it in the Host header of https)
+        defaultPort: url.protocol === 'https:' ? 443 : 80,
+        // Plain http through a proxy: the request asks it for the whole address
+        path: way && url.protocol === 'http:' ? `${url.origin}${url.pathname}${url.search}` : `${url.pathname}${url.search}`,
         method: opts.method ?? 'GET',
-        headers,
-        lookup: lookup as never,
-        agent: false,
-        signal: opts.signal,
-        servername: net.isIP(url.hostname.replace(/^\[|\]$/g, '')) ? undefined : url.hostname,
+        headers: { ...headers, ...proxyHeaders(url, way) },
+        createConnection: () => socket,
+        signal: stop,
       },
       (res) => {
         gotResponse = true;
@@ -229,19 +275,11 @@ export async function request(url: URL, opts: RequestOptions): Promise<RawRespon
         res.on('aborted', () => fail(abortedOr(new Error('The connection closed early.'), opts.signal)));
       },
     );
-    let connectTimer: NodeJS.Timeout | null = null;
-    if (opts.connectTimeoutMs) {
-      connectTimer = setTimeout(() => {
-        if (!gotResponse) {
-          fail(new ConnectError('Timed out connecting.'));
-          req.destroy();
-        }
-      }, opts.connectTimeoutMs);
-    }
     req.on('error', (err) => {
-      if (connectTimer) clearTimeout(connectTimer);
-      if (opts.signal.aborted) return fail(abortedOr(err, opts.signal));
-      fail(gotResponse ? err : new ConnectError(err.message));
+      if (stop.aborted) return fail(abortedOr(err, stop));
+      if (gotResponse) return fail(err);
+      const said = inWords(url, err) as Error;
+      fail(new ConnectError(said.message, { cause: said }));
     });
     if (opts.body !== undefined) req.write(opts.body);
     req.end();
@@ -331,7 +369,7 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
  */
 export async function fetchUrl(raw: string, opts: FetchOptions = {}): Promise<FetchOutcome> {
   const hooks = opts.hooks ?? {};
-  const first = checkUrl(raw, hooks);
+  const first = checkSite(raw, hooks);
   const site = registrableDomain(first.hostname);
   const dl = deadline(hooks.timeoutMs ?? DEFAULT_TIMEOUT_MS, opts.signal);
   try {
@@ -340,7 +378,7 @@ export async function fetchUrl(raw: string, opts: FetchOptions = {}): Promise<Fe
       const wantBody = (status: number, h: http.IncomingHttpHeaders) => !REDIRECTS.has(status) && isTextType(mimeOf(h));
       let res: RawResponse;
       // Resolved and checked once per hop; both attempts below connect to this address
-      const pinned = await resolvePublic(url.hostname, hooks);
+      const pinned = await addressOf(url, hooks);
       if (url.protocol === 'http:' && hop === 0) {
         const secure = new URL(url.href);
         secure.protocol = 'https:';
@@ -365,7 +403,7 @@ export async function fetchUrl(raw: string, opts: FetchOptions = {}): Promise<Fe
         next.hash = '';
         if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new BlockedError(`The page redirects to a ${next.protocol} URL, which is not fetched.`);
         if (registrableDomain(next.hostname) !== site) return { kind: 'redirect', url: res.url, to: next.href };
-        checkUrl(next.href, hooks);
+        checkSite(next.href, hooks);
         if (next.hostname !== url.hostname && opts.beforeHop) {
           const stop = await opts.beforeHop(next.href);
           if (stop) throw new BlockedError(stop);

@@ -1,15 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../../shared/types';
 import { allGroupsUpFront, essentialToolsOnly, errorMessage, isNativeAnthropic, resolveProvider, type ToolCall } from '../providers';
-import type { McpManager } from '../mcp';
+import type { McpTools } from '../mcp';
 import { clip, type Msg, type Session } from '../sessions';
+import { allowsTool } from '../workspace';
 import { FOLDED_GROUPS_HEADING, GROUP_GUIDANCE, LOAD_TOOLS, SHOWN as SHOWN_NEXT_STEP, TOOL_GROUPS, cleanGroups, isMcpGroup, isToolGroup, loadToolsTool, nextStepOrNull, requestedGroups, type GroupId, type McpGroup, type Tool } from '../tools';
-import { allTools } from './tool-set';
+import { accessOf, offeredIn } from './flow-wall';
+import { allTools, windowlessTools } from './tool-set';
+import { toolOff } from './tools-off';
 import type { AgentOptions } from './agent';
+import type { SessionPrompt } from './session-prompt';
+
+/** The service 'tool-swap' of an app that only tries things out (a case, docs/cases.md): what every session of it gets instead of these tools. It adds none that acts */
+export type ToolSwap = (tools: Tool[]) => Tool[];
 
 export interface ToolPoolHost {
   session: Session;
-  readonly mcp: McpManager | null;
+  readonly mcp: McpTools | null;
   readonly opts: AgentOptions;
   ownTools(): string[] | undefined;
   toolPool(cfg: AppConfig): Tool[];
@@ -20,35 +27,50 @@ export interface ToolPoolHost {
   loadGroups(cfg: AppConfig, groups: readonly GroupId[], pool?: Tool[]): GroupId[];
   groupLoadText(cfg: AppConfig, group: GroupId, pool: Tool[]): string;
   loadToolsResult(cfg: AppConfig, pool: Tool[], asked: string[]): string;
-  sandboxOffered(cfg: AppConfig): boolean;
+  sandboxOffered(cfg: AppConfig): boolean | 'sites' | 'there';
+  readonly prompt: Pick<SessionPrompt, 'edit'>;
 }
 
 /**
- * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones), without
+ * The tools a run in this mode may use: built-in, registered and MCP ones (plan mode: the read-only ones and those that ask there), without
  * the optional ones when the tool set is trimmed. A session with a tool set of its own gets exactly the built-in and
- * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session.
+ * registered tools it names, in every mode, and never an MCP tool; scoped tools are offered to no other session. A
+ * custom agent (Session.agent) gets what its file allows of the usual ones. A registered tool with a built-in one's
+ * name stands in its place (app.tools.register with replace), in every mode. What the user's settings turn off
+ * (tools-off.ts) no session has. A step of a flow gets what the flow lets it do (flow-wall.ts). What was handed to this
+ * session alone (AgentOptions.handed: a step's result, the answer of `silo run --schema`) it has whatever its agent's file says.
  * Of these, a request offers those of the tool groups the session has loaded (toolsFor).
  */
 export function toolPool(host: ToolPoolHost, cfg: AppConfig): Tool[] {
+  const left = (t: Tool): boolean => !toolOff(cfg, t.name, host.mcp);
   const registered = host.opts.tools?.() ?? [];
+  const names = new Set(registered.map((t) => t.name));
+  const builtInOf = (mode: AppConfig['permissionMode']): Tool[] => allTools(mode, host.sandboxOffered(cfg)).filter((t) => !names.has(t.name));
   const own = host.ownTools();
   if (own) {
-    const sb = host.sandboxOffered(cfg);
-    const pool = [...allTools('ask', sb), ...allTools('plan', sb), ...registered];
+    const pool = [...builtInOf('ask'), ...builtInOf('plan'), ...registered];
     const out: Tool[] = [];
     for (const name of own) {
       const t = pool.find((x) => x.name === name && !x.mcp);
       if (t && !out.includes(t)) out.push(t);
     }
-    return out;
+    return out.filter(left);
   }
   const mcpTools = host.mcp?.tools() ?? [];
   const plan = cfg.permissionMode === 'plan';
   const essential = essentialToolsOnly(cfg);
   const extraTools = registered.filter((t) => !t.scoped && !(essential && t.optional));
   // next_step's card ends a turn the user reads; a sub-session's turns end in its parent instead
-  const builtIn = allTools(cfg.permissionMode, host.sandboxOffered(cfg)).filter((t) => !(host.session.parentId && t.name === 'next_step'));
-  return [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)];
+  const usual = builtInOf(cfg.permissionMode);
+  const { unattended, editor } = host.opts;
+  const builtIn = unattended || editor ? windowlessTools(usual, !unattended && editor?.questions) : usual.filter((t) => !(host.session.parentId && t.name === 'next_step'));
+  const usable = [...builtIn, ...(plan ? extraTools.filter((t) => t.readOnly || t.inPlan) : extraTools), ...(plan ? mcpTools.filter((t) => t.mcp?.readOnly) : mcpTools)].filter(left);
+  const swap = host.opts.app?.service<ToolSwap>('tool-swap');
+  const every = swap ? swap(usable).filter((t) => left(t) && (!plan || !t.mcp || t.mcp.readOnly)) : usable;
+  // A custom agent works with the tools its file allows
+  const theirs = host.session.agent ? every.filter((t) => allowsTool(host.session.agent, t.name)) : every;
+  const may = accessOf(host.session);
+  return [...(may ? theirs.filter((t) => offeredIn(may, t, extraTools.includes(t))) : theirs), ...(host.opts.handed?.() ?? [])];
 }
 
 /**
@@ -165,10 +187,11 @@ export function groupLoadText(host: ToolPoolHost, cfg: AppConfig, group: GroupId
   const parts = [`Loaded ${group}: ${names.join(', ')}.`];
   // An MCP server's load says nothing of its own: its tools' descriptions are the server's text, in their definitions
   if (isMcpGroup(group)) return parts[0];
-  if (GROUP_GUIDANCE[group]) parts.push(GROUP_GUIDANCE[group]!);
+  const guidance = GROUP_GUIDANCE[group] && host.prompt.edit(cfg, group, GROUP_GUIDANCE[group]!);
+  if (guidance) parts.push(guidance);
   if (host.opts.prompt) {
     try {
-      const own = host.opts.prompt({ cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: host.session.id, essential: essentialToolsOnly(cfg), onlyGroup: group });
+      const own = host.opts.prompt({ cwd: cfg.workingDirectory, mode: cfg.permissionMode, sessionId: host.session.id, essential: essentialToolsOnly(cfg), onlyGroup: group, edit: (id, text) => host.prompt.edit(cfg, id, text) });
       if (own.trim()) parts.push(own.trim());
     } catch (err) {
       console.warn('[agent] a prompt section failed:', errorMessage(err));

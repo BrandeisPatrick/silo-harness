@@ -5,19 +5,16 @@
 import type { AppConfig, SessionMeta, SessionStatus } from '../../shared/types';
 import type { Schedule, ScheduleInput, SchedulePatch } from '../../shared/schedules';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { h } from '../dom.js';
+import { formKeys, h } from '../dom.js';
 import { icon } from '../icons.js';
 import { onPush, rpc } from '../rpc.js';
 import { bus } from '../bus.js';
 import { tilde } from '../home.js';
 import { MODES } from '../bars/index.js';
-import { openMenu } from '../widgets/index.js';
+import { DISCARD, openMenu } from '../widgets/index.js';
 import { formatWhenAt } from '../settings/index.js';
-import { banner, choiceMenu, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
+import { banner, choiceMenu, emptyPage, keepFocus, pageHead, pageTabs, toolIcon, type PageHandle, type PageHost, type PageRoute } from './pages.js';
 import {
-  DAY_NAMES,
-  RHYTHM_KINDS,
-  RUN_WORDS,
   TASK_FILTERS,
   TASK_SORTS,
   TEMPLATES,
@@ -26,20 +23,20 @@ import {
   nextRunWords,
   rhythmToWhen,
   rhythmWords,
-  runState,
+  needsUser,
   shownTasks,
   targetWords,
   taskFooter,
   taskRuns,
   taskState,
+  taskText,
   whenToRhythm,
-  type Rhythm,
-  type RhythmKind,
-  type RunState,
   type TaskFilter,
   type TaskSort,
   type TaskTemplate,
 } from './pages-model.js';
+import { doesField, flowFacts } from './task-flow.js';
+import { plainError, rhythmField, rhythmLine, runRow } from './task-parts.js';
 
 export interface ScheduledDeps {
   sessions(): SessionMeta[];
@@ -64,12 +61,6 @@ export interface ScheduledPage {
 
 const BANNER = 'Tasks run only while Silo Harness is open and your Mac is awake.';
 const PREFS_KEY = 'pages.scheduled';
-
-/** A schedule error from the main process without its code ("bad_time: …" → "…") */
-const plain = (msg: string) => {
-  const m = msg.replace(/^[a-z_]+: /, '');
-  return m.charAt(0).toUpperCase() + m.slice(1);
-};
 
 function readPrefs(): { filter: TaskFilter; sort: TaskSort } {
   try {
@@ -121,8 +112,17 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     if (mounted?.route.page === 'task') mounted.update();
   });
   void load();
+  let wasOff: string | undefined;
+  bus.on('config', () => {
+    if (turnedOff() === wasOff) return;
+    wasOff = turnedOff();
+    mounted?.update();
+  });
 
+  const turnedOff = () => d.config()?.managed?.features.schedules; // Why an organisation has them off: none is added or runs then
   const sessionTitle = (id: string) => d.sessions().find((s) => s.id === id)?.title;
+  /** The mode a task's runs work in: that of the session they continue, else what new sessions start in */
+  const modeOfRuns = (continues?: string) => MODES[(continues && d.sessions().find((s) => s.id === continues)?.mode) || (d.config()?.permissionMode ?? 'ask')] ?? MODES.ask;
 
   // ---------- The list ----------
 
@@ -134,6 +134,15 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     function draw(): void {
       col.innerHTML = '';
       col.append(pageHead('Scheduled tasks'));
+      const body = h('div', { class: 'pg-body', id: 'scheduled-body', role: 'tabpanel', 'aria-label': 'Your tasks' });
+      const off = turnedOff();
+      if (off) {
+        // Nothing here asks to be used: only what is there already is listed
+        tab = 'yours';
+        if (tasks?.length) col.append(banner(off, { id: 'scheduled-banner' }));
+        col.append(body);
+        return drawGrid();
+      }
       const tabs = pageTabs('Scheduled tasks', [{ value: 'yours', label: 'Yours' }, { value: 'templates', label: 'Templates' }], tab, (v) => {
         tab = v;
         keepFocus(col, draw);
@@ -214,7 +223,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       tools.append(newBtn);
       col.append(h('div', { class: 'pg-toolbar' }, tabs, h('span', { class: 'spacer' }), tools));
       col.append(banner(BANNER, { id: 'scheduled-banner' }));
-      const body = h('div', { class: 'pg-body', id: 'scheduled-body', role: 'tabpanel', 'aria-label': tab === 'yours' ? 'Your tasks' : 'Templates' });
+      if (tab === 'templates') body.setAttribute('aria-label', 'Templates');
       col.append(body);
       drawGrid();
     }
@@ -258,6 +267,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     }
 
     function emptyState(): HTMLElement {
+      if (turnedOff()) return emptyPage('scheduled-empty', 'lock', 'Turned off by your organisation', 'No task runs on a schedule in this copy of Silo.');
       const create = h('button', { type: 'button', class: 'btn primary', id: 'task-empty-new' }, h('span', { html: icon('plus', 14) }), h('span', {}, 'New task'));
       create.addEventListener('click', () => openForm({}));
       const browse = h('button', { type: 'button', class: 'btn' }, 'Browse templates');
@@ -266,18 +276,11 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         draw();
         col.querySelector<HTMLElement>('.pg-card')?.focus();
       });
-      return h(
-        'div',
-        { class: 'pg-empty', id: 'scheduled-empty' },
-        h('span', { class: 'pg-empty-icon', html: icon('clock', 20) }),
-        h('h2', { class: 'pg-empty-title' }, 'No scheduled tasks yet'),
-        h('p', { class: 'pg-empty-text' }, 'Run a prompt on a schedule.'),
-        h('div', { class: 'pg-empty-actions' }, create, browse),
-      );
+      return emptyPage('scheduled-empty', 'clock', 'No scheduled tasks yet', 'Run a prompt on a schedule.', create, browse);
     }
 
     draw();
-    mounted = { route, update: () => drawGrid() };
+    mounted = { route, update: () => (turnedOff() || !col.querySelector('.pg-toolbar') ? keepFocus(col, draw) : drawGrid()) };
     return {
       route: () => ({ page: 'scheduled', tab }),
       dispose: () => {
@@ -289,14 +292,15 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
   function taskCard(s: Schedule, host: PageHost): HTMLElement {
     const st = taskState(s);
     const foot = taskFooter(s);
+    const text = taskText(s);
     const b = h(
       'button',
       { type: 'button', class: `pg-card task-card state-${st}`, 'data-task': s.id, 'data-focus': `task:${s.id}`, 'aria-label': `${s.name}, ${targetWords(s)}, ${foot}` },
       h('span', { class: 'pg-card-head' }, h('span', { class: 'pg-card-title' }, s.name), h('span', { class: 'pg-chip' }, targetWords(s))),
-      h('span', { class: 'pg-card-text' }, s.prompt),
-      h('span', { class: 'pg-card-foot' }, st === 'running' ? h('span', { class: 'spinner sm pg-card-spin', 'aria-hidden': 'true' }) : null, h('span', {}, foot)),
+      h('span', { class: 'pg-card-text' }, text),
+      h('span', { class: 'pg-card-foot' }, st === 'running' ? h('span', { class: 'spinner sm pg-card-spin', 'aria-hidden': 'true' }) : needsUser(s) ? h('span', { class: 'pg-dot attention', 'aria-hidden': 'true' }) : null, h('span', {}, foot)),
     );
-    b.title = s.prompt.length > 200 ? `${s.prompt.slice(0, 200)}…` : s.prompt;
+    b.title = text.length > 200 ? `${text.slice(0, 200)}…` : text;
     b.addEventListener('click', () => host.open({ page: 'task', id: s.id }));
     return b;
   }
@@ -348,7 +352,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
         }
         handle.crumbs = { parent: { label: 'Scheduled tasks', route: { page: 'scheduled' } }, title: s.name, menu };
         const st = taskState(s);
-        const run = h('button', { type: 'button', class: 'btn sm', id: 'task-run-now', 'data-focus': 'run-now', disabled: st === 'running' }, h('span', { html: icon('play', 14) }), h('span', {}, 'Run now'));
+        const run = h('button', { type: 'button', class: 'btn sm', id: 'task-run-now', 'data-focus': 'run-now', disabled: st === 'running' || !!turnedOff(), title: turnedOff() }, h('span', { html: icon('play', 14) }), h('span', {}, 'Run now'));
         run.addEventListener('click', () => void runNow(s, run));
         const sw = h('input', { type: 'checkbox', class: 'switch', role: 'switch', id: 'task-active', 'data-focus': 'active', 'aria-label': 'Active', 'aria-describedby': 'page-sub' }) as HTMLInputElement;
         sw.checked = s.enabled;
@@ -371,14 +375,14 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
           runs.forEach((r, i) => {
             const latest = !seen.has(r.sessionId);
             seen.add(r.sessionId);
-            list.append(h('li', {}, runRow(r, i, latest)));
+            list.append(h('li', {}, runRow(d, r, i, latest)));
           });
           main.append(list);
           if (s.history && s.runs > s.history.length) main.append(h('p', { class: 'pg-note' }, `The last ${s.history.length} of ${s.runs} runs.`));
         }
         const side = h('aside', { class: 'pg-side', 'aria-label': 'About this task' });
         const instr = h('p', { class: `pg-prompt${prompt ? ' open' : ''}`, id: 'task-prompt-text' }, s.prompt);
-        const instrSec = sideSection('Instructions', instr);
+        const instrSec = s.flow ? sideSection('Flow', ...flowFacts(s)) : sideSection('Instructions', instr);
         if (s.prompt.length > 220 || s.prompt.split('\n').length > 5) {
           const more = h('button', { type: 'button', class: 'link-btn pg-more', 'data-focus': 'prompt-more', 'aria-expanded': String(prompt), 'aria-controls': 'task-prompt-text' }, prompt ? 'Show less' : 'Show all');
           more.addEventListener('click', () => {
@@ -401,35 +405,11 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
           } else where.append('a session that was deleted');
         } else where.append('Starts a new session');
         side.append(sideSection('Each run', where));
-        const mode = MODES[d.config()?.permissionMode ?? 'ask'] ?? MODES.ask;
+        const mode = modeOfRuns(s.target === 'session' ? s.sessionId : undefined);
         side.append(sideSection('Permissions', h('div', { class: 'pg-mode' }, h('span', { class: 'pg-mode-icon', html: icon(mode.icon, 14) }), h('span', {}, mode.label)), h('p', { class: 'pg-side-note' }, 'A run that needs approval waits in its session.')));
         col.append(h('div', { class: 'pg-detail' }, main, side));
       });
       host.syncCrumbs();
-    }
-
-    function runRow(r: NonNullable<Schedule['history']>[number], i: number, latest: boolean): HTMLElement {
-      const meta = d.sessions().find((x) => x.id === r.sessionId);
-      const state: RunState = runState(r, latest, meta ? d.status(r.sessionId) : undefined);
-      const glyph: Record<RunState, string> = {
-        running: '<span class="spinner sm" aria-hidden="true"></span>',
-        waiting: '<span class="pg-dot attention" aria-hidden="true"></span>',
-        done: icon('circle-check', 14),
-        failed: icon('circle-alert', 14),
-        stopped: icon('circle-dashed', 14),
-      };
-      const title = meta?.title ?? 'A deleted session';
-      const when = `${formatWhenAt(r.at)}${r.continued ? ' · continued' : ''}`;
-      const b = h(
-        'button',
-        { type: 'button', class: `pg-row run-row ${state}`, 'data-session': r.sessionId, 'data-focus': `run:${i}`, 'data-state': state, disabled: !meta, 'aria-label': `${title}, ${when}, ${RUN_WORDS[state]}${meta ? '' : ', its session was deleted'}` },
-        h('span', { class: `pg-row-glyph ${state}`, html: glyph[state] }),
-        h('span', { class: 'pg-row-text' }, h('span', { class: 'pg-row-title' }, title), h('span', { class: 'pg-row-meta' }, when)),
-        h('span', { class: `pg-row-state ${state}` }, RUN_WORDS[state]),
-      );
-      if (r.error) b.title = r.error;
-      b.addEventListener('click', () => d.openSession(r.sessionId));
-      return b;
     }
 
     draw();
@@ -450,7 +430,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       await rpc('schedules.runNow', s.id);
       adopt(await rpc('schedules.list'));
     } catch (err) {
-      d.showError(btn ?? document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't run it: ${plain(d.cleanError(err))}`);
+      d.showError(btn ?? document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't run it: ${plainError(d.cleanError(err))}`);
       if (btn) btn.disabled = false;
     }
   }
@@ -463,7 +443,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       adopt(await rpc('schedules.list'));
     } catch (err) {
       sw.checked = !on;
-      d.showError(sw, `Couldn't ${on ? 'turn it on' : 'pause it'}: ${plain(d.cleanError(err))}`);
+      d.showError(sw, `Couldn't ${on ? 'turn it on' : 'pause it'}: ${plainError(d.cleanError(err))}`);
     } finally {
       sw.disabled = false;
     }
@@ -476,7 +456,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       adopt(await rpc('schedules.remove', s.id));
       host.open({ page: 'scheduled' }, { replace: true });
     } catch (err) {
-      d.showError(document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't delete it: ${plain(d.cleanError(err))}`);
+      d.showError(document.querySelector<HTMLElement>('#page-title') ?? document.body, `Couldn't delete it: ${plainError(d.cleanError(err))}`);
     }
   }
 
@@ -507,7 +487,14 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     dlg.append(form);
     const title = edit ? `Edit “${edit.name}”` : tpl ? `New task from “${tpl.name}”` : 'New task';
     const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', html: icon('x', 16) });
-    close.addEventListener('click', () => dlg.close());
+    let typed = false;
+    form.addEventListener('input', () => (typed = true));
+    const leave = async (): Promise<void> => {
+      if (!typed || (await d.confirm(DISCARD))) dlg.close();
+    };
+    close.addEventListener('click', () => void leave());
+    formKeys(form, () => form.requestSubmit(), () => void leave());
+    dlg.addEventListener('cancel', (e) => (e.preventDefault(), void leave()));
     form.append(h('header', { class: 'dialog-head' }, h('h2', { id: 'task-dialog-title' }, title), close));
 
     const body = h('div', { class: 'dialog-body task-form' });
@@ -517,9 +504,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
 
     const name = h('input', { id: 'task-name', type: 'text', placeholder: 'Morning summary', maxlength: '80', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
     name.value = edit?.name ?? tpl?.name ?? '';
-    const prompt = h('textarea', { id: 'task-prompt', rows: '5', placeholder: 'Summarise what changed in the repo since yesterday…', maxlength: '8000' }) as HTMLTextAreaElement;
-    prompt.value = edit?.prompt ?? tpl?.prompt ?? '';
-    body.append(field('Name', 'task-name', name), field('Instructions', 'task-prompt', prompt));
+    const does = doesField({ prompt: edit?.prompt ?? tpl?.prompt ?? '', flow: edit?.flow, cwd: edit?.cwd ?? d.config()?.workingDirectory ?? '' }, (flow) => (name.placeholder = flow));
+    body.append(field('Name', 'task-name', name), does.el);
 
     // Folder
     const folder = h('select', { id: 'task-folder' }) as HTMLSelectElement;
@@ -534,6 +520,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     folder.addEventListener('change', async () => {
       if (folder.value !== '__choose') {
         folderNow = folder.value;
+        does.folder(folderNow);
         return;
       }
       let picked: string | null = null;
@@ -542,7 +529,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       } catch (err) {
         setProblem(`Couldn't open the folder picker: ${d.cleanError(err)}`);
       }
-      if (picked) folderNow = picked;
+      if (picked) does.folder((folderNow = picked));
       fillFolders(folderNow);
     });
     const folderWrap = h('span', { class: 'select' }, folder, h('span', { class: 'select-chev', html: icon('chevron-down', 14) }));
@@ -550,94 +537,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     if (edit) folder.disabled = true;
 
     // Rhythm
-    let rhythm = fullRhythm(edit ? whenToRhythm(edit.when) : tpl ? tpl.rhythm : { kind: 'daily' });
-    const kind = h('select', { id: 'task-rhythm' }) as HTMLSelectElement;
-    for (const k of RHYTHM_KINDS) kind.append(h('option', { value: k.value }, k.label));
-    kind.value = rhythm.kind;
-    const kindWrap = h('span', { class: 'select' }, kind, h('span', { class: 'select-chev', html: icon('chevron-down', 14) }));
-    const detail = h('div', { class: 'task-rhythm-detail', id: 'task-rhythm-detail' });
-    const preview = h('p', { class: 'hint task-preview', id: 'task-preview', 'aria-live': 'polite' });
-    let previewSeq = 0;
-    const input = (attrs: Record<string, string>, value: string | number, on: (v: string) => void) => {
-      const el = h('input', attrs) as HTMLInputElement;
-      el.value = String(value);
-      el.addEventListener('input', () => {
-        on(el.value);
-        void syncPreview();
-      });
-      return el;
-    };
-    const select = (id: string, label: string, choices: [string, string][], value: string, on: (v: string) => void) => {
-      const el = h('select', { id, 'aria-label': label }) as HTMLSelectElement;
-      for (const [v, l] of choices) el.append(h('option', { value: v }, l));
-      el.value = value;
-      el.addEventListener('change', () => {
-        on(el.value);
-        void syncPreview();
-      });
-      return h('span', { class: 'select' }, el, h('span', { class: 'select-chev', html: icon('chevron-down', 14) }));
-    };
-    const word = (t: string) => h('span', { class: 'task-word' }, t);
-    const time = () => input({ id: 'task-time', type: 'time', 'aria-label': 'Time', class: 'task-time' }, rhythm.time, (v) => (rhythm.time = v));
-    function drawDetail(): void {
-      detail.innerHTML = '';
-      switch (rhythm.kind) {
-        case 'once':
-          detail.append(word('On'), input({ id: 'task-at', type: 'datetime-local', 'aria-label': 'Date and time', class: 'task-at' }, rhythm.at, (v) => (rhythm.at = v)));
-          break;
-        case 'hourly':
-          detail.append(word('At'), input({ id: 'task-minute', type: 'number', min: '0', max: '59', 'aria-label': 'Minutes past the hour', class: 'task-num' }, rhythm.minute, (v) => (rhythm.minute = Number(v))), word('minutes past the hour'));
-          break;
-        case 'interval':
-          detail.append(
-            word('Every'),
-            input({ id: 'task-every', type: 'number', min: '1', 'aria-label': 'How many', class: 'task-num' }, rhythm.every, (v) => (rhythm.every = Number(v))),
-            select('task-unit', 'Unit', [['minutes', 'minutes'], ['hours', 'hours'], ['days', 'days']], rhythm.unit, (v) => (rhythm.unit = v as 'minutes' | 'hours' | 'days')),
-          );
-          break;
-        case 'daily':
-        case 'weekdays':
-          detail.append(word('At'), time());
-          break;
-        case 'weekly':
-          detail.append(word('On'), select('task-day', 'Day of the week', DAY_NAMES.map((n, i) => [String(i), n]), String(rhythm.day), (v) => (rhythm.day = Number(v))), word('at'), time());
-          break;
-        case 'monthly':
-          detail.append(word('On day'), input({ id: 'task-date', type: 'number', min: '1', max: '28', 'aria-label': 'Day of the month', class: 'task-num' }, rhythm.date, (v) => (rhythm.date = Number(v))), word('at'), time());
-          break;
-        case 'cron':
-          detail.append(input({ id: 'task-cron', type: 'text', class: 'mono task-cron', spellcheck: 'false', 'aria-label': 'Cron rhythm', placeholder: '0 9 * * 1-5' }, rhythm.cron, (v) => (rhythm.cron = v)), word('minute hour day month weekday, local time'));
-          break;
-      }
-    }
-    kind.addEventListener('change', () => {
-      rhythm.kind = kind.value as RhythmKind;
-      drawDetail();
-      void syncPreview();
-    });
-    async function syncPreview(): Promise<boolean> {
-      const my = ++previewSeq;
-      const w = rhythmToWhen(rhythm);
-      if (!w.ok) {
-        preview.textContent = w.error;
-        preview.classList.add('bad');
-        return false;
-      }
-      try {
-        const p = await rpc('schedules.preview', w.value);
-        if (my !== previewSeq) return true;
-        preview.classList.remove('bad');
-        preview.textContent = `${rhythmWords(p)}${p.nextRunAt ? ` · first run ${formatWhenAt(p.nextRunAt).replace(/^(Today|Tomorrow)/, (m) => m.toLowerCase())}` : ''}`;
-        return true;
-      } catch (err) {
-        if (my !== previewSeq) return false;
-        preview.textContent = plain(d.cleanError(err));
-        preview.classList.add('bad');
-        return false;
-      }
-    }
-    drawDetail();
-    body.append(h('div', { class: 'field task-field' }, h('label', { class: 'field-label', for: 'task-rhythm' }, 'Schedule'), h('div', { class: 'task-rhythm' }, kindWrap, detail), preview));
+    const rhythm = rhythmField(edit ? whenToRhythm(edit.when) : tpl ? tpl.rhythm : { kind: 'daily' }, d.cleanError);
+    body.append(rhythm.el);
 
     // Each run: a new session, or a session it continues
     let target: 'new' | 'session' = edit?.target ?? 'new';
@@ -645,9 +546,8 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       const r = h('input', { type: 'radio', name: 'task-target', value, id: `task-target-${value}` }) as HTMLInputElement;
       r.checked = target === value;
       r.addEventListener('change', () => {
-        if (!r.checked) return;
         target = value;
-        sessionField.hidden = value !== 'session';
+        showTarget();
       });
       return h('label', {}, r, h('span', {}, label));
     };
@@ -662,11 +562,15 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     for (const m of candidates) sessionSel.append(h('option', { value: m.id }, `${m.title}${m.cwd ? ` — ${folderName(m.cwd)}` : ''}`));
     if (want && candidates.some((m) => m.id === want)) sessionSel.value = want;
     const sessionField = h('div', { class: 'task-session' }, h('span', { class: 'select' }, sessionSel, h('span', { class: 'select-chev', html: icon('chevron-down', 14) })));
-    sessionField.hidden = target !== 'session';
-    body.append(h('div', { class: 'field task-field' }, h('span', { class: 'field-label', id: 'task-target-label' }, 'Each run'), seg, sessionField));
-
-    const mode = MODES[d.config()?.permissionMode ?? 'ask'] ?? MODES.ask;
-    body.append(h('p', { class: 'hint task-mode' }, h('span', { class: 'task-mode-icon', html: icon(mode.icon, 14) }), h('span', {}, `Runs use the chat bar's permission mode, now ${mode.label}.`)));
+    const modeHint = h('p', { class: 'hint task-mode' });
+    const showTarget = () => {
+      sessionField.hidden = target !== 'session';
+      const mode = modeOfRuns(target === 'session' ? sessionSel.value : undefined);
+      modeHint.replaceChildren(h('span', { class: 'task-mode-icon', html: icon(mode.icon, 14) }), h('span', {}, `Runs use the permission mode of ${target === 'session' ? 'that session' : 'new sessions'}, now ${mode.label}.`));
+    };
+    sessionSel.addEventListener('change', showTarget);
+    showTarget();
+    body.append(h('div', { class: 'field task-field' }, h('span', { class: 'field-label', id: 'task-target-label' }, 'Each run'), seg, sessionField), modeHint);
 
     const problem = h('div', { class: 'task-problem', id: 'task-problem', role: 'alert', hidden: true });
     const setProblem = (m: string | null) => {
@@ -675,29 +579,30 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       if (m) problem.append(h('span', {}, m));
     };
     const cancel = h('button', { type: 'button', class: 'btn', id: 'task-cancel' }, 'Cancel');
-    cancel.addEventListener('click', () => dlg.close());
+    cancel.addEventListener('click', () => void leave());
     const save = h('button', { type: 'submit', class: 'btn primary', id: 'task-save' }, edit ? 'Save' : 'Create task');
     form.append(h('footer', { class: 'dialog-foot' }, problem, h('span', { class: 'spacer' }), cancel, save));
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       setProblem(null);
-      const n = name.value.replace(/\s+/g, ' ').trim();
-      const p = prompt.value.trim();
+      const what = does.read();
+      const n = name.value.replace(/\s+/g, ' ').trim() || does.name();
       if (!n) {
         setProblem('Give the task a name.');
         name.focus();
         return;
       }
-      if (!p) {
-        setProblem('Write what each run should do.');
-        prompt.focus();
+      if (!what.ok) {
+        setProblem(what.error);
+        does.focus();
         return;
       }
-      const w = rhythmToWhen(rhythm);
+      const job = what.flow ? { flow: what.flow } : { prompt: what.prompt };
+      const w = rhythm.when();
       if (!w.ok) {
         setProblem(w.error);
-        detail.querySelector<HTMLElement>('input, select')?.focus();
+        rhythm.focus();
         return;
       }
       if (target === 'session' && !sessionSel.value) {
@@ -708,17 +613,17 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       try {
         let saved: Schedule;
         if (edit) {
-          const patch: SchedulePatch = { name: n, prompt: p, when: w.value, target, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
+          const patch: SchedulePatch = { name: n, ...job, when: w.value, target, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
           saved = await rpc('schedules.update', edit.id, patch);
         } else {
-          const input: ScheduleInput = { name: n, prompt: p, when: w.value, target, cwd: folderNow || undefined, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
+          const input: ScheduleInput = { name: n, ...job, when: w.value, target, cwd: folderNow || undefined, ...(target === 'session' ? { sessionId: sessionSel.value } : {}) };
           saved = await rpc('schedules.create', input);
         }
         adopt(await rpc('schedules.list'));
         dlg.close();
         onSaved?.(saved);
       } catch (err) {
-        setProblem(plain(d.cleanError(err)));
+        setProblem(plainError(d.cleanError(err)));
       } finally {
         save.disabled = false;
       }
@@ -729,7 +634,7 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
     });
     document.body.append(dlg);
     dlg.showModal();
-    void syncPreview();
+    rhythm.sync();
     name.focus();
     if (tpl) name.select();
   }
@@ -769,27 +674,4 @@ export function createScheduledPage(d: ScheduledDeps): ScheduledPage {
       state: () => ({ tasks: tasks?.length ?? null, filter, sort, query, searchOpen, dialog: dialog?.open ?? false }),
     },
   };
-}
-
-/** "Every day at 02:00" for a template's rhythm, without asking the main process */
-function rhythmLine(r: Rhythm): string {
-  const f = fullRhythm(r);
-  switch (f.kind) {
-    case 'daily':
-      return `Every day at ${f.time}`;
-    case 'weekdays':
-      return `Weekdays at ${f.time}`;
-    case 'weekly':
-      return `${DAY_NAMES[f.day]}s at ${f.time}`;
-    case 'monthly':
-      return `Monthly on day ${f.date} at ${f.time}`;
-    case 'hourly':
-      return `Every hour at :${String(f.minute).padStart(2, '0')}`;
-    case 'interval':
-      return `Every ${f.every} ${f.unit}`;
-    case 'once':
-      return 'Once';
-    default:
-      return f.cron;
-  }
 }

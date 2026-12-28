@@ -8,14 +8,18 @@ const os = require('node:os');
 const http = require('node:http');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { Agent, contextLimit } = require(path.join(projectDir, 'dist/main/agent/agent.js'));
-const { SessionStore, toTranscript, rewindSession } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { SessionStore, toTranscript, rewindSession } = require(path.join(projectDir, 'dist/main/sessions'));
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
 const { setupContext } = require(path.join(projectDir, 'dist/main/agent/setup.js'));
 const C = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
+const { allTools } = require(path.join(projectDir, 'dist/main/agent/tool-set.js'));
+const { toSpec } = require(path.join(projectDir, 'dist/main/tools/types.js'));
 const { check, done } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
+// The waits of the retry loop return at once
+require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep = async () => {};
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
 
 // ---------- A mock model ----------
@@ -225,11 +229,7 @@ function cleanCut(msgs, cut) {
   const baseConfig = testConfig({
     provider: 'portkey',
     ollama: { baseURL: `http://127.0.0.1:${model.port}/v1`, model: 'mock', numCtx: 4096 },
-    portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 12700 },
-    // 12,000 until the system prompt's guidance on reads, searches and evidence (about 120 tokens) came in; 12,150
-    // until the bullet asking for short updates while working (about 60 tokens); 12,240 until the bash tool's path
-    // argument with its two sentences and edit_file's edits list (about 110 tokens); 12,380 until the closing rule
-    // said what a good close is (about 40 tokens)
+    portkey: { baseURL: `http://127.0.0.1:${model.port}/v1`, apiKey: 'test', model: 'mock', contextWindow: 12750 },
     workingDirectory: cwd, permissionMode: 'bypass', maxTurns: 30, autoTitles: false,
     autoCompact: true, compactThreshold: 0.8, pruneToolResults: true,
     // Changed on purpose: the window sizes below were chosen with every tool offered from the first request; tool
@@ -262,7 +262,12 @@ function cleanCut(msgs, cut) {
     state.replies.push({ content: 'The code word is falcon. ' + 'Here is a long explanation of it. '.repeat(160) });
     await agent.run('Read notes.txt and remember the code word.');
   };
+  // (the tool definitions, all of which go with each request here, are not in `base`)
+  const ROOM = 2015 + C.estimateSpecTokens(allTools('bypass').map(toSpec));
   const base = agent.contextInfo().tokens;
+  // What these checks need is the room beside the prompt and the tools, whose length changes with their wording, the
+  // system and the folder's path (a Mac's temp folder is long): the window follows it
+  baseConfig.portkey.contextWindow = Math.round((base + ROOM) / 0.8);
   check('4: setup: the prompt and tools take a few thousand tokens of the 12k window', base > 2500 && base < 6000, base);
 
   // ---- 4: prune only, when that is enough ----
@@ -323,8 +328,28 @@ function cleanCut(msgs, cut) {
   state.replies.push({ content: 'falcon' });
   await agent.run('What is the code word?');
   check('5: a follow-up after compaction works, its checkpoint numbered after the kept one', runEnd().reason === 'done' && s5.turns.length === 2 && s5.turns[1].at > s5.turns[0].at);
-  const rw = rewindSession(s5, cwd, 0, store);
+  const rw = await rewindSession(s5, cwd, 0, store);
   check('5: rewinding to the kept checkpoint works', rw.text === 'Now read a.txt, b.txt and c.txt.' && s5.messages.length === 1 && C.isCompactPreamble(s5.messages[0]) && s5.turns.length === 0);
+
+  // ---- 5b: a skill loaded in the folded part goes on in the brief, and from there into the next brief ----
+  fresh();
+  const steps = Array.from({ length: 40 }, (_, i) => `${i + 1}. Step ${i + 1} of the release, to be done in this order.`).join('\n');
+  fs.mkdirSync(path.join(cwd, '.silo-harness/skills/release'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.silo-harness/skills/release/SKILL.md'), `---\nname: release\ndescription: Releases. Use when asked to release.\n---\nRelease $1:\n${steps}`);
+  state.replies.push({ toolCalls: [{ id: 'sk1', name: 'skill', args: { name: 'release', arguments: 'v2' } }] }, { content: 'Loaded. ' + 'I will follow each step of it. '.repeat(260) });
+  await agent.run('Release version 2.');
+  state.replies.push({ content: 'Going on.' });
+  await agent.run('Go on.');
+  let carried = await agent.compactNow();
+  const briefText = () => String(agent.session.messages[0].content);
+  check('5b: the brief holds the loaded skill whole, its arguments filled in, and its folder', carried.ok && C.isCompactPreamble(agent.session.messages[0]) && briefText().includes('<skill name="release">\nRelease v2:') && briefText().includes('40. Step 40 of the release') && briefText().includes(`Base directory: ${path.join(cwd, '.silo-harness/skills/release')}`), { carried, brief: briefText().slice(0, 1500) });
+  state.replies.push({ content: 'Still going. ' + 'More words about the release. '.repeat(260) });
+  await agent.run('And now?');
+  state.replies.push({ content: 'Fine.' });
+  await agent.run('And then?');
+  carried = await agent.compactNow();
+  check('5b: … and the next brief still does, once', carried.ok && briefText().split('<skill name="release">').length === 2 && briefText().includes('40. Step 40 of the release'), { carried, brief: briefText().slice(0, 600) });
+  fs.rmSync(path.join(cwd, '.silo-harness'), { recursive: true, force: true });
 
   // ---- 6: a non-shrinking summary is rejected ----
   fresh();
@@ -423,7 +448,8 @@ function cleanCut(msgs, cut) {
   await agent.run('Read a.txt to f.txt, one at a time.');
   const res13 = agent.session.messages.filter((m) => m.role === 'tool');
   check('13: a single turn over the limit: old results in it are shortened (heads kept), no summary needed', runEnd().reason === 'done' && !events.some((e) => e.type === 'compact_start') && notices().some((n) => /Cleared .* tokens of old tool output in this turn/.test(n)) && /^1\| A-START/.test(res13[0].content) && res13[0].content.length < 600 && res13[res13.length - 1].content.length > 5000, { notices: notices(), first: res13[0].content.slice(0, 40), len: res13.map((m) => m.content.length) });
-  fresh({ pruneToolResults: false });
+  // (a fold right after another one, before the turn has grown, drops messages instead: this window leaves room for that)
+  fresh({ pruneToolResults: false, portkey: { contextWindow: 17000 } });
   const request13 = 'Read a.txt to h.txt, one at a time.';
   for (const f of 'abcdefgh') state.replies.push(read(`${f}.txt`));
   state.replies.push({ content: 'all read' });

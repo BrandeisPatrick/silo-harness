@@ -5,8 +5,9 @@
 import os from 'node:os';
 import path from 'node:path';
 import { lineFolders } from './paths';
-import { commandArgv, lineCommands } from './shell-words';
-import { tilde } from '../platform';
+import { EDIT_TOOLS } from './rules';
+import { isLoose, spelledLine } from './shell-values';
+import { homes, tilde } from '../platform';
 
 /** Blocks in a row, and in all, after which Auto mode pauses for the session (the approval cards come back). */
 export const PAUSE_IN_A_ROW = 3;
@@ -21,7 +22,7 @@ export const AUTO_NOTE_PREFIX = '[Auto mode] ';
 
 /** What the agent reads in place of the blocked call's result. */
 export function blockedResult(reason: string): string {
-  const r = reason.trim().replace(/[.\s]+$/, '');
+  const r = reason.trim().replace(/(?<![.\s])[.\s]+$/, '');
   return `${BLOCKED_PREFIX}${r}. Do not try to get around it; continue with other work, or ask the user.`;
 }
 
@@ -49,24 +50,23 @@ function holds(a: string, b: string): boolean {
   return a === b || b.startsWith(a.endsWith(path.sep) ? a : a + path.sep);
 }
 
-const SYSTEM_DIRS = ['/System', '/Library', '/Applications', '/Users', '/Volumes', '/usr', '/bin', '/sbin', '/etc', '/var', '/private', '/opt', '/dev', '/cores', '/private/etc', '/private/var', '/usr/local'];
+const SYSTEM_DIRS = ['/System', '/Library', '/Applications', '/Users', '/Volumes', '/usr', '/bin', '/sbin', '/etc', '/var', '/private', '/opt', '/dev', '/cores', '/private/etc', '/private/var', '/usr/local', '/home', '/root', '/boot', '/lib', '/lib64', '/mnt', '/media', '/proc', '/run', '/srv', '/sys'];
 
 /**
  * True when deleting `target` (as an rm or rmdir argument, from `base`: the working directory or a folder a cd in the
  * line moved to) takes a critical folder or everything in one: the root, the home folder, the working directory `cwd`
- * itself or a folder above it or the home folder, or a system folder.
+ * itself, another folder of the session (`more`) or a folder above one of them or the home folder, or a system folder.
  */
-export function criticalTarget(target: string, cwd: string, base = cwd): boolean {
+export function criticalTarget(target: string, cwd: string, base = cwd, more: readonly string[] = []): boolean {
   let t = expandHome(target.trim());
   if (!t) return false;
   // "dir/*" deletes everything in dir; "*" everything in the working directory
   t = t.replace(/\/\*+$/, '') || '/';
   if (t === '*' || t === '.*') t = '.';
-  if (t.length > 1) t = t.replace(/\/+$/, '');
+  if (t.length > 1) t = t.replace(/(?<!\/)\/+$/, '');
   const abs = path.resolve(base, t);
   if (abs === '/') return true;
-  const root = path.resolve(cwd);
-  if (holds(abs, root) || holds(abs, home())) return true;
+  if ([cwd, ...more].some((f) => holds(abs, path.resolve(f))) || homes().some((h) => holds(abs, h))) return true;
   return SYSTEM_DIRS.includes(abs);
 }
 
@@ -74,20 +74,20 @@ export function criticalTarget(target: string, cwd: string, base = cwd): boolean
  * Why a command asks the user even in Auto mode, whatever the safety check would say: it deletes a critical folder
  * (rm or rmdir of the home folder, /, the working directory itself, a system folder, from any folder a cd in the line
  * may have moved to), or it uses sudo; the first wins (sudo rm -rf ~ deletes a critical folder). Null otherwise.
- * Commands inside substitutions, sh -c and eval strings, what xargs or find -exec runs, and what sudo runs, count too.
+ * Commands inside substitutions, sh -c and eval strings, what xargs or find -exec runs, and what sudo runs, count too,
+ * each with the variables the line sets put in (D=~; rm -rf $D).
  */
-export function alwaysAskReason(command: string, cwd: string): string | null {
+export function alwaysAskReason(command: string, cwd: string, more: readonly string[] = []): string | null {
   const folders = lineFolders(command, cwd);
   let sudo = false;
-  for (const simple of lineCommands(command)) {
-    const argv = commandArgv(simple);
-    const prog = path.basename(argv[0] ?? '');
+  const { distinct, loose } = spelledLine(command);
+  for (const { argv, prog } of distinct) {
     if (prog === 'sudo' || prog === 'doas') sudo = true;
     if (prog === 'rm' || prog === 'rmdir') {
       const args = argv.slice(1);
       const dash = args.indexOf('--');
       const targets = dash >= 0 ? [...args.slice(0, dash).filter((a) => !a.startsWith('-')), ...args.slice(dash + 1)] : args.filter((a) => !a.startsWith('-'));
-      if (targets.some((t) => folders.dirs.some((d) => criticalTarget(t, cwd, d)))) return 'deletes a critical folder';
+      if (targets.flatMap((t) => (isLoose(t) ? [t, ...loose] : [t])).some((t) => folders.dirs.some((d) => criticalTarget(t, cwd, d, more)))) return 'deletes a critical folder';
     }
   }
   return sudo ? 'uses sudo' : null;
@@ -152,9 +152,9 @@ export function actionLine(name: string, args: unknown, detail = ''): string {
   const s = (k: string) => (typeof a[k] === 'string' ? (a[k] as string) : '');
   // (bash's path, as its row shows it: cd <path> && <command>)
   if (name === 'bash' || name === 'terminal_run') return oneLine((name === 'bash' && s('path').trim() && s('command') ? `cd ${s('path').trim()} && ` : '') + (s('command') || detail));
-  if (name === 'write_file' || name === 'edit_file') {
+  if (EDIT_TOOLS.has(name)) {
     const p = s('path') || detail.split('\n')[0];
-    return oneLine(`${name === 'write_file' ? 'write' : 'edit'} ${tilde(expandHome(p))}`);
+    return oneLine(`${name.startsWith('write') ? 'write' : 'edit'} ${tilde(expandHome(p))}`);
   }
   // A browser action: the card's first line, lower-cased for "Auto mode blocked open example.com" (a stored
   // transcript has no card: the URL, or the tool)

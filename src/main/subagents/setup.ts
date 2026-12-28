@@ -3,18 +3,24 @@
 
 import type { App } from '../app';
 import type { SubagentsService } from '../app';
-import { Subagents, MAX_DEPTH, type SubagentsOptions } from './service';
+import { agentsPrompt } from '../workspace';
+import { tally } from '../parts';
+import { setupAgentFiles } from './agent-files';
+import { agentsIn, maySpawn, prepareAgent } from './agents';
+import { Subagents, type SubagentsOptions } from './service';
 import { subagentTools } from './tools';
+import { workOf } from './work';
 import { subagentCommands } from './commands';
 
 export { Subagents, SubagentError } from './service';
+export { agentNamed } from './agents';
 export type { SubagentsOptions } from './service';
 
 const PROMPT_SECTION = [
   '## Sub-sessions',
-  'session_spawn starts a sub-session: a real session in the same folder that works in the background, for independent work that can run in parallel or a side investigation that would fill this conversation; a small step is quicker done yourself.',
+  'session_spawn starts a sub-session: a real session in the same folder (or, with worktree: true, in a git worktree of its own) that works in the background, for independent work that can run in parallel or a side investigation that would fill this conversation; a small step is quicker done yourself.',
   'Each one reports here by itself when it finishes a turn, so do not poll it; end your turn if there is nothing else to do meanwhile. Merge a finished one with session_merge before you use its result.',
-  'The user may name any other session by its name ("the session called deploy fix"): session_send and session_read take a name as well as an id, and session_list with a query finds it among all sessions. session_rename renames this session when the user asks.',
+  'The user may name any other session by its name ("the session called deploy fix"): session_send and session_read take a name as well as an id, and session_list with a query finds it among those of this project folder; the user is asked before you read or message one that is not related to this session. session_rename renames this session when the user asks.',
 ].join('\n');
 
 /**
@@ -32,27 +38,35 @@ export const MESSAGES_SECTION = [
 export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents {
   const svc = new Subagents(app, opts);
   const service: SubagentsService = {
-    spawn: (parentId, input) => svc.spawn(parentId, input),
+    spawn: async (parentId, input) => (await svc.start(parentId, input)).meta,
     merge: (intoId, fromId) => svc.merge(intoId, fromId),
-    related: (id) => svc.related(id),
+    related: (id) => svc.directory.related(id),
+    prepare: (parentId, cwd, name) => prepareAgent(app, parentId, cwd, name),
+    notice: (sessionId, text) => svc.messages.notice(sessionId, text),
+    settled: (id, over) => svc.messages.settled(id, over),
+    stopFamily: (id) => svc.messages.stopFamily(id),
   };
   app.provide('subagents', service);
 
-  app.events.on((sessionId, ev) => svc.onEvent(sessionId, ev));
-  // Messages held while a plan waits are handed over once it is decided; a deleted session's go with it
-  app.runtime.onStatus((sessionId, status) => svc.onStatus(sessionId, status));
+  app.events.on((sessionId, ev) => svc.messages.onEvent(sessionId, ev));
   app.store.onMutation((s, op) => {
-    if (op.kind === 'delete') svc.forgetHeld(s.id);
+    if (op.kind === 'delete') svc.messages.forget(s);
   });
+  // The quit stopped every run; one that has a command to end takes a moment, and its report is kept only then
+  app.onQuit(() => svc.messages.reportsKept());
 
   // From the window: the user is the one asking, so no approval card
-  app.rpc.handle('sessions.spawn', (parentId, input) => svc.spawn(String(parentId), input));
+  app.rpc.handle('sessions.spawn', (parentId, input) => service.spawn(String(parentId), input));
   app.rpc.handle('sessions.merge', (intoId, fromId) => svc.merge(String(intoId), String(fromId)));
-  app.rpc.handle('sessions.related', (id) => svc.related(String(id)));
+  app.rpc.handle('sessions.related', (id) => svc.directory.related(String(id)));
+  app.rpc.handle('sessions.work', (ids) => workOf(app, Array.isArray(ids) ? ids.map(String) : []));
+  setupAgentFiles(app);
 
-  for (const tool of subagentTools(svc)) app.tools.register({ ...tool, optional: true, group: 'sessions' });
+  for (const tool of subagentTools(app, svc)) app.tools.register(Object.assign(tool, { optional: true, group: 'sessions' as const, asksItself: true }));
   // How to use the session tools: comes with them (once the session loads the group, and not on a trimmed tool set).
   app.prompt.add('sessions', () => PROMPT_SECTION, { optional: true, group: 'sessions' });
+  // The custom agents it can start, as the skills are listed: always there, so the model knows of them before it loads the group (a step of a flow starts none)
+  app.prompt.add('agents', ({ cwd, sessionId }) => (!svc.atDepth(sessionId) && !app.store.get(sessionId)?.flow && maySpawn(app.store.get(sessionId)?.agent) ? agentsPrompt(agentsIn(app, cwd)) : ''), { optional: true });
   // This session's name changes when it gets a title: at the end of the prompt, after what every session shares; it is
   // for the session tools, so it comes with them
   app.prompt.add(
@@ -64,14 +78,16 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     { optional: true, perSession: true, group: 'sessions' },
   );
   // What a sub-session must know about itself, whatever tools it has (the user can start one with /spawn).
-  app.prompt.add('sub-session', ({ sessionId }) => {
+  app.prompt.add('sub-session', ({ sessionId, mode }) => {
     const me = app.store.get(sessionId);
     const parent = me?.parentId ? app.store.get(me.parentId) : undefined;
     if (!me || me.origin !== 'spawn' || !parent) return '';
     const lines = [
       `This session is itself a sub-session of "${parent.title}" (${parent.id}). The last reply of each of your turns is reported to it automatically, so end every turn with a clear, self-contained report: what you did, what you found or answered (with the numbers and names), and the files you changed. Use session_send to it only for a question you cannot go on without.`,
     ];
-    if (svc.depth(me.id) >= MAX_DEPTH) lines.push('It is nested as deep as allowed, so it cannot start sub-sessions of its own.');
+    // (submit_plan ends the turn with a card for the user, and the parent would wait for what it asked)
+    if (mode === 'plan') lines.push('In Plan mode, report what you found as your reply; call submit_plan only when the brief asks for a plan.');
+    if (svc.atDepth(me.id)) lines.push('It is nested as deep as allowed, so it cannot start sub-sessions of its own.');
     return lines.join('\n');
   }, { perSession: true });
   // The rules for messages from other sessions, once this session has one in its conversation (or reports to a parent)
@@ -81,6 +97,17 @@ export function setupSubagents(app: App, opts: SubagentsOptions = {}): Subagents
     const sub = me.origin === 'spawn' && !!me.parentId;
     return sub || (me.turns ?? []).some((t) => t.origin === 'session') ? MESSAGES_SECTION : '';
   }, { perSession: true });
-  for (const cmd of subagentCommands(svc)) app.commands.register(cmd);
+  for (const cmd of subagentCommands(app, svc)) app.commands.register(cmd);
+  app.parts.register({
+    id: 'agents',
+    name: 'Agents',
+    what: 'Workers with instructions and tools of their own.',
+    group: 'What you can add',
+    order: 1,
+    opens: { settings: 'agents' },
+    held: { keys: ['agentsOff'] },
+    now: (cwd) => tally(agentsIn(app, cwd), 'agent'),
+    project: (cwd) => ({ text: tally(agentsIn(app, cwd).filter((a) => a.source === 'project'), 'agent', '').text }),
+  });
   return svc;
 }

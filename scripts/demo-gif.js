@@ -370,7 +370,8 @@ async function main() {
       }
     };
     const idle = () => app.waitFor(`document.querySelector('#status-line').hidden && !document.querySelector('.session-item.active.running')`, 60_000, 'the run to end');
-    const lastGroup = `[...document.querySelectorAll('#messages > .tool-group')].pop()`;
+    /** The edit's row: a line of its own */
+    const lastEdit = `[...document.querySelectorAll('#messages .tool[data-tool="edit_file"]')].pop()`;
     /** A real click: the pointer moves onto the element (its hover shows), then presses and lets go */
     const press = async (selector) => {
       const b = await ev(`(() => { const r = document.querySelector(${js(selector)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
@@ -387,11 +388,11 @@ async function main() {
     await type(ASK_CODE);
     await sleep(500);
     await app.key('Enter');
-    // The calls open once the edit is in, to show its diff, and fold into one line when the summary starts
-    await app.waitFor(`(() => { const g = ${lastGroup}; return g && [...g.querySelectorAll('.tool[data-tool="edit_file"] .tool-status.ok')].length > 0; })()`, 30_000, 'the edit');
-    await ev(`(() => { const g = ${lastGroup}; g.open = true; const e = g.querySelector('.tool[data-tool="edit_file"]'); e.open = true; })()`);
-    await app.waitFor(`(() => { const a = [...document.querySelectorAll('#messages > .msg.assistant')].pop(); const g = ${lastGroup}; return a && g && a.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_PRECEDING; })()`, 30_000, 'the summary');
-    await ev(`(() => { const g = ${lastGroup}; g.open = false; })()`);
+    // The edit opens once it is in, to show its diff, and closes when the summary starts
+    await app.waitFor(`Boolean(${lastEdit}?.querySelector('.tool-status.ok'))`, 30_000, 'the edit');
+    await ev(`${lastEdit}.open = true`);
+    await app.waitFor(`(() => { const a = [...document.querySelectorAll('#messages > .msg.assistant')].pop(); const g = ${lastEdit}; return a && g && a.compareDocumentPosition(g) & Node.DOCUMENT_POSITION_PRECEDING; })()`, 30_000, 'the summary');
+    await ev(`${lastEdit}.open = false`);
     await idle();
     await sleep(1500);
 

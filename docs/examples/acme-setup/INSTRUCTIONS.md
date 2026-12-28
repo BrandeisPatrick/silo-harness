@@ -1,0 +1,3 @@
+- Amounts are whole cents in a number, never dollars in a float.
+- A change to `infra/` goes through the platform team: say so, and do not make it on the way to something else.
+- Customer names in tests are made up.

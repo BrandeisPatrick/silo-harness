@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { createApp } = require(path.join(projectDir, 'dist/main/app/app.js'));
-const { MAX_RUNNING } = require(path.join(projectDir, 'dist/main/agent/runtime.js'));
+const MAX_RUNNING = require(path.join(projectDir, 'dist/main/config/index.js')).subagentLimits().maxTotal;
 const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artifacts.js'));
-const { rewindSession, toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
+const { rewindSession, toTranscript } = require(path.join(projectDir, 'dist/main/sessions'));
 const { startMock } = require('./support/mock-model.js');
 const { check, done, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
@@ -158,7 +158,7 @@ const { testConfig } = require('./support/config.js');
   rt.respondApproval(cCard.id, true, true, 'project');
   await idle(C);
   check('5: the background session went on, the other still waits', !rt.isRunning(C) && rt.isRunning(A) && rt.live(A).approvals.length === 1);
-  check('5: the project rule went to C\'s folder, not the one on screen', app.config().allowRules[dirB]?.allow?.includes('Bash(git:*)') && !app.config().allowRules[dirA], app.config().allowRules);
+  check('5: the project rule went to C\'s folder, not the one on screen', app.config().allowRules[dirB]?.programs?.includes('git status') && !app.config().allowRules[dirA], app.config().allowRules);
   check('5: approval_resolved scope project', of(C, 'approval_resolved')[0].scope === 'project');
   rt.respondApproval(rt.live(A).approvals[0].id, false);
   await idle(A);
@@ -236,7 +236,7 @@ const { testConfig } = require('./support/config.js');
   check('9: the run end save seen', ops.some((o) => o.kind === 'save' && o.id === A));
   const sA = rt.get(A);
   const before = sA.messages.length;
-  rewindSession(sA, dirA, sA.turns.length - 1, app.store);
+  await rewindSession(sA, dirA, sA.turns.length - 1, app.store);
   const tr = ops.find((o) => o.kind === 'truncate');
   check('9: a rewind truncates through the store', tr && tr.op.length === sA.messages.length && tr.op.removed.length === before - sA.messages.length && tr.op.removed.length === 2, tr && tr.op);
   state.summary = 'A summary of the conversation so far, long enough to be accepted by the cleaner.';
@@ -259,7 +259,7 @@ const { testConfig } = require('./support/config.js');
   events = [];
   let ctxSeen = null;
   const offTool = app.tools.register({
-    name: 'probe', description: 'A test tool', parameters: { type: 'object', properties: {} },
+    name: 'probe', description: 'A test tool', parameters: { type: 'object', properties: {} }, asksItself: true,
     async run(_args, ctx) {
       ctxSeen = { sessionId: ctx.sessionId, fg: ctx.foreground(), hasApp: ctx.app === app };
       const ok = await ctx.approve('probe', 'Run the probe?', undefined, { custom: true });
@@ -333,18 +333,57 @@ const { testConfig } = require('./support/config.js');
   const quits = [];
   app.onQuit(() => quits.push(1));
   app.onQuit(async () => { await sleep(10); quits.push(2); });
+  const timers = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+  const timersBefore = timers();
   await app.runQuit();
   check('10: quit handlers run last registered first', quits.join() === '2,1');
+  check('10: … and leave no timer, which would hold the silo command open', timers() <= timersBefore, [timersBefore, timers()]);
 
   // ---- 11: the cap on running sessions ----
   const ids = [];
   for (let i = 0; i < MAX_RUNNING + 1; i++) ids.push(rt.create({}).id);
   ids.forEach((id, i) => reply(`[CAP${i}]`, { content: `cap ${i}`, delayMs: 300 }));
   const results = ids.map((id, i) => rt.send(id, `cap [CAP${i}]`));
-  check(`11: at most ${MAX_RUNNING} sessions run at once`, results.slice(0, MAX_RUNNING).every((x) => x.ok) && !results[MAX_RUNNING].ok && /already running/.test(results[MAX_RUNNING].error), results[MAX_RUNNING]);
+  check(`11: at most ${MAX_RUNNING} sessions run at once`, results.slice(0, MAX_RUNNING).every((x) => x.ok) && !results[MAX_RUNNING].ok && /already running/.test(results[MAX_RUNNING].error) && results[MAX_RUNNING].reason === 'full', results[MAX_RUNNING]);
   await Promise.all(ids.slice(0, MAX_RUNNING).map(idle));
   state.replies.length = 0;
   rt.stopAll();
+
+  // ---- 12: a plan that waits for the user, told from the stored session ----
+  app.updateConfig({ permissionMode: 'plan' });
+  const planned = async (tag, markdown = '1. Do it.') => {
+    const id = rt.create({ cwd: dirA }).id;
+    reply(tag, { toolCalls: [call('submit_plan', { title: 'Plan', markdown })] });
+    rt.send(id, `plan it ${tag}`);
+    await idle(id);
+    return id;
+  };
+  const [P1, P2, P3, P4] = [await planned('[P1]'), await planned('[P2]'), await planned('[P3]'), await planned('[P4]')];
+  /** The app started again on what is on disk */
+  const again = () => createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} }).runtime;
+  check('12: a plan waits for the user', rt.status(P1).attention === 'plan');
+  check('12: … after a restart too', again().status(P1).attention === 'plan');
+  reply('[P1]', { content: 'Which part?' });
+  rt.send(P1, 'I would rather not');
+  await idle(P1);
+  check('12: a message instead of a decision: it waits no more, before and after a restart', rt.get(P1).plans && !rt.status(P1).attention && !again().status(P1).attention);
+  rt.respondPlan(P2, Object.keys(rt.get(P2).plans)[0], 'keep');
+  check('12: nor does one that was decided', !rt.status(P2).attention && !again().status(P2).attention);
+  const told = [];
+  const offStatus = rt.onStatus((id, st) => told.push([id, st.attention]));
+  await rt.hold(P3, () => rewindSession(rt.get(P3), dirA, 0, app.store));
+  offStatus();
+  check('12: a rewind that takes the plan away takes the mark away', !rt.status(P3).attention && told.some(([id, a]) => id === P3 && !a), told);
+  await rt.agentFor(P4).compactNow();
+  check('12: a compaction keeps the mark', rt.status(P4).attention === 'plan');
+  let free;
+  const held = rt.hold(P2, () => new Promise((res) => (free = res)));
+  const refused = rt.send(P2, 'now?');
+  check('12: no run starts in a session while it is rewound', !refused.ok && refused.reason === 'busy' && rt.isHeld(P2), refused);
+  free();
+  await held;
+  check('12: … and after that it does', !rt.isHeld(P2));
+  app.updateConfig({ permissionMode: 'bypass' });
 
   mock.close();
   done();

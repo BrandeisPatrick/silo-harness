@@ -76,7 +76,7 @@ async function main() {
     await F.mainEval(inspect, `(async () => { const w = ${win}; for (let i = 0; i < 3; i++) { w.webContents.invalidate(); await w.webContents.capturePage(); } return true; })()`);
     await app.screenshot(out);
     console.log(`wrote ${out} (${Math.round(fs.statSync(out).size / 1024)} KB)`);
-    await ev(`window.oc.abort()`);
+    await ev(`window.oc.sessions.current().then((s) => window.oc.abort(s.id))`);
   } finally {
     if (app) await app.close();
     mock.close();

@@ -4,14 +4,21 @@
 //   'session-shown' (sessionId)                after a switch, new session or fork has rendered
 //   'config'        (config)                   whenever the window's config copy changes
 //   'sessions'      (metas)                    whenever the session list was refreshed
+//   'mod-turned-on' (key)                      the user turned a mod on: its panel comes into view
+//   'notice'        (sessionId, text, kind, fold?)  a line for that session's transcript: now, or once it is on screen
 
-import type { AgentEvent, AppConfig, SessionMeta } from '../shared/types';
+import type { AgentEvent, AppConfig, CommandResult, SessionMeta } from '../shared/types';
+
+/** 'card': the text is Markdown, in a card */
+export type NoticeKind = 'notice' | 'error' | 'card';
 
 export interface BusEvents {
   'agent-event': [ev: AgentEvent, sessionId: string, onScreen: boolean];
   'session-shown': [sessionId: string];
   config: [config: AppConfig];
   sessions: [metas: SessionMeta[]];
+  'mod-turned-on': [key: string];
+  notice: [sessionId: string, text: string, kind: NoticeKind, fold?: CommandResult['fold']];
 }
 
 type Listener<K extends keyof BusEvents> = (...args: BusEvents[K]) => void;

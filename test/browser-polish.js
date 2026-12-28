@@ -70,13 +70,14 @@ const { check, done } = require('./support/check.js');
   fs.writeFileSync(file, '{ not json');
   check('2: a broken file is no levels, not a crash', JSON.stringify(new ZoomStore(file).all()) === '{}');
   fs.rmSync(dir, { recursive: true, force: true });
-  // The View menu's items: a page of the browser goes to the browser, the app's own window zooms as the roles did
+  // The View menu's items: a page of the browser goes to the browser, anything else is the app's text size (test/text-size.js)
   const fakeWc = (level = 0) => ({ level, isDestroyed: () => false, getZoomLevel() { return this.level; }, setZoomLevel(l) { this.level = l; } });
   const sent = [];
   const page = fakeWc();
   const own = fakeWc();
   let focused = page;
-  const items = zoomMenuItems((wc, change) => (wc === page ? (sent.push(change), true) : false), () => focused);
+  const asked = [];
+  const items = zoomMenuItems((wc, change) => (wc === page ? (sent.push(change), true) : false), () => focused, (change) => asked.push(change));
   const byLabel = (label, visible = true) => items.find((i) => i.label === label && (i.visible !== false) === visible);
   check('2: the View menu has Actual Size, Zoom In (⌘+ and a hidden ⌘=) and Zoom Out', JSON.stringify(items.map((i) => [i.label, i.accelerator])) === JSON.stringify([['Actual Size', 'CommandOrControl+0'], ['Zoom In', 'CommandOrControl+Plus'], ['Zoom In', 'CommandOrControl+='], ['Zoom Out', 'CommandOrControl+-']]));
   byLabel('Zoom In').click();
@@ -87,9 +88,11 @@ const { check, done } = require('./support/check.js');
   byLabel('Zoom In').click();
   byLabel('Zoom Out').click();
   byLabel('Zoom Out').click();
-  check("2: with the app's window focused, the menu zooms the window by half a level, as the roles did", own.level === -0.5 && sent.length === 3, own.level);
   byLabel('Actual Size').click();
-  check('2: … and Actual Size puts it back', own.level === 0);
+  check("2: with the app's window focused, the menu steps through its text size", asked.join() === 'in,out,out,reset' && sent.length === 3 && own.level === 0, asked);
+  focused = null;
+  byLabel('Zoom In').click();
+  check('2: … and with nothing focused', asked.length === 5);
 
   // ---------- 3. The context menu ----------
   const params = (o = {}) => ({ x: 10, y: 20, linkURL: '', srcURL: '', mediaType: 'none', selectionText: '', isEditable: false, misspelledWord: '', dictionarySuggestions: [], editFlags: { canCut: false, canCopy: false, canPaste: false, canSelectAll: true }, ...o });

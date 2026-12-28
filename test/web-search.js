@@ -158,7 +158,7 @@ const rejects = async (p) => {
   const changed = acceptFromWindow(cfg, { webSearch: { apiKey: 'new-key-123456' } });
   check('the mask sent back keeps the stored key; a new key replaces it', back.webSearch.apiKey === KEY && changed.webSearch.apiKey === 'new-key-123456');
 
-  // A project's settings.json may choose the provider but not hold a key or move the address
+  // A project's settings.json may not touch it: the one key would go to whichever service it named
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oh-websearch-'));
   const cwd = fs.realpathSync(fs.mkdtempSync(path.join(root, 'p-')));
   const pfile = path.join(cwd, '.silo-harness', 'settings.json');
@@ -167,7 +167,7 @@ const rejects = async (p) => {
   const layer = new SettingsLayer({ userFile: path.join(root, 'absent.json') });
   const applied = layer.load({ workingDirectory: cwd, settingsTrusted: { [trustKey(cwd)]: contentHash(fs.readFileSync(pfile, 'utf8')) }, webSearch: { provider: 'brave', apiKey: KEY } });
   const invalid = layer.info().files[1].invalid.map((i) => i.key);
-  check("a project's file sets the provider, not the key or the address", applied.webSearch.provider === 'searxng' && applied.webSearch.apiKey === KEY && applied.webSearch.baseUrl === undefined && invalid.includes('webSearch.apiKey') && invalid.includes('webSearch.baseUrl'), { ws: applied.webSearch, invalid });
+  check("a project's file sets neither the provider, the key nor the address", applied.webSearch.provider === 'brave' && applied.webSearch.apiKey === KEY && applied.webSearch.baseUrl === undefined && invalid.join() === 'webSearch', { ws: applied.webSearch, invalid });
   fs.rmSync(root, { recursive: true, force: true });
 
   done();

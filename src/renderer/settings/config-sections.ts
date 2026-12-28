@@ -4,13 +4,17 @@
 import type { AppConfig, PermissionMode } from '../../shared/types';
 import type { PowerStatus } from '../../shared/schedules';
 import { h } from '../dom.js';
-import { MODES } from '../bars/index.js';
+import { MODE_ORDER, MODES } from '../bars/index.js';
 import { onPush } from '../rpc.js';
-import { COMPACT_AT, KEEP_AWAKE, nearestCompactStep, parseInteger, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
-import { advanced, button, card, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
+import { COMPACT_AT, KEEP_AWAKE, MODEL_CALLS, nearestCompactStep, parseDollars, parseInteger, parseTokens, TOOL_ACTIVITY, TOOL_SET, type Parsed } from './model.js';
+import { advanced, button, card, type Choice, pathDesc, row, sectionTitle, switchControl, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
 import { learnedAnswers, recentlyBlocked } from './auto-blocked.js';
+import { claudeFound } from './claude-found.js';
 import { homeDir } from '../home.js';
+
+/** What somebody looks for who means any of the limits */
+const SPEND = 'spend spending budget cost money maximum max request';
 
 export function generalSection(ctx: Ctx): Section {
   const el = h('section', {}, sectionTitle('General'));
@@ -28,7 +32,42 @@ export function generalSection(ctx: Ctx): Section {
   // The version is its description (About was a page of its own before)
   const updatesRow = row({ id: 'checkForUpdates', title: 'Check for updates', desc: '', keywords: 'update updates new version release download github once a day silo harness about macos', field: 'checkForUpdates' }, updatesSwitch);
   updatesRow.el.classList.add('clickable');
+  let version = '';
+  const showUpdates = (cfg: AppConfig) => updatesRow.setDesc([version, cfg.network?.offline ? `not checked, because network.offline is on in ${ctx.ownerOf('network.offline') === 'managed' ? "your organisation's settings" : 'settings.json'}` : ''].filter(Boolean).join(' · '));
   const keys = row({ id: 'about-shortcuts', title: 'Keyboard shortcuts', keywords: 'keys hotkeys sheet about' }, button('Show', () => ctx.openShortcuts(), { icon: 'keyboard' }));
+
+  // Voice input: the services that can write speech down are known once the page opened (load)
+  const services: Choice<string>[] = [{ value: '', label: 'Off' }];
+  let usual: Record<string, string> = {};
+  const voiceOf = (cfg: AppConfig) => cfg.voice?.provider ?? '';
+  const voice = ctx.selectField<string>({
+    id: 'voice-provider',
+    inputId: 'voice-provider',
+    title: 'Voice input',
+    desc: '',
+    keywords: 'voice speak speech microphone mic dictate dictation talk transcribe transcription whisper audio record',
+    field: 'voice.provider',
+    choices: services,
+    read: (v) => (typeof v === 'string' ? v : ''),
+    // A model is a service's own: the next one starts with its usual model
+    onSaved: () => {
+      if (ctx.config().voice?.model) void ctx.save(voiceModel, 'voice.model', '');
+      showVoice(ctx.config());
+    },
+  });
+  const voiceModel = ctx.textField({ id: 'voice-model', inputId: 'voice-model', title: 'Speech model', keywords: 'voice speech model transcribe whisper', field: 'voice.model', mono: true, parse: (t) => ({ ok: true, value: String(t ?? '').trim() }) });
+  const voiceSelect = voice.control.querySelector('select')!;
+  function showVoice(cfg: AppConfig): void {
+    const on = voiceOf(cfg);
+    // The one in use stays in the list when it cannot be used now (its key is gone)
+    if (on && !services.some((s) => s.value === on)) services.push({ value: on, label: on });
+    if (voiceSelect.options.length !== services.length) voiceSelect.replaceChildren(...services.map((s) => h('option', { value: s.value }, s.label)));
+    voiceSelect.value = on;
+    const label = services.find((s) => s.value === on)?.label ?? on;
+    voice.setDesc(ctx.managed()?.features.voice ? ctx.managed()!.features.voice! : on ? `What you say is sent to ${label} to become text.` : services.length > 1 ? 'A microphone in the chat bar.' : 'Needs OpenAI, Groq, Together AI, OpenRouter or a server of your own in Models.');
+    voiceModel.el.hidden = !on;
+    voiceModel.el.querySelector('input')!.placeholder = usual[on] ?? '';
+  }
 
   el.append(
     card(null, folder),
@@ -36,8 +75,16 @@ export function generalSection(ctx: Ctx): Section {
       null,
       ctx.switchField({ id: 'notifications', title: 'Notifications', desc: 'When a run finishes or needs you.', keywords: 'alert notify banner sound approval', field: 'notifications' }),
       awake,
+      voice,
+      voiceModel,
       updatesRow,
       keys,
+    ),
+    card(
+      'Limits of a request',
+      ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: MODEL_CALLS, desc: 'Then it stops and asks you to go on.', keywords: `limits steps turns iterations ${SPEND}`, field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
+      ctx.textField({ id: 'limits-usd', inputId: 'limits-usd', title: 'Spending limit a request ($)', desc: 'Its sub-sessions included. It counts models whose price is known; for others, limit the tokens.', keywords: `limits dollars price ${SPEND}`, field: 'limits.usd', placeholder: 'None', width: 96, parse: parseDollars }),
+      ctx.textField({ id: 'limits-tokens', inputId: 'limits-tokens', title: 'Token limit a request', desc: 'All it reads and writes, for any model.', keywords: `limits ${SPEND}`, field: 'limits.tokens', placeholder: 'None', width: 96, format: (v) => (typeof v === 'number' ? v.toLocaleString('en-US') : ''), parse: parseTokens }),
     ),
     advanced(
       'general',
@@ -45,18 +92,6 @@ export function generalSection(ctx: Ctx): Section {
         null,
         ctx.switchField({ id: 'autoTitles', title: 'Generated titles', desc: 'Name sessions from their first exchange.', keywords: 'session name rename title', field: 'autoTitles' }),
         ctx.segField({ id: 'toolActivity', title: 'Tool activity', desc: 'How tool calls show in chat.', keywords: 'tools calls rows fold collapse group summary quiet verbose conversation', field: 'toolActivity', choices: TOOL_ACTIVITY }),
-        ctx.textField({ id: 'maxTurns', inputId: 'maxTurns', title: 'Max tool turns', desc: 'Model calls before it stops to ask.', keywords: 'limit steps iterations request', field: 'maxTurns', type: 'number', width: 96, parse: (t) => parseInteger(t, 1, 500) }),
-        ctx.textField({
-          id: 'systemPromptExtra',
-          inputId: 'systemPromptExtra',
-          title: 'Extra system prompt',
-          desc: 'Added to every request.',
-          keywords: 'instructions rules prompt',
-          field: 'systemPromptExtra',
-          multiline: true,
-          placeholder: 'House rules, coding style, project context…',
-          parse: (t) => ({ ok: true, value: String(t ?? '') }),
-        }),
       ),
     ),
   );
@@ -66,9 +101,20 @@ export function generalSection(ctx: Ctx): Section {
     el,
     sync(cfg) {
       updatesSwitch.checked = updatesOn(cfg);
+      showUpdates(cfg);
       pathDesc(folder, cfg.workingDirectory);
+      showVoice(cfg);
     },
     async load() {
+      try {
+        const found = await ctx.call('voice.services');
+        services.splice(1, Infinity, ...found.map((s) => ({ value: s.name, label: s.label })));
+        usual = Object.fromEntries(found.map((s) => [s.name, s.model]));
+        voiceSelect.replaceChildren();
+        showVoice(ctx.config());
+      } catch {
+        voice.el.hidden = true;
+      }
       try {
         showPower(await ctx.call('power.status'));
       } catch {
@@ -76,10 +122,11 @@ export function generalSection(ctx: Ctx): Section {
       }
       try {
         const info = await ctx.call('app.info');
-        updatesRow.setDesc(info.version ? `Version ${info.version}` : '');
+        version = info.version ? `Version ${info.version}` : '';
       } catch {
-        updatesRow.setDesc('');
+        version = '';
       }
+      showUpdates(ctx.config());
       return 'ok';
     },
   };
@@ -97,26 +144,45 @@ export function parseFolders(text: string): Parsed<string[]> {
   return { ok: true, value: list };
 }
 
+/** sandbox.allowSites as typed: one website per line, by name; an address pasted from the browser becomes its site */
+export function parseSites(text: string): Parsed<string[]> {
+  const site = (line: string) => line.trim().replace(/^[a-z]+:\/\//i, '').replace(/[/?#].*$/, '').replace(/^[^@]*@/, '').toLowerCase();
+  const list = [...new Set(String(text ?? '').split('\n').map(site).filter(Boolean))];
+  for (const s of list) {
+    if (/^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[.*\])(:\d+)?$/.test(s)) return { ok: false, error: `${s} is this Mac: use Local ports.` };
+    if (!/^(\*\.[^\s:*]+\.)?[^\s:*]+(:\d{1,5})?$/.test(s)) return { ok: false, error: `${s}: write a name, such as registry.npmjs.org or *.pypi.org.` };
+  }
+  return { ok: true, value: list };
+}
+
 export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const el = h('section', {}, sectionTitle('Permissions'));
-  const order: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan', 'bypass'];
-  const SHORT: Record<PermissionMode, string> = { ask: 'Ask', acceptEdits: 'Accept edits', auto: 'Auto', plan: 'Plan', bypass: 'Bypass' };
-  const modeOf = (v: unknown): PermissionMode => (order.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
-  // The mode is a segmented control; the row says what the chosen one does
+  const modeOf = (v: unknown): PermissionMode => (MODE_ORDER.includes(v as PermissionMode) ? (v as PermissionMode) : 'ask');
+  // The mode is a segmented control; the row says what the chosen one does, and that a session with its own keeps it.
+  // Which are not allowed comes first and short: a description is one line
+  const modeDesc = (cfg: AppConfig) => {
+    const no = ctx.managed()?.modes ?? {};
+    const names = (refused: boolean) => MODE_ORDER.filter((m) => !!no[m] === refused).map((m) => MODES[m].label);
+    const [gone, left] = [names(true), names(false)];
+    const list = (items: string[], word: string) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} ${word} ` : '') + items.at(-1);
+    const theirs = !gone.length ? '' : `Your organisation allows ${left.length < gone.length ? `only ${list(left, 'and')}` : `no ${list(gone, 'or')}`}. `;
+    return `${theirs}${MODES[modeOf(cfg.permissionMode)].desc}.${cfg.sessionMode ? ' This session keeps its own mode.' : ''}`;
+  };
   const mode = ctx.segField({
     id: 'permissionMode',
     title: 'Default mode',
-    desc: MODES[modeOf(ctx.config().permissionMode)].desc + '.',
-    keywords: `ask accept edits auto plan bypass approval approve the mode each session starts in ${order.map((m) => MODES[m].desc).join(' ')}`,
+    desc: modeDesc(ctx.config()),
+    keywords: `ask accept edits auto plan bypass approval approve the mode each session starts in ${MODE_ORDER.map((m) => MODES[m].desc).join(' ')}`,
     field: 'permissionMode',
-    choices: order.map((m) => ({ value: m, label: SHORT[m] })),
+    choices: MODE_ORDER.map((m) => ({ value: m, label: MODES[m].label })),
     read: modeOf,
-    onSaved: (v) => mode.setDesc(MODES[v].desc + '.'),
+    onSaved: () => mode.setDesc(modeDesc(ctx.config())),
+    refused: () => ctx.managed()?.modes ?? {},
   });
   mode.control.querySelector('[role=radiogroup]')!.id = 'permissionMode';
 
   // The shell sandbox: on, this Mac's own ports, more folders it may write; one plain line when this Mac cannot run it
-  const SANDBOX_DESC = 'Contained commands skip the safety check.';
+  const SANDBOX_DESC = 'In Auto mode, commands in the sandbox run without the check: they can write only in the project and temp folders.';
   const sandbox = ctx.switchField({ id: 'sandbox-enabled', title: 'Run commands in a sandbox', desc: SANDBOX_DESC, keywords: 'sandbox shell bash commands auto mode check contained seatbelt plan project temp folders without the check', field: 'sandbox.enabled' });
   const loopback = ctx.switchField({ id: 'sandbox-loopback', title: 'Local ports', desc: 'Reach servers on this Mac.', keywords: 'sandbox localhost loopback ports network servers tests databases docker ollama', field: 'sandbox.loopback' });
   const folders = ctx.textField({
@@ -132,12 +198,26 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
     format: (v) => (Array.isArray(v) ? v.join('\n') : ''),
     parse: parseFolders,
   });
+  const sites = ctx.textField({
+    id: 'sandbox-allowSites',
+    inputId: 'sandbox-allowSites',
+    title: 'Websites',
+    desc: 'All others are blocked. One per line.',
+    keywords: 'sandbox websites sites network domains hosts allow internet npm registry pypi install download commands may reach',
+    field: 'sandbox.allowSites',
+    multiline: true,
+    mono: true,
+    placeholder: 'registry.npmjs.org',
+    format: (v) => (Array.isArray(v) ? v.join('\n') : ''),
+    parse: parseSites,
+  });
   let probed: boolean | null = null;
   const showSandbox = (cfg: AppConfig) => {
     const on = cfg.sandbox?.enabled === true;
     loopback.el.hidden = !on;
     folders.el.hidden = !on;
-    mode.setDesc(MODES[modeOf(cfg.permissionMode)].desc + '.');
+    sites.el.hidden = !on;
+    mode.setDesc(modeDesc(cfg));
     if (on && probed === null) {
       probed = true;
       ctx
@@ -150,6 +230,7 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   // The project's rules: the panel (its list and its add row), and the format as a link
   const rules = row({ id: 'rules', title: 'Rules', desc: 'What runs, asks or is refused in this project.', keywords: 'always allow ask deny rules project commands programs mcp edits bash read write pattern format reference', full: true, bare: true }, rulesEl);
   rulesEl.classList.add('sp-embedded');
+  const found = claudeFound(ctx, 'permissions');
 
   // Advanced: what Auto mode learned (only when it learned something) and what it blocked lately (only when it did)
   const learned = learnedAnswers(ctx, (n) => (learnedCard.hidden = n === 0));
@@ -161,14 +242,14 @@ export function permissionsSection(ctx: Ctx, rulesEl: HTMLElement): Section {
   const blockedCard = card('Recently blocked', blocked.el);
   blockedCard.hidden = true;
 
-  el.append(card(null, mode, sandbox, loopback, folders), card('Rules for this project', rules), advanced('permissions', card(null, learn), learnedCard, blockedCard));
+  el.append(card(null, mode, sandbox, loopback, sites, folders), card('Rules for this project', rules, found.el), advanced('permissions', card(null, learn), learnedCard, blockedCard));
   return {
     id: 'permissions',
     el,
     sync: showSandbox,
     async load() {
       showSandbox(ctx.config());
-      await Promise.all([blocked.refresh(), learned.refresh()]);
+      await Promise.all([blocked.refresh(), learned.refresh(), found.load()]);
       return 'ok';
     },
   };
@@ -189,6 +270,7 @@ export function contextRows(ctx: Ctx): Row[] {
       choices: COMPACT_AT.map((v) => ({ value: v, label: `${Math.round(v * 100)}%` })),
       read: (v) => nearestCompactStep(v),
     }),
+    ctx.switchField({ id: 'compactBeforePriceStep', title: 'Compact before a higher price', desc: 'Some models cost more past a length. Summarise before it.', keywords: 'context compaction price step cost cheaper long expensive tokens', field: 'compactBeforePriceStep' }),
     ctx.switchField({ id: 'pruneToolResults', title: 'Trim old tool output', desc: 'Shorten old results before summarising.', keywords: 'context prune shorten compaction tool results', field: 'pruneToolResults' }),
     ctx.segField({
       id: 'toolSet',

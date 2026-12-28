@@ -1,7 +1,7 @@
 // Export of one session: a readable Markdown transcript, the stored session object (JSON), or the raw log (JSONL).
 
 import type { Msg, Session } from '../sessions';
-import { displayText, pairToolResults, type StoredToolCall } from '../sessions';
+import { displayText, pairToolResults, planForCall, type StoredToolCall, WRITTEN_AT } from '../sessions';
 import { isCompactPreamble, isContextNote } from '../sessions';
 import { LOAD_TOOLS } from '../tools';
 
@@ -34,9 +34,35 @@ function prettyArgs(raw: string): string {
   }
 }
 
+const when = (ms: unknown): string => (typeof ms === 'number' && ms > 0 ? `${new Date(ms).toISOString().replace('T', ' ').slice(0, 16)} UTC` : '');
+
+/** A question card the user answered or skipped: each question with its answer; null for anything else */
+function questionMarkdown(rawArgs: string, result: string, at: unknown): string | null {
+  const skipped = result.startsWith('The user skipped');
+  if (!skipped && !result.startsWith('The user answered')) return null;
+  let questions: { question?: unknown; header?: unknown }[] = [];
+  try {
+    questions = (JSON.parse(rawArgs) as { questions?: typeof questions }).questions ?? [];
+  } catch {
+    /* shown as a plain tool call */
+  }
+  if (!Array.isArray(questions) || !questions.length) return null;
+  const said = result.split('\n');
+  const answer = (header: unknown): string => {
+    const head = `- ${String(header ?? '').trim()}: `;
+    return said.find((l) => l.startsWith(head))?.slice(head.length) ?? '(no answer)';
+  };
+  const time = when(at);
+  return `### ${questions.length === 1 ? 'Question' : 'Questions'} (${skipped ? 'skipped' : `answered${time ? ` ${time}` : ''}`})\n\n${questions.map((q) => `> ${String(q.question || q.header)}\n\n${skipped ? 'Skipped' : answer(q.header)}`).join('\n\n')}\n`;
+}
+
 function messagesMarkdown(s: Session, messages: Msg[], out: string[]): void {
   const results = new Map<StoredToolCall, string>();
-  for (const [call, m] of pairToolResults(messages)) results.set(call, typeof m.content === 'string' ? m.content : JSON.stringify(m.content));
+  const times = new Map<StoredToolCall, unknown>();
+  for (const [call, m] of pairToolResults(messages)) {
+    results.set(call, typeof m.content === 'string' ? m.content : JSON.stringify(m.content));
+    times.set(call, (m as unknown as Record<string, unknown>)[WRITTEN_AT]);
+  }
   for (const m of messages) {
     if (m.role === 'user') {
       if (isCompactPreamble(m) || isContextNote(m)) continue;
@@ -53,18 +79,17 @@ function messagesMarkdown(s: Session, messages: Msg[], out: string[]): void {
         const name = call.function.name;
         if (name === LOAD_TOOLS) continue; // internal, as in the transcript
         if (name === 'submit_plan') {
-          let args: { title?: string; markdown?: string } = {};
-          try {
-            args = JSON.parse(call.function.arguments);
-          } catch {
-            /* shown as a plain tool call below */
-          }
-          if (typeof args.markdown === 'string' && args.markdown.trim()) {
-            const stored = Object.values(s.plans ?? {}).find((p) => p.markdown === args.markdown!.trim());
-            const status = stored ? ` (${stored.status})` : '';
-            out.push(`### Plan: ${args.title?.trim() || 'Plan'}${status}\n\n${args.markdown.trim()}\n`);
+          const plan = planForCall(s, call.function.arguments);
+          if (plan) {
+            const status = [plan.status === 'rejected' ? 'sent back' : plan.status, when(plan.decidedAt)].filter(Boolean).join(' ');
+            out.push(`### Plan: ${plan.title}${plan.id ? ` (${status}${plan.proposed ? ', as the user changed it' : ''})` : ''}\n\n${plan.markdown}\n`);
             continue;
           }
+        }
+        const answered = name === 'ask_user' ? questionMarkdown(call.function.arguments, results.get(call) ?? '', times.get(call)) : null;
+        if (answered) {
+          out.push(answered);
+          continue;
         }
         const result = results.get(call) ?? '(no result)';
         out.push(`### Tool: ${name}\n\n${fence(cut(prettyArgs(call.function.arguments), ARGS_CHARS), 'json')}\n\nResult:\n\n${fence(cut(result, RESULT_CHARS))}\n`);
@@ -76,7 +101,7 @@ function messagesMarkdown(s: Session, messages: Msg[], out: string[]): void {
 /** A readable transcript: header, then the folded messages and a divider for each compaction, then the live messages. */
 export function sessionMarkdown(s: Session, info: { model?: string } = {}): string {
   const out: string[] = [`# ${s.title || 'Session'}\n`];
-  const head = [`- Date: ${new Date(s.createdAt).toISOString().replace('T', ' ').slice(0, 16)} UTC`];
+  const head = [`- Date: ${when(s.createdAt)}`];
   if (s.cwd) head.push(`- Folder: ${s.cwd}`);
   if (info.model) head.push(`- Model: ${info.model}`);
   head.push(`- Session: ${s.id}`);

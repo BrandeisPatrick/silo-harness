@@ -140,6 +140,16 @@ server.listen(0, async () => {
   check('bypass: ran in a new tab without asking', approvals().length === 0 && r.ok && /^\[terminal tab-2 \(zsh\)\]\nfree\n\[exit code: 0\]$/.test(r.result), r.result);
   check('bypass: two tabs now, tab events flowed', terminal.list().length === 2 && tabEvents.length > 5, terminal.list().map((t) => t.id));
 
+  // --- whose tab it is ---
+  await run('whose', call('terminal_run', { command: 'echo "[$SILO_AGENT_SESSION]"' }));
+  r = ends('terminal_run')[0];
+  check("the agent's own tab names its session", r.result.includes(`[${agent.session.id}]`), r.result);
+  process.env.SILO_AGENT_SESSION = 'the-one-that-started-the-app';
+  const own = terminal.create(80, 24, false);
+  delete process.env.SILO_AGENT_SESSION;
+  await terminal.run(own.id, 'echo "[$SILO_AGENT_SESSION]"', 10000);
+  check("a tab the user opens names none, whatever started the app", /^\[\]$/m.test(await terminal.read(own.id, 20)), await terminal.read(own.id, 20));
+
   // --- the transcript keeps terminal rows as tool items ---
   const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
   const items = toTranscript(agent.session);

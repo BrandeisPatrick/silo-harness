@@ -31,6 +31,8 @@ export interface MenuOptions {
   boundary?: HTMLElement;
   minWidth?: number;
   className?: string;
+  /** The first item is chosen when it opens (a list that was opened with a key: Enter takes it) */
+  first?: boolean;
   /** Markup shown above the first section (e.g. the context meter's numbers); not focusable */
   header?: string;
   footer?: string;
@@ -113,7 +115,7 @@ export function openMenu(sections: MenuSection[], opts: MenuOptions): MenuHandle
     });
     if (opts.footer) el.insertAdjacentHTML('beforeend', `<div class="pop-foot">${opts.footer}</div>`);
     const checked = items.findIndex((it) => it.item.checked && !it.item.disabled);
-    setActive(checked >= 0 ? checked : -1);
+    setActive(checked >= 0 ? checked : opts.first ? 0 : -1);
   };
 
   const position = () => {
@@ -192,7 +194,8 @@ export function openMenu(sections: MenuSection[], opts: MenuOptions): MenuHandle
     if (!('x' in opts.anchor) && opts.anchor.contains(t)) return;
     handle.close();
   };
-  const onResize = () => handle.close();
+  // (nobody went anywhere else: the focus goes back, as after Esc)
+  const onResize = () => handle.close(true);
 
   const handle: MenuHandle & { close(restoreFocus?: boolean): void } = {
     el,

@@ -1,15 +1,15 @@
 // Live check of the question card (ask_user) and the approval card's keys in the real window, with the mock model
-// scripted to call ask_user and bash. The question card: its parts and names, a click and the number keys pick, ⌘↵
-// submits, "Other" takes the user's own words, Esc skips, several questions go one at a time (Next, Back, checkboxes),
-// Plan mode asks too, and a card survives a switch to another session and back; each answer reaches the model as the
-// tool's result, and the answered call folds to one line ("Asked a question") with the answers inside. The approval
-// card: the description and the Auto-mode note in muted text, Deny and "Allow once ⌘↵" with ⌄ for the scopes (A, P),
+// scripted to call ask_user and bash (which keys a card takes from where: approval-keys.js). The question card: its
+// parts and names, a click and the number keys pick, ⌘↵ submits, "Other" takes the user's own words, Esc skips, several
+// questions go one at a time (Next, Back, checkboxes), Plan mode asks too, and a card survives a switch to another
+// session and back; each answer reaches the model as the tool's result, and stands in the conversation with its question.
+// The approval card: the description and the Auto-mode note in muted text, Deny and "Allow once ⌘↵" with ⌄ for the scopes (A, P),
 // ⌘↵ allows once, Esc denies, and the decision lands in the call's row instead of a line of its own.
 // Run: npm run build && node test/live/questions.js [screenshot-dir]
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { launch, checker, sleep, match } = require('./rig.js');
+const { launch, checker, sleep, cardSeen, match, until } = require('./rig.js');
 const { askUserReply } = require('../support/mock-model.js');
 
 const { check, done } = checker();
@@ -39,10 +39,13 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     }
     await theme('light');
   };
-  const card = () => app.waitFor(`Boolean(document.querySelector('.question-card'))`, 20_000, 'the question card');
+  const card = () => app.waitFor(`Boolean(document.querySelector('.question-card'))`, 20_000, 'the question card').then(cardSeen);
   const gone = () => app.waitFor(`!document.querySelector('.question-card')`, 10_000, 'the card to go');
   const opts = `[...document.querySelectorAll('.question-card .q-option')]`;
   const checked = () => app.evaluate(`${opts}.map((o) => o.getAttribute('aria-checked') === 'true')`);
+  /** The last answers in the conversation: question, answer, question, … */
+  const said = () => app.evaluate(`[...([...document.querySelectorAll('#messages > .answers:not([hidden])')].pop()?.querySelectorAll('.qa > *') ?? [])].map((e) => e.textContent)`);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   /** The newest folded line, and the row inside it */
   const lastLine = () =>
     app.evaluate(`(() => {
@@ -50,7 +53,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
       if (!g) return null;
       const row = g.querySelector(':scope > .group-body > .tool');
       const t = (e, s) => (e?.querySelector(s)?.textContent ?? '').replace(/\\s+/g, ' ').trim();
-      return { words: t(g, ':scope > summary .group-verb'), meta: t(g, ':scope > summary .group-meta'), rows: g.querySelectorAll(':scope > .group-body > .tool').length, verb: t(row, '.tool-verb'), arg: t(row, '.tool-arg'), rowMeta: t(row, '.tool-meta'), body: t(row, '.tool-body'), decision: t(row, '.tool-decision'), open: g.open, rowOpen: row?.open };
+      return { words: [t(g, ':scope > summary .group-verb'), t(g, ':scope > summary .group-arg')].filter(Boolean).join(' '), meta: t(g, ':scope > summary .group-meta'), rows: g.querySelectorAll(':scope > .group-body > .tool').length, verb: t(row, '.tool-verb'), arg: t(row, '.tool-arg'), rowMeta: t(row, '.tool-meta'), body: t(row, '.tool-body'), decision: t(row, '.tool-decision'), open: g.open, rowOpen: row?.open };
     })()`);
   try {
     if (await app.evaluate(`!document.querySelector('.shell').classList.contains('pane-hidden')`)) await app.click('#pane-toggle');
@@ -74,7 +77,9 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
         keys: c.querySelector('.submit .keys')?.getAttribute('aria-hidden'),
         submitDisabled: c.querySelector('.submit').disabled,
         status: document.querySelector('#status-text')?.textContent,
-        focus: document.activeElement?.classList.contains('q-option') && c.contains(document.activeElement),
+        hint: document.querySelector('#status-hint').innerText.replace(/\\s+/g, ' ').trim(),
+        still: !document.querySelector('#status-line .spinner').checkVisibility() && !document.querySelector('#stop-btn').checkVisibility() && document.querySelector('#status-line .status-dot').checkVisibility(),
+        focus: document.activeElement === document.querySelector('#input'),
         frame: c.classList.contains('prompt-card'),
         radius: getComputedStyle(c).borderTopLeftRadius,
       };
@@ -85,8 +90,8 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     check('…named by its question for screen readers', look.labelled === LIB.question);
     check('…Skip and Submit (keycaps hidden from screen readers); Submit waits for a choice', look.buttons.join('|') === 'Skip|Submit' && look.keys === 'true' && look.submitDisabled, look);
     check('…in the approval card\'s frame (.prompt-card, rounded)', look.frame && parseFloat(look.radius) > 0, look);
-    check('the status line says it waits for your answer', /Waiting for your answer/.test(look.status), look.status);
-    check('the keyboard moves into the card', look.focus);
+    check('the status line says it waits for you, with a still mark and the card\'s keys', look.status === 'Waiting for you' && look.hint === 'tab choose ⌘↵ answer esc skip' && look.still, look);
+    check('the focus stays in the chat bar', look.focus);
     check('the session waits for the user ("question", for the Dock badge and the phone)', look.attention === 'question', look.attention);
     await both('question-one', '.question-card');
     await app.evaluate(`${opts}[1].querySelector('.q-desc').click()`);
@@ -99,12 +104,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('⌘↵ sent the answer: the model read the header and the label', answered('- Library: Chart.js (Recommended)'), lastTool());
-    let line = await lastLine();
-    check('answered, the call folds to one line: "Asked a question"', line && line.words === 'Asked a question' && line.rows === 1 && !line.open, line);
-    check('…its row: the question, "answered", and the answer inside', line && line.verb === 'Question' && line.arg === LIB.question && line.rowMeta === 'answered' && line.body === 'Chart.js (Recommended)', line);
-    await app.evaluate(`[...document.querySelectorAll('#messages > .tool-group')].pop().querySelector(':scope > summary').click()`);
-    line = await lastLine();
-    check('opening the line opens the call\'s row with it', line.open && line.rowOpen, line);
+    check('answered, the question and the answer stand in the conversation, with no row to open', same(await said(), [LIB.question, 'Chart.js (Recommended)']) && !(await app.exists('#messages .tool')), await said());
     check('the status line is back to the run, then off', await app.evaluate(`document.querySelector('#status-line').hidden`));
 
     // ---------- 2. Other: the user's own words replace the options ----------
@@ -119,8 +119,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('Enter in the field sends it: the model reads the user\'s own words', answered(/^- Library: .*"Recharts, with a dark theme"$/), lastTool());
-    line = await lastLine();
-    check('…and the row shows them in quotes', line.body === '“Recharts, with a dark theme”', line.body);
+    check('…and the answer shows them in quotes', same(await said(), [LIB.question, '“Recharts, with a dark theme”']), await said());
 
     // ---------- 3. Esc skips ----------
     replies.push(askUserReply([LIB]));
@@ -131,8 +130,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('Esc skips: the model reads that the user skipped it, and the run goes on', /skipped/.test(lastTool() ?? '') && !answered(/^- Library/) && /Chart\.js/.test(await app.lastReply()), lastTool());
-    line = await lastLine();
-    check('…the row says skipped', line.rowMeta === 'skipped' && /Skipped/.test(line.body), line);
+    check('…the question stays, as skipped', same(await said(), [LIB.question, 'Skipped']), await said());
 
     // ---------- 4. Several questions: one at a time, Next and Back, checkboxes ----------
     replies.push(askUserReply([LIB, FEAT, WHEN]));
@@ -162,8 +160,7 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await gone();
     await app.waitIdle(30_000);
     check('the answers reach the model together, one line per header', answered('- Library: D3', /^- Features: Export, Filters, .*"A dark theme"$/, '- Refresh: Every hour'), lastTool());
-    line = await lastLine();
-    check('…the row names the headers and holds each question with its answer', line.verb === 'Questions' && line.arg === 'Library, Features, Refresh' && /Which features should ship first\?\s*Export, Filters, “A dark theme”/.test(line.body), line);
+    check('…each question stands with its answer', same((await said()).slice(0, 4), [LIB.question, 'D3', FEAT.question, 'Export, Filters, “A dark theme”']), await said());
 
     // ---------- 5. Plan mode asks too, and a card survives a switch to another session ----------
     await setConfig({ permissionMode: 'plan' });
@@ -226,18 +223,19 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.waitFor(`!document.querySelector('.approval.prompt-card')`, 10_000, 'the card to go');
     await app.waitIdle(30_000);
     check('Esc denied it (the run went on): the command did not run', !fs.existsSync(path.join(project, 'a.txt')) && /Not made/.test(await app.lastReply()));
-    line = await lastLine();
-    check('…no line of its own: the call folds to "Denied a command", the row says Denied', line.words === 'Denied a command' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
+    let line = await lastLine();
+    check('…no line of its own: the call folds to "touch a.txt · denied", the row says Denied', line.words === 'touch a.txt' && line.meta === 'denied' && line.decision === 'Denied' && line.rowMeta.startsWith('denied') && !(await app.exists('.approval')), line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b2', name: 'bash', args: { command: 'touch b.txt' } }] });
     replies.push({ content: 'Made b.txt.', when: match.afterTool() });
     await app.send('Make b.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the second card');
     check('without a description the body is the command alone', (await app.count('.approval.prompt-card .prompt-text')) === 0);
+    await cardSeen();
     await app.key('Enter', { meta: true });
     await app.waitIdle(30_000);
     line = await lastLine();
-    check('⌘↵ allowed it once: it ran, "Ran a command", "Allowed once" in its row', fs.existsSync(path.join(project, 'b.txt')) && line.words === 'Ran a command' && line.decision === 'Allowed once', line);
+    check('⌘↵ allowed it once: it ran, the line names it, "Allowed once" in its row', fs.existsSync(path.join(project, 'b.txt')) && line.words === 'touch b.txt' && !line.meta && line.decision === 'Allowed once', line);
 
     replies.push({ content: '', toolCalls: [{ id: 'b3', name: 'bash', args: { command: 'touch c.txt' } }] });
     replies.push({ content: '', toolCalls: [{ id: 'b4', name: 'bash', args: { command: 'touch d.txt' } }], when: match.afterTool() });
@@ -245,21 +243,40 @@ const WHEN = { question: 'When should the numbers refresh?', header: 'Refresh', 
     await app.send('Make c.txt and d.txt.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the third card');
     await app.evaluate(`document.getElementById('input').focus()`);
+    await app.key('ArrowDown');
+    await cardSeen();
     await app.key('a');
     await app.waitIdle(30_000);
     line = await lastLine();
-    check('A allowed touch for the session: the second touch ran without a card', fs.existsSync(path.join(project, 'c.txt')) && fs.existsSync(path.join(project, 'd.txt')) && line.words === 'Ran 2 commands' && line.decision === 'Allowed touch for this session' && (await app.evaluate(`document.getElementById('input').value`)) === '', line);
+    check('↓, then A allowed touch for the session: the second touch ran without a card', fs.existsSync(path.join(project, 'c.txt')) && fs.existsSync(path.join(project, 'd.txt')) && line.words === 'Ran 2 commands' && line.decision === 'Allowed touch for this session' && (await app.evaluate(`document.getElementById('input').value`)) === '', line);
 
-    // ---------- 7. Auto mode: why it stopped, as a muted note (sudo asks even in Auto mode) ----------
+    // ---------- 7. Auto mode: why it stopped, the first thing one reads on the card (sudo asks even in Auto mode) ----------
     await setConfig({ permissionMode: 'auto' });
     await app.waitFor(`document.querySelector('#mode-btn').dataset.mode === 'auto'`, 5000, 'auto mode');
     replies.push({ content: '', toolCalls: [{ id: 'b5', name: 'bash', args: { command: 'sudo -n true', description: 'Check for sudo access' } }] });
     replies.push({ content: 'Left it to you.', when: match.afterTool() });
     await app.send('Check sudo.');
     await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the paused card');
-    const auto = await app.evaluate(`(() => { const c = document.querySelector('.approval.prompt-card'); return { texts: [...c.querySelectorAll('.prompt-text')].map((e) => e.textContent), color: getComputedStyle(c.querySelector('.prompt-note')).color, muted: (() => { const p = document.createElement('span'); p.style.color = 'var(--text-400)'; document.body.append(p); const v = getComputedStyle(p).color; p.remove(); return v; })(), svg: c.querySelectorAll('.prompt-body svg').length }; })()`);
-    check('Auto mode: the card says why it stopped, muted, with no warning icon', auto.texts.join('|') === 'Check for sudo access|Auto mode stopped to ask: it uses sudo.' && auto.color === auto.muted && auto.svg === 0, auto);
+    const flagged = () => app.evaluate(`(() => {
+      const c = document.querySelector('.approval.prompt-card');
+      const colour = (v) => { const p = document.createElement('span'); p.style.color = 'var(' + v + ')'; document.body.append(p); const got = getComputedStyle(p).color; p.remove(); return got; };
+      const svg = c.querySelector('.prompt-body svg');
+      return { texts: [...c.querySelectorAll('.prompt-text')].map((e) => e.textContent), color: getComputedStyle(c.querySelector('.prompt-note')).color, full: colour('--text-100'), warn: colour('--warn'), border: getComputedStyle(c).borderTopColor, icon: svg && getComputedStyle(svg).color, svg: c.querySelectorAll('.prompt-body svg').length };
+    })()`);
+    const auto = await flagged();
+    check('Auto mode: why it stopped comes first, with the warning icon, in the full text colour', auto.texts.join('|') === 'Auto mode stopped to ask: it uses sudo.|Check for sudo access' && auto.color === auto.full && auto.svg === 1, auto);
+    check('… and the card has the warning colour as its border', auto.border === auto.warn && auto.icon === auto.warn, auto);
     await both('approval-auto-paused', '.approval.prompt-card');
+    await app.approve('deny');
+    await app.waitIdle(30_000);
+    // A reason that asks in every mode, and that no lasting answer covers, looks the same
+    replies.push({ content: '', toolCalls: [{ id: 'b6', name: 'bash', args: { command: 'silo run --resume r1 --approve' } }] });
+    replies.push({ content: 'Yours to sign.', when: match.afterTool() });
+    await app.send('Sign it for me.');
+    await app.waitFor(`Boolean(document.querySelector('.approval.prompt-card .btn.primary'))`, 20_000, 'the card about signing');
+    const sign = await flagged();
+    check('a command that signs for a person: the same warning', /signs for a person/i.test(sign.texts[0]) && sign.color === sign.full && sign.border === sign.warn && sign.svg === 1, sign);
+    await both('approval-sign', '.approval.prompt-card');
     await app.approve('deny');
     await app.waitIdle(30_000);
     await setConfig({ permissionMode: 'ask' });

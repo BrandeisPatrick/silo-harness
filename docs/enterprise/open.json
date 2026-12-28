@@ -1,0 +1,12 @@
+{
+  "$schema": "https://brandeispatrick.github.io/silo-harness/managed-settings.schema.json",
+  "permissions": {
+    "deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)"]
+  },
+  "policy": {
+    "allowedModes": ["plan", "ask", "acceptEdits", "auto"],
+    "use": {
+      "web": { "deny": ["pastebin.com", "*.pastebin.com"] }
+    }
+  }
+}

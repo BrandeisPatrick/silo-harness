@@ -1,10 +1,19 @@
-import type { BrowserCardInfo, PermissionMode, SandboxMark } from './permissions';
+import type { ApprovalScope, BrowserCardInfo, PermissionMode, SandboxMark } from './permissions';
 import type { McpCallNames } from './mcp';
 import type { ImageInfo } from './images';
 import type { AutoBlock } from './auto-mode';
-import type { ArtifactInfo } from './workspace';
-import type { CompactionInfo, ContextInfo, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
+import type { FlowChangeCard } from './flows';
+import type { ArtifactInfo, FileChange } from './workspace';
+import type { CompactionInfo, ContextInfo, ErrorHelp, MessageOrigin, PlanInfo, QuestionAnswer, QueuedMessage, SessionMeta, TaskItem, UserQuestion } from './session';
 import type { CallRecord, RunInfo, RunResult } from './history';
+import type { ToolDecision } from './records';
+
+/** One of the things a card asks about at once: its name, what is said of it line by line, and its text (a sub-session's brief) */
+export interface ApprovalItem {
+  title: string;
+  about: string[];
+  text: string;
+}
 
 export type AgentEvent =
   /**
@@ -17,7 +26,20 @@ export type AgentEvent =
   | { type: 'thinking_delta'; text: string }
   | { type: 'thinking_done' }
   | { type: 'tool_start'; id: string; name: string; args: unknown; mcp?: McpCallNames }
-  | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; image?: string; durationMs?: number; sandbox?: SandboxMark }
+  /**
+   * What a command prints while it runs: the last lines so far, in place of those of the event before; a few times a
+   * second, and none in the first. `background`: the user can let it go on in the background now (sessions.toBackground).
+   */
+  | { type: 'tool_output'; id: string; text: string; background?: true }
+  /** `halted`, when it was not its own doing that it did not go through. refused: the user, a rule, a hook, Auto mode's check or a flow's `may` said no. stopped: a stop ended it on its way. skipped: a stop came before it ran */
+  /**
+   * `decided`: what let it run or kept it from running; none when it never came to that (bad arguments, an unknown tool).
+   * `exit`: how a shell command ended, whatever a hook made of what it printed; none when it did not run.
+   * `change`: what write_file or edit_file did to the file, the same as its card showed
+   */
+  | { type: 'tool_end'; id: string; name: string; result: string; ok: boolean; exit?: number | string; halted?: 'refused' | 'stopped' | 'skipped'; image?: string; durationMs?: number; sandbox?: SandboxMark; change?: FileChange; decided?: ToolDecision }
+  /** A call of the app's own that is in no conversation (a goal's command): no row, but the audit log has it */
+  | { type: 'call_unseen'; name: string; args: unknown; ok: boolean; decided?: ToolDecision }
   /**
    * Token usage of one model call (prompt = input incl. history and cached tokens, completion = generated). Emitted
    * after each call. The cache counts, of the prompt, only when the provider reports them.
@@ -33,18 +55,22 @@ export type AgentEvent =
    * The agent wants to do something that needs the user's OK. `mode` is the permission mode at the time;
    * `reason` is set when the auto-mode guard paused an action (e.g. "uses sudo"); `alwaysLabel` is the text
    * for the "allow … for this session" button (e.g. "Allow git for this session", "Allow edits for this session").
-   * A browser tool's card names its kind and the site in `browser`, and may carry `note`, the amber line ("This looks
-   * like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
-   * model's reason when it gave one, then for browser_eval a blank line and the code.
+   * `note` is an amber line on it ("Open in Word: saving it there would undo this change.").
+   * A browser tool's card names its kind and the site in `browser` (its note: "This looks like a sign-in site"); its detail is the action ("Click "Pay now" on shop.example"), then on a second line the
+   * model's reason when it gave one, then for browser_eval a blank line and the code. `skill`: a skill in use whose
+   * `allowed-tools` cover the action; the card can agree to all of them (scope 'skill'). `once`: why the card has no
+   * lasting answer, where an organisation lets only its own rules count. `list`: the card is about this many things at
+   * once, which `detail` has as text. `change`: what a write or an edit does to the file as it is on the disk; the write
+   * goes by it, or is refused when the file has changed by then.
    */
-  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string }
+  | { type: 'approval_request'; id: string; name: string; detail: string; mode: PermissionMode; reason?: string; alwaysLabel: string; projectLabel: string; note?: string; browser?: BrowserCardInfo; mcp?: McpCallNames; callId?: string; sandboxLine?: string; skill?: { name: string; tools: string[] }; once?: string; list?: ApprovalItem[]; change?: FileChange; flow?: FlowChangeCard }
   /** The model submitted a plan (plan mode). The run ends right after this with reason 'plan'. */
   | { type: 'plan_proposed'; plan: PlanInfo }
   /** Files changed in this session (snapshot or git) may have changed; `count` is the current number of changed files. */
   | { type: 'changes_updated'; count: number }
   /** A message queued during the run was handed to the model (in queue order); the renderer moves it from the queue into the transcript */
   | { type: 'queue_delivered'; id: string }
-  /** The run ended before a queued message was delivered; the renderer puts it back into the composer */
+  /** The run ended without this message (queued, or refused by a hook); the renderer puts it back into the composer (sessions/drafts.ts keeps it) */
   | { type: 'queue_dropped'; id: string }
   /** The model created or updated an artifact; the main process has already navigated the Browser pane to it */
   | { type: 'artifact'; artifact: ArtifactInfo; action: 'created' | 'updated' }
@@ -57,14 +83,15 @@ export type AgentEvent =
   /** With `compaction` the summary replaced the earlier messages; with `error` nothing changed */
   | { type: 'compact_end'; compaction?: CompactionInfo; error?: string }
   /** kind 'notice' is informational (shown as a note, not an error), e.g. a model that runs without tools */
-  | { type: 'error'; message: string; kind?: 'error' | 'notice' }
+  /** details, fix: with the error that ended a run (its card offers what puts it right) */
+  | ({ type: 'error'; message: string; kind?: 'error' | 'notice' } & ErrorHelp)
   | { type: 'session_changed'; session: SessionMeta }
   /** A user-role message entered the conversation (typed, queued, or delivered by a schedule, another session, the remote or a mod) */
   | { type: 'user_message'; text: string; images: number; origin: MessageOrigin; turn?: number; from?: string }
   /** The assistant finished one message: its full text (tool calls follow as tool_start events) */
   | { type: 'assistant_message'; text: string; toolCalls: number }
   /** An approval card was answered (here, on the phone) or, with `interrupted`, ended by a stop */
-  | { type: 'approval_resolved'; id: string; ok: boolean; scope: 'once' | 'session' | 'project'; interrupted?: boolean }
+  | { type: 'approval_resolved'; id: string; ok: boolean; scope: 'once' | ApprovalScope; interrupted?: boolean }
   /** ask_user: the model asks the user one to four questions and the run waits for the answers (question:response) */
   | { type: 'question_request'; id: string; questions: UserQuestion[] }
   /** The question card was answered (`answers`, one per question) or skipped; also sent when a stop ends it unanswered */
@@ -110,9 +137,11 @@ export type AgentEvent =
    * `text` is the last assistant text of the run, when it had any. `loop`: the model repeated one call 5 times.
    * `continued`: the user chose "Send now" on a queued message, so the run was cut (reason usually `aborted`) and the
    * next one, with that message, starts right after this event; the session never counts as idle in between.
-   * `result`: the run's times, counts, tokens and dollars, for the history log's run.end.
+   * `result`: the run's times, counts, tokens and dollars, for the history log's run.end. `hook`: a hook stopped it, and why.
+   * `message`: why, in words (the runtime adds it): the error an `error` event has told already, or for `aborted` and
+   * `max_turns` the line that is still to be shown. `loop` and `max_spend` have none: a notice before the end says it.
    */
-  | { type: 'run_end'; reason: RunEndReason; text?: string; continued?: boolean; result?: RunResult };
+  | { type: 'run_end'; reason: RunEndReason; message?: string; text?: string; continued?: boolean; hook?: string; result?: RunResult };
 
 /** Why an attempt at a model request failed, in the words the records keep (agent/perf.ts FailKind) */
 export type FailKindWord = 'idle' | 'connection' | 'rate_limited' | 'busy' | 'too_long' | 'other';
@@ -129,7 +158,7 @@ export interface RetryInfo {
 }
 
 /** Why a run ended */
-export type RunEndReason = 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop';
+export type RunEndReason = 'done' | 'aborted' | 'max_turns' | 'error' | 'plan' | 'loop' | 'max_spend';
 
 /** What is in flight in a running session, so a window that switches to it can show what one that watched from the start would. */
 export interface LiveState {
@@ -141,10 +170,13 @@ export interface LiveState {
   text: string;
   thinking: string;
   /** Tool calls that have started and not finished */
-  tools: { id: string; name: string; args: unknown; mcp?: McpCallNames }[];
+  /** `output`: what a command has printed so far (tool_output) */
+  tools: { id: string; name: string; args: unknown; mcp?: McpCallNames; output?: { text: string; background?: true } }[];
   /** Approval cards waiting for an answer */
   approvals: Extract<AgentEvent, { type: 'approval_request' }>[];
   /** Question cards (ask_user) waiting for an answer; missing from an older main process */
   questions?: Extract<AgentEvent, { type: 'question_request' }>[];
   queue: QueuedMessage[];
+  /** The conversation is being summarised, in a run or (/compact) without one */
+  compacting?: { reason: 'auto' | 'manual'; startedAt: number };
 }

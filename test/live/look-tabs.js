@@ -2,7 +2,7 @@
 // each tab's preview shows what is in use; a click on another version previews it there and leaves the window as it
 // is; Use applies it to the window; Default undoes it; the first Use of a look of yours asks once (and Cancel leaves
 // everything as it was); "Use the set" applies a set's parts together; New ⌄ (the only button of the Versions head)
-// → From a template writes a look that shows previewed, not applied, Install… opens the install form there, Ask the
+// → From a template writes a look that shows previewed, not applied, Import… opens its form there, Ask the
 // agent… fills the composer, and the menu works from the keyboard; the chat card of a new look offers
 // Preview (its tab, with it previewed) and Use.
 // Screenshots: each look tab in light and dark (one of them with another version previewed), the Use confirmation,
@@ -214,16 +214,16 @@ const TEAL = 'rgb(0, 128, 128)';
     check('"Use the set" applies its background, chat bar look and conversation look together', L1.background === 'hyperspace/starfield' && L1.looks.composer === 'hyperspace/cockpit' && L1.looks.conversation === 'hyperspace/holo' && !('theme' in L1), L1);
     check('… and the tab shows it in use, with no set left to use', !(await st('backgrounds')).previewing && !/Use the set/.test((await headText('backgrounds')) || ''));
 
-    // ---------- New ⌄: from a template (previewed, not applied), Install…, Ask the agent, the keyboard ----------
+    // ---------- New ⌄: from a template (previewed, not applied), Import…, Ask the agent, the keyboard ----------
     const menuOf = (tab) => ev(`[...document.querySelectorAll('.sp-look-tab[data-subtab="${tab}"] .sp-menu .sp-menu-item')].map((b) => b.textContent)`);
     for (const tab of TABS) {
       await openTab(tab);
       const head = await ev(`[...document.querySelectorAll('.sp-look-tab[data-subtab="${tab}"] .sp-look-grid-head button')].map((b) => b.textContent.trim())`);
-      check(`${tab}: the Versions head has one button, New (no Install… of its own)`, JSON.stringify(head) === js(['New']), head);
+      check(`${tab}: the Versions head has one button, New (no Import… of its own)`, JSON.stringify(head) === js(['New']), head);
       await app.click(`.sp-look-tab[data-subtab="${tab}"] .sp-look-new`);
       await sleep(300);
       const items = await menuOf(tab);
-      const want = ['Ask the agent…', 'From a template…', ...(tab === 'backgrounds' ? ['Your picture…'] : []), 'Install…'];
+      const want = ['Ask the agent…', 'From a template…', ...(tab === 'backgrounds' ? ['Your picture…'] : []), 'Import…'];
       check(`${tab}: New ⌄ offers ${want.join(', ')}`, JSON.stringify(items) === js(want), items);
       if (tab === 'backgrounds') await shotSettings('new-menu-backgrounds-light');
       await app.key('Escape');
@@ -244,14 +244,14 @@ const TEAL = 'rgb(0, 128, 128)';
     await app.key('Escape');
     await sleep(200);
     const k4 = { open: await ev(`!!document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-menu')`), onButton: await ev(`document.activeElement === document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-look-new')`), expanded: await ev(`document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-look-new').getAttribute('aria-expanded')`) };
-    check('New ⌄ from the keyboard: Enter opens it on its first item, the arrows move (and wrap), Escape closes it onto the button', k1.open && k1.first === 'Ask the agent…' && k2 === 'From a template…' && k3 === 'Install…' && !k4.open && k4.onButton && k4.expanded === 'false', { k1, k2, k3, k4 });
-    // Install… opens the install form under the Versions head of the tab
+    check('New ⌄ from the keyboard: Enter opens it on its first item, the arrows move (and wrap), Escape closes it onto the button', k1.open && k1.first === 'Ask the agent…' && k2 === 'From a template…' && k3 === 'Import…' && !k4.open && k4.onButton && k4.expanded === 'false', { k1, k2, k3, k4 });
+    // Import… opens its form under the Versions head of the tab
     await app.click('.sp-look-tab[data-subtab="conversation"] .sp-look-new');
     await sleep(200);
-    await ev(`[...document.querySelectorAll('.sp-look-tab[data-subtab="conversation"] .sp-menu .sp-menu-item')].find((b) => /Install/.test(b.textContent)).click()`);
+    await ev(`[...document.querySelectorAll('.sp-look-tab[data-subtab="conversation"] .sp-menu .sp-menu-item')].find((b) => /Import/.test(b.textContent)).click()`);
     await sleep(300);
-    check('Install… opens the install form in the tab, its field focused', (await ev(`(() => { const f = document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-look-form-slot .sp-form[aria-label="Install a mod"]'); return !!f && !f.hidden && document.activeElement === f.querySelector('input'); })()`)) === true);
-    await ev(`[...document.querySelectorAll('.sp-look-tab[data-subtab="conversation"] .sp-look-form-slot .sp-form[aria-label="Install a mod"] .btn')].find((b) => b.textContent.trim() === 'Cancel').click()`);
+    check('Import… opens its form in the tab, its field focused', (await ev(`(() => { const f = document.querySelector('.sp-look-tab[data-subtab="conversation"] .sp-look-form-slot .sp-form[aria-label="Import a mod"]'); return !!f && !f.hidden && document.activeElement === f.querySelector('input'); })()`)) === true);
+    await ev(`[...document.querySelectorAll('.sp-look-tab[data-subtab="conversation"] .sp-look-form-slot .sp-form[aria-label="Import a mod"] .btn')].find((b) => b.textContent.trim() === 'Cancel').click()`);
     await sleep(200);
     await openTab('chat-bar');
     await app.click('.sp-look-tab[data-subtab="chat-bar"] .sp-look-new');

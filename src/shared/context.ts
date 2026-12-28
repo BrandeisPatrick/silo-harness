@@ -25,6 +25,8 @@ export interface ContextBreakdown {
   /** Fraction of the window at which a run compacts on its own */
   threshold: number;
   autoCompact: boolean;
+  /** Set when it compacts there because a request over this many tokens costs more, and not for want of room */
+  priceStep?: number;
   /** reported: scaled to the last request's real token count. estimated: about four characters per token. */
   basis: 'reported' | 'estimated';
   /** In display order; the token counts add up to `limit` */

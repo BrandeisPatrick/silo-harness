@@ -2,10 +2,12 @@
 // one on screen renders its transcript, then what is in flight, then the events that arrived in between), new, delete
 // and fork, and the title editing in the top bar.
 
-import type { AgentEvent, LiveState, PlanInfo, QueuedMessage, SessionMeta, SessionStatus, SiloHarnessApi, TranscriptItem } from '../../shared/types';
-import { bus } from '../bus.js';
+import type { AgentEvent, CommandResult, LiveState, PlanInfo, QueuedMessage, SessionMeta, SessionStatus, SiloHarnessApi, TranscriptItem } from '../../shared/types';
+import { bus, type NoticeKind } from '../bus.js';
+import type { ComposerDrafts } from '../composer/index.js';
 import { byId } from '../dom.js';
 import { onPush, rpc } from '../rpc.js';
+import { doesStep } from './run-rows.js';
 
 export interface SessionsViewDeps {
   api: SiloHarnessApi['sessions'];
@@ -21,8 +23,9 @@ export interface SessionsViewDeps {
   syncPlanStatus(): void;
   /** The session's newest plan was decided in the main process: its card follows */
   updatePlanCard(plan: PlanInfo): void;
-  /** A compaction of the session shown before goes with it */
+  /** A compaction of the session shown before goes with it, and one under way in the session shown is said */
   dropCompaction(): void;
+  startCompaction(reason: 'auto' | 'manual', startedAt: number): void;
   /** The queue rows of the session shown before go with it; the shown session's queued messages come back */
   queue: { clear(): QueuedMessage[]; add(m: QueuedMessage): void };
   /** The task list from the session's meta, unless a tasks_updated event came in since `epoch` */
@@ -35,12 +38,15 @@ export interface SessionsViewDeps {
   renderList(): void;
   closePage(): void;
   focusComposer(): void;
+  /** What the chat bar holds goes and comes with its session */
+  drafts: Pick<ComposerDrafts, 'leave' | 'show'>;
   systemMessage(text: string, kind?: 'info' | 'error' | 'notice'): void;
+  noticeCard(markdown: string, fold?: CommandResult['fold']): void;
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
 }
 
-export function createSessionsView({ api, input: inputEl, running, renderTranscript, handleEvent, setRunning, syncPlanStatus, updatePlanCard, dropCompaction, queue, tasksEpoch, showSessionTasks, resetChanges, refreshContext, scrollToBottom, renderList, closePage, focusComposer, systemMessage: addSystemMessage, showError, cleanError }: SessionsViewDeps) {
+export function createSessionsView({ api, input: inputEl, running, renderTranscript, handleEvent, setRunning, syncPlanStatus, updatePlanCard, dropCompaction, startCompaction, queue, tasksEpoch, showSessionTasks, resetChanges, refreshContext, scrollToBottom, renderList, closePage, focusComposer, drafts, systemMessage: addSystemMessage, noticeCard, showError, cleanError }: SessionsViewDeps) {
   const sessionTitle = byId('session-title');
   const newSessionBtn = byId<HTMLButtonElement>('new-session-btn');
 
@@ -61,10 +67,14 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
   function trackStatus(id: string, ev: AgentEvent, onScreen: boolean): void {
     const before = statusOf(id);
     let next: SessionStatus | null = null;
+    // Its report is in the session it belongs to now: that one is the news
+    if (ev.type === 'user_message' && ev.origin === 'session' && ev.from && statusOf(ev.from).unread && sessions.some((m) => m.id === ev.from && m.origin === 'spawn' && m.parentId === id)) statuses.set(ev.from, { ...statusOf(ev.from), unread: undefined, failed: undefined });
+    // A step of a flow is no news either: its run is, when it rests (the main process says so when it was the user who wrote there)
+    const step = sessions.some((m) => m.id === id && doesStep(m));
     if (ev.type === 'run_start') next = { running: true, unread: onScreen ? undefined : before.unread };
     // Cut by "Send now": the session runs on with the next message
     else if (ev.type === 'run_end' && ev.continued) return;
-    else if (ev.type === 'run_end') next = { running: false, attention: ev.reason === 'plan' ? 'plan' : undefined, unread: onScreen ? undefined : true };
+    else if (ev.type === 'run_end') next = { running: false, attention: ev.reason === 'plan' ? 'plan' : undefined, unread: onScreen || step ? undefined : true, failed: ev.reason === 'error' ? (ev.message ?? '') : undefined };
     else if (ev.type === 'approval_request') next = { ...before, attention: 'approval' };
     else if (ev.type === 'approval_resolved' && before.attention === 'approval') next = { ...before, attention: undefined };
     else if (ev.type === 'question_request') next = { ...before, attention: before.attention === 'approval' ? 'approval' : 'question' };
@@ -84,6 +94,9 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     document.title = text && text !== 'New session' ? `${text} — Silo Harness` : 'Silo Harness';
   }
 
+  /** The sidebar lists a session without a message under its draft's first words; above its chat bar they would be there twice */
+  const titleOf = (m: SessionMeta): string => (m.messageCount || !m.draft || m.titleLocked ? m.title : 'New session');
+
   async function renameSession(id: string, title: string, anchor: HTMLElement): Promise<boolean> {
     try {
       const meta = await api.rename(id, title);
@@ -101,6 +114,8 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
   function startTitleEdit(): void {
     if (titleEditing || !currentSessionId) return;
     titleEditing = true;
+    // The one being renamed: ⌘N or a click on another session ends the edit with that one on screen already
+    const id = currentSessionId;
     const original = sessionTitle.textContent ?? '';
     sessionTitle.contentEditable = 'plaintext-only';
     sessionTitle.classList.add('editing');
@@ -119,11 +134,12 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
       sessionTitle.classList.remove('editing');
       sessionTitle.scrollLeft = 0;
       const next = (sessionTitle.textContent ?? '').replace(/\s+/g, ' ').trim();
-      sessionTitle.textContent = original;
+      const shown = () => id === currentSessionId;
+      sessionTitle.textContent = shown() ? original : (sessions.find((s) => s.id === currentSessionId)?.title ?? original);
       if (!save || !next || next === original) return;
-      sessionTitle.textContent = next;
-      const ok = await renameSession(currentSessionId, next, sessionTitle);
-      if (!ok) sessionTitle.textContent = original;
+      if (shown()) sessionTitle.textContent = next;
+      const ok = await renameSession(id, next, sessionTitle);
+      if (!ok && shown()) sessionTitle.textContent = original;
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Enter') {
@@ -178,7 +194,7 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     // The window knows best whether the session on screen runs (its own events), and it is being read.
     if (currentSessionId) statuses.set(currentSessionId, { ...statusOf(currentSessionId), running: running(), unread: undefined });
     if (mine) {
-      setTitle(mine.title);
+      setTitle(titleOf(mine));
       applySessionPlan(mine);
     }
     renderSessionList();
@@ -195,11 +211,20 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
   function onSessionChanged(meta: SessionMeta): void {
     const i = sessions.findIndex((s) => s.id === meta.id);
     if (i >= 0) sessions[i] = { ...sessions[i], ...meta };
-    if (meta.id === currentSessionId) setTitle(meta.title);
+    if (meta.id === currentSessionId) setTitle(titleOf(meta));
     renderSessionList();
     applySessionPlan(meta);
     void refreshSessions();
   }
+
+  // Lines about something the user did in a session that is not on screen by now (a command's answer, a commit made):
+  // they are said when it is.
+  const unsaid = new Map<string, [text: string, kind: NoticeKind, fold?: CommandResult['fold']][]>();
+  const say = (text: string, kind: NoticeKind, fold?: CommandResult['fold']): void => void (kind === 'card' ? noticeCard(text, fold) : addSystemMessage(text, kind));
+  bus.on('notice', (id, text, kind, fold) => {
+    if (id === currentSessionId && !syncing) say(text, kind, fold);
+    else unsaid.set(id, [...(unsaid.get(id) ?? []), [text, kind, fold]]);
+  });
 
   /** Bumped by every showSession, so the slower of two quick switches gives way */
   let showSeq = 0;
@@ -224,21 +249,24 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     syncing = { id, buffer: [] };
     currentSessionId = id;
     statuses.set(id, { ...statusOf(id), unread: undefined });
-    // What belonged to the session shown before: its compaction status and queue rows go with it.
+    // What belonged to the session shown before: its compaction status, queue rows and draft go with it.
     dropCompaction();
     queue.clear();
+    drafts.leave(id);
     renderTranscript(items);
-    let live: LiveState | null = null;
-    try {
-      live = await rpc('sessions.live', id);
-    } catch {
-      /* an older main process: the session shows as idle */
-    }
+    const [live, draft] = await Promise.all([
+      // (an older main process: the session shows as idle)
+      rpc('sessions.live', id).catch(() => null),
+      rpc('drafts.get', id).catch(() => null),
+    ]);
     if (my !== showSeq) return false;
     const buffered = syncing?.id === id ? syncing.buffer : [];
     syncing = null;
     applyLive(live);
+    drafts.show(id, draft);
     for (const ev of buffered) handleEvent(ev);
+    for (const [text, kind] of unsaid.get(id) ?? []) say(text, kind);
+    unsaid.delete(id);
     showSessionTasks(await refreshSessions(), epoch);
     if (my !== showSeq) return false;
     resetChanges();
@@ -252,13 +280,17 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
   function applyLive(live: LiveState | null): void {
     const on = Boolean(live?.running);
     if (on !== running() || on) setRunning(on, live?.startedAt ?? Date.now(), live?.turnStartedAt, true);
+    if (live?.compacting) startCompaction(live.compacting.reason, live.compacting.startedAt);
     if (!live || !on) {
       syncPlanStatus();
       return;
     }
     // Queued messages from elsewhere (a schedule, another session) get their bubble when delivered (user_message).
     for (const m of live.queue ?? []) if (!m.origin || m.origin === 'user' || m.origin === 'queue') queue.add(m);
-    for (const t of live.tools ?? []) handleEvent({ type: 'tool_start', id: t.id, name: t.name, args: t.args, ...(t.mcp ? { mcp: t.mcp } : {}) });
+    for (const t of live.tools ?? []) {
+      handleEvent({ type: 'tool_start', id: t.id, name: t.name, args: t.args, ...(t.mcp ? { mcp: t.mcp } : {}) });
+      if (t.output) handleEvent({ type: 'tool_output', id: t.id, ...t.output });
+    }
     for (const a of live.approvals ?? []) handleEvent(a);
     for (const q of live.questions ?? []) handleEvent(q);
     if (live.thinking) handleEvent({ type: 'thinking_delta', text: live.thinking });
@@ -295,6 +327,18 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     } catch (err) {
       addSystemMessage(cleanError(err), 'error');
     }
+  }
+
+  /** Deletes several sessions the user agreed to; the one on screen gives way to the newest that is left */
+  async function deleteSessions(ids: string[]): Promise<void> {
+    let next: SessionMeta | null = null;
+    try {
+      for (const id of ids) if (!statusOf(id).running) next = await api.delete(id);
+    } catch (err) {
+      addSystemMessage(cleanError(err), 'error');
+    }
+    if (next && ids.includes(currentSessionId)) await showSession(next.id);
+    else await refreshSessions();
   }
 
   async function forkSession(id: string): Promise<void> {
@@ -348,6 +392,7 @@ export function createSessionsView({ api, input: inputEl, running, renderTranscr
     switchSession,
     newSession,
     deleteSession,
+    deleteSessions,
     forkSession,
   };
 }

@@ -26,7 +26,7 @@ Decided with the user on 2026-11-06; the version rule is in [releasing.md](relea
 | 0.16.0 | Permission rules with patterns in Claude Code's format (deny beats allow, "Always allow" on a card writes the rule, hard refusals stay), a session's cost in dollars next to its tokens, Auto mode's safety check on Claude Haiku 5.5 by default; the command guard follows `cd` and `../`, and deny rules look through `sudo` | released 2026-11-11 |
 | 0.17.0 | MCP polish (one status and one action per server, tool titles with a switch each, trust that follows a project server's changes, values kept off `.mcp.json`) and MCP tools loaded only when needed; checked against two public remote servers | released 2026-11-11 |
 
-Decided on 2026-11-10 and not scheduled: a headless `silo run`, once the shell sandbox exists; a site approval card that names `http://` for a plain-http site (the card shows the host alone, so an http page and its https twin read the same).
+Decided on 2026-11-10 and not scheduled: a headless `silo run` (built, unreleased); a site approval card that names `http://` for a plain-http site (the card shows the host alone, so an http page and its https twin read the same).
 
 Compaction, after 0.17.0 (from arXiv 2611.05306, "You don't need long context"): compact below Claude Haiku 5.5's 100,000-token price step; a 32K default window for local models, or a warning below it (Ollama's default is 16,384); the summary brief gains the first request verbatim, the checks run, dead ends and the done-when condition. Measure before deciding: the summary written inside the cached conversation. Parked: a read-only search over what was folded. The 0.8 threshold stays.
 
@@ -51,7 +51,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 8 | **Keyboard polish**: Esc Esc for rewind, ⌘↑/⌘↓ history in the composer, ⌘⇧C copy last reply | Power-user parity | done (tick 3) |
 | 9 | **Welcome and empty states**: recent sessions and project hints on the empty screen, first-run checklist (Ollama running, model pulled, folder chosen) | First five minutes | done (ticks 3–4) |
 | 10 | **Transcript details**: collapse long tool output by default with "show more", sticky date dividers, unread marker when returning to a session | Reading long sessions | done (tick 4) |
-| 11 | **Diff pane review**: accept/revert per hunk, "open in editor" per line | Reviewing larger changes | later |
+| 11 | **Diff pane review**: accept/revert per hunk, "open in editor" per line | Reviewing larger changes | comments on lines, sent to the agent: done; the rest later |
 | 12 | **Subagents / background tasks** with a Tasks pane | Parallel work; heavy for small local models | done (0.2): sessions run concurrently; sub-sessions with `session_spawn` / `/spawn`, reports back, merge; a Sub-sessions panel |
 | 13 | **Mods**: an open protocol for panels, tabs, a composer strip, backgrounds, themes and commands, written and edited live by the agent | The right-hand panel of the desktop app, made extensible | done (0.2): [mods.md](mods.md) |
 | 14 | **Sidebar**: navigation rows, day groups, forks and sub-sessions as a tree, unread and waiting marks, search inside conversations | Finding and following many sessions | done (0.2) |
@@ -64,7 +64,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 21 | **Per-session project context**: MCP servers and the project settings file follow each session's folder, not the one on screen | Background sessions in another project | next |
 | 22 | **Mod protocol 2**: tools a mod provides to the model, a background page per mod, seats in the transcript and the status line | Mods that extend the agent, not only the window | next |
 | 23 | **History, further**: thinking blocks restored on reload; search over messages a rewind removed | The log already holds both | later |
-| 24 | **Remote control over HTTPS**, tried on real phone browsers | Plain HTTP is for networks you trust | later |
+| 24 | **Remote control over HTTPS**, tried on real phone browsers | Plain HTTP is for networks you trust | HTTPS done (0.24); real phones not tried yet |
 | 25 | **Sub-sessions in Auto mode**: decide whether starting one should still ask | Auto runs everything the guard does not flag, yet `session_spawn` shows a card | next |
 | 26 | **Many mod tabs**: let the pane's tab strip scroll or fold into a menu | Past icon-only, tabs at the end fall out of view | next |
 | 27 | **Provider wording**: "Gateway" instead of "Portkey" for any OpenAI-compatible endpoint; a long model name is cut in the sidebar footer | The label names one product among many | next |
@@ -77,6 +77,7 @@ MCP servers · context meter, auto-compaction and `/compact` · project instruct
 | 34 | **Browser: the downloads tray's progress ring** on a large file, and an agent's download allowed while it is still in progress (it resumes, then moves into the folder) | Fixture files finish at once | verify on a real build |
 | 35 | **Browser: USB, HID and serial refused** with a real device plugged in (WebUSB, WebHID, Web Serial pages) | The handlers are tested headless and with a page, not with a device | verify on a real build |
 | 36 | **Browser: the right click and the find bar by hand.** The native context menu's items (Print…, Save as PDF… with its dialog, Inspect Element, Copy Image, Save Image As…), the find bar's highlight in the page, and the focus going back to the page after Esc | A hidden window takes no mouse input and shows no native menu: the live check reads the menu's labels and the find count only | verify on a real build |
+| 37 | **Another machine, for real.** A session on a Linux server and on another Mac over a slow network: connecting with a passphrase key from the ssh agent, a terminal tab, sleep and wake, opening a picture and a PDF from there | The tests talk to an sshd on the same machine, on Linux | verify on a real build |
 
 Out of scope: hosted features (cloud sessions, remote control), Anthropic-specific fonts and branding, usage billing.
 

@@ -5,14 +5,14 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { dialog, shell } from 'electron';
-import type { App } from '../app';
+import type { App, ModsService } from '../app';
 import type { LookKind, ModCaller, ModInfo, ModLayout, ModLookTarget, ModPermission, ModSeat, ModsConfig } from '../../shared/mods';
 import type { AppConfig } from '../../shared/types';
-import { configDir, projectConfigDir } from '../platform';
+import { policy } from '../config';
+import { configDir, mustBeHere, projectConfigDir, projectFolder } from '../platform';
 import { trashItem } from '../platform';
-import { loadSkills } from '../workspace';
+import { type InstalledPlugin, installedPlugins, loadSkills, pluginsOn, recordsProblem } from '../workspace';
 import { ModRegistry } from './registry';
 import { LOOK_KINDS, hasFeatureParts, hasLookParts, inUseKinds, isPartOf, lookPartsOf, needsStylesApproval, settingFits, splitRef } from './manifest';
 import { resolveModUrl, type ServeContext } from './serve';
@@ -26,6 +26,8 @@ import { MOD_EVENT_PERMISSIONS, MOD_LOOK_TARGETS, MOD_METHOD_PERMISSIONS } from 
 import { LOOK_ROOTS, PREVIEW_ROOTS, modUrlRewriter, scopeCss } from './css';
 import { MOD_HOOK_TIMEOUT_MS, type HookEngine, type ModHookReply, type ModHookSet } from '../hooks';
 import { isRecord } from '../platform';
+import type { McpManager } from '../mcp';
+import { modServers, PageAsks } from './tools';
 
 const STYLE_MAX_BYTES = 500 * 1024;
 const REPORT_MAX_CHARS = 2000;
@@ -95,6 +97,9 @@ export function forgetMod(c: ModsConfig, key: string): void {
   for (const t of MOD_LOOK_TARGETS) if (ofMod(l.looks?.[t])) applyUse(l, t, null);
 }
 
+/** Names an installed plugin in its mods' keys: removed and installed again, it is another one */
+const pluginModOwner = (p: InstalledPlugin): string => `${p.name}#${p.record.installedAt.toString(36)}`;
+
 /** A copy of the mods section to change (never the live one). */
 function cloneMods(m: ModsConfig): ModsConfig {
   return {
@@ -110,20 +115,24 @@ function cloneMods(m: ModsConfig): ModsConfig {
 export function createMods(app: App, host: ModsHost = electronHost(app)): ModsController {
   const userRoot = () => path.join(configDir(), 'mods');
   const backgroundsDir = path.join(app.userData, 'backgrounds');
-  const mods = () => app.config().mods;
+  const off = () => policy.why('feature', 'mods');
+  // Turned off by the organisation: as in safe mode, the app's own alone are left
+  const mods = () => (off() ? { ...app.config().mods, safeMode: true } : app.config().mods);
 
   // Late-bound so the registry's first scan can run before the rest exists.
   let ctl: ModsController | null = null;
   const registry = new ModRegistry({
     bundledRoot: path.join(app.appRoot, 'mods'),
     userRoot,
-    projectDir: () => app.config().workingDirectory,
+    projectDir: () => projectFolder(app.config().workingDirectory),
     projectRoot: (dir) => path.join(projectConfigDir(dir), 'mods'),
+    pluginRoots: () => pluginsOn().flatMap((p) => (p.pkg.mods ? [{ plugin: p.name, owner: pluginModOwner(p), dir: p.pkg.mods }] : [])),
     mods,
     onChange: (list) => {
       app.push('mods:changed', list);
       if (!ctl) return;
       ctl.commands.sync(list);
+      giveTools(list);
       for (const key of [...new Set(list.filter((m) => m.state !== 'on').map((m) => m.key))]) ctl.bridge.cancelAll(key);
     },
     onOffer: (info) => app.push('mods:offer', info),
@@ -136,6 +145,11 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     if (!need) return app.push('mods:event', { name, data });
     for (const m of registry.list()) if (holds(m, need)) app.push('mods:event', { mod: m.key, name, data });
   };
+
+  /** What the views are asked: hooks and tool calls */
+  const asks = new PageAsks(() => !!app.window());
+  const servers = () => app.service<Pick<McpManager, 'setMods'>>('mcp');
+  const giveTools = (list: ModInfo[]) => servers()?.setMods(modServers(app, asks, list, projectFolder(app.config().workingDirectory)));
 
   const storage = new ModStorage(path.join(app.userData, 'mods-data'));
   const usage = new SkillUsageTracker({
@@ -153,7 +167,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
    * and not a user or project mod in safe mode. Its files are served and its preview frames answered, with only
    * what it was granted (nothing, before its first Use).
    */
-  const previewable = (m: ModInfo): boolean => !!m.manifest && hasLookParts(m.manifest) && m.state !== 'invalid' && m.state !== 'paused' && !(app.config().mods.safeMode && m.scope !== 'bundled');
+  const previewable = (m: ModInfo): boolean => !!m.manifest && hasLookParts(m.manifest) && m.state !== 'invalid' && m.state !== 'paused' && !(mods().safeMode && m.scope !== 'bundled');
   const serve: ServeContext = {
     lookup: (label) => {
       const m = registry.byLabel(label);
@@ -173,10 +187,28 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       return { ...cur, mods: next };
     });
 
+  const mustAllow = (): void => {
+    const no = off();
+    if (no) throw new Error(no);
+  };
   const must = (key: unknown): ModInfo => {
     const m = registry.get(String(key));
     if (!m) throw new Error(`No mod ${String(key)}.`);
     return m;
+  };
+
+  /** What config.get answers now, as last told (config.changed goes out when it differs) */
+  const shown = () => {
+    const id = app.runtime.foregroundId();
+    return publicConfig(app.configFor(id), app.store.get(id));
+  };
+  let told = JSON.stringify(shown());
+  const configChanged = () => {
+    const now = shown();
+    const text = JSON.stringify(now);
+    if (text === told) return;
+    told = text;
+    emit(undefined, 'config.changed', now);
   };
 
   disposers.push(
@@ -185,10 +217,12 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
         registry.rewatch();
         registry.scan();
       } else if (JSON.stringify(next.mods) !== JSON.stringify(prev.mods)) registry.recompute();
-      const cwd = app.runtime.list().find((m) => m.id === app.runtime.foregroundId())?.cwd;
-      const a = publicConfig(next, cwd);
-      if (JSON.stringify(a) !== JSON.stringify(publicConfig(prev, cwd))) emit(undefined, 'config.changed', a);
+      configChanged();
     }),
+    policy.onChange(() => registry.scan()),
+    // The provider and model a mod reads are those of the session on screen
+    app.runtime.onModel(() => configChanged()),
+    app.runtime.onForeground(() => configChanged()),
   );
 
   // ---------- What the window calls ----------
@@ -199,6 +233,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.permissions', () => ({ methods: { ...MOD_METHOD_PERMISSIONS }, events: { ...MOD_EVENT_PERMISSIONS } })),
     h('mods.setEnabled', (key, on) => {
       const m = must(key);
+      if (on && m.scope !== 'bundled') mustAllow();
       if (on && !m.manifest) throw new Error(`${m.id} has no valid mod.json, so it cannot be turned on. ${m.problems[0]?.message ?? ''}`.trim());
       change((c) => {
         if (m.manifest && !hasFeatureParts(m.manifest) && hasLookParts(m.manifest)) {
@@ -228,7 +263,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.use', (patch, opts) => {
       if (!isRecord(patch)) throw new Error('mods.use needs the looks to use, e.g. { "conversation": "<mod key>/<look id>" } (null for Default).');
       const approve = isRecord(opts) && opts.approve === true;
-      const cfg = app.config().mods;
+      const cfg = mods();
       const next: [LookKind, string | null][] = [];
       const approving = new Map<string, ModInfo>();
       for (const [kind, ref] of Object.entries(patch)) {
@@ -249,6 +284,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
         const m = owner ? registry.get(owner) : undefined;
         if (!m || !m.manifest || !isPartOf(k, ref, m.key, m.manifest)) throw new Error(`${ref} is not a ${KIND_WORDS[k]} of an installed mod.`);
         if (!m.approved) {
+          if (m.scope !== 'bundled') mustAllow();
           if (m.scope !== 'bundled' && cfg.safeMode) throw new Error('Safe mode is on: the looks of your mods and of a project stay off until you leave it.');
           if (!approve) throw new Error(`${m.manifest.name} has not been approved yet: its first Use asks first (pass { approve: true } once the user agreed).`);
           approving.set(m.key, m);
@@ -298,6 +334,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       }).mods.layout;
     }),
     h('mods.setSafeMode', (on) => {
+      if (!on) mustAllow();
       change((c) => {
         c.safeMode = !!on;
       });
@@ -325,7 +362,8 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     h('mods.create', (input) => {
       if (!isRecord(input)) throw new Error('mods.create needs { id, name, seat, scope }.');
       const scope = input.scope === 'project' ? 'project' : 'user';
-      const root = scope === 'project' ? path.join(projectConfigDir(app.config().workingDirectory), 'mods') : userRoot();
+      if (scope === 'project') mustBeHere(input.folder, app.config().workingDirectory);
+      const root = scope === 'project' ? path.join(projectConfigDir(projectFolder(app.config().workingDirectory)), 'mods') : userRoot();
       const id = String(input.id ?? '');
       if (registry.list().some((m) => m.id === id && (m.scope === scope || (scope === 'user' && m.scope === 'bundled')))) throw new ManageError(`A mod with the id "${id}" already exists.`);
       createMod(root, { id, name: input.name, seat: input.seat as ModSeat, look: input.look as ModLookTarget | undefined });
@@ -344,7 +382,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
     }),
     h('mods.remove', async (key) => {
       const m = must(key);
-      if (m.scope !== 'user') throw new Error(m.scope === 'bundled' ? 'Bundled mods cannot be removed; turn it off instead.' : `Project mods belong to the project; delete ${m.dir} there.`);
+      if (m.scope !== 'user') throw new Error(m.scope === 'bundled' ? 'Bundled mods cannot be removed; turn it off instead.' : m.scope === 'plugin' ? `It belongs to the plugin ${m.plugin}: remove that in Settings → Plugins.` : `Project mods belong to the project; delete ${m.dir} there.`);
       await host.trash(m.dir);
       change((c) => {
         delete c.enabled[m.key];
@@ -448,7 +486,6 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
 
   // ---------- Hooks: mods with the hooks permission handle the events their manifest lists ----------
 
-  const pendingHooks = new Map<string, (reply: ModHookReply) => void>();
   /** The on mods that handle hooks, in list order */
   const hookMods = (): ModHookSet[] =>
     registry
@@ -457,32 +494,14 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
       .map((m) => ({ key: m.key, name: m.manifest?.name ?? m.id, events: m.manifest!.contributes!.hooks!.map((h) => ({ event: h.event, timeoutMs: h.timeout ? h.timeout * 1000 : MOD_HOOK_TIMEOUT_MS })) }));
   /** Asks the window to hand the hook to the mod's views; a view that does not answer in time is skipped. */
   const runModHook = (mod: string, event: ModHookSet['events'][number]['event'], input: Record<string, unknown>, timeoutMs: number): Promise<ModHookReply> =>
-    new Promise((resolve) => {
-      if (!app.window()) return resolve({ skipped: 'the window is not open, so its views are not loaded' });
-      const id = randomUUID();
-      const timer = setTimeout(() => {
-        pendingHooks.delete(id);
-        resolve({ skipped: `did not answer within ${Math.round(timeoutMs / 100) / 10} s` });
-      }, timeoutMs);
-      pendingHooks.set(id, (reply) => {
-        clearTimeout(timer);
-        pendingHooks.delete(id);
-        resolve(reply);
-      });
-      app.push('mods:hook', { id, mod, event, input, timeoutMs });
-    });
+    asks.ask((id) => app.push('mods:hook', { id, mod, event, input, timeoutMs }), timeoutMs);
   const engine = app.service<HookEngine>('hooks');
   if (engine) disposers.push(engine.attachMods(hookMods, runModHook));
   disposers.push(
-    h('mods.hookResult', (id, reply) => {
-      const done = pendingHooks.get(String(id));
-      if (!done) return;
-      const r = isRecord(reply) ? reply : {};
-      done({ result: r.result, ...(typeof r.error === 'string' ? { error: r.error.slice(0, REPORT_MAX_CHARS) } : {}), ...(typeof r.skipped === 'string' ? { skipped: r.skipped.slice(0, 300) } : {}) });
-    }),
-    () => {
-      for (const done of [...pendingHooks.values()]) done({ skipped: 'the mods were closed' });
-    },
+    h('mods.hookResult', (id, reply) => asks.answer(id, reply)),
+    h('mods.toolResult', (id, reply) => asks.answer(id, reply)),
+    () => asks.close(),
+    () => servers()?.setMods([]),
   );
 
   // ---------- For the agent ----------
@@ -490,6 +509,18 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
   disposers.push(app.tools.register({ ...modCheckTool(registry, () => app.config().mods.layout), optional: true, group: 'mods' }));
   disposers.push(app.prompt.add('mods', () => modsPrompt(registry.list()), { optional: true, group: 'mods' }));
   disposers.push(app.provide('skill-usage', usage));
+
+  const pluginsChanged = () => {
+    const here = new Set(installedPlugins().map((p) => `@plugin:${pluginModOwner(p)}`));
+    const m = mods();
+    const looks = [m.layout?.background, ...Object.values(m.layout?.looks ?? {})].flatMap((ref) => (ref ? [splitRef(ref)?.key ?? ''] : []));
+    // (nothing is gone while the record of the plugins cannot be read)
+    const gone = recordsProblem() ? [] : [...new Set([...Object.keys(m.enabled ?? {}), ...Object.keys(m.approved ?? {}), ...Object.keys(m.settings ?? {}), ...looks])].filter((key) => key.includes('@plugin:') && !here.has(key.slice(key.indexOf('@plugin:'))));
+    if (gone.length) change((c) => gone.forEach((key) => forgetMod(c, key)));
+    registry.scan();
+  };
+  disposers.push(app.provide('mods', { pluginsChanged } satisfies ModsService));
+  pluginsChanged();
   disposers.push(app.events.on((sessionId, ev) => usage.handle(sessionId, ev)));
 
   ctl = {
@@ -518,6 +549,7 @@ export function createMods(app: App, host: ModsHost = electronHost(app)): ModsCo
   registry.scan();
   migrateLooks();
   commands.sync(registry.list());
+  giveTools(registry.list());
   registry.watch();
   app.onQuit(() => ctl?.close());
   return ctl;

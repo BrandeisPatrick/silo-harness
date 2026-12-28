@@ -1,6 +1,6 @@
 // Field checks for settings.json and provider entries. Each check is a function that returns null for a good value
 // and a reason for a bad one, and carries the JSON Schema of what it accepts, so docs/settings.schema.json is
-// generated from the same code that validates (see settingsSchema() in settings.ts). No dependencies: the
+// generated from the same code that validates (see settingsSchema() in config/settings-file.ts). No dependencies: the
 // command-line tool loads this too.
 
 import { ENV_NAME } from './env';
@@ -21,7 +21,10 @@ export const nonEmpty = mk({ type: 'string', minLength: 1 }, (v) => (typeof v ==
 export const bool = mk({ type: 'boolean' }, (v) => (typeof v === 'boolean' ? null : `expected true or false, got ${kind(v)}`));
 export const oneOf = (...values: string[]): Check =>
   mk({ type: 'string', enum: values }, (v) => (typeof v === 'string' && values.includes(v) ? null : `expected one of ${values.map((x) => `"${x}"`).join(', ')}${typeof v === 'string' ? '' : `, got ${kind(v)}`}`));
+export const oneOfNumbers = (...values: number[]): Check =>
+  mk({ type: 'integer', enum: values }, (v) => (typeof v === 'number' && values.includes(v) ? null : `expected one of ${values.join(', ')}${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
 export const positiveInt = mk({ type: 'integer', minimum: 1 }, (v) => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? null : `expected a whole number above 0${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
+export const positive = mk({ type: 'number', exclusiveMinimum: 0 }, (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? null : `expected a number above 0${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
 export const nonNegative = mk({ type: 'number', minimum: 0 }, (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? null : `expected a number of 0 or more${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
 export const between = (lo: number, hi: number): Check =>
   mk({ type: 'number', minimum: lo, maximum: hi }, (v) => (typeof v === 'number' && v >= lo && v <= hi ? null : `expected a number from ${lo} to ${hi}${typeof v === 'number' ? '' : `, got ${kind(v)}`}`));
@@ -46,6 +49,11 @@ export const stringList = mk({ type: 'array', items: { type: 'string', minLength
   if (!Array.isArray(v)) return `expected a list of strings, got ${kind(v)}`;
   const i = v.findIndex((x) => typeof x !== 'string' || !x.trim());
   return i < 0 ? null : `item ${i + 1}: expected a non-empty string, got ${typeof v[i] === 'string' ? 'an empty string' : kind(v[i])}`;
+});
+export const stringMap = mk({ type: 'object', additionalProperties: { type: 'string', minLength: 1 } }, (v) => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return `expected an object of "name": "value" pairs, got ${kind(v)}`;
+  const bad = Object.entries(v).find(([, x]) => typeof x !== 'string' || !x.trim());
+  return bad ? `${bad[0]}: expected a non-empty string, got ${typeof bad[1] === 'string' ? 'an empty string' : kind(bad[1])}` : null;
 });
 /** Header names as HTTP allows them (a token), values as strings */
 const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;

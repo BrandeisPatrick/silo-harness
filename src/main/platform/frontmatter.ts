@@ -35,6 +35,44 @@ export function parseFrontmatter(raw: string): Frontmatter {
   return { present: true, data, body: lines.slice(end + 1).join('\n'), error };
 }
 
+/** Where a header ends: the line of its closing --- (1 for a text with none, which gets an empty one first) */
+function headerOf(text: string): { lines: string[]; end: number } {
+  const lines = text.split('\n');
+  if (/^---[ \t]*$/.test(lines[0] ?? '')) {
+    const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)[ \t]*$/.test(l));
+    if (end > 0) return { lines, end };
+  }
+  return { lines: ['---', '---', ...lines], end: 1 };
+}
+
+/**
+ * The same file with some keys of its header set (null: taken out) and, when given, another text under it. Every other
+ * line stays as it is: the keys this app does not know, the comments, the order and the line ends.
+ */
+export function editFrontmatter(raw: string, set: Record<string, string | null>, body?: string): string {
+  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const { lines, end } = headerOf(raw.slice(bom.length).replace(/\r\n?/g, '\n'));
+  const head = lines.slice(1, end);
+  for (const [key, value] of Object.entries(set)) {
+    // (the last of two of one name is the one that counts)
+    const at = head.map((l) => KEY_RE.exec(l)?.[1]).lastIndexOf(key);
+    const to = value === null ? [] : `${key}: ${yamlText(value)}`.split('\n');
+    if (at < 0) head.push(...to);
+    else head.splice(at, endOfKey(head, at) - at, ...to);
+  }
+  let rest = lines.slice(end + 1).join('\n');
+  if (body !== undefined && body.trim() !== rest.trim()) rest = `${/^\n*/.exec(rest)![0]}${body.trim()}\n`;
+  const out = [lines[0], ...head, lines[end], rest].join('\n');
+  return bom + (raw.includes('\r\n') ? out.replace(/\n/g, '\r\n') : out);
+}
+
+/** A text as a YAML value: bare when no reader could take it for anything else, a block for several lines, else in quotes */
+export function yamlText(v: string): string {
+  if (v.includes('\n') && /^\S/.test(v) && /\S$/.test(v) && !/[\t\r]/.test(v)) return `|-\n${v.split('\n').map((l) => (l.trim() ? `  ${l}` : '')).join('\n')}`;
+  const bare = /^[\p{L}\p{N}]/u.test(v) && !/:(\s|$)|\s#|[\t\r\n]|\s$/.test(v) && !/^([\d.:_-]+|true|false|yes|no|on|off|null|y|n)$/i.test(v);
+  return bare ? v : JSON.stringify(v);
+}
+
 /** Reads the key/value lines of a frontmatter block. `firstLine` is the file line number of lines[0]. */
 export function parseYamlSubset(lines: string[], firstLine = 1): { data: Record<string, FmValue>; error?: { line: number; message: string } } {
   const data: Record<string, FmValue> = {};
@@ -64,22 +102,28 @@ export function parseYamlSubset(lines: string[], firstLine = 1): { data: Record<
     }
     const key = m[1];
     const rest = (m[2] ?? '').trim();
-    // The lines that belong to this key: blank ones and those indented under it
-    let j = i + 1;
-    while (j < lines.length && (lines[j].trim() === '' || /^\s/.test(lines[j]))) j++;
-    // Trailing blank lines belong to no one
-    let last = j;
-    while (last > i + 1 && lines[last - 1].trim() === '') last--;
+    const last = endOfKey(lines, i);
     const more = lines.slice(i + 1, last);
     if (more.some((l) => l.trim() && indentOf(l).includes('\t'))) fail(i + 1, 'tabs are not allowed for indentation');
     try {
-      data[key] = readValue(rest, more, (k, msg) => fail(i + 1 + k, msg));
+      data[key] = readValue(rest, more, (k, msg) => fail(i + k, msg));
     } catch {
       fail(i, 'could not read the value');
     }
-    i = j;
+    i = last;
   }
   return { data, error };
+}
+
+/** The line after those of the key at `at`: blank ones and those indented under it, and the items of a list, whose dashes may stand at the edge */
+function endOfKey(lines: string[], at: number): number {
+  const list = /:[ \t]*(#.*)?$/.test(lines[at]);
+  const own = (l: string) => l.trim() === '' || /^\s/.test(l) || (list && /^(-(\s|$)|#)/.test(l));
+  let end = at + 1;
+  while (end < lines.length && own(lines[end])) end++;
+  // Trailing blank lines and comments belong to no one
+  while (end > at + 1 && /^(\s*$|#)/.test(lines[end - 1])) end--;
+  return end;
 }
 
 function readValue(rest: string, more: string[], fail: (k: number, msg: string) => void): FmValue {
@@ -111,7 +155,7 @@ function readValue(rest: string, more: string[], fail: (k: number, msg: string) 
     return q.value;
   }
   if (rest.startsWith('[')) {
-    const all = [rest, ...more.map((l) => l.trim())].join(' ').replace(/\s+#.*$/, '');
+    const all = withoutNote([rest, ...more.map((l) => l.trim())].join(' '));
     if (!all.endsWith(']')) {
       fail(0, 'a [list] has no closing ]');
       return all;
@@ -122,6 +166,18 @@ function readValue(rest: string, more: string[], fail: (k: number, msg: string) 
   const parts = [stripComment(rest), ...more.filter((l) => l.trim()).map((l) => stripComment(l.trim()))].filter(Boolean);
   if (parts.length === 1) return plain(parts[0]);
   return parts.join(' ');
+}
+
+/** A [list] without the `# …` after it; one in quotes belongs to the text */
+function withoutNote(s: string): string {
+  let quote = '';
+  for (let i = 0; i < s.length; i++) {
+    if (quote) quote = s[i] === quote ? '' : quote;
+    // (an apostrophe within a word is no quote)
+    else if (/["']/.test(s[i]) && /[[,]\s*$/.test(s.slice(0, i))) quote = s[i];
+    else if (s[i] === '#' && /\s/.test(s[i - 1] ?? '')) return s.slice(0, i).trimEnd();
+  }
+  return s;
 }
 
 function stripComment(s: string): string {
@@ -196,7 +252,7 @@ function splitFlow(s: string): string[] {
     if (q) {
       cur += c;
       if (c === q) q = '';
-    } else if (c === '"' || c === "'") {
+    } else if ((c === '"' || c === "'") && !cur.trim()) {
       q = c;
       cur += c;
     } else if (c === ',') {

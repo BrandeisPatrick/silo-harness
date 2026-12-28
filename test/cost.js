@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const dist = (p) => require(path.join(projectDir, 'dist/main', p));
-const C = dist('providers/cost.js');
+const C = { ...dist('config/prices.js'), ...dist('providers/cost.js') };
 const { nativeUsage } = dist('providers/anthropic.js');
 const { usageOf } = dist('providers/complete.js');
 const { Agent } = dist('agent/agent.js');

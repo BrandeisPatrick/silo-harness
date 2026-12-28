@@ -80,8 +80,8 @@ const MANY = Array.from({ length: 60 }, (_, i) => `@acme-gateway/vendorco.model-
     check('running: the last model in the list can be scrolled to, inside the window', at.inView, at);
     await app.realClick(at);
     await app.waitFor(`document.querySelector('#model-btn').innerText.trim() === ${JSON.stringify(target)}`, 5000, 'the choice').catch(() => {});
-    const chosen = await app.evaluate(`oc.getConfig().then((c) => c.portkey.model)`);
-    check('running: the choice is applied (the chip and the config)', chosen === target && (await pill()).text === target, { chosen, chip: (await pill()).text });
+    const view = await app.evaluate(`oc.getConfig().then((c) => ({ own: c.providerView.session?.model, apps: c.portkey.model }))`);
+    check("running: the choice is applied to this session (the chip), not to the app's model", view.own === target && view.apps === LONG && (await pill()).text === target, { ...view, chip: (await pill()).text });
 
     // A slow list during the run: "Loading models…" first, then the list
     state.modelsDelayMs = 2500;

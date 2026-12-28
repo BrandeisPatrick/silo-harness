@@ -26,7 +26,7 @@ const sleep = (ms, signal) =>
     }, { once: true });
   });
 
-/** Drives runSchedule with fakes: each item { share, ms, fail, done }; returns the log of starts, ends and commits. */
+/** Drives runSchedule with fakes: each item { share, ms, fail, broken, done }; returns the log of starts, ends and commits. */
 async function drive(items, limit, opts = {}) {
   const log = [];
   let inFlight = 0;
@@ -37,6 +37,7 @@ async function drive(items, limit, opts = {}) {
     candidate: (it) => it.share !== false && it.candidate !== false,
     prepare: async (it, i) => {
       log.push(`p${i}`);
+      if (it.broken) throw new TypeError('boom');
       if (it.done) return { done: `early${i}` };
       return { ready: it, share: !!it.share };
     },
@@ -89,6 +90,10 @@ const idx = (log, x) => log.indexOf(x);
   {
     const r = await drive([{ share: true, ms: 30 }, { share: true, ms: 10, fail: true }, { share: true, ms: 40 }], 4);
     check('1: one failed call does not end its siblings', r.commits.join() === 'c0=r0:g1,c1=failed1,c2=r2:g1', r.commits);
+  }
+  {
+    const r = await drive([{ share: true, ms: 30 }, { share: true, broken: true }, { share: false, broken: true }, { share: true, ms: 10 }], 4);
+    check('1: nor does one that breaks before it runs: it is a failed call, and the rest goes on', r.commits.join() === 'c0=r0:g1,c1=failed1,c2=failed2,c3=r3:g2' && !r.log.includes('s1'), r.commits);
   }
   {
     const r = await drive([{ share: true, ms: 10 }, { share: true, ms: 60 }, { share: true, ms: 60 }, { share: true, ms: 10 }, { share: false, ms: 10 }], 3, { stopAt: 0 });
@@ -156,11 +161,11 @@ const idx = (log, x) => log.indexOf(x);
 
   // Three slow reads
   fresh();
-  state.replies.push({ content: '', toolCalls: [read('r1', 'a.txt', 300), read('r2', 'b.txt', 100), read('r3', 'c.txt', 200)] }, { content: 'Read them.' });
+  state.replies.push({ content: '', toolCalls: [read('r1', 'a.txt', 900), read('r2', 'b.txt', 300), read('r3', 'c.txt', 600)] }, { content: 'Read them.' });
   let t0 = performance.now();
   await agent.run('Read a, b and c');
   const together = performance.now() - t0;
-  check('2: three slow reads (300, 100, 200 ms) take about the longest, not the sum', together < 520 && readsPeak === 3, { ms: Math.round(together), readsPeak });
+  check('2: three slow reads (900, 300, 600 ms) take about the longest, not the sum', together < 1500 && readsPeak === 3, { ms: Math.round(together), readsPeak });
   check('2: …their results are stored in call order, each with its own content', toolMsgs().join() === 'r1,r2,r3' && /content a/.test(resultOf('r1')) && /content b/.test(resultOf('r2')) && /content c/.test(resultOf('r3')));
   const req = state.requests[state.requests.length - 1].payload.messages.filter((m) => m.role === 'tool').map((m) => m.tool_call_id);
   check('2: …and sent back to the model in call order', req.join() === 'r1,r2,r3', req);
@@ -202,7 +207,10 @@ const idx = (log, x) => log.indexOf(x);
   const share = (cmd) => A.shareable('bash', { command: cmd }, A.toolPool(config), proj);
   check('2: bash shares only a read-only command the guard has nothing against', share('cat a.txt') && share('ls -la') && !share('echo x > a.txt') && !share('rm a.txt') && !share('cat ~/.ssh/id_rsa') && !share('git push') && !share('') && !share('cat $(echo a.txt)'));
   const sh = (name, args = {}) => A.shareable(name, args, A.toolPool(config), proj);
-  check('2: the reads and web_fetch share; edits, writes, the terminal, the browser, questions, plans, web_search, MCP do not', sh('read_file') && sh('grep') && sh('glob') && sh('list_directory') && sh('web_fetch') && !sh('write_file') && !sh('edit_file') && !sh('terminal_run') && !sh('browser_navigate') && !sh('ask_user') && !sh('update_tasks') && !sh('web_search') && !sh('mcp__x__read') && !sh('nope'));
+  check('2: the reads and web_fetch share; edits, writes, the terminal, the browser, questions, plans, web_search and unknown tools do not', sh('read_file') && sh('grep') && sh('glob') && sh('list_directory') && sh('web_fetch') && !sh('write_file') && !sh('edit_file') && !sh('terminal_run') && !sh('browser_navigate') && !sh('ask_user') && !sh('update_tasks') && !sh('web_search') && !sh('mcp__x__read') && !sh('nope'));
+
+  const mcp = (readOnly, destructive) => A.shareable('mcp__x__t', {}, [{ name: 'mcp__x__t', mcp: { server: 'x', scope: 'user', tool: 't', readOnly, destructive } }], proj);
+  check('2: an MCP tool shares when its server marks it read-only (and not destructive too)', mcp(true, false) && !mcp(false, false) && !mcp(true, true) && !mcp(false, true));
 
   // A PreToolUse hook that rewrites a read-only command into a writing one: judged on the final arguments
   fresh();
@@ -231,7 +239,7 @@ const idx = (log, x) => log.indexOf(x);
   await stopped;
   const tookStop = performance.now() - t0;
   check('2: Stop during a group ends it at once', tookStop < 1000 && ev('run_end')[0]?.reason === 'aborted', { ms: Math.round(tookStop), end: ev('run_end')[0] });
-  check('2: …every call has a result, in call order, the one that never started included (repairTail)', toolMsgs().join() === 'x1,x2,x3' && agent.session.messages.filter((m) => m.role === 'tool').every((m) => /interrupted/.test(m.content)), agent.session.messages.filter((m) => m.role === 'tool').map((m) => m.content.slice(0, 40)));
+  check('2: …every call has a result, in call order, the one that never started included (repairTail)', toolMsgs().join() === 'x1,x2,x3' && agent.session.messages.filter((m) => m.role === 'tool').every((m, i) => (i < 2 ? /interrupted/ : /^Not run\. The run was stopped first\.$/).test(m.content)), agent.session.messages.filter((m) => m.role === 'tool').map((m) => m.content.slice(0, 40)));
   check('2: …no row is left running', ev('tool_start').every((s) => ev('tool_end').some((e) => e.id === s.id)), ev('tool_start').map((e) => e.id));
   const timedStop = agent.lastTiming();
   check('2: …the timing record says stopped', timedStop.end === 'aborted' && timedStop.tools.every((t) => t.outcome === 'stopped'), timedStop.tools.map((t) => t.outcome));

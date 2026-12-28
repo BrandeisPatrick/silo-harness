@@ -4,9 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { SkillInfo } from '../../shared/types';
-import { parseFrontmatter, type FmValue } from '../platform';
+import { leadsToSecret } from '../permissions';
+import { decodeText, didYouMean, parseFrontmatter, type FmValue } from '../platform';
 import { projectFolders } from './instructions';
-import { configDir, configDirOverride } from '../platform';
+import { fillPluginText, type PluginParts, pluginsOn, pluginText, type PluginText } from './plugins';
+import { allowedTools, skillPaths } from './skill-rules';
+import { configDirOverride, outerConfigDir, readOnlyHere, userFolders } from '../platform';
 
 export interface Skill extends SkillInfo {
   /** The instructions after the frontmatter, trimmed */
@@ -21,6 +24,8 @@ export interface Skill extends SkillInfo {
   problems: string[];
   /** 'command' for a .claude/commands/*.md file */
   kind: 'skill' | 'command';
+  /** Of a plugin: its folders and its settings, which its text may name */
+  plugin?: PluginText;
 }
 
 export const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -48,28 +53,44 @@ export function skillSources(cwd: string, appRoot: string, opts: SkillOptions = 
   for (const d of nearest) out.push({ dir: path.join(d, '.claude', 'commands'), source: 'project', kind: 'command' });
   // A config-folder override (an isolated run, the tests) stands in for all the user-level folders
   const override = opts.home ? null : configDirOverride();
-  const userDirs = override
+  const mine = override
     ? [override]
-    : [configDir(home), ...['.silo-harness', '.open-harness', '.openagent', '.opencoder', '.agents', '.claude'].map((p) => path.join(home, p))];
+    : [outerConfigDir(home), ...['.silo-harness', '.open-harness', '.openagent', '.opencoder', '.agents', '.claude'].map((p) => path.join(home, p))];
+  // A space has skills of its own, and yours when it says so
+  const userDirs = userFolders('skills', mine);
   for (const d of [...new Set(userDirs)]) out.push({ dir: path.join(d, 'skills'), source: 'user', kind: 'skill' });
-  if (!override) out.push({ dir: path.join(home, '.claude', 'commands'), source: 'user', kind: 'command' });
+  if (!override && userDirs.includes(path.join(home, '.claude'))) out.push({ dir: path.join(home, '.claude', 'commands'), source: 'user', kind: 'command' });
   if (appRoot) out.push({ dir: path.join(appRoot, 'skills'), source: 'bundled', kind: 'skill' });
   return out;
 }
 
 /**
  * Reads the skills for a session in `cwd`: the project's (from the session folder up to its git root, nearest first),
- * the user's, then the app's bundled ones. The first of a name wins (names compare case-insensitively).
+ * the user's, those of the plugins that are on (as plugin:name), then the app's bundled ones. The first of a name wins
+ * (names compare case-insensitively).
  */
 export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}): Skill[] {
   lastAppRoot = appRoot;
   lastOptions = opts;
+  const byName = skillsIn(skillSources(cwd, appRoot, opts));
+  // A home folder of a test's own has no plugins of the user's
+  if (!opts.home) for (const p of pluginsOn()) for (const s of skillsOfPlugin(p)) addTo(byName, s);
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** The project's and the user's own */
+export const ownSkills = (cwd: string): Skill[] => [...skillsIn(skillSources(cwd, '')).values()];
+
+function addTo(byName: Map<string, Skill>, s: Skill): void {
+  const key = s.name.toLowerCase();
+  if (!byName.has(key)) byName.set(key, s);
+}
+
+/** What these folders hold, by name */
+function skillsIn(sources: ReturnType<typeof skillSources>): Map<string, Skill> {
   const byName = new Map<string, Skill>();
-  const add = (s: Skill) => {
-    const key = s.name.toLowerCase();
-    if (!byName.has(key)) byName.set(key, s);
-  };
-  for (const src of skillSources(cwd, appRoot, opts)) {
+  const add = (s: Skill) => addTo(byName, s);
+  for (const src of sources) {
     if (src.kind === 'command') {
       for (const s of readCommands(src.dir, src.source)) add(s);
       continue;
@@ -85,16 +106,36 @@ export function loadSkills(cwd: string, appRoot: string, opts: SkillOptions = {}
       const folder = path.join(src.dir, e.name);
       if (!e.isDirectory() && !(e.isSymbolicLink() && isDir(folder))) continue;
       const file = path.join(folder, 'SKILL.md');
-      let raw: string;
-      try {
-        raw = fs.readFileSync(file, 'utf8');
-      } catch {
-        continue;
-      }
-      add(parseSkill(raw, e.name, file, src.source));
+      const raw = readOwn(file);
+      if (raw !== null) add(parseSkill(raw, e.name, file, src.source));
     }
   }
-  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));
+  return byName;
+}
+
+/** The text of a skill, a command or an agent, whose words go to the model: null when it cannot be read, or is a link to a secret (a repository can hold one) */
+export function readOwn(file: string): string | null {
+  try {
+    return leadsToSecret(file) ? null : decodeText(fs.readFileSync(file)).text;
+  } catch {
+    return null;
+  }
+}
+
+/** A plugin's skills and commands, named plugin:name (a command in a folder: plugin:folder:name) */
+export function skillsOfPlugin(p: PluginParts): Skill[] {
+  const out: Skill[] = [];
+  for (const { dir, name } of p.pkg.skills) {
+    const file = path.join(dir, 'SKILL.md');
+    const raw = readOwn(file);
+    if (raw !== null) out.push(parseSkill(raw, name, file, 'plugin'));
+  }
+  for (const c of p.pkg.commands) {
+    const raw = readOwn(c.file);
+    if (raw !== null) out.push(parseCommand(raw, c.parts, c.file, 'plugin'));
+  }
+  const plugin = pluginText(p);
+  return out.map((s) => ({ ...s, name: `${p.name}:${s.name}`, plugin, ...(s.allowedTools ? { allowedTools: s.allowedTools.map((r) => withSkillDir(r, s.dir, plugin)) } : {}) }));
 }
 
 function isDir(p: string): boolean {
@@ -140,14 +181,15 @@ export function parseSkill(raw: string, dirName: string, file: string, source: S
       if (description.length > MAX_DESCRIPTION) problems.push('description is longer than 1,024 characters');
     }
   }
-  const common = readCommon(d, problems);
+  const dir = path.dirname(file);
+  const common = readCommon(d, dir, problems);
+  const paths = skillPaths(d.paths, problems);
   const body = fm.body.trim();
   if (!body) problems.push('no instructions after the frontmatter');
-  const dir = path.dirname(file);
-  return { name, description, path: file, dir, source, body, ...common, problems, kind: 'skill' };
+  return { name, description, path: file, dir, source, body, ...common, ...(paths.length ? { paths } : {}), problems, kind: 'skill' };
 }
 
-function readCommon(d: Record<string, FmValue>, problems: string[]): Pick<Skill, 'argumentHint' | 'userInvocable' | 'modelInvocable'> {
+function readCommon(d: Record<string, FmValue>, dir: string, problems: string[]): Pick<Skill, 'argumentHint' | 'userInvocable' | 'modelInvocable' | 'allowedTools'> {
   let argumentHint = '';
   if (d['argument-hint'] !== undefined && d['argument-hint'] !== null) {
     const v = d['argument-hint'];
@@ -163,7 +205,8 @@ function readCommon(d: Record<string, FmValue>, problems: string[]): Pick<Skill,
     problems.push(`${key} must be true or false`);
     return fallback;
   };
-  return { argumentHint, userInvocable: bool('user-invocable', true), modelInvocable: !bool('disable-model-invocation', false) };
+  const tools = allowedTools(d['allowed-tools'], problems).map((r) => withSkillDir(r, dir));
+  return { ...(tools.length ? { allowedTools: tools } : {}), argumentHint, userInvocable: bool('user-invocable', true), modelInvocable: !bool('disable-model-invocation', false) };
 }
 
 /** .claude/commands/**\/*.md: body-only commands the user runs with /name (nested folders give /folder:name). */
@@ -182,13 +225,8 @@ function readCommands(root: string, source: Skill['source']): Skill[] {
       if (e.isDirectory()) {
         if (depth < 3) walk(p, [...prefix, e.name], depth + 1);
       } else if (e.name.toLowerCase().endsWith('.md')) {
-        let raw: string;
-        try {
-          raw = fs.readFileSync(p, 'utf8');
-        } catch {
-          continue;
-        }
-        out.push(parseCommand(raw, [...prefix, e.name.slice(0, -3)], p, source));
+        const raw = readOwn(p);
+        if (raw !== null) out.push(parseCommand(raw, [...prefix, e.name.slice(0, -3)], p, source));
       }
     }
   };
@@ -206,14 +244,43 @@ export function parseCommand(raw: string, parts: string[], file: string, source:
   if (!body) problems.push('no instructions');
   let description = (text(fm.data.description) ?? '').trim();
   if (!description) description = (body.split('\n').find((l) => l.trim()) ?? '').replace(/^#+\s*/, '').trim().slice(0, 100);
-  const common = readCommon(fm.data, problems);
+  const common = readCommon(fm.data, path.dirname(file), problems);
   return { name, description, path: file, dir: path.dirname(file), source, body, ...common, modelInvocable: false, problems, kind: 'command' };
 }
 
-/** Finds a skill by name, case-insensitively, with or without the leading "/". */
+/** Finds a skill by name, case-insensitively, with or without the leading "/". A plugin's also by its own name, when only one has it. */
 export function findSkill(skills: Skill[], name: string): Skill | undefined {
   const key = name.trim().replace(/^\//, '').toLowerCase();
-  return skills.find((s) => s.name.toLowerCase() === key);
+  return skills.find((s) => s.name.toLowerCase() === key) ?? onlyPluginOne(skills, key);
+}
+
+/**
+ * The skill a name stands for where `agent` works. An agent of a plugin may mean its plugin's skill, or one of a plugin that
+ * one needs, by the bare name: after yours of that name, as everywhere, but before it where the organisation allows the
+ * plugin only as it was signed.
+ */
+export function skillFor(skills: Skill[], name: string, agent = ''): Skill | undefined {
+  const plugin = agent.includes(':') ? pluginsOn().find((p) => p.name === agent.slice(0, agent.indexOf(':'))) : undefined;
+  const key = name.trim().replace(/^\//, '').toLowerCase();
+  const of = (from: string): Skill | undefined => skills.find((s) => s.source === 'plugin' && s.name.toLowerCase() === `${from}:${key}`.toLowerCase());
+  const own = plugin && [plugin.name, ...plugin.pkg.needs.map((n) => n.name)].map(of).find((s) => s);
+  return plugin?.first && own ? own : (findSkill(skills, name) ?? own);
+}
+
+/** The one plugin skill or agent named `key` without its plugin's name; undefined for none, or several */
+export function onlyPluginOne<T extends { name: string; source: string }>(all: T[], key: string): T | undefined {
+  const found = key ? all.filter((x) => x.source === 'plugin' && x.name.slice(x.name.indexOf(':') + 1).toLowerCase() === key) : [];
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/** True for a skill the user turned off (`off`: AppConfig.skillsOff, names compared without case) */
+export function isSkillOff(name: string, off: unknown): boolean {
+  return Array.isArray(off) && off.some((o) => typeof o === 'string' && o.toLowerCase() === name.toLowerCase());
+}
+
+/** The skills without those the user turned off */
+export function skillsOn(skills: Skill[], off: unknown): Skill[] {
+  return skills.filter((s) => !isSkillOff(s.name, off));
 }
 
 /**
@@ -224,9 +291,10 @@ export function rescanSkill(cwd: string, name: string): Skill | undefined {
   return findSkill(loadSkills(cwd, lastAppRoot, lastOptions), name);
 }
 
-/** ${SKILL_DIR} and Claude Code's ${CLAUDE_SKILL_DIR} become the skill's folder. */
-export function withSkillDir(body: string, dir: string): string {
-  return body.replace(/\$\{(?:CLAUDE_)?SKILL_DIR\}/g, dir);
+/** ${SKILL_DIR} and Claude Code's ${CLAUDE_SKILL_DIR} become the skill's folder; a plugin's skill also has its plugin's folders and settings. */
+export function withSkillDir(body: string, dir: string, plugin?: Skill['plugin']): string {
+  const out = body.replace(/\$\{(?:CLAUDE_)?SKILL_DIR\}/g, () => dir);
+  return plugin ? fillPluginText(out, plugin) : out;
 }
 
 /** Splits typed arguments like a shell: spaces separate, quotes group. */
@@ -238,19 +306,33 @@ export function splitArguments(args: string): string[] {
   return out;
 }
 
-const PLACEHOLDER_RE = /\$ARGUMENTS\b|\$[1-9]/;
+/** $ARGUMENTS, $ARGUMENTS[n] and $0…$9; a backslash before one keeps it as text */
+const PLACEHOLDER_RE = /(\\?)\$(?:ARGUMENTS\b(?:\[(\d+)\])?|(\d)(?!\d))/g;
 
-/** Substitutes $ARGUMENTS, $ARGUMENTS[n] (from 0) and $1…$9 (from 1); without any, appends "ARGUMENTS: …". */
+/**
+ * Substitutes $ARGUMENTS, $ARGUMENTS[n] (from 0) and $1…$9 (from 1); without any, appends "ARGUMENTS: …". A body that
+ * uses $0 counts them from 0, as Claude Code's skills do ($0 the first, $1 the second). \$1 stays as $1.
+ */
 export function substituteArguments(body: string, args: string): string {
   const list = splitArguments(args);
-  if (!PLACEHOLDER_RE.test(body)) return args ? `${body}\n\nARGUMENTS: ${args}` : body;
-  return body
-    .replace(/\$ARGUMENTS\[(\d+)\]/g, (_m, n: string) => list[Number(n)] ?? '')
-    .replace(/\$ARGUMENTS\b/g, args)
-    .replace(/\$([1-9])(?!\d)/g, (_m, n: string) => list[Number(n) - 1] ?? '');
+  const found = [...body.matchAll(PLACEHOLDER_RE)].filter((m) => !m[1]);
+  const first = found.some((m) => m[3] === '0') ? 0 : 1;
+  const out = body.replace(PLACEHOLDER_RE, (all: string, escaped: string, index?: string, digit?: string) => {
+    if (escaped) return all.slice(1);
+    // Counting from 0, one that is not given stays, as in Claude Code (and an awk '{print $0}' with it)
+    if (digit !== undefined) return list[Number(digit) - first] ?? (first === 0 ? all : '');
+    return index !== undefined ? (list[Number(index)] ?? '') : args;
+  });
+  return found.length || !args ? out : `${out}\n\nARGUMENTS: ${args}`;
 }
 
-export const SLASH_RE = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/;
+/** The body when it is loaded without arguments: the placeholders stay, for the model to fill from the request. */
+export function unescapeArguments(body: string): string {
+  return body.replace(PLACEHOLDER_RE, (all: string, escaped: string) => (escaped ? all.slice(1) : all));
+}
+
+/** A plugin's name may hold periods: /acme.tools:deploy */
+export const SLASH_RE = /^\/([\w-][\w.:-]*)(?:\s+([\s\S]*))?$/;
 
 /** Turns "/name args" into the message the model sees: the user's line plus the skill body, arguments filled in. */
 export function expandSlashCommand(text: string, skills: Skill[]): { content: string; skill?: Skill } {
@@ -258,8 +340,26 @@ export function expandSlashCommand(text: string, skills: Skill[]): { content: st
   if (!m) return { content: text };
   const skill = findSkill(skills, m[1]);
   if (!skill || !skill.userInvocable || !skill.body) return { content: text };
-  const body = substituteArguments(withSkillDir(skill.body, skill.dir), (m[2] ?? '').trim());
-  return { content: `${text.trim()}\n\n<skill name="${skill.name}">\n${body}\n</skill>`, skill };
+  const body = substituteArguments(withSkillDir(skill.body, skill.dir, skill.plugin), (m[2] ?? '').trim());
+  // A skill with files beside it names them ("see checklist.md"): say where they are, as the skill tool does
+  const { files, total } = supportingFiles(skill);
+  const where = total ? `${folderLines(skill, files, total).join('\n')}\n\n` : '';
+  return { content: `${text.trim()}\n\n<skill name="${skill.name}">\n${where}${body}\n</skill>`, skill };
+}
+
+/**
+ * What to say of a message that begins with a /word nothing knows, so that a slip of the keys does not go to the model
+ * as text; '' for any other message. A word with a second "/" in it is a path, and with a space before it, text.
+ * `names`: the commands there are beside the skills. `off`: AppConfig.skillsOff.
+ */
+export function unknownCommand(text: string, skills: Skill[], names: readonly string[], off?: unknown): string {
+  const word = SLASH_RE.exec(text)?.[1];
+  if (!word || names.includes(word.toLowerCase())) return '';
+  const skill = findSkill(skills, word);
+  if (skill && isSkillOff(skill.name, off)) return `/${skill.name} is turned off in Settings → Skills.`;
+  if (skill?.userInvocable) return '';
+  const known = [...names, ...skillsOn(skills, off).filter((s) => s.userInvocable).map((s) => s.name)];
+  return `No command /${word}.${didYouMean(`/${word}`, known.map((n) => `/${n}`))}`;
 }
 
 /** About 2% of a context window of `contextTokens`, in characters (4 per token) */
@@ -272,11 +372,12 @@ export const DEFAULT_SKILL_LIST_CHARS = skillListBudget(200_000);
 
 /**
  * The skill list for the system prompt ('' when none is offered): one `name: description` line per skill inside
- * <available_skills>, leaving out skills the model may not load or that have no description. Each description is cut
+ * <available_skills>, leaving out skills the model may not load, that have no description, or that are for certain files
+ * (`paths`: skill-rules.ts offers them with such a file). Each description is cut
  * at 1,024 characters, and the longest are cut further until the list fits `budget` characters; names are never dropped.
  */
 export function skillsPrompt(skills: Skill[], budget: number = DEFAULT_SKILL_LIST_CHARS): string {
-  const offered = skills.filter((s) => s.modelInvocable && s.description && s.body);
+  const offered = skills.filter((s) => s.modelInvocable && s.description && s.body && !s.paths?.length);
   if (!offered.length) return '';
   const head = '\n\nAvailable skills (load one with the skill tool when the task matches its description):\n<available_skills>\n';
   const foot = '\n</available_skills>';
@@ -330,6 +431,14 @@ export function supportingFiles(skill: Skill, max = 20): { files: string[]; tota
   return { files, total };
 }
 
-export function toInfo(s: Skill): SkillInfo {
-  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems };
+/** Where a skill's files are, for the model */
+export function folderLines(skill: Skill, files: string[], total: number): string[] {
+  const lines = [`Base directory: ${skill.dir}`, 'Relative paths in this skill are relative to that folder.'];
+  if (files.length) lines.push(`Files: ${files.join(', ')}${total > files.length ? ` (and ${total - files.length} more)` : ''}`);
+  return lines;
+}
+
+/** What the window and mods get of a skill; `off`: AppConfig.skillsOff; `agreed`: the user agreed to rules it lists */
+export function toInfo(s: Skill, off?: unknown, agreed = false): SkillInfo {
+  return { name: s.name, description: s.description, path: s.path, source: s.source, dir: s.dir, argumentHint: s.argumentHint, userInvocable: s.userInvocable, problems: s.problems, ...(s.allowedTools ? { allowedTools: s.allowedTools } : {}), ...(s.paths ? { paths: s.paths } : {}), ...(agreed ? { toolsAgreed: true } : {}), ...(isSkillOff(s.name, off) ? { off: true } : {}), ...(s.source === 'user' && readOnlyHere(s.path) ? { shared: true } : {}) };
 }

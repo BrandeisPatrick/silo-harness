@@ -7,6 +7,7 @@ import type { DreamMode } from '../../shared/dreaming';
 import { Dreaming, DreamError, type DreamingOptions } from './service';
 import { dreamTools } from './tools';
 import { normalizeDreaming } from '../config';
+import { projectFolder } from '../platform';
 
 export { Dreaming, DreamError, latestOccurrence, nextOccurrence, waitingOf } from './service';
 export type { DreamingOptions } from './service';
@@ -27,7 +28,7 @@ export function dreamPrompt(cwd: string, mode: DreamMode, tools: string[]): stri
   ].filter(Boolean);
   return [
     '## Dreaming',
-    `This session is a dream: a quiet review of the user's recent sessions in ${cwd}, to improve how you work for this user. Its first message is a digest of those sessions that the app put together; history_read, history_search, session_list and session_read look further into them, and read_file, glob, grep and list_directory look at the project.`,
+    `This session is a dream: a quiet review of the user's recent sessions in ${cwd}, to improve how you work for this user. Its first message is a digest of those sessions that the app put together; history_read, history_search and session_list look further into them, and read_file, glob, grep and list_directory look at the project.`,
     'You change nothing yourself. You propose, and the app applies:',
     ...kinds,
     '- withdraw_proposal takes one of your proposals back; `replaces` on a propose tool swaps one for a better one.',
@@ -78,8 +79,9 @@ export function setupDreaming(app: App, opts: DreamingOptions = {}): Dreaming {
   app.rpc.handle('dreaming.applyAll', (id) => guard(() => svc.applyAll(String(id))));
   app.rpc.handle('dreaming.revert', (id) => guard(() => svc.revert(String(id))));
 
-  // Offered only to dream sessions (scoped), and only those their tool set names
-  for (const tool of dreamTools(app, svc)) app.tools.register(tool);
+  // Offered only to dream sessions (scoped), and only those their tool set names. They need no card: what they propose
+  // waits for the user, or is applied as the dream's mode says
+  for (const tool of dreamTools(app, svc)) app.tools.register({ ...tool, asksItself: true });
   app.prompt.add(
     'dreaming',
     ({ sessionId }) => {
@@ -96,7 +98,7 @@ export function setupDreaming(app: App, opts: DreamingOptions = {}): Dreaming {
     description: 'Review recent sessions and suggest skills, mods and memory',
     source: 'app',
     run: (_args, ctx) => {
-      const cwd = app.store.get(ctx.sessionId)?.cwd || app.config().workingDirectory;
+      const cwd = projectFolder(app.store.get(ctx.sessionId)?.cwd || app.config().workingDirectory);
       const where = cwd.replace(process.env.HOME ?? '\u0000', '~');
       try {
         const { projects } = svc.start('command', cwd);

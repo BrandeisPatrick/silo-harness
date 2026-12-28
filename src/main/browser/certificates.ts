@@ -33,7 +33,8 @@ export function hostOf(url: string): string {
 }
 
 /** What browser_navigate (and an action that lands on such a page) returns for a tab stopped at a certificate error. */
-export function certificateSentence(e: Pick<CertErrorState, 'host' | 'code'>): string {
+export function certificateSentence(e: Pick<CertErrorState, 'host' | 'code' | 'reason' | 'refused'>): string {
+  if (e.refused) return `Not permitted: ${e.reason}`;
   return `The certificate for ${e.host} is not valid (${e.code}). Only the user can proceed.`;
 }
 

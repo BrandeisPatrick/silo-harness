@@ -37,8 +37,9 @@ export function installChooserHandlers(app: ChooserApp, isBrowser: (wc: unknown)
     event.preventDefault();
     callback();
   });
-  app.on('login', (event, wc, _details, _authInfo, callback) => {
-    if (!ours(wc)) return;
+  app.on('login', (event, wc, _details, authInfo, callback) => {
+    // (the user's own proxy asks too: app/network.ts answers it)
+    if (!ours(wc) || (authInfo as { isProxy?: boolean } | undefined)?.isProxy) return;
     event.preventDefault();
     callback();
   });

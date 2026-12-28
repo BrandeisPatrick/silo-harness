@@ -6,6 +6,9 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { bash, shellResult, interactiveLogin, loginRedirect } = require(path.join(projectDir, 'dist/main/tools/shell.js'));
 const { truncateMiddle } = require(path.join(projectDir, 'dist/main/tools/types.js'));
+const { readFile } = require(path.join(projectDir, 'dist/main/tools/fs.js'));
+const { MODEL_RESULT_CHARS } = require(path.join(projectDir, 'dist/main/sessions/model-view.js'));
+const { pruneMessages, PRUNE_NORMAL } = require(path.join(projectDir, 'dist/main/sessions/compact.js'));
 const { check, done, sleep } = require('./support/check.js');
 
 const alive = (pid) => {
@@ -19,7 +22,7 @@ const alive = (pid) => {
 
 (async () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-shell-'));
-  const ctx = (signal) => ({ cwd, signal, approve: async () => ({ ok: true }) });
+  const ctx = (signal) => ({ cwd, signal, sessionId: 'shell-test', approve: async () => ({ ok: true }) });
 
   const plain = await bash.run({ command: 'echo hello && echo oops >&2 && exit 3' }, ctx());
   check('stdout, stderr and the exit code are reported', /hello/.test(plain.content) && /\[stderr\]\noops/.test(plain.content) && /\[exit code: 3\]/.test(plain.content), plain.content);
@@ -48,15 +51,35 @@ const alive = (pid) => {
     }
   }
 
+  const whose = await bash.run({ command: 'echo "$SILO_AGENT_SESSION"; sh -c \'echo "in it: $SILO_AGENT_SESSION"\'' }, ctx());
+  check('a command, and what it starts, can tell that an agent runs it, and in which session', /^shell-test\nin it: shell-test\n/.test(whose.content), whose.content);
+
   const denied = await bash.run({ command: 'echo no' }, { cwd, approve: async () => ({ ok: false, message: 'Not permitted: test' }) });
   check('a denied command does not run', denied.content === 'Not permitted: test', denied.content);
 
   // Long output keeps its start, its end and the exit code
   const long = await bash.run({ command: 'seq 1 50000; exit 3' }, ctx());
-  const c = long.content;
+  check('a long output is in no file before the hooks have seen it', !/command-output/.test(long.content) && !fs.existsSync(path.join(os.tmpdir(), 'silo-harness', 'command-output', 'shell-test')) && long.whole.text.includes('\n25000\n'), long.content.slice(-200));
+  const c = long.whole.keep();
   check('long output ends with the exit code', c.endsWith('[exit code: 3]'), c.slice(-80));
   check('… keeps its first and last lines', c.startsWith('1\n2\n') && c.includes('\n50000\n'), c.slice(-80));
   check('… says what it left out, and stays under 31K characters', /\[… \d+ characters left out …\]\n/.test(c) && c.length < 31_000, c.length);
+  // … and is kept whole in a file, named just before the exit code
+  const file = /\[the whole output \(([\d,]+) characters, ([\d,]+) lines\) is in (\S+): read the part you need with grep, or read_file with offset and limit\]\n\[exit code: 3\]$/.exec(c);
+  const whole = file && fs.readFileSync(file[3], 'utf8');
+  check('… the whole of it is in a file, which the result names', whole === `${Array.from({ length: 50000 }, (_, i) => `${i + 1}\n`).join('')}[exit code: 3]` && file[1] === whole.length.toLocaleString('en-US') && file[2] === '50,001', c.slice(-300));
+  check('… of the session, for this user only', file && path.dirname(file[3]) === path.join(os.tmpdir(), 'silo-harness', 'command-output', 'shell-test') && (fs.statSync(file[3]).mode & 0o777) === 0o600 && (fs.statSync(path.dirname(file[3])).mode & 0o777) === 0o700, file?.[3]);
+  const cards = [];
+  const read = await readFile.run({ path: file[3], offset: 25000, limit: 2 }, { ...ctx(), approve: async (...a) => (cards.push(a), { ok: true }) });
+  check('… read_file reads its middle without asking', cards.length === 0 && read.content.startsWith('25000| 25000\n25001| 25001'), [cards, read.content]);
+  check('… and the view of the conversation does not cut the result a second time', c.length <= MODEL_RESULT_CHARS, c.length);
+  const twoLong = (await bash.run({ command: 'seq 1 30000; seq 1 30000 >&2' }, ctx())).whole.keep();
+  check('… nor one long in both stdout and stderr', twoLong.length <= MODEL_RESULT_CHARS && /is in \S+command-output/.test(twoLong), twoLong.length);
+  const pruned = pruneMessages([{ role: 'user', content: 'go' }, { role: 'assistant', content: '', tool_calls: [{ id: 'b', type: 'function', function: { name: 'bash', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'b', content: c }, { role: 'user', content: 'next' }], { ...PRUNE_NORMAL, keepRecent: 0 }).messages[2].content;
+  check('… and a result set aside to save context still names the file', pruned.length < 3000 && pruned.includes(file[3]), pruned.slice(-400));
+  const shortRun = await bash.run({ command: 'seq 1 100' }, ctx());
+  check('short output is not saved', !shortRun.whole && !/command-output/.test(shortRun.content) && fs.readdirSync(path.dirname(file[3])).length === 2);
+  fs.rmSync(path.dirname(file[3]), { recursive: true, force: true });
   const both = shellResult('o'.repeat(100) + '\n' + 'x\n'.repeat(40_000), 'e\n'.repeat(20_000) + 'LAST ERROR\n', 2);
   check('stdout and stderr share the budget, each keeping its end', both.includes('LAST ERROR') && both.includes('[stderr]') && both.endsWith('[exit code: 2]') && both.length < 31_000, both.length);
   check('short output is unchanged', shellResult('hi\n', '', 0) === 'hi\n[exit code: 0]' && shellResult('a', 'b', 1) === 'a\n[stderr]\nb\n[exit code: 1]');
@@ -161,7 +184,7 @@ const alive = (pid) => {
   check('timeout missing: says to use timeout_ms', noTimeout.content.endsWith("[macOS has no timeout: use this tool's timeout_ms]\n[exit code: 127]"), noTimeout.content);
   const gnu = await bash.run({ command: 'print -u2 "zsh:1: command not found: gtimeout"; exit 127' }, ctx());
   check('gtimeout missing: the same', gnu.content.includes("[macOS has no timeout: use this tool's timeout_ms]"), gnu.content);
-  const nostart = await bash.run({ command: 'echo hi' }, { cwd: path.join(cwd, 'no-such-folder'), approve: async () => ({ ok: true }) });
+  const nostart = await bash.run({ command: 'echo hi' }, { ...ctx(), cwd: path.join(cwd, 'no-such-folder'), approve: async () => ({ ok: true }) });
   check('could not start: says so', /^\[exit code: could not start \(.+\)\]$/.test(nostart.content), nostart.content);
   const signalled = await bash.run({ command: 'kill -9 $$' }, ctx());
   check('killed by a signal: names it', /\[exit code: killed \(SIGKILL\)\]$/.test(signalled.content), signalled.content);
@@ -174,7 +197,7 @@ const alive = (pid) => {
     fs.mkdirSync(path.join(cwd, 'sub', 'deeper'), { recursive: true });
     fs.writeFileSync(path.join(cwd, 'sub', 'f.txt'), 'made-up sub file\n');
     const seen = [];
-    const at = (ok = true) => ({ cwd, approve: async (name, detail) => (seen.push([name, detail]), ok ? { ok: true } : { ok: false, message: 'Not permitted: test' }) });
+    const at = (ok = true) => ({ ...ctx(), approve: async (name, detail) => (seen.push([name, detail]), ok ? { ok: true } : { ok: false, message: 'Not permitted: test' }) });
     const out = (r) => r.content.replace(/\n?\[exit code: \d+\]$/, '').trim();
     let r = await bash.run({ command: 'pwd -P && cat f.txt', path: 'sub' }, at());
     check('path: the command runs in that folder', out(r) === `${path.join(real, 'sub')}\nmade-up sub file`, r.content);

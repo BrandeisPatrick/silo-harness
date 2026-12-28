@@ -22,6 +22,7 @@ const ICONS = {
   // The chat bar: a full-size plus (attach), the return glyph (send) and a 12px stop square
   'plus-lg': '<path d="M8 1.5v13M1.5 8h13" stroke-width="1.25"/>',
   'corner-down-left': '<path d="M14.5 2.25v7H1.5M5.25 5.25l-3.75 4 3.75 4"/>',
+  mic: '<rect x="5.75" y="1.75" width="4.5" height="8" rx="2.25"/><path d="M3.25 7.5a4.75 4.75 0 0 0 9.5 0M8 12.25v2"/>',
   stop: '<rect x="2" y="2" width="12" height="12" rx="2.5" fill="currentColor" stroke="none"/>',
   'chevron-right': '<path d="M6.25 3.75L10.5 8l-4.25 4.25"/>',
   'chevron-down': '<path d="M3.75 6.25L8 10.5l4.25-4.25"/>',
@@ -74,6 +75,8 @@ const ICONS = {
   image: '<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><circle cx="5.75" cy="6.5" r="1.25"/><path d="M14 10.25l-2.6-2.6a1 1 0 0 0-1.4 0L4.5 13.25"/>',
   // MCP servers: a plug (two prongs, rounded body, cable); compaction: arrows folding onto a dashed line
   plug: '<path d="M6 1.75V5M10 1.75V5M3.75 5h8.5v2.5a3.25 3.25 0 0 1-3.25 3.25h-2a3.25 3.25 0 0 1-3.25-3.25V5zM8 10.75v3.5"/>',
+  // Plugins: a box, its lid's edges and the seam down the middle
+  package: '<path d="M8 1.75l5.5 3v6.5L8 14.25l-5.5-3v-6.5L8 1.75z"/><path d="M2.75 4.9L8 7.75l5.25-2.85M8 7.75v6.25M5.25 3.25l5.4 2.95"/>',
   fold: '<path d="M8 1.5v3.75M10 3.25l-2 2-2-2M8 14.5v-3.75M10 12.75l-2-2-2 2M1.5 8h1.25M5.5 8h1.25M9.25 8h1.25M13.25 8h1.25"/>',
   // Rewind: the refresh arrow turned the other way (counter-clockwise)
   'rotate-ccw': '<path d="M2.75 8A5.25 5.25 0 1 0 8 2.75c-1.4 0-2.75.55-3.75 1.5l-1.5 1.5M2.75 2.5v3.25H6"/>',
@@ -90,14 +93,19 @@ const ICONS = {
   // Navigation rows: Scheduled (a clock), Customize (two sliders); row glyphs: a sub-session (an arrow turning into
   // an indented line), Merge (two branches joining); export (a page with an arrow out). Task card: to do (a dashed
   // circle), done (a filled circle with the tick cut out in the card's colour).
+  // A goal (/goal)
+  target: `<circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="3.1"/>${dot(8, 8, 0.9)}`,
   clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.75V8l2.25 1.5"/>',
   sliders: `<path d="M2.5 5h4.25M10.25 5h3.25M2.5 11h1.75M7.75 11h5.75"/><circle cx="8.5" cy="5" r="1.75"/><circle cx="6" cy="11" r="1.75"/>`,
   'sub-session': '<path d="M4 2.5v5.25c0 1.1.9 2 2 2h6.5M10 7.25l2.5 2.5-2.5 2.5"/>',
+  // The Flow tab: a step, and the line on to the next one
+  flow: '<rect x="2" y="2.25" width="6" height="4.5" rx="1.25"/><rect x="8" y="9.25" width="6" height="4.5" rx="1.25"/><path d="M5 6.75v2.75c0 1.1.9 2 2 2h1"/>',
   // Chat cards: a pull request (two commits and the branch that comes back), the repository's page (a browser window
   // with code in it), a document (a note with its corner turned) and a failed check
   'git-pull-request': '<circle cx="4.5" cy="3.75" r="1.5"/><circle cx="4.5" cy="12.25" r="1.5"/><circle cx="11.5" cy="12.25" r="1.5"/><path d="M4.5 5.25v5.5M11.5 10.75V6.25c0-1.1-.9-2-2-2H7.25M8.75 2.5L7 4.25 8.75 6"/>',
   'repo-browser': '<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.75"/><path d="M1.75 5.75h12.5M6.25 8l-1.5 1.5 1.5 1.5M9.75 8l1.5 1.5-1.5 1.5M8.6 7.75l-1.2 3.5"/>',
   note: '<path d="M3.75 2.75h8.5c.55 0 1 .45 1 1v5.5l-4 4h-5.5c-.55 0-1-.45-1-1v-8.5c0-.55.45-1 1-1z"/><path d="M13.25 9.25h-3c-.55 0-1 .45-1 1v3"/>',
+  table: '<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><path d="M2 6.25h12M2 9.75h12M6.25 2.75v10.5"/>',
   'circle-x': '<circle cx="8" cy="8" r="6"/><path d="M6.25 6.25l3.5 3.5M9.75 6.25l-3.5 3.5"/>',
   'git-merge': '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="9" r="1.5"/><path d="M4.5 5v6M4.5 5.5c0 2 1.5 3.5 3.5 3.5h2"/>',
   'file-export': `<path d="${PAGE}"/><path d="M9 1.75V6h4.25M8 13V8.5M6 10.25L8 8.25l2 2"/>`,

@@ -73,7 +73,7 @@ export function lookTab(d: LookTabDeps): LookTab {
 
   // ---------- Its line: name and source, In use or Use / Back to current ----------
 
-  const head = row({ id: info.row, title: 'Default', desc: '', keywords: `${info.noun} ${info.title} look use preview in use mod new install template ${kind === 'background' ? 'wallpaper picture image' : kind === 'composer' ? 'composer input message box chat bar' : 'transcript messages chat'}` });
+  const head = row({ id: info.row, title: 'Default', desc: '', keywords: `${info.noun} ${info.title} look use preview in use mod new import install template ${kind === 'background' ? 'wallpaper picture image' : kind === 'composer' ? 'composer input message box chat bar' : 'transcript messages chat'}` });
   head.el.classList.add('sp-look-current');
   const acts = h('span', { class: 'sp-control-group sp-look-acts' });
   head.control.append(acts);
@@ -97,7 +97,7 @@ export function lookTab(d: LookTabDeps): LookTab {
           }),
       },
       ...(kind === 'background' ? [{ label: 'Your picture…', icon: 'image' as IconName, run: () => void d.chooseImage() }] : []),
-      { label: 'Install…', icon: 'download', run: () => d.openInstall(formSlot) },
+      { label: 'Import…', icon: 'download', run: () => d.openInstall(formSlot) },
     ],
     'sp-look-new',
   );
@@ -175,7 +175,7 @@ export function lookTab(d: LookTabDeps): LookTab {
     else title.append(chip('Preview', 'neutral'));
     const desc = [v?.source ?? '', v?.description ?? ''].filter(Boolean).join(' · ');
     head.setDesc(desc);
-    head.el.dataset.search = [info.title, info.noun, v?.title ?? '', desc, 'look use preview in use new install template'].join(' ');
+    head.el.dataset.search = [info.title, info.noun, v?.title ?? '', desc, 'look use preview in use new import install template'].join(' ');
     const problems = m?.problems.filter((p) => !p.warning) ?? [];
     head.problem(problems.length ? `${m!.manifest?.name ?? m!.id} has a problem: ${problems[problems.length - 1].message.split('\n')[0]}` : null);
 

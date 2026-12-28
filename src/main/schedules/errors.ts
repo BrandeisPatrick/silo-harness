@@ -8,6 +8,12 @@ export type ScheduleErrorCode =
   | 'bad_cron'
   | 'too_many'
   | 'not_found'
+  /** Run now, while no run can start */
+  | 'busy'
+  /** The flow it starts: it is not there, has mistakes, or nobody agreed to what it runs */
+  | 'flow'
+  /** The organisation turned schedules off, or does not allow the flow it starts (config/policy.ts) */
+  | 'not_allowed'
   | 'too_long'
   /** A required argument is missing or of the wrong kind (an empty prompt, an unknown target) */
   | 'bad_input';

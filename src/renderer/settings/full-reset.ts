@@ -8,7 +8,7 @@ import type { Ctx } from './ctx.js';
 import { button, row, type Row } from './ui.js';
 
 /** What a full reset sends to the Trash, as the confirmation lists it */
-export const FULL_RESET_ITEMS = ['Sessions and history', 'Logs', 'Browser data and sign-ins', 'Learned answers', 'Your mods', "The app's saved settings"];
+export const FULL_RESET_ITEMS = ['Sessions and history', 'Logs', 'Browser data and sign-ins', 'Learned answers', 'Your mods and plugins', "The app's saved settings"];
 
 export function resetRows(ctx: Ctx): Row[] {
   const relaunch = async (r: Row, btn: HTMLButtonElement, kind: 'full' | 'settings', settingsJson = false) => {
@@ -26,7 +26,7 @@ export function resetRows(ctx: Ctx): Row[] {
   const settingsBtn = button('Reset…', async (b) => {
     const ok = await ctx.confirm({
       title: 'Reset settings?',
-      description: "The app's saved settings go back to defaults and move to the Trash, API keys saved in Settings among them. Sessions, mods and your settings.json stay. The app relaunches.",
+      description: "The app's saved settings go back to defaults and move to the Trash, API keys saved in Settings among them. Sessions, mods, plugins and your settings.json stay. The app relaunches.",
       confirmLabel: 'Reset and relaunch',
       danger: true,
     });

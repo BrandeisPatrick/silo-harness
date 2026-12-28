@@ -9,6 +9,9 @@ export const PROTOCOL = 1;
 export const RAIL_MIN = 240;
 export const RAIL_MAX = 480;
 export const RAIL_DEFAULT = 300;
+/** The narrowest the chat and the side pane with its edge get beside it (styles.css, side-pane/pane-resizer.ts) */
+export const CHAT_MIN = 320;
+export const PANE_MIN = 366;
 export const RAIL_MAX_HEIGHT_DEFAULT = 360;
 export const COMPOSER_MAX_HEIGHT = 120;
 export const ORDER_DEFAULT = 100;
@@ -107,6 +110,9 @@ export function clampRailWidth(w: unknown): number {
   return Math.round(Math.min(RAIL_MAX, Math.max(RAIL_MIN, n)));
 }
 
+/** Whether the rail has room beside the chat, and the side pane when it is open, in a main column this wide; else it steps aside */
+export const railFits = (main: number, paneOpen: boolean): boolean => main >= CHAT_MIN + RAIL_MIN + (paneOpen ? PANE_MIN : 0);
+
 /** The height a frame gets for a reported content height: rail views up to maxHeight, composer views up to 120. */
 export function frameHeight(seat: ModSeat, reported: unknown, maxHeight?: number): number {
   const h = Math.max(0, Math.ceil(Number(reported) || 0));
@@ -154,6 +160,8 @@ export function isWindowMethod(method: string): boolean {
     method === 'events.unsubscribe' ||
     method === 'hooks.subscribe' ||
     method === 'hooks.unsubscribe' ||
+    method === 'tools.subscribe' ||
+    method === 'tools.unsubscribe' ||
     method === 'log.error' ||
     method.startsWith('ui.') ||
     method === 'composer.insert' ||
@@ -197,6 +205,7 @@ export function toModSession(m: SessionMeta, cwd: string, running?: boolean): Mo
   };
   if (m.parentId) s.parentId = m.parentId;
   if (m.forkedFrom) s.forkedFrom = m.forkedFrom;
+  if (m.agent) s.agent = m.agent;
   if (m.status?.attention) s.attention = m.status.attention;
   return s;
 }
@@ -273,7 +282,8 @@ const PERMISSION_WORDS: Record<ModPermission, string> = {
   schedules: 'List, create, change and delete scheduled tasks',
   remote: 'See and switch remote control',
   network: 'Reach the internet',
-  hooks: "React to the agent's actions before and after they happen, and block them: tool calls, prompts, the end of a turn",
+  hooks: "React to the agent's actions before and after they happen, block or allow them, and change what they return: tool calls, approval cards, prompts, the end of a turn",
+  tools: 'Give the agent tools: it sees what the agent hands them, and the agent reads what they answer',
 };
 
 export interface AskLine {
@@ -286,14 +296,15 @@ export interface AskLine {
 export function askLines(mod: ModInfo): AskLine[] {
   const perms = mod.state === 'paused' && mod.wants.length ? mod.wants : (mod.manifest?.permissions ?? []);
   const lines: AskLine[] = [];
+  const c = mod.manifest?.contributes;
   for (const p of perms) {
     if (p === 'network') continue;
     const text = PERMISSION_WORDS[p];
     // Hooks see every tool call's input (commands, file contents) and can stop it: said as plainly as the network.
     if (p === 'hooks') lines.push({ text: `${text}. It sees what each tool call is given, file contents included.`, strong: true });
+    else if (p === 'tools' && c?.tools?.length) lines.push({ text: `${text} (${c.tools.map((t) => t.name).join(', ')})` });
     else if (text) lines.push({ text });
   }
-  const c = mod.manifest?.contributes;
   const hasLooks = !!c?.looks?.length;
   const hasBackground = !!c?.views?.some((v) => v.seat === 'background');
   // A look's approval is asked at its first Use: a mod with a switch says nothing of it here, a mod that is only looks does
@@ -308,7 +319,8 @@ export function askLines(mod: ModInfo): AskLine[] {
   }
   if (perms.includes('network')) {
     const reads = perms.some((p) => p === 'session:read' || p === 'sessions:read');
-    lines.push({ text: reads ? 'Reach the internet. Together with reading your sessions, it could send what it reads to a server.' : 'Reach the internet: its pages can load and send data over https.', strong: true });
+    const handed = perms.includes('tools');
+    lines.push({ text: reads || handed ? `Reach the internet. Together with ${[...(reads ? ['reading your sessions'] : []), ...(handed ? ['tools for the agent'] : [])].join(' and ')}, it could send what it ${reads ? 'reads' : 'is given'} to a server.` : 'Reach the internet: its pages can load and send data over https.', strong: true });
   }
   if (!lines.length) lines.push({ text: 'Nothing beyond its own panel: no access to your sessions, settings or the network' });
   return lines;
@@ -345,7 +357,7 @@ export function modSignature(mod: ModInfo): string {
   return JSON.stringify([mod.rev, mod.state, [...mod.granted].sort(), mod.origin]);
 }
 
-// ---------- Hooks ----------
+// ---------- Hooks and tools ----------
 
 /** The frames of a mod that registered a handler for `event`, in the order the manifest lists the views. */
 export function hookViewOrder<T extends { view: string; hooks: Iterable<string> }>(mod: Pick<ModInfo, 'manifest'>, frames: readonly T[], event: string): T[] {

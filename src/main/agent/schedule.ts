@@ -42,7 +42,7 @@ export interface ScheduleSteps<T, P, R> {
   run(ready: P, item: T, index: number, group: number): Promise<R>;
   /** A prepared call that will not run (a stop came first): its result */
   skip(ready: P, item: T, index: number): R;
-  /** A run that threw (run should not): its result */
+  /** A call that threw, prepared or run (neither should): its result */
   failed(item: T, index: number, err: unknown): R;
   /** Store a result: in call order, as soon as every earlier call's is stored */
   commit(item: T, index: number, result: R): void;
@@ -94,7 +94,8 @@ export async function runSchedule<T, P, R>(items: readonly T[], limit: number, s
     if (!may) await close();
     else while (running.size >= max) await Promise.race([...running]);
     if (steps.stopped()) break;
-    const p = await steps.prepare(items[i], i);
+    // (one that cannot even be prepared is a failed call like any other: the rest of the reply goes on)
+    const p = await steps.prepare(items[i], i).catch((err: unknown): Prepared<P, R> => ({ done: steps.failed(items[i], i, err) }));
     if ('done' in p) {
       settle(i, p.done);
       continue;

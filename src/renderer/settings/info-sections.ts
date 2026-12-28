@@ -1,4 +1,4 @@
-// MCP servers (the existing panel), History and Appearance. Configuration files, Hooks and About are cards of
+// MCP servers (their own panel), History and Appearance. Configuration files, Hooks and About are cards of
 // Settings → Developer now (developer-section.ts).
 
 import type { HistoryStats, TrashEntry } from '../../shared/history';
@@ -6,17 +6,32 @@ import { formatBytes, h } from '../dom.js';
 import { relativeDays, TRASH_DAYS } from './model.js';
 import { button, card, row, sectionTitle, type Row } from './ui.js';
 import type { Ctx, Section } from './ctx.js';
+import type { McpPanel } from '../mcp/index.js';
 import type { LooksPart } from './mods-section.js';
+import { partsPage } from './parts-page.js';
 
 // ---------- MCP servers ----------
 
-export function mcpSection(_ctx: Ctx, panel: HTMLElement): Section {
-  const el = h('section', {}, sectionTitle('MCP servers'));
-  const r = row({ id: 'mcp', title: 'Servers', keywords: 'mcp model context protocol server servers tools connector connectors integration integrations add remove connect trust', full: true, bare: true }, panel);
+/** The servers' own panel (mcp/mcp.ts) under the title and New ⌄ of the other lists */
+export function mcpSection(ctx: Ctx, el: HTMLElement, panel: McpPanel): Section {
+  const file = el.querySelector<HTMLInputElement>('#mcp-import-file')!;
+  file.addEventListener('change', async () => {
+    const picked = file.files?.[0];
+    file.value = '';
+    if (picked) panel.bring(await picked.text());
+  });
+  const page = partsPage(ctx, {
+    id: 'mcp',
+    title: 'MCP servers',
+    about: 'Tools from other programs and services.',
+    keywords: 'mcp model context protocol server servers tools connector connectors integration integrations',
+    menu: () => [{ label: 'New server…', icon: 'file-plus', run: () => panel.openForm() }, { label: 'Import…', icon: 'download', run: () => file.click() }, page.folder('userData')],
+  });
+  const r = row({ id: 'mcp', title: 'Servers', keywords: 'mcp server servers tools connector integration remove connect trust sign in log', full: true, bare: true }, el);
   r.el.classList.add('sp-panel-row');
-  panel.classList.add('sp-embedded');
-  el.append(card(null, r));
-  return { id: 'mcp', el };
+  el.classList.add('sp-embedded');
+  page.list.replaceWith(r.el);
+  return { id: 'mcp', el: page.el, closed: () => page.say('') };
 }
 
 // ---------- History ----------
@@ -58,7 +73,9 @@ export function historySection(ctx: Ctx): Section {
 
   async function refreshStats(): Promise<void> {
     stats = await ctx.call('history.stats');
-    stored.setDesc(`${stats.sessions} session${stats.sessions === 1 ? '' : 's'} · ${formatBytes(stats.bytes)} on disk`);
+    // (nothing here sets it, so what makes sessions go by themselves is said)
+    const days = ctx.config().retention?.sessionsDays;
+    stored.setDesc(`${stats.sessions} session${stats.sessions === 1 ? '' : 's'} · ${formatBytes(stats.bytes)} on disk${days ? ` · deleted after ${days} day${days === 1 ? '' : 's'} without a change (settings.json)` : ''}`);
   }
 
   function render(): void {
@@ -171,7 +188,16 @@ export function appearanceSection(ctx: Ctx, looks: LooksPart): Section {
     label.querySelector('input')!.after(h('span', { class: 'sp-scheme-frame', html: schemePicture(v) }));
   }
   theme.el.classList.add('sp-theme-row');
-  el.append(card(null, theme), looks.el);
+  const text = ctx.segField<number>({
+    id: 'textSize',
+    title: 'Text size',
+    desc: 'The whole window, as ⌘+ and ⌘− change it. Pages in the browser keep their own zoom.',
+    keywords: 'font larger smaller bigger zoom scale percent accessibility',
+    field: 'textSize',
+    choices: [90, 100, 110, 125, 150].map((n) => ({ value: n, label: `${n}%` })),
+    read: (v) => (typeof v === 'number' ? v : 100),
+  });
+  el.append(card(null, theme, text), looks.el);
 
   // The live previews of the look tabs run only while this page is on screen
   new MutationObserver(() => looks.visible(el.classList.contains('current'))).observe(el, { attributes: true, attributeFilter: ['class'] });

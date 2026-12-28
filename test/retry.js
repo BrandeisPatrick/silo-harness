@@ -176,7 +176,7 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   reset();
   for (let i = 0; i < 6; i++) state.replies.push({ status: 503, error: 'Service Unavailable (mock)' });
   await agent.run('Anyone?');
-  check('5: 503 six times: one error with the "after 6 tries" text, the run ends error', errors().length === 1 && /^Could not reach the provider after 6 tries: .*HTTP 503.*Service Unavailable \(mock\)/.test(errors()[0].message) && runEnd()?.reason === 'error' && chat().length === 6, errors());
+  check('5: 503 six times: one error with the "after 6 tries" text, the run ends error', errors().length === 1 && /^Could not reach the provider after 6 tries: .*Service Unavailable \(mock\)\.$/.test(errors()[0].message) && !/HTTP|127\.0\.0\.1/.test(errors()[0].message) && /^HTTP 503 · http:/.test(errors()[0].details) && runEnd()?.reason === 'error' && chat().length === 6, errors());
   check('5: …and the key is not in it', !errors()[0].message.includes('sk-retry-test-key'));
 
   // 401 and 400: no retry (the stream's refusal gets the existing no-stream fallback once, as before: a gateway that
@@ -184,7 +184,7 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   reset();
   state.replies.push({ status: 401, error: 'Invalid API key' }, { status: 401, error: 'Invalid API key', nonStream: true });
   await agent.run('Key?');
-  check('5: 401: no retry', chat().length === 2 && chat()[1].payload.stream === false && runEnd()?.reason === 'error' && !statuses().length && /HTTP 401/.test(errors()[0]?.message ?? '') && !/after 6 tries/.test(errors()[0]?.message ?? ''), errors());
+  check('5: 401: no retry', chat().length === 2 && chat()[1].payload.stream === false && runEnd()?.reason === 'error' && !statuses().length && / refused the key: Invalid API key\. Check /.test(errors()[0]?.message ?? '') && /^HTTP 401 · /.test(errors()[0]?.details ?? '') && errors()[0]?.fix === 'key' && !/after 6 tries/.test(errors()[0]?.message ?? ''), errors());
   reset();
   state.replies.push({ status: 400, error: 'Bad request (mock)' }, { status: 400, error: 'Bad request (mock)', nonStream: true });
   await agent.run('Bad?');
@@ -292,12 +292,13 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   check('5: a call without arguments is stored with {}', bare?.tool_calls[0].function.arguments === '{}', bare?.tool_calls);
 
   // ---------- 6: the same call again and again ----------
+  const REPEAT_WARNING = '[You have made this exact call 3 times with the same result. Try a different approach or ask the user.]';
   reset();
   for (let i = 0; i < 6; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_rep_${i}`, name: 'bash', args: { command: 'echo hi' } }] });
   await agent.run('Say hi');
   const results = agent.session.messages.filter((m) => m.role === 'tool').map((m) => m.content);
-  const warned = results.map((r) => r.includes(G.REPEAT_WARNING));
-  check('6: the 3rd identical call\'s result carries the warning, the first two not', results.length === 5 && JSON.stringify(warned) === '[false,false,true,true,true]' && results[2].endsWith(`\n${G.REPEAT_WARNING}`), warned);
+  const warned = results.map((r) => r.includes(REPEAT_WARNING));
+  check('6: the 3rd identical call\'s result carries the warning, the first two not', results.length === 5 && JSON.stringify(warned) === '[false,false,true,true,true]' && results[2].endsWith(`\n${REPEAT_WARNING}`), warned);
   check('6: the run ends "loop" after the 5th; no 6th call runs', runEnd()?.reason === 'loop' && chat().length === 5 && state.replies.length === 1, { reason: runEnd()?.reason, n: chat().length });
   const loopNotices = events.filter((e) => e.type === 'error' && e.kind === 'notice');
   check('6: …with one notice line', loopNotices.length === 1 && loopNotices[0].message === 'Stopped: the model repeated the same call 5 times.', loopNotices);
@@ -306,7 +307,27 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   for (let i = 0; i < 6; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_tr_${i}`, name: 'terminal_read', args: { tab_id: 'none', wait_ms: 10 } }] });
   state.replies.push({ content: 'Finished waiting.' });
   await agent.run('Wait for the build');
-  check('6: terminal_read with wait_ms six times does not end the run', runEnd()?.reason === 'done' && chat().length === 7 && !agent.session.messages.some((m) => m.role === 'tool' && m.content.includes(G.REPEAT_WARNING)), { reason: runEnd()?.reason, n: chat().length });
+  check('6: terminal_read with wait_ms six times does not end the run', runEnd()?.reason === 'done' && chat().length === 7 && !agent.session.messages.some((m) => m.role === 'tool' && m.content.includes(REPEAT_WARNING)), { reason: runEnd()?.reason, n: chat().length });
+
+  // The numbers of `guards` in settings.json; what it does not name stays as it is
+  const plain = config;
+  config = { ...plain, guards: { repeatWarn: 2, repeatStop: 4 } };
+  reset();
+  for (let i = 0; i < 6; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_set_${i}`, name: 'bash', args: { command: 'echo hi' } }] });
+  await agent.run('Say hi');
+  const set = agent.session.messages.filter((m) => m.role === 'tool').map((m) => /exact call 2 times/.test(m.content));
+  check('6: guards: told after repeatWarn calls, ended after repeatStop', JSON.stringify(set) === '[false,true,true,true]' && runEnd()?.reason === 'loop' && events.some((e) => e.message === 'Stopped: the model repeated the same call 4 times.'), set);
+  config = { ...plain, guards: { continuations: 0, repeatStop: 12 } };
+  reset();
+  state.replies.push({ content: 'part 1 ', finishReason: 'length' });
+  await agent.run('An essay');
+  check('6: guards: continuations 0: a cut reply is left as it is', chat().length === 1 && runEnd()?.reason === 'done');
+  reset();
+  for (let i = 0; i < 11; i++) state.replies.push({ content: '', toolCalls: [{ id: `call_far_${i}`, name: 'bash', args: { command: 'echo hi' } }] });
+  state.replies.push({ content: 'Enough.' });
+  await agent.run('Say hi');
+  check('6: guards: eleven calls under a limit of twelve end as usual', runEnd()?.reason === 'done' && chat().length === 12, runEnd()?.reason);
+  config = plain;
 
   // ---------- 7: the native Ollama path ----------
   config = { ...config, provider: 'ollama' };
@@ -317,16 +338,35 @@ const withStatus = (status, extra = {}) => Object.assign(new Error(extra.message
   reset();
   state.replies.push({ status: 404, error: 'model "mock" not found' });
   await agent.run('Missing?');
-  check('7: Ollama: a 404 is not', chat().filter((r) => r.url === '/api/chat').length === 1 && runEnd()?.reason === 'error' && /Ollama returned HTTP 404/.test(errors()[0]?.message ?? ''), errors());
+  check('7: Ollama: a 404 is not', chat().filter((r) => r.url === '/api/chat').length === 1 && runEnd()?.reason === 'error' && errors()[0]?.message === 'Ollama did not find it: model "mock" not found.' && /^HTTP 404 · /.test(errors()[0]?.details ?? ''), errors());
   reset();
   state.replies.push({ content: 'Cut here', doneReason: 'length' }, { content: ' and done.' });
   await agent.run('Long?');
   check('7: Ollama: done_reason "length" asks to continue, without the old warning', chat().length === 2 && runEnd()?.text === ' and done.' && !events.some((e) => e.type === 'error' && /output limit/.test(e.message)));
+  const gone = require(path.join(projectDir, 'dist/main/providers/errors.js')).providerError(new R.RetryGaveUp('Could not reach the provider after 6 tries:', new R.StreamDropped()), config);
+  check('7: a reply that broke off every time says so, and has the address for its details', gone.message === 'Could not reach the provider after 6 tries: The connection closed before the reply finished.' && gone.details.includes('127.0.0.1'), gone);
+  // Nothing listens at an address of this machine: waiting starts nothing, so it is said at once
+  const free = await new Promise((resolve) => {
+    const s = require('node:net').createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+  const mocked = config;
+  config = { ...mocked, ollama: { ...mocked.ollama, baseURL: `http://127.0.0.1:${free}` } };
+  reset();
+  await agent.run('Is it on?');
+  check('7: Ollama is not running: said at once, in those words, with its fix', runEnd()?.reason === 'error' && errors().length === 1 && errors()[0].message === 'Ollama is not running.' && errors()[0].fix === 'ollama' && errors()[0].details.includes(`127.0.0.1:${free}`) && !statuses().length, { errors: errors(), statuses: statuses() });
+  config = { ...mocked, provider: 'portkey', portkey: { ...mocked.portkey, baseURL: `http://127.0.0.1:${free}/v1` } };
+  reset();
+  await agent.run('And the gateway?');
+  check('7: a gateway on this machine that is not running: the same, and the address is what to look at', runEnd()?.reason === 'error' && errors().length === 1 && /^Could not reach .* at http:\/\/127\.0\.0\.1:\d+\/v1\. Check /.test(errors()[0].message) && errors()[0].fix === 'address' && !statuses().length, { errors: errors(), statuses: statuses() });
+  config = mocked;
   const unreachable = { ...config, ollama: { ...config.ollama, baseURL: 'http://127.0.0.1:1' } };
   config = unreachable;
   reset();
   await agent.run('Nobody home?');
-  check('7: Ollama unreachable: six tries, "Connection lost" while waiting, then the error', runEnd()?.reason === 'error' && /^Could not reach the provider after 6 tries: /.test(errors()[0]?.message ?? '') && statuses().filter(Boolean).length === 5 && statuses()[0].startsWith('Connection lost.'), errors());
+  check('7: Ollama unreachable: six tries, "Connection lost" while waiting, then the error', runEnd()?.reason === 'error' && /^Could not reach Ollama at http:\/\/127\.0\.0\.1:1\. .* Tried 6 times\.$/.test(errors()[0]?.message ?? '') && errors()[0].fix === 'address' && statuses().filter(Boolean).length === 5 && statuses()[0].startsWith('Connection lost.'), errors());
 
   mock.close();
   done();

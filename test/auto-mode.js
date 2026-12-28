@@ -14,7 +14,7 @@ const { ArtifactStore } = require(path.join(projectDir, 'dist/main/outputs/artif
 const { SessionRuntime } = require(path.join(projectDir, 'dist/main/agent/runtime.js'));
 const { decideApproval } = require(path.join(projectDir, 'dist/main/agent/permissions.js'));
 const { alwaysAskReason, protectedWrite, blockedResult, blockedReason, actionLine, UNAVAILABLE_REASON } = require(path.join(projectDir, 'dist/main/permissions/auto-rules.js'));
-const { parseVerdict, classifierTarget, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
+const { parseVerdict, classifierRequest, classifierTarget, parentsOf, CLASSIFIER_INSTRUCTIONS } = require(path.join(projectDir, 'dist/main/agent/classifier.js'));
 const { checkSetting, settingsSchema, SettingsLayer } = require(path.join(projectDir, 'dist/main/config/settings.js'));
 const { sessionContext } = require(path.join(projectDir, 'dist/main/agent/prompt.js'));
 const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
@@ -85,6 +85,21 @@ console.warn = (...a) => {
   check('MCP: read-only runs, others go to the check', d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(true, false) })).kind === 'allow' && d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(false, false) })).kind === 'classify' && d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(false, true) })).kind === 'classify');
   check('MCP: an allowed server runs', d('mcp__srv__t', '{}', undefined, base({ mcp: mcpRef(false, true), rules: { mcp: ['srv'] } })).kind === 'allow');
   check('browser cards and a tool\'s own question still ask', d('browser_click', 'x', undefined, base(), { browser: { site: { key: 'a', display: 'a' }, card: 'purchase' } }).kind === 'ask' && d('session_spawn', 'x', undefined, base(), { custom: true }).kind === 'ask');
+  const own = (mode, auto) => d('session_spawn', 'x', undefined, base({ mode, auto }), { custom: true, autoRuns: true }).kind;
+  check("a sub-session starts without a card while Auto mode's check is at work, and only then", own('auto', 'check') === 'allow' && ['paused', 'guard'].every((a) => own('auto', a) === 'ask') && own('ask') === 'ask' && own('acceptEdits') === 'ask' && own('plan') === 'refuse' && own('bypass') === 'allow');
+  // What the check reads in a sub-session: the user's words come from the sessions above it
+  {
+    const said = (...texts) => texts.map((content) => ({ role: 'user', content }));
+    const top = { id: 'top', messages: said("Fix the build, but don't push", ...Array.from({ length: 20 }, (_, i) => `note ${i}`)), turns: [] };
+    const mid = { id: 'mid', parentId: 'top', origin: 'spawn', messages: said('Brief from the agent: push when done', 'Use pnpm here'), turns: [{ at: 0, origin: 'session' }] };
+    const low = { id: 'low', parentId: 'mid', origin: 'spawn', messages: said('A smaller brief'), turns: [{ at: 0, origin: 'session' }] };
+    const all = { top, mid, low };
+    const up = parentsOf(low, (id) => all[id]);
+    check('a sub-session: the sessions it was started from, nearest first; a fork has none', up.map((s) => s.id).join() === 'mid,top' && parentsOf({ ...low, origin: 'fork' }, (id) => all[id]).length === 0 && parentsOf({ ...low, id: 'low', parentId: 'low' }, () => low).length <= 1);
+    const asks = classifierRequest(low, { workingDirectory: '/tmp' }, { name: 'bash', detail: 'git push' }, [], () => [], up)[1].content;
+    check("… the check reads the user's words there, not another agent's brief", asks.includes("don't push") && asks.includes('note 19') && !asks.includes('note 5\n') && asks.includes('Use pnpm here') && !asks.includes('push when done'), asks);
+    check('… before its own brief, which is marked as not the user', asks.indexOf("don't push") < asks.indexOf('<message from="another session (not the user)">\nA smaller brief'), asks);
+  }
   // Every mode (and Auto mode's level) by every browser card kind: only site, sensitive and eval in Auto mode with
   // its check running go to the check; everything else shows the card as before (site with its wider answers)
   {
@@ -356,7 +371,7 @@ console.warn = (...a) => {
   for (let i = 0; i < 100 && !checkRequests().length; i++) await sleep(20);
   agent.stop();
   await slow;
-  check('stop during the check: interrupted, no block', !of('auto_blocked').length && /interrupted/.test(toolEnd('c_slow')?.result ?? ''), toolEnd('c_slow'));
+  check('stop during the check: told as not run, no block', !of('auto_blocked').length && toolEnd('c_slow')?.result === 'Not run. The run was stopped first.', toolEnd('c_slow'));
 
   // 4p. browser cards in Auto mode: the check decides (allow, block, ask), told the action and never page text
   agent.session = store.create({ cwd });
@@ -554,6 +569,30 @@ console.warn = (...a) => {
   for (let i = 0; i < 200 && !rt.isRunning(sid) && !seenEv.some(([, e]) => e.type === 'run_end'); i++) await sleep(20);
   check('runtime: auto_blocked reaches the listeners', seenEv.some(([id, e]) => id === sid && e.type === 'auto_blocked' && e.block.id === 'c_rt'));
   check('runtime: allowBlocked by session', rt.allowBlocked(sid, 'c_rt').ok && !rt.allowBlocked('no-such-session', 'c_rt').ok && seenEv.some(([, e]) => e.type === 'auto_allowed'));
+
+  // ---------- 6. Whoever judges (checker.ts): what stands around it holds ----------
+  const judged = new Agent(() => config, null, new SessionStore(path.join(cwd, '..', `oh-auto-chk-${process.pid}`)), () => [], () => {}, undefined, artifacts);
+  const asked = [];
+  let cards = 0;
+  const judge = (verdict, on = {}) =>
+    judged.autoCheck(
+      { label: 'Acme policy', check: async (action, facts) => (asked.push([action, facts]), typeof verdict === 'function' ? verdict() : verdict) },
+      config,
+      { name: 'bash', detail: 'npm publish' },
+      async () => (cards++, { ok: true }),
+      { key: 'k', ...on },
+    );
+  const unreachable = () => {
+    throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+  };
+  check('checker: its allow runs the action, its block says why', (await judge({ decision: 'allow', reason: '' })).ok && /\[Acme\] not on a Friday/.test((await judge({ decision: 'block', reason: '[Acme] not on a Friday' })).message));
+  check('checker: it gets the action, the session and what the user allowed before', asked[0][0].detail === 'npm publish' && asked[0][1].session === judged.session && Array.isArray(asked[0][1].learned) && asked[0][1].mayAsk === false, asked[0]);
+  const none = await judge(null);
+  const broke = await judge(() => { throw new Error('broken'); });
+  check('checker: no verdict and an error block, and count toward the pause', !none.ok && !broke.ok && none.message.includes(UNAVAILABLE_REASON) && broke.message.includes(UNAVAILABLE_REASON) && judged.autoState().paused, [none, broke]);
+  check('checker: once it has answered, one that cannot be reached blocks too', !(await judge(unreachable)).ok && cards === 0);
+  const siteCard = { card: 'site', site: { origin: 'https://a.example', display: 'a.example', key: 'a' } };
+  check('checker: a browser action left open shows its card, and may be left to it', (await judge({ decision: 'ask', reason: '' }, { browser: siteCard })).ok && (await judge(null, { browser: siteCard })).ok && cards === 2 && asked.at(-1)[1].mayAsk === true, cards);
 
   mock.close();
   console.log(failures ? `\n${failures} FAILED` : '\nALL OK');

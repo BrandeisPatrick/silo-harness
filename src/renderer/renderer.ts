@@ -18,23 +18,22 @@ import type {
   TranscriptItem,
 } from '../shared/types';
 import { brandMark, hydrateIcons, icon } from './icons.js';
-import { byId, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
+import { byId, chatHasKeys, cleanError, escapeHtml, isTextField, writeClipboard } from './dom.js';
 import { asArgs, inputProgressText, resetFileCache, statusVerb } from './tool-calls/index.js';
 import { closeMenu, initTooltips, isMenuOpen } from './widgets/index.js';
 import { MODES } from './bars/index.js';
 import { createCards, type PlanCard } from './transcript/index.js';
-import { attachmentLabel, createAttachmentTray, dataUrlToBlob, imageType } from './composer/index.js';
+import { attachmentLabel, createAttachmentTray, dataUrlToBlob, setupDropFiles } from './composer/index.js';
 import { createChatCards } from './transcript/index.js';
-import { createQueueList } from './composer/index.js';
+import { createGoalStrip, createQueueList, createVoiceInput } from './composer/index.js';
 import { normalizeContext } from './transcript/index.js';
 import { mockMcpSource, type MockMcpSource } from './mcp/index.js';
 import { rememberMcpNames } from './mcp/index.js';
 import { createComposerView } from './composer/index.js';
 import { createPanels, mockRulesSource } from './settings/index.js';
 import { cleanTasks, createTaskList } from './tool-calls/index.js';
-import { createSidebar, type SidebarView } from './sessions/index.js';
+import { createSidebar, nextOf, type SidebarView } from './sessions/index.js';
 import type { SetupChecks } from './bars/index.js';
-import type { SettingsInfo } from '../shared/settings-info';
 import type { Schedule } from '../shared/schedules';
 import { bus } from './bus.js';
 import { onPush, rpc } from './rpc.js';
@@ -42,26 +41,27 @@ import { stampReply } from './transcript/index.js';
 import { appendTranscriptItem, setTranscriptSink, transcriptItemRenderer, type ExtraTranscriptItem } from './transcript/index.js';
 import { PROPOSAL_TOOLS, proposalEnded, setupDreamingView } from './pages/index.js';
 import { createModsHost } from './mods/index.js';
-import { createSettingsPage, landingFor } from './settings/index.js';
-import { createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
+import { createSettingsPage, landingFor, setupProjectNotice } from './settings/index.js';
+import { createCasesPage, createCustomizePage, createPages, navOf, type PageRoute, type PagesView } from './pages/index.js';
 import { createScheduledPage } from './pages/index.js';
 import { createDreamingPage } from './pages/index.js';
 import { setNameLookup } from './tool-calls/index.js';
 import { appNotice, unframe } from './transcript/index.js';
-import { activeProvider } from './bars/index.js';
-import { createShortcutsSheet } from './widgets/index.js';
-import { createSlashMenu } from './composer/index.js';
+import { sessionProvider } from './bars/index.js';
+import { type ActionId, actionOfKeys, createShortcutsSheet } from './widgets/index.js';
+import { createPalette } from './palette/index.js';
+import { createCommandRuns, createSlashMenu } from './composer/index.js';
 import { createConfirmDialog } from './widgets/index.js';
 import { createSidePane, type PaneTab } from './side-pane/index.js';
 import { createConnection } from './bars/index.js';
 import { createToolGroups } from './tool-calls/index.js';
-import { createTurnFold } from './transcript/index.js';
-import { createApprovals } from './tool-calls/index.js';
+import { createTurnChanges, createTurnFold, showFoundText } from './transcript/index.js';
+import { type CardDeps, createApprovals } from './tool-calls/index.js';
 import { createTranscript } from './transcript/index.js';
 import { createRewind } from './transcript/index.js';
 import { createSessionMessages } from './transcript/index.js';
-import { createSessionsView } from './sessions/index.js';
-import { createStatusLine } from './bars/index.js';
+import { createChildCards, createSessionsView } from './sessions/index.js';
+import { createSidebarRoom, createStatusLine } from './bars/index.js';
 import { createHeader } from './bars/index.js';
 import { createEffortPill } from './bars/index.js';
 
@@ -176,8 +176,6 @@ const state = {
   activePlan: null as PlanCard | null,
   debugMcp: null as MockMcpSource | null,
   debugRules: null as RulesApi | null,
-  /** True from Enter until the main process has answered, so a double Enter cannot send twice. */
-  sending: false,
 };
 /** Bumped by every tasks_updated event (and the debug hook), so a session read that started earlier cannot overwrite the list */
 let tasksEpoch = 0;
@@ -188,7 +186,7 @@ const tray = createAttachmentTray({
   root: $('attachments'),
   onChange: () => {
     updateSendButton();
-    statusLine.syncPlanHint();
+    statusLine.syncKeys();
     void refreshVisionNote();
   },
   onPreview: (a) => openLightbox(a.dataUrl, a.name, attachmentLabel(a)),
@@ -217,6 +215,10 @@ const queueList = createQueueList({
   },
   onChange: () => syncQueueHeight(),
 });
+
+/** The session's goal (/goal), over the chat bar */
+const goalStrip = createGoalStrip({ root: $('goal-strip'), sessionId: () => currentSessionId(), failed: (button, text) => showInlineError(button, text) });
+bus.on('session-shown', (id) => goalStrip.show(sessions().find((m) => m.id === id)?.goal));
 
 /** The agent's task list, a card that is always last in the conversation (tasks_updated, SessionMeta.tasks) */
 const taskList = createTaskList({ root: taskListEl, home: messagesEl, after: emptyState, onChange: () => scrollToBottom() });
@@ -272,7 +274,7 @@ function showInlineError(anchor: HTMLElement, message: string): void {
 }
 
 function dialogOpen(): boolean {
-  return settingsDialog.open || shortcutsDialog.open || confirmDialog.open || lightbox.open;
+  return document.querySelector('dialog[open]') !== null;
 }
 
 /** A page (Scheduled tasks, Dreaming) is in the main column in place of the session */
@@ -306,16 +308,20 @@ const transcript = createTranscript({
   replyEnded: (msg, raw) => chatCards.replyEnded(msg, raw),
   nodeAdded: (el) => turnFold.nodeAdded(el),
 });
-const { scrollToBottom, showJump, addNode, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
+const { scrollToBottom, showJump, addNode, addThinking, bubbleImage, setTurn, turnOf, addUserMessage, addSystemMessage, addNoticeCard, addCompaction, assistantText, appendAssistantText, endAssistant, appendThinking, finishThinking } = transcript;
 
 // The "Working for 18s" line over a turn's process, and the fold once it has its answer (turn-fold.ts)
-const turnFold = createTurnFold({ messages: messagesEl, config: () => config });
+const turnFold = createTurnFold({
+  messages: messagesEl,
+  config: () => config,
+  changes: createTurnChanges({ messages: messagesEl, sessionId: () => currentSessionId(), review: (paths, first) => (changesPane.showOnly(paths, first), showPaneTab('diff')), confirm: (opts) => confirmAction(opts), showError: (anchor, message) => showInlineError(anchor, message), focusComposer: () => inputEl.focus() }),
+});
 
 // Messages between sessions: "Received message from …" and "Messaged …" lines (session-messages.ts)
-const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), addUserRow: transcript.addUserRow });
+const sessionMessages = createSessionMessages({ messages: messagesEl, sessions: () => sessions(), openSession: (id) => void openFromPage(id), openRun: (id) => pane.showRun(id), addUserRow: transcript.addUserRow });
 
 // Tool rows, and the runs of them that fold into one line (tool-groups.ts)
-const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow });
+const toolGroups = createToolGroups({ messages: messagesEl, config: () => config, running: () => running(), addNode, endAssistant, finishThinking, scrollToBottom, ownRow: sessionMessages.ownRow, toBackground: (call) => void rpc('sessions.toBackground', currentSessionId(), call) });
 const { summaryMode, foldable, settleRun, refoldAll, endLiveRun, addToolCard, finishToolCard } = toolGroups;
 
 // Pull request and document cards under the replies (chat-cards.ts)
@@ -327,27 +333,18 @@ const chatCards = createChatCards({
   showPaneTab: (tab) => showPaneTab(tab),
   showError: (anchor, message) => showInlineError(anchor, message),
   cleanError,
+  sessionId: () => currentSessionId(),
+  send: (text) => sendPlain(text),
 });
 
 // Approval and question cards (approvals.ts)
-const approvals = createApprovals({
+const cardDeps: CardDeps = {
   input: inputEl,
   api: oc,
   setConfig: (next) => {
     config = next;
   },
-  running: () => running(),
   currentMode: () => currentMode(),
-  lastCard: toolGroups.lastCard,
-  cardFor: toolGroups.cardFor,
-  addNode,
-  endAssistant,
-  finishThinking,
-  scrollToBottom,
-  settleRun,
-  // The status line is set up further down; a card reaches it only once it is answered
-  setStatusText: (text) => setStatusText(text),
-  baseVerb: () => baseVerb(),
   applyConfigToUi: () => applyConfigToUi(),
   announceMode: (before) => announceMode(before),
   // Set up under the Permissions heading below, long before a card is answered
@@ -356,14 +353,29 @@ const approvals = createApprovals({
   composerEmpty,
   systemMessage: addSystemMessage,
   cleanError,
+};
+const approvals = createApprovals({
+  ...cardDeps,
+  lastCard: toolGroups.lastCard,
+  cardFor: toolGroups.cardFor,
+  addNode,
+  endAssistant,
+  finishThinking,
+  scrollToBottom,
+  settleRun,
+  send: () => sendBar(),
+  onWaiting: (card) => {
+    statusLine.setWaiting(card);
+    turnFold.setWaiting(card !== null);
+    updateSendButton();
+  },
 });
 const { addApprovalCard, addQuestionCard } = approvals;
 
 // Plan cards: the newest proposed plan has the buttons; Enter builds and Esc keeps planning while it is the last card.
-const KEEP_PLACEHOLDER = 'What should change in the plan?';
 const DEFAULT_PLACEHOLDER = inputEl.placeholder;
 const RUNNING_PLACEHOLDER = 'Queue a message…';
-/** The placeholder while no run is going (the default, or the "keep planning" prompt) */
+/** The placeholder while no run is going (the default, or a plan's: cards.ts) */
 let basePlaceholder = DEFAULT_PLACEHOLDER;
 
 function setBasePlaceholder(text: string): void {
@@ -374,7 +386,7 @@ function setBasePlaceholder(text: string): void {
 function syncPlaceholder(): void {
   inputEl.placeholder = running() ? RUNNING_PLACEHOLDER : basePlaceholder;
 }
-const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = createCards({
+const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard, leavePlanPlaceholder } = createCards({
   state,
   oc,
   inputEl,
@@ -382,7 +394,7 @@ const { planCards, addPlanCard, artifactCards, addArtifactCard, isLastCard } = c
   slashMenu,
   MODES,
   approvals,
-  KEEP_PLACEHOLDER,
+  DEFAULT_PLACEHOLDER,
   setBasePlaceholder,
   endAssistant,
   finishThinking,
@@ -442,29 +454,33 @@ function renderTranscript(items: TranscriptItem[]): void {
         addSystemMessage(notice, 'notice');
         return;
       }
-      let el: HTMLElement;
-      if (item.origin === 'session') el = sessionMessages.addReceived(item.text ?? '', item.from, item.turn);
-      else {
+      let el = sessionMessages.addLine(item.origin, item.text ?? '', item.from, item.turn);
+      if (!el) {
         const images = Array.isArray(item.images) ? item.images.filter((src): src is string => typeof src === 'string' && Boolean(src)) : [];
         const shown = unframe(item.origin, item.text ?? '');
         el = addUserMessage(shown.text, images.map((src) => ({ src })), Array.isArray(item.mentions) ? item.mentions : null, { turn: item.turn, originLabel: item.origin ? originLabel(item.origin, item.from, shown.note) : undefined, markdown: writtenByModel(item.origin), folded: item.origin === 'dream' });
       }
       // How long the turn it starts worked: its header reads it (turn-fold.ts)
       if (typeof item.worked === 'number') el.dataset.worked = String(item.worked);
+      if (item.undone) el.dataset.undone = 'true';
     } else if (item.role === 'assistant') {
       appendAssistantText(item.text);
       if (typeof item.at === 'number') stampReply(lastReply(), item.at);
       endAssistant();
+    } else if (item.role === 'thinking') {
+      addThinking(item.text, item.ms);
     } else if (item.role === 'plan') {
       addPlanCard(item.plan, { interactive: i === lastPlan && i > lastUser && item.plan?.status === 'proposed' });
     } else if (item.role === 'artifact') {
       addArtifactCard(item.artifact);
     } else if (item.role === 'compaction') {
       addCompaction(item.compaction);
+    } else if (item.role === 'note') {
+      connection.runError(addSystemMessage(item.text, item.level), item);
     } else if (item.role === 'tool') {
       if (item.name === 'submit_plan' && item.ok) return;
       const card = addToolCard(item.name, item.args);
-      finishToolCard({ name: item.name, result: item.result, ok: item.ok, ...(item.sandbox ? { sandbox: item.sandbox } : {}) }, card);
+      finishToolCard({ name: item.name, result: item.result, ok: item.ok, sandbox: item.sandbox, change: item.change }, card);
       chatCards.toolEnded(item.name, item.args, item.result, item.ok);
     } else {
       // A role a feature registered (transcript-items.ts)
@@ -511,6 +527,7 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
   if (origin === 'schedule') return from ? `scheduled: ${from}` : 'scheduled';
   if (origin === 'remote') return 'from remote control';
   if (origin === 'dream') return 'from dreaming';
+  if (origin === 'checks') return `keep fixing until green${note ? ` · ${note}` : ''}`;
   // A slash command put this into the conversation; with a session behind it, it is that session's merged summary.
   if (origin === 'command') {
     const title = from ? sessions().find((m) => m.id === from)?.title : undefined;
@@ -521,7 +538,7 @@ function originLabel(origin: MessageOrigin, from?: string, note?: string): strin
 
 // ---------- Rewind: user bubbles carry their checkpoint (turn); Rewind goes back to it ----------
 
-const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewind({
+const { syncTurns, clearTurns, syncBusyUi, chooseMessage, rewindTo } = createRewind({
   state,
   oc,
   shell,
@@ -540,8 +557,7 @@ const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewi
   renderTranscript,
   showTasks,
   addSystemMessage,
-  restoreComposerText: (text) => restoreComposerText(text),
-  attachImages: (inputs) => attachImages(inputs),
+  giveBack: (session, message) => drafts.giveBack(session, message),
   dialogOpen,
   showInlineError,
   refreshSessions: () => refreshSessions(),
@@ -552,6 +568,7 @@ const { syncTurns, clearTurns, syncBusyUi, rewindLatest, rewindTo } = createRewi
 // ---------- Run state: the status line, compaction status and the context meter (status-line.ts) ----------
 
 const statusLine = createStatusLine({
+  sessionId: () => currentSessionId(),
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
@@ -567,7 +584,6 @@ const statusLine = createStatusLine({
   updateLastGroup: () => toolGroups.updateLastGroup(),
   refreshSessions: () => refreshSessions(),
   openSettings: (section) => openSettings(section),
-  systemMessage: addSystemMessage,
   cleanError,
 });
 const { setStatus, setStatusText, baseVerb, showPlanReady, syncPlanStatus, syncSpin, startCompaction, endCompaction, compactNow, contextMeter, refreshContext } = statusLine;
@@ -635,15 +651,16 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setRunning(true);
       break;
     case 'user_message': {
-      if (ev.origin === 'session') {
+      const starts = () => {
         finishThinking();
         endAssistant();
         turnFold.turnStarted();
-        sessionMessages.addReceived(String(ev.text ?? ''), ev.from, ev.turn);
-        break;
-      }
+      };
+      if (sessionMessages.addLine(ev.origin, String(ev.text ?? ''), ev.from, ev.turn, starts)) break;
       const notice = appNotice(ev.origin, ev.from, String(ev.text ?? ''));
       if (notice !== null) {
+        // It starts a turn, or is read in one
+        if (ev.origin === 'terminal') starts();
         addSystemMessage(notice, 'notice');
         break;
       }
@@ -651,9 +668,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       const shown = unframe(ev.origin, String(ev.text ?? ''));
       const label = originLabel(ev.origin, ev.from, shown.note);
       if (!label) break;
-      finishThinking();
-      endAssistant();
-      turnFold.turnStarted();
+      starts();
       addUserMessage(shown.text, [], null, { turn: ev.turn, originLabel: label, markdown: writtenByModel(ev.origin), folded: ev.origin === 'dream' });
       break;
     }
@@ -705,6 +720,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       addToolCard(ev.name, ev.args, ev.id);
       break;
     }
+    case 'tool_output':
+      toolGroups.notePrinted(ev);
+      break;
     case 'tool_end': {
       const id = ev.id ?? ev.name;
       chatCards.toolEnded(ev.name, callArgs.get(id), ev.result, ev.ok);
@@ -754,11 +772,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       setStatusText(typeof ev.text === 'string' && ev.text.trim() ? ev.text.replace(/\s+/g, ' ').trim().slice(0, 120) : baseVerb());
       break;
     case 'approval_request':
-      setStatusText('Waiting for approval');
       addApprovalCard(ev, synthetic);
       break;
     case 'question_request':
-      setStatusText('Waiting for your answer');
       addQuestionCard(ev, synthetic);
       break;
     case 'question_resolved':
@@ -807,8 +823,9 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       break;
     }
     case 'queue_dropped': {
-      const msg = queueList.remove(ev.id);
-      if (msg) returnToComposer([msg]);
+      // A run's own message (a hook refused it, or a stop came first) leaves the transcript as well
+      messagesEl.querySelector(`:scope > .msg.user[data-sent="${CSS.escape(ev.id)}"]`)?.remove();
+      void drafts.dropped(currentSessionId(), ev.id, queueList.remove(ev.id));
       break;
     }
     case 'tasks_updated':
@@ -821,8 +838,7 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       showPaneTab('browser');
       break;
     case 'error':
-      addSystemMessage(ev.message, ev.kind === 'notice' ? 'notice' : 'error');
-      if (/fetch failed|ECONNREFUSED|ENOTFOUND|Could not reach|network/i.test(ev.message)) void checkConnection();
+      connection.runError(addSystemMessage(ev.message, ev.kind === 'notice' ? 'notice' : 'error'), ev, true);
       break;
     case 'session_changed':
       onSessionChanged(ev.session);
@@ -842,17 +858,16 @@ function handleEvent(ev: AgentEvent, synthetic = false): void {
       // Cards of calls that no reply came after
       chatCards.flush();
       clearBrowsing();
-      // Cut by "Send now": the next run starts at once with the chosen message, so not "Interrupted."
-      if (ev.reason === 'aborted' && !ev.continued) addSystemMessage('Interrupted.');
-      if (ev.reason === 'max_turns') addSystemMessage('Stopped at the tool turn limit. Raise it in Settings.');
+      // Why it stopped, in the main process's words (none when "Send now" cut it: the next run starts at once)
+      if (ev.message && ev.reason !== 'error') addSystemMessage(ev.message);
       if (ev.reason === 'plan') showPlanReady();
       // The turn's header stops counting; with its answer in, the process folds away
       turnFold.runEnded(ev.reason);
+      if (ev.reason === 'done') connection.runWorked();
       if (!ev.continued) {
         // Queued messages normally come back through queue_dropped before this; anything still listed goes back too.
         // After "Send now" they stay queued for the next run (and the chosen one becomes its bubble).
-        const left = queueList.clear();
-        if (left.length) returnToComposer(left);
+        for (const m of queueList.clear()) void drafts.dropped(currentSessionId(), m.id, m);
       }
       if (!dialogOpen() && !titleEditing() && !isTextField(document.activeElement)) inputEl.focus();
       // The messages of this run now have checkpoints (a debug run_end renders only)
@@ -877,10 +892,11 @@ oc.onAgentEvent((ev, sessionId) => {
 let debugFiles: FileHit[] | null = null;
 
 function searchFiles(query: string, limit: number): Promise<FileHit[]> {
-  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(query, limit);
+  return debugFiles ? Promise.resolve(debugFiles.slice(0, limit)) : oc.files.search(currentSessionId(), query, limit);
 }
 
-const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+const { drafts, sending, send: sendBar, updateSendButton, sendPlain, registeredCommands, mentionPicker, autosize, composerHistory, attachImages, refreshVisionNote, openLightbox, syncQueueHeight, escEsc, escCounts, flashStatus } = createComposerView({
+  sessionId: () => currentSessionId(),
   state,
   oc,
   inputEl,
@@ -909,33 +925,36 @@ const { updateSendButton, sendToAgent, restoreComposerText, returnToComposer, re
   setBasePlaceholder,
   composerHasContent,
   searchFiles,
-  activeProvider,
+  sessionProvider,
   scrollToBottom,
   endAssistant,
   addUserMessage,
   bubbleImage,
   addSystemMessage,
-  addNoticeCard,
   running,
   compacting,
-  compactNow,
   statusState,
   setStatus,
   dialogOpen,
   pageOpen,
   showInlineError,
+  startWorktree: (session, text) => connection.startWorktree(session, text),
+  worktreeWanted: () => connection.worktreeWanted(),
   openSettings,
   // Set up further down: reached once the composer is used, never at start-up
   confirmAction: (opts) => confirmAction(opts),
   hideSlashMenu: () => hideSlashMenu(),
   updateSlashMenu: () => updateSlashMenu(),
   moveSlashSelection: (delta) => moveSlashSelection(delta),
-  acceptSlashSelection: () => acceptSlashSelection(),
+  acceptSlashSelection: (enter) => acceptSlashSelection(enter),
   titleEditing: () => titleEditing(),
   startTitleEdit: () => startTitleEdit(),
-  addMcpCard: () => addMcpCard(),
+  commandRuns: () => commandRuns,
   syncBrowserView: () => syncBrowserView(),
 });
+
+const voiceInput = createVoiceInput({ button: $<HTMLButtonElement>('voice-btn'), live: $('voice-live'), inputEl, sendBtn, busyKeys: () => dialogOpen() || isMenuOpen(), failed: (anchor, message) => showInlineError(anchor, message) });
+bus.on('config', (cfg) => voiceInput.setOn(Boolean(cfg.voice?.provider)));
 
 /** ⌘F: the sidebar's Search row turns into the field (the sidebar opens first when collapsed). */
 function focusSearch(): void {
@@ -960,11 +979,11 @@ document.addEventListener('keydown', (e) => {
   if (inTerminal && (e.key === 'Escape' || (e.ctrlKey && !e.metaKey))) return;
   // On a page the session is not on screen: Esc does not stop its run
   if (e.key === 'Escape' && (running() || compacting()?.standalone) && !approvals.waiting() && !isMenuOpen() && !dialogOpen() && !pageOpen()) {
-    void oc.abort();
+    void oc.abort(currentSessionId());
   } else if (e.key === 'Escape') {
     if (escCounts(e) && escEsc.counts()) {
       e.preventDefault();
-      rewindLatest();
+      chooseMessage();
     }
   } else if (e.key === 'Tab' && e.shiftKey && document.activeElement === inputEl) {
     e.preventDefault();
@@ -975,6 +994,10 @@ document.addEventListener('keydown', (e) => {
     startTitleEdit();
   } else if (!meta) {
     return;
+  } else if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && k === 'b' && deeds.background.can?.()) {
+    // (⌃B is ⌘B's other key, but not while a command runs that can go to the background)
+    e.preventDefault();
+    deeds.background.run();
   } else if (e.altKey && e.code === 'KeyI' && !e.shiftKey) {
     // ⌥⌘I with the browser's chrome focused: the page's DevTools (elsewhere the View menu's, for the app's own window)
     if (!pane.browserFocused()) return;
@@ -985,61 +1008,56 @@ document.addEventListener('keydown', (e) => {
     if (!pane.browserFocused()) return;
     e.preventDefault();
     pane.zoomBrowser(e.key === '0' ? 'reset' : e.key === '-' || e.key === '_' ? 'out' : 'in');
-  } else if (k === 'n' && e.shiftKey) {
-    // The browser's tabs, while its chrome has the focus (inside a page the main process handles the same keys)
-    if (!pane.browserFocused()) return;
+  } else if (pane.browserKey(k, e.shiftKey)) {
     e.preventDefault();
-    pane.newBrowserTab();
-  } else if (k === 'w' && !e.shiftKey) {
-    if (!pane.browserFocused()) return;
+  } else if (k === 'k' && inTerminal) {
     e.preventDefault();
-    pane.closeBrowserTab();
-  } else if (k === 'l' && !e.shiftKey) {
-    if (!pane.browserFocused()) return;
+    terminalPane.clearActive();
+  } else {
+    const id = actionOfKeys(e);
+    if (id === 'next-waiting' && !dialogOpen() && !nextWaiting()) flashStatus('Nothing else waits for you', 'info');
+    if (!id || deeds[id].can?.() === false) return;
     e.preventDefault();
-    pane.focusUrl();
-  } else if (k === 'n' && !e.shiftKey) {
-    e.preventDefault();
-    void newSession();
-  } else if (k === 'b' && !e.shiftKey) {
-    e.preventDefault();
-    toggleSidebar();
-  } else if (k === 'b' && e.shiftKey) {
-    e.preventDefault();
-    togglePane('browser');
-  } else if (k === 'c' && e.shiftKey) {
-    if (dialogOpen()) return;
-    e.preventDefault();
-    void copyLastReply();
-  } else if (k === 'd' && e.shiftKey) {
-    e.preventDefault();
-    togglePane('diff');
-  } else if (k === 't' && e.shiftKey) {
-    e.preventDefault();
-    toggleTerminal();
-  } else if (k === 't') {
-    e.preventDefault();
-    openNewTerminal();
-  } else if (e.key === ',') {
-    e.preventDefault();
-    openSettings();
-  } else if (e.key === '/' || e.key === '?') {
-    e.preventDefault();
-    openShortcuts();
-  } else if (k === 'k') {
-    e.preventDefault();
-    if (inTerminal) terminalPane.clearActive();
-    else {
-      closeMenu();
-      inputEl.focus();
-    }
-  } else if (k === 'f' && !e.shiftKey) {
-    // In the browser's chrome, find in the page; anywhere else, search the sessions
-    e.preventDefault();
-    if (pane.browserFocused()) pane.openFind();
-    else focusSearch();
+    deeds[id].run();
   }
 });
+
+const onSession = (): boolean => !dialogOpen() && !pageOpen();
+const nextWaiting = () => (dialogOpen() || !sidebarView ? undefined : nextOf(sidebarView.wanting().waiting, pageOpen() ? '' : currentSessionId()));
+const hasTurns = (): boolean => onSession() && !running() && !!messagesEl.querySelector(':scope > .msg.user[data-turn]');
+/** What each action of the window does and when it can (always, unless it says), for its key and for the command palette (widgets/actions.ts has the list) */
+const deeds: Record<ActionId, { run(): void; can?(): boolean }> = {
+  palette: { run: () => palette.toggle() },
+  'new-session': { run: () => void newSession() },
+  'next-waiting': { can: () => Boolean(nextWaiting()), run: () => void sidebarView!.openRow(nextWaiting()!.id) },
+  compose: { can: () => !dialogOpen(), run: () => (closeMenu(), pagesView?.close(), inputEl.focus()) },
+  search: { run: focusSearch },
+  rename: { can: () => !pageOpen(), run: () => startTitleEdit() },
+  fork: { can: hasTurns, run: () => void forkSession(currentSessionId()) },
+  'copy-reply': { can: () => !dialogOpen(), run: () => void copyLastReply() },
+  stop: { can: running, run: () => void oc.abort(currentSessionId()) },
+  background: { can: () => onSession() && !!toolGroups.leaving(), run: () => toolGroups.leaving()?.() },
+  rewind: { can: hasTurns, run: () => chooseMessage() },
+  voice: { can: () => onSession() && Boolean(config.voice?.provider), run: () => voiceInput.toggle() },
+  sidebar: { run: () => sidebarRoom.toggle() },
+  browser: { run: () => togglePane('browser') },
+  diff: { run: () => togglePane('diff') },
+  terminal: { run: () => toggleTerminal() },
+  'new-terminal': { run: () => openNewTerminal() },
+  flow: { run: () => togglePane('flow') },
+  'mods-rail': { can: () => onSession() && !$('rail-toggle').hidden, run: () => $('rail-toggle').click() },
+  model: { can: onSession, run: () => modelBtn.click() },
+  mode: { can: onSession, run: () => modeBtn.click() },
+  folder: { can: onSession, run: () => cwdBtn.click() },
+  settings: { run: () => openSettings() },
+  customize: { run: () => openPage({ page: 'customize' }) },
+  cases: { run: () => openPage({ page: 'cases' }) },
+  scheduled: { can: () => !$('scheduled-row').hidden, run: () => openPage({ page: 'scheduled' }) },
+  'new-task': { can: () => !$('scheduled-row').hidden, run: () => openTaskForm() },
+  dreaming: { can: () => !$('dreaming-row').hidden, run: () => openPage({ page: 'dreaming' }) },
+  'new-space': { run: () => newSpace() },
+  shortcuts: { run: () => openShortcuts() },
+};
 
 
 // ---------- Header / config: the mode, model and folder chips (header.ts) ----------
@@ -1051,12 +1069,11 @@ const header = createHeader({
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
+  sessionId: () => currentSessionId(),
   setConfig: (next) => {
     config = next;
   },
-  leavePlanPlaceholder: () => {
-    if (basePlaceholder === KEEP_PLACEHOLDER) setBasePlaceholder(DEFAULT_PLACEHOLDER);
-  },
+  leavePlanPlaceholder,
   allowPendingApproval: () => approvals.allowPending(),
   renderRecent: () => connection.renderRecent(),
   connectionChanged: () => connection.configApplied(),
@@ -1082,6 +1099,7 @@ createEffortPill({
   boundary: transcriptWrap,
   api: oc,
   config: () => config,
+  sessionId: () => currentSessionId(),
   setConfig: (next) => {
     config = next;
   },
@@ -1106,6 +1124,7 @@ const connection = createConnection({
   terminalSource: () => terminalSource(),
   showPaneTab: (tab) => showPaneTab(tab),
   openSettings,
+  confirmAction: (opts) => confirmAction(opts),
   dialogOpen,
   focusComposer: () => inputEl.focus(),
   showError: showInlineError,
@@ -1113,20 +1132,15 @@ const connection = createConnection({
   notice: (text, group) => void addSystemMessage(text, 'notice', group),
   applyConfigToUi,
   refreshContext,
+  hideBrowser: () => oc.browser.setVisible(false),
+  syncBrowser: () => syncBrowserView(),
+  send: (text) => void sendPlain(text),
   syncSpin,
 });
-const { checkConnection, chooseFolder } = connection;
+const { chooseFolder } = connection;
 
-function toggleSidebar(): void {
-  shell.classList.toggle('sidebar-collapsed');
-  try {
-    localStorage.setItem('sidebar', shell.classList.contains('sidebar-collapsed') ? 'collapsed' : 'open');
-  } catch {
-    /* ignore */
-  }
-  trackBounds(260);
-}
-$('sidebar-toggle').onclick = toggleSidebar;
+const sidebarRoom = createSidebarRoom({ shell, hidePane: () => pane.hidePane(), moved: () => trackBounds(260) });
+$('sidebar-toggle').onclick = sidebarRoom.toggle;
 
 
 // ---------- Sessions ----------
@@ -1146,6 +1160,8 @@ const sessionsView = createSessionsView({
   syncPlanStatus,
   updatePlanCard: (plan) => planCards.get(plan.id)?.update(plan),
   dropCompaction: statusLine.dropCompaction,
+  startCompaction,
+  drafts,
   queue: queueList,
   tasksEpoch: () => tasksEpoch,
   showSessionTasks,
@@ -1156,8 +1172,17 @@ const sessionsView = createSessionsView({
   closePage: () => pagesView?.close(),
   focusComposer: () => inputEl.focus(),
   systemMessage: addSystemMessage,
+  noticeCard: addNoticeCard,
   showError: showInlineError,
   cleanError,
+});
+const childCards = createChildCards({
+  host: $('child-cards'),
+  cards: cardDeps,
+  currentId: () => currentSessionId(),
+  status: (id) => sessionsView.statusOf(id),
+  ownCard: approvals.waiting,
+  show: (id) => sessionsView.switchSession(id),
 });
 const { statusOf, startTitleEdit, renameSession, refreshSessions, onSessionChanged, showSession, switchSession, newSession, deleteSession, forkSession } = sessionsView;
 /** The session on screen, the session list and whether the title is being edited: read through these */
@@ -1168,7 +1193,7 @@ const renderSessionList = (): void => sidebarView?.render();
 
 // ---------- Slash menu (skills) ----------
 
-const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection } = createSlashMenu({
+const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection, slashItems, putCommand } = createSlashMenu({
   menu: slashMenu,
   input: inputEl,
   listSkills: () => oc.skills.list(),
@@ -1176,6 +1201,7 @@ const { hideSlashMenu, updateSlashMenu, moveSlashSelection, acceptSlashSelection
   closeMentions: () => mentionPicker.close(),
   autosize,
 });
+const commandRuns = createCommandRuns({ act: deeds, header, statusLine, openSettings, showPaneTab: (tab) => showPaneTab(tab), commit: (message, ready) => changesPane.commit(message, ready), addMcpCard: () => addMcpCard(), listSkills: () => oc.skills.list(), slashItems, config: () => config });
 
 // ---------- Side pane: one strip of page tabs and tool tabs (Diff, Terminal, the mods' panes) ----------
 
@@ -1195,6 +1221,10 @@ const pane = createSidePane({
   showError: showInlineError,
   cleanError,
   confirm: confirmAction,
+  sessionId: () => currentSessionId() ?? '',
+  sendComments: sendPlain,
+  statusOf: (id) => statusOf(id),
+  openSession: (id) => void openFromPage(id),
 });
 const { changesPane, terminalPane, terminalSource, showPaneTab, togglePane, toggleTerminal, openNewTerminal, paneTabsChanged, paneLayoutChanged, syncBrowserView, setBrowserVisible, reportBounds, trackBounds, applyBrowserState } = pane;
 
@@ -1215,6 +1245,29 @@ const { openShortcuts } = createShortcutsSheet({
   afterClose: () => {
     syncBrowserView();
     inputEl.focus();
+  },
+});
+
+// ---------- Command palette ----------
+
+const palette = createPalette({
+  deeds,
+  dialogOpen,
+  hideBrowser: () => oc.browser.setVisible(false),
+  afterClose: syncBrowserView,
+  sessions: () => sessions(),
+  currentId: () => (pageOpen() ? '' : currentSessionId()),
+  openSession: (id) => void openFromPage(id),
+  wanting: () => sidebarView?.wanting() ?? { waiting: [], failed: [] },
+  openRow: (id) => void sidebarView?.openRow(id),
+  openSettings: (section) => openSettings(section),
+  tools: pane.tools,
+  openTool: (tab) => showPaneTab(tab as PaneTab),
+  slashItems,
+  putCommand: (name) => {
+    pagesView?.close();
+    putCommand(name);
+    updateSendButton();
   },
 });
 
@@ -1318,6 +1371,7 @@ const modsHost = createModsHost({
   closePane: (tab) => pane.closeTab(tab),
   paneTabsChanged,
   paneLayoutChanged,
+  makeRoom: sidebarRoom.makeRoom,
   syncBrowserView,
   browserDebug: pane.browserDebug,
 });
@@ -1341,6 +1395,28 @@ const dreamingPage = createDreamingPage({
   cleanError,
   showError: showInlineError,
 });
+const customizePage = createCustomizePage({
+  cwd: () => config?.workingDirectory ?? '',
+  config: () => config,
+  confirm: confirmAction,
+  settings: (target) => openSettings(target),
+  open(part, opens, scope) {
+    if ('settings' in opens) return openSettings(opens.settings, { scope });
+    if ('page' in opens) return openPage({ page: opens.page });
+    if ('file' in opens) return void rpc('parts.openFile', part.id, scope).catch((err) => showInlineError(document.querySelector<HTMLElement>(`[data-part="${part.id}"]`)!, cleanError(err)));
+    pagesView?.close();
+    showPaneTab(opens.tab);
+  },
+});
+const casesPage = createCasesPage({
+  openPage,
+  openSession: openFromPage,
+  confirm: confirmAction,
+  showError: showInlineError,
+  cleanError,
+  hideBrowser: () => setBrowserVisible(false),
+  afterClose: syncBrowserView,
+});
 pagesView = createPages({
   shell,
   main: document.querySelector<HTMLElement>('.chat-col')!,
@@ -1355,10 +1431,10 @@ pagesView = createPages({
     }
     renderSessionList();
   },
-  render: (route, root, host) => (route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
+  render: (route, root, host) => (route.page === 'customize' ? customizePage.render(route, root) : route.page === 'cases' ? casesPage.render(route, root) : route.page === 'scheduled' || route.page === 'task' ? scheduledPage.render(route, root, host) : dreamingPage.render(route, root, host)),
 });
 
-/** Opens a page in the main column (Scheduled tasks, a task, Dreaming, a project) */
+/** Opens a page in the main column (Customize, Scheduled tasks, a task, Dreaming, a project) */
 function openPage(route: PageRoute): void {
   if (confirmDialog.open) return;
   if (settingsDialog.open) settingsDialog.close();
@@ -1381,6 +1457,8 @@ async function openFromPage(id: string): Promise<void> {
     return;
   }
   await switchSession(id);
+  // Whoever opens a session goes on in its chat bar (not from a row whose name is being changed)
+  if (!dialogOpen() && !document.activeElement?.closest('.rename-input')) inputEl.focus();
 }
 
 Object.assign(window.__oc_debug!, {
@@ -1390,6 +1468,7 @@ Object.assign(window.__oc_debug!, {
     close: () => pagesView?.close(),
     back: () => pagesView?.back(),
     form: (opts?: { template?: string; edit?: string }) => openTaskForm(opts),
+    customize: () => customizePage.debug.state(),
     scheduled: () => scheduledPage.debug.state(),
     dreaming: () => dreamingPage.debug.state(),
   },
@@ -1431,39 +1510,15 @@ const settingsPage = createSettingsPage({
  * Opens Settings at the section last open, or at `section`: a section id ("mods"), a section and a tab ("mods" with
  * { tab: 'backgrounds' }, or "mods:backgrounds"), or the id of a field on the page ("ollama-baseURL", "mcp-section").
  */
-function openSettings(section?: string, opts?: { tab?: string; preview?: string }): void {
-  // Scheduled and Dreaming were sections of Settings; they are pages now
-  if (section === 'scheduled' || section === 'dreaming') return openPage({ page: section });
+function openSettings(section?: string, opts?: { tab?: string; preview?: string; scope?: 'user' | 'project' }): void {
+  // Scheduled and Dreaming were sections of Settings; they are pages now, as Customize is
+  if (section === 'scheduled' || section === 'dreaming' || section === 'customize') return openPage({ page: section });
   settingsPage.open(typeof section === 'string' ? section : undefined, opts && typeof opts === 'object' ? opts : undefined);
 }
 $('settings-btn').onclick = () => openSettings();
 (window.__oc_debug as unknown as Record<string, unknown>).settings = settingsPage.debug;
 
-// A project's settings.json is never applied without the user's say-so. Say once that it is waiting, and where to
-// review it, the way a project's MCP servers are announced.
-const settingsNoticed = new Set<string>();
-function noticeProjectSettings(info: SettingsInfo | null | undefined): void {
-  const f = info?.files?.find((x) => x.scope === 'project');
-  if (!f || !f.exists || f.trusted || f.error || !f.keys.length) return;
-  const key = `${f.path}|${f.changed ? 'changed' : 'new'}|${f.keys.join(',')}`;
-  if (settingsNoticed.has(key)) return;
-  settingsNoticed.add(key);
-  const env = f.keys.filter((k) => k.startsWith('env.')).length;
-  const fields = f.keys.filter((k) => !k.startsWith('env.'));
-  const hooks = f.hookCommands?.length ? 'hooks that run commands' : '';
-  const plain = fields.filter((k) => !k.startsWith('hooks.'));
-  const sets = [plain.slice(0, 4).join(', ') + (plain.length > 4 ? ` and ${plain.length - 4} more` : ''), hooks, env ? `${env} environment variable${env === 1 ? '' : 's'}` : ''].filter(Boolean).join(', plus ');
-  addSystemMessage(
-    f.changed
-      ? `This project's settings.json changed and is off until you approve it in Settings → Developer → Configuration files.`
-      : `This project's settings.json sets ${sets}. It is off until you approve it in Settings → Developer → Configuration files.`,
-    'notice',
-  );
-}
-onPush('settings:changed', noticeProjectSettings);
-void rpc('settings.info')
-  .then(noticeProjectSettings)
-  .catch(() => undefined);
+setupProjectNotice(addSystemMessage);
 
 // [feature:sidebar]
 sidebarView = createSidebar({
@@ -1472,14 +1527,21 @@ sidebarView = createSidebar({
   // While a page is open no session is on screen: none shows selected
   currentId: () => (pagesView?.isOpen() ? '' : currentSessionId()),
   status: statusOf,
-  open: async (id) => openFromPage(id),
+  open: async (id, found) => {
+    await openFromPage(id);
+    if (found && id === currentSessionId()) showFoundText(messagesEl, found);
+  },
   openPage: (page) => openPage({ page }),
   page: () => {
     const r = pagesView?.current();
     return r ? navOf(r) : null;
   },
   fork: forkSession,
+  saveCase: (id) => casesPage.save(id),
   remove: deleteSession,
+  removeAll: sessionsView.deleteSessions,
+  showRun: pane.showRun,
+  shownRun: pane.flowPane.onScreen,
   rename: renameSession,
   refresh: refreshSessions,
   openSettings,
@@ -1488,11 +1550,9 @@ sidebarView = createSidebar({
   cleanError,
   flash: (text) => flashStatus(text),
   focusComposer: () => inputEl.focus(),
-  expand: () => {
-    if (shell.classList.contains('sidebar-collapsed')) toggleSidebar();
-  },
+  expand: sidebarRoom.expand,
 });
-Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug });
+Object.assign(window.__oc_debug!, { sidebar: sidebarView.debug, flow: pane.flowPane.debug, childCards: childCards.debug });
 
 // [feature:tasks]
 
@@ -1502,41 +1562,28 @@ setupImageView({ messages: messagesEl, openLightbox, showError: showInlineError 
 
 // [feature:auto-blocked]
 import { setupAutoBlocked } from './settings/index.js';
-setupAutoBlocked({ messages: messagesEl });
+setupAutoBlocked({ messages: messagesEl, retry: () => void (running() || sendPlain('Try it again')), onlyTheirs: () => !!config.managed?.rules });
 
 // [feature:next-step]
 import { setupNextStep } from './transcript/index.js';
 setupNextStep({
   messages: messagesEl,
-  // A reply's label goes straight to the agent as plain text: never a command, note or mention, no images from the
-  // tray, the chat bar untouched. Not sent (a run going, an error): false, and the card stays live.
-  send: async (label) => {
-    if (running() || state.rewinding || state.sending) return false;
-    if (state.activePlan?.pending()) await state.activePlan.decide('keep');
-    const bubble = addUserMessage(label, []);
-    endAssistant();
-    const res = await sendToAgent(label, []);
-    if (res.ok && res.queued && res.id) {
-      bubble.remove();
-      queueList.add({ id: res.id, text: label, attachments: [], createdAt: Date.now() });
-    }
-    if (res.ok) return true;
-    bubble.remove();
-    addSystemMessage(res.error ?? 'Could not start the run.', 'error');
-    return false;
-  },
-  ready: () => !running() && !state.rewinding && !state.sending,
+  // A reply's label goes straight to the agent. Not sent (a run going, an error): false, and the card stays live.
+  send: async (label) => !running() && sendPlain(label),
+  ready: () => !running() && !state.rewinding && !sending(),
   canPick: (e) => {
-    if (dialogOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
+    if (dialogOpen() || pageOpen() || isMenuOpen() || !slashMenu.hidden || titleEditing() || approvals.pending() || state.rewinding) return false;
     const t = e.target as HTMLElement;
-    if (isTextField(t) && t !== inputEl) return false;
+    if (!chatHasKeys(t) || (isTextField(t) && t !== inputEl)) return false;
     return composerEmpty();
   },
 });
 
 // [feature:updates]
-import { setupUpdateLine } from './bars/index.js';
+import { setupComingFrom, setupSpaceMark, setupUpdateLine } from './bars/index.js';
 setupUpdateLine($('sidebar'));
+setupComingFrom($('coming-from'));
+const newSpace = setupSpaceMark({ cleanError, hideBrowser: () => oc.browser.setVisible(false), afterClose: () => syncBrowserView() });
 
 // [feature:history]
 
@@ -1576,7 +1623,7 @@ void mcpPanel.refresh();
   config = await oc.getConfig();
   applyConfigToUi();
   try {
-    if (localStorage.getItem('sidebar') === 'collapsed') shell.classList.add('sidebar-collapsed');
+    sidebarRoom.restore();
     pane.restore();
   } catch {
     /* ignore */
@@ -1601,7 +1648,6 @@ void mcpPanel.refresh();
 
 // ---------- Drop files: images are attached, other files insert their paths ----------
 
-const composerEl = $('composer');
 function insertAtCursor(text: string): void {
   mentionPicker.close();
   const start = inputEl.selectionStart ?? inputEl.value.length;
@@ -1615,42 +1661,15 @@ function insertAtCursor(text: string): void {
   autosize();
   updateSendButton();
 }
-document.addEventListener('dragover', (e) => {
-  if (!e.dataTransfer?.types.includes('Files')) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = 'copy';
-  composerEl.classList.add('dragging');
-});
-document.addEventListener('dragleave', (e) => {
-  if (e.relatedTarget === null) composerEl.classList.remove('dragging');
-});
-document.addEventListener('drop', (e) => {
-  composerEl.classList.remove('dragging');
-  // The chat bar is not on screen under a page
-  if (pageOpen()) {
-    if (e.dataTransfer?.files?.length) e.preventDefault();
-    return;
-  }
-  const files = e.dataTransfer?.files;
-  if (!files?.length) return;
-  e.preventDefault();
-  const images = [...files].filter((f) => imageType(f) !== '');
-  if (images.length) {
-    void attachImages(images.map((f) => ({ blob: f, name: f.name || 'Image' })));
+setupDropFiles({
+  bar: $('composer'),
+  pathOf: (f) => oc.pathForFile(f),
+  covered: pageOpen,
+  attachImages,
+  insert: insertAtCursor,
+  focus: () => {
     if (!dialogOpen()) inputEl.focus();
-  }
-  const paths = [...files]
-    .filter((f) => imageType(f) === '')
-    .map((f) => {
-      try {
-        return oc.pathForFile(f);
-      } catch {
-        return '';
-      }
-    })
-    .filter(Boolean)
-    .map((p) => (/\s/.test(p) ? `"${p}"` : p));
-  if (paths.length) insertAtCursor(paths.join(' ') + ' ');
+  },
 });
 
 // ---------- Filling the composer ----------

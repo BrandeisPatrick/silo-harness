@@ -1,5 +1,6 @@
 // Settings → Permissions: the project's permission rules (Allow, Ask, Deny, and the auto-mode checks that no longer
-// pause) as removable chips, a field that adds one, and the global rules of the user's settings.json, read-only.
+// pause) as removable chips, a field that adds one, and, read-only, the rules of the project's own settings.json, the
+// global ones of the user's and those a plugin brings.
 // Adding and removing go straight to oc.rules (not part of the Settings form's Save).
 // Also: an in-memory stand-in for oc.rules (the debug hook's mock).
 
@@ -31,12 +32,18 @@ const uniqueStrings = (v: unknown): string[] =>
 export function cleanRules(r: unknown, cwd = ''): ProjectRules {
   const o = (r && typeof r === 'object' ? r : {}) as Partial<ProjectRules>;
   const g = (o.global && typeof o.global === 'object' ? o.global : {}) as Partial<ProjectRules['global']>;
+  const f = o.file && typeof o.file === 'object' ? o.file : null;
+  const m = o.managed && typeof o.managed === 'object' && Array.isArray(o.managed.files) ? o.managed : null;
   return {
     cwd: typeof o.cwd === 'string' && o.cwd ? o.cwd : cwd,
     allow: entries(o.allow),
     ask: entries(o.ask),
     deny: entries(o.deny),
     reasons: uniqueStrings(o.reasons),
+    ...(f ? { file: { file: typeof f.file === 'string' ? f.file : '', ask: entries(f.ask), deny: entries(f.deny) } } : {}),
+    ...(Array.isArray(o.claude) && o.claude.length ? { claude: o.claude.map((c) => ({ file: String(c?.file ?? ''), yours: Boolean(c?.yours), ask: entries(c?.ask), deny: entries(c?.deny) })) } : {}),
+    ...(m ? { managed: { files: m.files.map((x) => ({ file: String(x.file ?? ''), allow: entries(x.allow), ask: entries(x.ask), deny: entries(x.deny) })), ...(typeof m.only === 'string' && m.only ? { only: m.only } : {}) } } : {}),
+    ...(Array.isArray(o.plugins) && o.plugins.length ? { plugins: o.plugins.map((p) => ({ name: String(p?.name ?? ''), allow: entries(p?.allow), ask: entries(p?.ask), deny: entries(p?.deny) })) } : {}),
     global: { file: typeof g.file === 'string' ? g.file : '', allow: entries(g.allow), ask: entries(g.ask), deny: entries(g.deny) },
   };
 }
@@ -60,10 +67,23 @@ export interface RulesPanelElements {
   addInput: HTMLInputElement;
   addBtn: HTMLButtonElement;
   addError: HTMLElement;
+  /** #rules-managed-for (with #rules-managed-file) and #rules-managed: an organisation's rules; #rules-managed-only: why no other allow rule counts */
+  managedOnly: HTMLElement;
+  managedFor: HTMLElement;
+  managedFile: HTMLElement;
+  managed: HTMLElement;
+  /** #rules-file-for (with #rules-file-name) and #rules-file: the ask and deny rules of the project's own settings.json */
+  fileFor: HTMLElement;
+  fileName: HTMLElement;
+  file: HTMLElement;
   /** #rules-global-for (with #rules-global-file) and #rules-global: the settings.json rules */
   globalFor: HTMLElement;
   globalFile: HTMLElement;
   global: HTMLElement;
+  /** #rules-claude: a list like the global one for each of Claude Code's settings files that asks or denies */
+  claude: HTMLElement;
+  /** #rules-plugins: a list like the global one for each plugin that brings rules */
+  plugins: HTMLElement;
   /** #rules-ignored: the rules that do not parse, one line each */
   ignored: HTMLElement;
   /** #rules-status: why loading, adding or removing failed */
@@ -208,7 +228,7 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
     adding = true;
     els.addBtn.classList.add('busy');
     try {
-      const next = await api.add(addList(), text);
+      const next = await api.add(addList(), text, current?.cwd);
       els.addInput.value = '';
       showAddError(null);
       els.addBtn.disabled = true;
@@ -243,15 +263,46 @@ export function createRulesPanel(opts: RulesPanelOptions): RulesPanel {
       fillList(els.reasons, 'reason', current.reasons.map((text) => ({ text })), true);
       const none = ruleCount(current) === 0;
       els.list.hidden = none;
-      // The settings.json rules: read-only (the file is yours to edit)
+      // The rules of the settings.json files: read-only (edit the file)
+      const fromFile = (from: Partial<Record<RuleList, RuleEntry[]>> & { file: string }, box: HTMLElement, title: HTMLElement, name: HTMLElement) => {
+        for (const row of box.querySelectorAll<HTMLElement>('[data-list]')) fillList(row, row.dataset.list as RuleList, from[row.dataset.list as RuleList] ?? [], false);
+        box.hidden = title.hidden = !LISTS.some((l) => from[l]?.length);
+        name.textContent = from.file ? shortDir(from.file) : 'settings.json';
+        name.title = from.file;
+      };
       const g = current.global;
-      const globalCount = g.allow.length + g.ask.length + g.deny.length;
-      for (const list of LISTS) fillList(els.global.querySelector<HTMLElement>(`[data-list="${list}"]`)!, list, g[list], false);
-      els.global.hidden = globalCount === 0;
-      els.globalFor.hidden = globalCount === 0;
-      els.globalFile.textContent = g.file ? shortDir(g.file) : 'settings.json';
-      els.globalFile.title = g.file;
-      const bad = [...LISTS.flatMap((l) => current![l]), ...LISTS.flatMap((l) => g[l])].filter((e) => e.error);
+      // Every file of an organisation's in one list: they hold together, whichever one a rule is in
+      const org = current.managed;
+      const of = (l: RuleList) => org?.files.flatMap((x) => x[l]) ?? [];
+      fromFile({ file: org?.files[0]?.file ?? '', allow: of('allow'), ask: of('ask'), deny: of('deny') }, els.managed, els.managedFor, els.managedFile);
+      els.managedFile.title = org?.files.map((x) => x.file).join('\n') ?? '';
+      els.managedOnly.hidden = !org?.only;
+      els.managedOnly.textContent = org?.only ?? '';
+      fromFile(current.file ?? { file: '' }, els.file, els.fileFor, els.fileName);
+      fromFile(g, els.global, els.globalFor, els.globalFile);
+      /** One more list like that one, under a title of its own */
+      const another = (from: Partial<Record<RuleList, RuleEntry[]>> & { file: string }, name: string): [HTMLElement, HTMLElement] => {
+        const [box, title] = [els.global.cloneNode(true) as HTMLElement, els.globalFor.cloneNode(true) as HTMLElement];
+        for (const x of [box, title, ...title.querySelectorAll('[id]')]) x.removeAttribute('id');
+        for (const x of box.querySelectorAll('[aria-label]')) x.setAttribute('aria-label', x.getAttribute('aria-label')!.replace('settings.json', name));
+        fromFile(from, box, title, title.querySelector('.rules-cwd')!);
+        return [title, box];
+      };
+      els.claude.replaceChildren(
+        ...(current.claude ?? []).flatMap((c) => {
+          const [title, box] = another(c, shortDir(c.file));
+          title.firstChild!.textContent = c.yours ? 'Every project, from ' : 'This project, from ';
+          return [title, box];
+        }),
+      );
+      els.plugins.replaceChildren(
+        ...(current.plugins ?? []).flatMap((p) => {
+          const [title, box] = another({ file: '', ...p }, `the plugin ${p.name}`);
+          title.textContent = `Every project, from the plugin ${p.name}`;
+          return [title, box];
+        }),
+      );
+      const bad = [...LISTS.flatMap((l) => current![l]), ...LISTS.flatMap((l) => g[l]), ...(current.claude ?? []).flatMap((c) => [...c.ask, ...c.deny])].filter((e) => e.error);
       els.ignored.hidden = bad.length === 0;
       els.ignored.innerHTML = bad.map((e) => `<span>Ignored <code>${escapeHtml(e.text)}</code>: ${escapeHtml(e.error!)}</span>`).join('<br>');
     },

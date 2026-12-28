@@ -2,9 +2,10 @@
 // prove the log is complete: replaying a whole log from nothing gives the session's current messages exactly.
 
 import type { HistoryRecord } from '../../shared/history';
+import { CLOSED_ON } from '../platform';
 import type { Msg } from '../sessions';
 
-/** The agent's own text for a tool call that never produced a result (agent.ts repairTail). */
+/** The agent's own text for a tool call that never produced a result, when nothing says whether it ran (agent.ts repairTail). */
 export const INTERRUPTED_RESULT = 'Tool call was interrupted before it produced a result.';
 
 export const CONVERSATION_TYPES = new Set(['message.append', 'messages.truncate', 'messages.replace']);
@@ -47,14 +48,36 @@ export function replayConversation(records: HistoryRecord[], base: Msg[] = []): 
   return { messages: msgs, gap };
 }
 
-/** The results missing after the last assistant turn's tool calls (the shape agent.ts repairTail fixes). */
-export function missingToolResults(msgs: Msg[]): Msg[] {
+/** The calls of the last assistant message of the log: which of them had begun, and which waited for the user's answer. */
+function lastCalls(records: HistoryRecord[]): { begun: Set<string>; waiting: Set<string> } {
+  const data = (r: HistoryRecord) => (r.data ?? {}) as Record<string, unknown>;
+  let at = records.length - 1;
+  while (at >= 0 && !(records[at].type === 'message.append' && (data(records[at]).message as Msg | undefined)?.role === 'assistant')) at--;
+  const begun = new Set<string>();
+  const cards = new Map<unknown, string>();
+  for (const r of records.slice(at + 1)) {
+    const d = data(r);
+    if (r.type === 'tool.start') begun.add(String(d.id));
+    else if (r.type === 'approval.request' && typeof d.call === 'string') cards.set(d.id, d.call);
+    else if (r.type === 'approval.resolved') cards.delete(d.id);
+  }
+  return { begun, waiting: new Set(cards.values()) };
+}
+
+/** The results missing after the last assistant turn's tool calls (the shape agent.ts repairTail fixes), with what `records` say became of each. */
+export function missingToolResults(msgs: Msg[], records: HistoryRecord[] = []): Msg[] {
   let i = msgs.length - 1;
   while (i >= 0 && msgs[i].role !== 'assistant') i--;
   const last = msgs[i];
   if (!last || last.role !== 'assistant' || !last.tool_calls?.length) return [];
   const answered = new Set(msgs.slice(i + 1).flatMap((m) => (m.role === 'tool' ? [m.tool_call_id] : [])));
-  return last.tool_calls.filter((c) => !answered.has(c.id)).map((c) => ({ role: 'tool', tool_call_id: c.id, content: INTERRUPTED_RESULT }) as Msg);
+  const { begun, waiting } = lastCalls(records);
+  const why = (c: (typeof last.tool_calls & object)[number]): string => {
+    if (waiting.has(c.id)) return CLOSED_ON.card;
+    if (records.length && !begun.has(c.id)) return CLOSED_ON.call;
+    return begun.has(c.id) && c.type === 'function' && c.function.name === 'ask_user' ? CLOSED_ON.questions : INTERRUPTED_RESULT;
+  };
+  return last.tool_calls.filter((c) => !answered.has(c.id)).map((c) => ({ role: 'tool', tool_call_id: c.id, content: why(c) }) as Msg);
 }
 
 /** True when the log's last run.start has no run.end after it. */

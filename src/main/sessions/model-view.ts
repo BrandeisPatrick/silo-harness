@@ -2,20 +2,23 @@
 // keeps everything (the transcript, the tool rows, history and export show the whole output as before). Pure and
 // deterministic: the same messages give the same request, so a provider's prompt cache keeps working.
 //   - A tool result longer than MODEL_RESULT_CHARS keeps its start and its end with a note in between; read_file's is
-//     cut after a whole line, with the offset to read on from.
+//     cut after a whole line, with the offset to read on from. A loaded skill goes whole.
 //   - Screenshots the agent took (browser_screenshot's carrier messages), except the KEEP_SCREENSHOTS most recent, are
 //     replaced by a line saying so. Images the user attached are always sent.
 //   - Results the agent set aside to save context (Session.prunedResults, see pruneForModel) keep only their start
 //     and end, as pruning does in a small window.
 //   - A context note right after the user's message (or several in a row) comes before it, so the model does not read
 //     it as part of what the user wrote (notesFirst).
+//   - The results of a reply's calls come right after it, whatever was stored in between (resultsFirst).
 // On a provider that caches a request's prefix every change to an earlier message is paid for (the rest of the
 // request is written to the cache again), so there both cuts come in batches: old screenshots SHOT_BATCH at a time,
 // old output once the view reaches a high-water mark, down to a low-water mark (batchMarks). After a pause longer than
 // the cache lasts the whole conversation is written again anyway, so a batch then starts much lower (COLD_BATCH_FROM).
 
 import type { Msg } from './sessions';
-import { isContextNote, textOf, tokensOf } from './compact';
+import { isContextNote, tokensOf } from './compact';
+import { textOf } from './message-text';
+import { isSkillResult, SKILL_KEEP_CHARS } from './skill-text';
 
 /** Characters of one tool result the model gets; longer output keeps its start and end (about 8–10K tokens). */
 export const MODEL_RESULT_CHARS = 30_000;
@@ -44,7 +47,7 @@ export const SHOT_BATCH = 4;
 export const CACHE_TTL_MS = 5 * 60_000;
 /** A prompt shorter than this may be below a provider's smallest cacheable prefix, so a miss on it says nothing. */
 export const CACHE_EXPECT_MIN_TOKENS = 2_000;
-/** Warm requests in a row that report no cache read or write before a session is treated as not caching (Agent.noteCache). */
+/** Warm requests in a row that report no cache read or write before a session is treated as not caching (ContextKeeper.noteCache). */
 export const CACHE_MISSES_TO_FALLBACK = 3;
 /** After a pause longer than CACHE_TTL_MS a batch starts this far from the low-water mark to the high one (60K at 50K/90K). */
 export const COLD_BATCH_FROM = 0.25;
@@ -110,7 +113,8 @@ export function modelMessages(messages: Msg[], pruned: ReadonlySet<string> = new
         const short = shortened(text);
         return short === text ? m : { ...m, content: short };
       }
-      if (text.length <= MODEL_RESULT_CHARS) return m;
+      // A loaded skill's instructions go whole: with their middle missing the model would skip steps
+      if (text.length <= MODEL_RESULT_CHARS || isSkillResult(text)) return m;
       return { ...m, content: names.get(m.tool_call_id) === 'read_file' ? cutRead(text, MODEL_RESULT_CHARS) : cutMiddle(text, MODEL_RESULT_CHARS) };
     }
     if (m.role === 'user' && Array.isArray(m.content) && textOf(m.content).text.startsWith(SCREENSHOT_MARK) && !keepShot.has(i)) {
@@ -119,7 +123,32 @@ export function modelMessages(messages: Msg[], pruned: ReadonlySet<string> = new
     }
     return m;
   });
-  return notesFirst(out);
+  return notesFirst(resultsFirst(out));
+}
+
+/**
+ * The messages with the results of each reply's calls right after it: most services refuse a request with anything in
+ * between. A session stored by 0.23 or earlier may hold a screenshot's image before the results of the calls after it.
+ */
+function resultsFirst(messages: Msg[]): Msg[] {
+  const out: Msg[] = [];
+  /** The calls of the last reply without a result yet, and what came before that did */
+  let open = new Set<string>();
+  let held: Msg[] = [];
+  for (const m of messages) {
+    if (m.role === 'user' && open.size) {
+      held.push(m);
+      continue;
+    }
+    if (m.role === 'tool') open.delete(m.tool_call_id);
+    else {
+      out.push(...held.splice(0));
+      open = new Set(m.role === 'assistant' ? m.tool_calls?.map((c) => c.id) : []);
+    }
+    out.push(m);
+    if (!open.size) out.push(...held.splice(0));
+  }
+  return [...out, ...held];
 }
 
 /**
@@ -165,6 +194,7 @@ export function resultsToPrune(messages: Msg[], already: ReadonlySet<string>, is
     seen++;
     if (i >= lastUser || seen <= keepRecent || already.has(m.tool_call_id)) continue;
     const text = textOf(m.content).text;
+    if (isSkillResult(text) && text.length <= SKILL_KEEP_CHARS) continue;
     if (text.length > PRUNE_MIN_CHARS) out.push(m.tool_call_id);
   }
   return out;

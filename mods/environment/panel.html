@@ -35,9 +35,11 @@
 <body>
 <div id="root" hidden>
   <div class="info" id="folder"></div>
+  <div id="more-folders"></div>
   <div class="info" id="repo" hidden></div>
   <div class="info" id="branch" hidden></div>
   <div class="info" id="model"></div>
+  <div class="info" id="agent" hidden></div>
   <label class="info ctl" id="remote-row"><span id="remote-icon"></span><span class="main grow">Remote control</span><input type="checkbox" class="h-switch end" id="remote-switch"></label>
   <div class="remote" id="remote" hidden>
     <div class="link" id="link" hidden><span class="url h-mono" id="url"></span><button class="h-btn ghost sm icon" id="copy" title="Copy the link" aria-label="Copy the link"></button></div>
@@ -60,9 +62,11 @@
     copy: svg('<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/>'),
     check: svg('<path d="M3.25 8.25l3 3 6.5-6.5"/>'),
   };
-  const PROVIDERS = { ollama: 'Ollama', portkey: 'Portkey', openai: 'OpenAI', anthropic: 'Anthropic' };
+  ICON.agent = svg('<path d="M4 2.5v5.25c0 1.1.9 2 2 2h6.5M10 7.25l2.5 2.5-2.5 2.5"/>');
 
   let config = null;
+  /** The custom agent the session on screen runs as, or '' */
+  let agent = '';
   let git = null;
   let remote = null;
   let remoteBusy = false;
@@ -86,6 +90,11 @@
     const i = s.lastIndexOf('/');
     return i > 0 ? s.slice(0, i) : i === 0 ? '/' : '';
   }
+  /** A folder's row; one on another machine (/ssh:<host>:<path>) says which */
+  function folderRow(el, dir) {
+    const there = /^\/ssh:([^/:]+):(\/.*)$/.exec(dir);
+    info(el, ICON.folder, base(dir), there ? there[1] : tilde(parent(dir), config.home), there ? `${there[1]}:${there[2]}` : dir);
+  }
   /** A row: icon, the label, and optionally " · " and secondary text */
   function info(el, icon, main, sub, title) {
     el.innerHTML = icon;
@@ -106,7 +115,8 @@
     $('empty').hidden = !!config;
     if (!config) return;
     const dir = config.workingDirectory || '';
-    info($('folder'), ICON.folder, dir ? base(dir) : 'No folder', dir ? tilde(parent(dir), config.home) : '', dir);
+    if (dir) folderRow($('folder'), dir);
+    else info($('folder'), ICON.folder, 'No folder', '', '');
     const gear = document.createElement('button');
     gear.className = 'h-btn ghost sm icon gear end';
     gear.id = 'settings';
@@ -115,6 +125,13 @@
     gear.innerHTML = ICON.gear;
     gear.onclick = () => harness.ui.openSettings('general').catch((e) => harness.ui.toast(e.message, { kind: 'error' }));
     $('folder').appendChild(gear);
+    // The other folders this session works in (added from the folder menu in the top bar)
+    $('more-folders').replaceChildren(...(config.folders || []).map((f) => {
+      const row = document.createElement('div');
+      row.className = 'info';
+      folderRow(row, f);
+      return row;
+    }));
 
     const repo = git && git.repository;
     $('repo').hidden = !repo;
@@ -123,13 +140,17 @@
     $('branch').hidden = !branch;
     if (branch) info($('branch'), ICON.branch, branch, '', `Branch: ${branch}`);
 
-    const provider = PROVIDERS[config.provider] || config.provider || '';
+    const provider = config.providerLabel || config.provider || '';
     info($('model'), ICON.model, [provider, config.model].filter(Boolean).join(' · ') || 'No model', '', `Provider: ${provider || '—'}\nModel: ${config.model || '—'}`);
+
+    $('agent').hidden = !agent;
+    if (agent) info($('agent'), ICON.agent, agent, 'Agent', `This session runs as the custom agent "${agent}"`);
 
     const r = remote;
     const sw = $('remote-switch');
-    sw.checked = !!(r && r.enabled);
-    sw.disabled = remoteBusy || !r;
+    sw.checked = !!(r && r.enabled && !r.refused);
+    sw.disabled = remoteBusy || !r || Boolean(r.refused);
+    $('remote-row').title = (r && r.refused) || '';
     const url = r && r.running && Array.isArray(r.urls) && r.urls[0];
     $('remote').hidden = !(r && (r.enabled || remoteError));
     $('link').hidden = !url;
@@ -147,8 +168,8 @@
     $('remote-error').textContent = err;
   }
 
-  // The repository and branch of the session's folder, read again when the folder or the session changes and after a
-  // run (the agent may have switched branches)
+  // The repository and branch of the session's folder, read again when the folder or the session changes, after a
+  // run (the agent may have switched branches) and after a commit in the Diff pane
   let gitFor = null;
   async function loadGit(force) {
     const dir = config && config.workingDirectory;
@@ -159,6 +180,8 @@
     git = g;
     render();
   }
+
+  const loadAgent = async () => { agent = ((await harness.session.get().catch(() => null)) || {}).agent || ''; };
 
   $('remote-icon').outerHTML = ICON.remote;
   $('copy').innerHTML = ICON.copy;
@@ -184,14 +207,17 @@
   harness.on('config.changed', (c) => { if (c) { config = c; render(); loadGit(false); } });
   // workingDirectory is the folder of the session on screen, so read it again when another session comes on screen
   harness.on('session.switched', async () => {
-    const c = await harness.config.get().catch(() => null);
+    const [c] = await Promise.all([harness.config.get().catch(() => null), loadAgent()]);
     if (c) { config = c; render(); loadGit(true); }
   });
   harness.on('run.ended', () => loadGit(true));
+  // Files changed or were committed: the branch may be another (a burst of edits asks once)
+  let gitTimer = 0;
+  harness.on('outputs.changed', () => { clearTimeout(gitTimer); gitTimer = setTimeout(() => loadGit(true), 400); });
   harness.on('remote.changed', (r) => { if (r) { remote = r; remoteError = ''; render(); } });
   harness.ready.then(async () => {
-    const [c, r] = await Promise.all([harness.config.get().catch(() => null), harness.remote.status().catch(() => null)]);
-    config = c || { workingDirectory: '', provider: '', model: '', permissionMode: 'ask' };
+    const [c, r] = await Promise.all([harness.config.get().catch(() => null), harness.remote.status().catch(() => null), loadAgent()]);
+    config = c || { workingDirectory: '', provider: '', providerLabel: '', model: '', permissionMode: 'ask' };
     remote = r;
     render();
     loadGit(true);

@@ -21,6 +21,8 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..', '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Before a key answers a card: it takes none in its first half second on screen (src/renderer/widgets/card-keys.ts) */
+const cardSeen = () => sleep(700);
 
 /** The mock models this process has started, by address: a relaunch finds its profile pointing at a closed one. */
 const mockUrls = new Set();
@@ -139,7 +141,8 @@ async function launch(opts = {}) {
   delete env.ELECTRON_RUN_AS_NODE;
   // A packaged app is its own executable; in development Electron is given the repository to run.
   const binary = opts.binary || process.env.SILO_HARNESS_LIVE_APP;
-  const flags = [`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(opts.args || [])];
+  // (SILO_LIVE_ARGS: as root on Linux --no-sandbox)
+  const flags = [...new Set([`--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, ...(opts.args || []), ...(process.env.SILO_LIVE_ARGS || '').split(' ').filter(Boolean)])];
   const child = binary ? spawn(binary, flags, { env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(electron, [root, ...flags], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   const logs = [];
   const keep = (chunk) => {
@@ -703,4 +706,4 @@ function packagedApp() {
   return bin ? path.resolve(bin, '..', '..', '..') : '';
 }
 
-module.exports = { launch, checker, packagedApp, sleep, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };
+module.exports = { launch, checker, packagedApp, sleep, cardSeen, until, match, evalAt, cdpAt, decodePng, pixelDiff, writeMod, modPage, LIVE_MODEL, liveSource };

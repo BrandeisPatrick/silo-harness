@@ -110,6 +110,9 @@ const ORIGINS: Record<string, string> = {
   mod: 'mod',
   command: 'command',
   dream: 'dream',
+  checks: 'failed checks',
+  goal: 'the goal',
+  flow: 'a flow',
 };
 /** How a run ended, in the report's words ("done" says nothing) */
 const REASONS: Record<string, string> = {
@@ -119,6 +122,7 @@ const REASONS: Record<string, string> = {
   error: 'error',
   plan: 'plan',
   loop: 'repeated call',
+  max_spend: 'spending limit',
   interrupted: 'app closed',
 };
 const VERDICTS: string[] = [...CHECK_VERDICTS];

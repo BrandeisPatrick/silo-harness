@@ -1,3 +1,12 @@
+// The suites speak to servers on this machine only. A proxy of whoever runs them is not theirs to use.
+for (const name of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS']) {
+  delete process.env[name];
+  delete process.env[name.toLowerCase()];
+}
+
+// Whoever runs them from an agent's command: what a person does in them is a person's still
+delete process.env.SILO_AGENT_SESSION;
+
 let failures = 0;
 exports.check = (label, cond, detail) => {
   if (!cond) failures++;
@@ -9,7 +18,11 @@ exports.done = () => {
 };
 
 /** The same JSON: equal values with their keys in the same order */
-exports.same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+exports.same = (a, b, ...more) => {
+  // (it only compares: called like a check, with a name, it would say nothing whatever it finds)
+  if (more.length) throw new Error('same(a, b) compares two values; check(name, same(a, b)) says so');
+  return JSON.stringify(a) === JSON.stringify(b);
+};
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 exports.sleep = sleep;

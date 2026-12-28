@@ -27,7 +27,8 @@ export function normalizeContext(info: unknown): ContextInfo | null {
   const tokens = Math.max(0, Math.round(Number(c.tokens) || 0));
   if (!Number.isFinite(limit) || limit <= 0) return null;
   const threshold = Number(c.threshold);
-  return { tokens, limit, threshold: threshold > 0 && threshold <= 1 ? threshold : 0.8, autoCompact: c.autoCompact !== false };
+  const step = Number(c.priceStep);
+  return { tokens, limit, threshold: threshold > 0 && threshold <= 1 ? threshold : 0.8, autoCompact: c.autoCompact !== false, ...(step > 0 ? { priceStep: step } : {}) };
 }
 
 export type ContextLevel = 'ok' | 'warn' | 'danger';
@@ -39,8 +40,9 @@ export function contextUsage(c: ContextInfo): { pct: number; text: string; level
   return { pct, text, level: pct > 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok' };
 }
 
-/** "auto-compacts at 80%" or "auto-compact off" */
+/** "auto-compacts at 80%", "auto-compacts at 90k, before requests cost more (over 100k)" or "auto-compact off" */
 function autoText(c: ContextInfo): string {
+  if (c.autoCompact && c.priceStep) return `auto-compacts at ${formatCount(Math.round(c.limit * c.threshold))}, before requests cost more (over ${formatWindow(c.priceStep)})`;
   return c.autoCompact ? `auto-compacts at ${Math.round(c.threshold * 100)}%` : 'auto-compact off';
 }
 

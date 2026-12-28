@@ -5,14 +5,23 @@
 
 import type { SessionMeta, SessionStatus, AppConfig } from '../../shared/types';
 import type { SearchHit } from '../../shared/history';
+import type { FlowRunSummary } from '../../shared/flows';
+import type { SessionWork } from '../../shared/subagents';
 import type { ConfirmOptions } from '../side-pane/index.js';
-import { brandMark, icon } from '../icons.js';
+import { brandMark } from '../icons.js';
 import { basename, escapeHtml } from '../dom.js';
 import { closeMenu, menuAnchoredTo, openMenu, type MenuSection } from '../widgets/index.js';
 import { bus } from '../bus.js';
 import { activeProvider } from '../bars/index.js';
 import { onPush, rpc } from '../rpc.js';
-import { ancestorsOf, groupOf, leadFor, parentOf, shapeResults, shortDate, visibleRows, type Indicator, type Row, type SearchResult } from './sidebar-model.js';
+import type { FoundText } from '../transcript/index.js';
+import { manyOf, runNames } from '../flows/index.js';
+import { runMenu } from './run-menu.js';
+import { isRunRow, sessionOfRun, type SideMeta, withoutSteps, withRuns } from './run-rows.js';
+import { ancestorsOf, groupOf, parentOf, shapeResults, shortDate, visibleRows, waitsUnseen, type Row, type SearchResult, wanting } from './sidebar-model.js';
+import { describeRows, groupEl, highlight, sessionEl } from './sidebar-rows.js';
+import { createRuns } from './sidebar-runs.js';
+import { createWorkLines } from './sidebar-work.js';
 
 export interface SidebarDeps {
   /** <aside id="sidebar"> */
@@ -20,18 +29,27 @@ export interface SidebarDeps {
   sessions(): SessionMeta[];
   currentId(): string;
   status(id: string): SessionStatus;
-  open(id: string): Promise<unknown>;
+  /** `found`: the text a search result quotes, to show in the conversation */
+  open(id: string, found?: FoundText): Promise<unknown>;
   fork(id: string): Promise<unknown>;
+  /** "Save as a case…": the form that makes an example of what was asked */
+  saveCase(id: string): Promise<unknown>;
   remove(id: string): Promise<unknown>;
+  /** Deletes these sessions, which the user agreed to */
+  removeAll(ids: string[]): Promise<unknown>;
+  /** A run of a flow in the Flow tab */
+  showRun(runId: string, several?: boolean): void;
+  /** The run it shows, '' for none */
+  shownRun(): string;
   /** Renames; shows its own error next to `anchor`; true when it worked */
   rename(id: string, title: string, anchor: HTMLElement): Promise<boolean>;
   /** Re-reads the session list */
   refresh(): Promise<unknown>;
   openSettings(section?: string): void;
-  /** Opens the Scheduled tasks or the Dreaming page in the main column */
-  openPage(page: 'scheduled' | 'dreaming'): void;
+  /** Opens the Customize, the Scheduled tasks or the Dreaming page in the main column */
+  openPage(page: 'customize' | 'scheduled' | 'dreaming'): void;
   /** The page in the main column, when one is open (its row shows selected) */
-  page(): 'scheduled' | 'dreaming' | null;
+  page(): 'customize' | 'scheduled' | 'dreaming' | null;
   confirm(opts: ConfirmOptions): Promise<boolean>;
   showError(anchor: HTMLElement, message: string): void;
   cleanError(err: unknown): string;
@@ -52,6 +70,10 @@ export interface SidebarMocks {
   merge?: { ok: boolean; error?: string } | null;
   /** Fields laid over the metas from the main process, by session id (e.g. mergedInto, origin, status) */
   metas?: Record<string, Partial<SessionMeta>> | null;
+  /** The runs of flows, in place of the app's */
+  runs?: FlowRunSummary[] | null;
+  /** What sub-sessions did, by session id, in place of the app's */
+  work?: Record<string, SessionWork> | null;
 }
 
 export interface SidebarView {
@@ -61,6 +83,10 @@ export interface SidebarView {
   openSearch(): void;
   /** Inline rename of a row */
   startRename(id: string): void;
+  /** The sessions and runs that wait for the user, the one on screen too, and those that ended in an error out of sight */
+  wanting(): { waiting: SideMeta[]; failed: SideMeta[] };
+  /** A session, or a run of a flow, as a click on its row does */
+  openRow(id: string): Promise<void>;
   debug: {
     mock(m: SidebarMocks | null): void;
     /** What the list shows: rows in order with their kind, id, depth, indicator, group */
@@ -108,43 +134,6 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
-/** `text` with [start, end) wrapped in <mark>, escaped. */
-function highlight(text: string, range: [number, number] | null): string {
-  if (!range) return escapeHtml(text);
-  const [s, e] = range;
-  return `${escapeHtml(text.slice(0, s))}<mark>${escapeHtml(text.slice(s, e))}</mark>${escapeHtml(text.slice(e))}`;
-}
-
-function indicatorHtml(ind: Indicator): string {
-  if (!ind) return '';
-  switch (ind.kind) {
-    case 'running':
-      return '<span class="trail-meta"><span class="spinner sm" aria-label="Running"></span></span>';
-    case 'attention':
-      return `<span class="trail-meta" data-tip="${ind.reason === 'plan' ? 'Plan waiting for review' : ind.reason === 'question' ? 'Waiting for your answer' : 'Waiting for your approval'}"><span class="status-dot attention" aria-label="Waiting for you"></span></span>`;
-    case 'unread':
-      return '<span class="trail-meta" data-tip="Finished while you were away"><span class="status-dot unread" aria-label="Unread"></span></span>';
-    case 'family':
-      return ind.count
-        ? `<span class="trail-meta family${ind.hot ? ' hot' : ''}" data-tip="${ind.count} session${ind.count === 1 ? '' : 's'} inside${ind.hot ? ', one waiting' : ''}">${icon('git-branch', 14)}<span class="family-count">${ind.count}</span></span>`
-        : `<span class="trail-meta family" data-tip="Has forks or sub-sessions">${icon('git-branch', 14)}</span>`;
-    case 'fork':
-      return `<span class="trail-meta kind" data-tip="Forked session">${icon('git-branch', 14)}</span>`;
-    case 'spawn':
-      return `<span class="trail-meta kind" data-tip="Sub-session">${icon('sub-session', 14)}</span>`;
-    case 'dream':
-      return ind.waiting ? '<span class="trail-meta dream" data-tip="Suggestions wait for you"><span class="status-dot attention" aria-label="Waiting for you"></span></span>' : '';
-  }
-}
-
-/** The mark in front of a title: a scheduled run's lightning, a dream's moon */
-function leadHtml(m: SessionMeta): string {
-  const lead = leadFor(m);
-  if (lead === 'schedule') return `<span class="lead schedule" data-tip="Scheduled run" aria-label="Scheduled run:">${icon('zap', 14)}</span>`;
-  if (lead === 'dream') return `<span class="lead dream" data-tip="Dream" aria-label="Dream:">${icon('moon', 14)}</span>`;
-  return '';
-}
-
 export function createSidebar(d: SidebarDeps): SidebarView {
   const root = d.root;
   const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
@@ -171,8 +160,10 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     groupState[label] = collapsed;
     writeJson(GROUPS_KEY, groupState);
   };
+  /** Kept are those that are the other way than they start: a session's family starts open, a run's steps folded */
+  const parentCollapsed = (id: string) => parentState.has(id) !== isRunRow(id);
   const setParent = (id: string, collapsed: boolean) => {
-    if (collapsed) parentState.add(id);
+    if (collapsed !== isRunRow(id)) parentState.add(id);
     else parentState.delete(id);
     writeJson(PARENTS_KEY, [...parentState].slice(-500));
   };
@@ -189,6 +180,13 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     const fake = mocks.metas?.[id]?.status;
     return fake ? { ...d.status(id), ...fake } : d.status(id);
   };
+  const runs = createRuns({ currentId: () => d.currentId(), shownRun: d.shownRun, changed: () => render() });
+  const work = createWorkLines({ list, status: statusOf });
+  /** The sessions with a row for each run of a flow, its steps under it. A run's row has its own status. */
+  const tree = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: runs.unseen, status: statusOf, names: runNames, many: manyOf });
+  /** Every run that is known, those without a row too: what a search looks through */
+  const allRuns = (): SideMeta[] => withRuns(metas(), runs.list(), { unseen: () => true, names: runNames }).filter((m) => m.run);
+  const rowStatus = (id: string): SessionStatus | undefined => (isRunRow(id) ? undefined : statusOf(id));
 
   /** What the menus and the search can offer (search: null until the first query has been tried) */
   const has = { search: null as boolean | null, export: false, merge: true };
@@ -230,11 +228,20 @@ export function createSidebar(d: SidebarDeps): SidebarView {
   }
 
   function renderTree(): void {
-    const all = metas();
     const currentId = d.currentId();
-    rows = visibleRows(all, { currentId, status: statusOf, groupCollapsed, parentCollapsed: (id) => parentState.has(id) });
+    runs.sync((id) => metas().flatMap((m) => (m.flow?.run === id ? [m.id] : [])));
+    rows = visibleRows(tree(), { currentId, status: rowStatus, groupCollapsed, parentCollapsed });
     const frag = document.createDocumentFragment();
-    for (const r of rows) frag.appendChild(r.kind === 'group' ? groupEl(r) : sessionEl(r, currentId));
+    for (const r of rows) {
+      if (r.kind === 'group') {
+        frag.appendChild(groupEl(r));
+        continue;
+      }
+      const { id, run } = r.meta;
+      // (a folded run stands for its step on screen)
+      const active = id === currentId || Boolean(run && r.collapsed && run.steps.includes(currentId));
+      frag.appendChild(sessionEl(r, { active, running: Boolean((rowStatus(id) ?? r.meta.status)?.running), menuOpen: menuFor === id, line: work.lineOf(r) }));
+    }
     if (!rows.length) {
       const empty = document.createElement('div');
       empty.className = 'session-empty';
@@ -242,61 +249,13 @@ export function createSidebar(d: SidebarDeps): SidebarView {
       frag.appendChild(empty);
     }
     list.appendChild(frag);
-  }
-
-  function groupEl(r: Extract<Row, { kind: 'group' }>): HTMLElement {
-    const el = document.createElement('button');
-    el.type = 'button';
-    el.className = 'session-group' + (r.collapsed ? ' collapsed' : '');
-    el.dataset.group = r.label;
-    el.dataset.key = `g:${r.label}`;
-    el.setAttribute('aria-expanded', String(!r.collapsed));
-    el.setAttribute('aria-label', `${r.label}, ${r.sessions} session${r.sessions === 1 ? '' : 's'}${r.collapsed ? ', collapsed' : ''}`);
-    el.innerHTML = `<span class="group-label">${escapeHtml(r.label)}</span><span class="group-chev">${icon('chevron-down', 12)}</span>`;
-    return el;
-  }
-
-  function sessionEl(r: Extract<Row, { kind: 'session' }>, currentId: string): HTMLElement {
-    const m = r.meta;
-    const st = statusOf(m.id);
-    const el = document.createElement('div');
-    const active = m.id === currentId;
-    el.className =
-      'session-item' +
-      (active ? ' active' : '') +
-      (st.running ? ' running' : '') +
-      (r.depth > 0 ? ' nested' : '') +
-      (r.children ? ' has-children' : '') +
-      (r.collapsed ? ' collapsed' : '') +
-      (r.merged ? ' merged' : '') +
-      (menuFor === m.id ? ' menu-open' : '');
-    el.dataset.id = m.id;
-    el.dataset.key = `s:${m.id}`;
-    el.dataset.depth = String(r.depth);
-    if (r.parentId) el.dataset.parent = r.parentId;
-    el.style.setProperty('--indent', String(r.indent));
-    el.setAttribute('role', 'button');
-    if (active) el.setAttribute('aria-current', 'true');
-    if (r.children) el.setAttribute('aria-expanded', String(!r.collapsed));
-    let lines = '';
-    for (const level of r.rails) lines += `<span class="tree-line rail" style="--level:${level}" aria-hidden="true"></span>`;
-    if (r.depth > 0) lines += `<span class="tree-line elbow${r.last ? '' : ' more'}" style="--level:${r.indent}" aria-hidden="true"></span>`;
-    const toggle = r.children
-      ? `<button type="button" class="tree-toggle" tabindex="-1" aria-label="${r.collapsed ? 'Expand' : 'Collapse'}" data-tip="${r.collapsed ? 'Show' : 'Hide'} ${r.descendants} session${r.descendants === 1 ? '' : 's'}">${icon('chevron-down', 12)}</button>`
-      : '';
-    el.innerHTML =
-      lines +
-      leadHtml(m) +
-      `<span class="label">${escapeHtml(m.title)}</span>${toggle}` +
-      (r.merged ? '<span class="merged-tag" data-tip="Merged into its parent">merged</span>' : '') +
-      `<span class="trail">${indicatorHtml(r.indicator)}<button type="button" class="icon-btn sm row-more" tabindex="-1" aria-label="Session actions" aria-haspopup="menu" data-tip="More">${icon('more')}</button></span>`;
-    return el;
+    work.drawn(rows);
   }
 
   function renderResults(): void {
     const q = query();
     const all = metas();
-    results = shapeResults(q, all, hits && hits.query === q ? hits.hits : null);
+    results = withoutSteps(shapeResults(q, [...all, ...allRuns()], hits && hits.query === q ? hits.hits : null), all);
     const currentId = d.currentId();
     const frag = document.createDocumentFragment();
     for (const r of results) {
@@ -441,11 +400,45 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     render();
   }
 
-  function openRowMenu(m: SessionMeta, anchor: HTMLElement | { x: number; y: number }): void {
+  /** The row with this id: a session, or a run of a flow */
+  const metaOf = (id: string): SideMeta | undefined => (isRunRow(id) ? tree() : metas()).find((m) => m.id === id);
+
+  /** A session on screen; a run's row brings up its session, and the run in the Flow tab */
+  async function openRow(id: string): Promise<void> {
+    if (!isRunRow(id)) return void (await d.open(id));
+    const m = metaOf(id) ?? allRuns().find((r) => r.id === id);
+    if (!m) return;
+    const session = sessionOfRun(m, (s) => statusOf(s).running);
+    if (session && session !== d.currentId() && metas().some((x) => x.id === session)) await d.open(session);
+    d.showRun(m.run!.id, !!m.run!.many);
+    render();
+  }
+
+  const runDeps = {
+    open: (m: SideMeta) => openRow(m.id),
+    running: (id: string) => statusOf(id).running,
+    confirm: d.confirm,
+    removeAll: d.removeAll,
+    fail: (m: SideMeta, message: string) => d.showError(rowFor(m.id) ?? list, message),
+    cleanError: d.cleanError,
+  };
+
+  function openRowMenu(m: SideMeta, anchor: HTMLElement | { x: number; y: number }): void {
     const all = metas();
     const meta = all.find((x) => x.id === m.id) ?? m;
     menuFor = m.id;
     rowFor(m.id)?.classList.add('menu-open');
+    const open = (sections: MenuSection[]) =>
+      openMenu(sections, {
+        anchor,
+        placement: 'bottom-start',
+        minWidth: 200,
+        onClose: () => {
+          if (menuFor === m.id) menuFor = '';
+          rowFor(m.id)?.classList.remove('menu-open');
+        },
+      });
+    if (m.run) return void open(runMenu(m, runDeps));
     // A running session is not forked, merged or deleted (stop it first); any other one can be, whatever else runs.
     const busy = statusOf(m.id).running;
     const parent = parentMeta(meta, all);
@@ -459,26 +452,19 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     ];
     const more: MenuSection = { items: [] };
     if (has.export || 'export' in mocks) more.items.push({ label: 'Export…', icon: 'file-export', description: 'Markdown', onSelect: () => void exportSession(meta) });
+    if (meta.messageCount && !meta.parentId && meta.origin !== 'dream') more.items.push({ label: 'Save as a case…', icon: 'list-checks', onSelect: () => void d.saveCase(m.id).catch((err) => d.showError(rowFor(m.id) ?? list, d.cleanError(err))) });
     if ((has.merge || mocks.merge) && parent && !meta.mergedInto) {
       const short = parent.title.length > 28 ? `${parent.title.slice(0, 27)}…` : parent.title;
       more.items.push({ label: `Merge into "${short}"`, icon: 'git-merge', disabled: busy || statusOf(parent.id).running, onSelect: () => void mergeSession(meta, parent) });
     }
     if (more.items.length) sections.push(more);
     sections.push({ items: [{ label: 'Delete', icon: 'trash', danger: true, disabled: busy, onSelect: () => void d.remove(m.id) }] });
-    openMenu(sections, {
-      anchor,
-      placement: 'bottom-start',
-      minWidth: 200,
-      onClose: () => {
-        if (menuFor === m.id) menuFor = '';
-        rowFor(m.id)?.classList.remove('menu-open');
-      },
-    });
+    open(sections);
   }
 
   function toggleParent(id: string, collapsed?: boolean): void {
-    const next = collapsed ?? !parentState.has(id);
-    if (next === parentState.has(id)) return;
+    const next = collapsed ?? !parentCollapsed(id);
+    if (next === parentCollapsed(id)) return;
     setParent(id, next);
     render();
   }
@@ -490,17 +476,17 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     render();
   }
 
-  /** Expands the group and every parent on the way to a session so its row is visible. */
+  /** Expands the group and every parent on the way to a session so its row is visible (a run stays folded: its row stands for the step). */
   function reveal(id: string): void {
-    const all = metas();
+    const all = tree();
     let changed = false;
     for (const a of ancestorsOf(all, id)) {
-      if (parentState.has(a)) {
+      if (!isRunRow(a) && parentCollapsed(a)) {
         setParent(a, false);
         changed = true;
       }
     }
-    const g = groupOf(all, id);
+    const g = groupOf(all, id, Date.now(), (m) => waitsUnseen(m, d.currentId(), rowStatus(m.id)));
     if (g && groupCollapsed(g)) {
       setGroup(g, false);
       changed = true;
@@ -528,11 +514,11 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     if (more) {
       e.stopPropagation();
       if (menuAnchoredTo(more)) return closeMenu();
-      const m = metas().find((x) => x.id === id);
+      const m = metaOf(id);
       if (m) openRowMenu(m, more);
       return;
     }
-    void d.open(id);
+    void openRow(id);
   });
   list.addEventListener('dblclick', (e) => {
     const t = e.target as HTMLElement;
@@ -545,7 +531,7 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     const row = (e.target as HTMLElement).closest<HTMLElement>('.session-item');
     if (!row || (e.target as HTMLElement).closest('.rename-input')) return;
     e.preventDefault();
-    const m = metas().find((x) => x.id === row.dataset.id);
+    const m = metaOf(row.dataset.id ?? '');
     if (m) openRowMenu(m, { x: e.clientX, y: e.clientY });
   });
   list.addEventListener('focusin', (e) => {
@@ -598,14 +584,14 @@ export function createSidebar(d: SidebarDeps): SidebarView {
         e.preventDefault();
         if (isGroup) return toggleGroup(el.dataset.group ?? '');
         if (el.classList.contains('search-result')) return void openResult(id);
-        return void d.open(id);
+        return void openRow(id);
       case 'F2':
         if (isGroup || el.classList.contains('search-result')) return;
         e.preventDefault();
         e.stopPropagation();
         return startRename(id);
       case 'ContextMenu': {
-        const m = metas().find((x) => x.id === id);
+        const m = metaOf(id);
         if (!m || isGroup) return;
         e.preventDefault();
         const r = el.getBoundingClientRect();
@@ -679,7 +665,9 @@ export function createSidebar(d: SidebarDeps): SidebarView {
 
   function openResult(id: string): Promise<unknown> | void {
     if (!id) return;
-    return d.open(id);
+    if (isRunRow(id)) return openRow(id);
+    const quoted = results.find((r) => r.id === id)?.snippet;
+    return d.open(id, quoted ? { query: query(), ...quoted } : undefined);
   }
 
   searchRow.addEventListener('click', () => openSearch());
@@ -718,13 +706,12 @@ export function createSidebar(d: SidebarDeps): SidebarView {
   // ---------- Navigation rows and footer ----------
 
   scheduledRow.addEventListener('click', () => d.openPage('scheduled'));
-  // Customize: the looks (Appearance's tabs, at the one last open); the mods themselves are a click away in its nav
-  customizeRow.addEventListener('click', () => d.openSettings('appearance'));
+  customizeRow.addEventListener('click', () => d.openPage('customize'));
   dreamingRow.addEventListener('click', () => d.openPage('dreaming'));
   /** The row of the page in the main column shows selected, like a session on screen */
   function syncNav(): void {
     const page = d.page();
-    for (const [row, id] of [[scheduledRow, 'scheduled'], [dreamingRow, 'dreaming']] as const) {
+    for (const [row, id] of [[scheduledRow, 'scheduled'], [customizeRow, 'customize'], [dreamingRow, 'dreaming']] as const) {
       row.classList.toggle('active', page === id);
       if (page === id) row.setAttribute('aria-current', 'page');
       else row.removeAttribute('aria-current');
@@ -746,14 +733,14 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     const p = activeProvider(c);
     const text = `${p.model || 'No model'} · ${p.label}`;
     modelLabel.textContent = text;
-    modelChip.setAttribute('aria-label', `Model: ${text}. Open model settings`);
-    modelChip.dataset.tip = text;
+    modelChip.setAttribute('aria-label', `New sessions: ${text}. Open model settings`);
+    modelChip.dataset.tip = `New sessions: ${text}`;
   };
   bus.on('config', syncModel);
 
   // Rows whose target is not in this build stay hidden.
   void probe(() => rpc('schedules.list')).then((ok) => (scheduledRow.hidden = !ok));
-  void probe(() => rpc('mods.list')).then((ok) => (customizeRow.hidden = !ok));
+  void probe(() => rpc('parts.list')).then((ok) => (customizeRow.hidden = !ok));
   void rpc('dreaming.get').then(
     (s) => {
       dreamingRow.hidden = false;
@@ -775,6 +762,8 @@ export function createSidebar(d: SidebarDeps): SidebarView {
     render,
     openSearch,
     startRename,
+    wanting: () => wanting(tree(), d.currentId(), rowStatus),
+    openRow,
     debug: {
       mock(m: SidebarMocks | null) {
         if (!m) mocks = {};
@@ -787,30 +776,14 @@ export function createSidebar(d: SidebarDeps): SidebarView {
           mocks = next;
         }
         for (const k of Object.keys(overlay)) delete overlay[k];
+        if (!m || 'runs' in m) runs.fake(mocks.runs ?? null);
+        if (!m || 'work' in m) work.fake(mocks.work ?? null);
         hits = null;
         if (searchOpen && query()) onQuery();
         else render();
       },
       state() {
-        const out = [...list.querySelectorAll<HTMLElement>('.session-group, .session-item, .search-result, .session-empty')].map((el) => {
-          if (el.classList.contains('session-group')) return { kind: 'group', label: el.dataset.group, collapsed: el.classList.contains('collapsed') };
-          if (el.classList.contains('session-empty')) return { kind: 'empty', text: el.textContent };
-          if (el.classList.contains('search-result'))
-            return { kind: 'result', id: el.dataset.id, title: el.querySelector('.result-title')?.textContent, snippet: el.querySelector('.result-snippet')?.textContent ?? null, mark: el.querySelector('mark')?.textContent ?? null };
-          return {
-            kind: 'session',
-            id: el.dataset.id,
-            title: el.querySelector('.label')?.textContent,
-            depth: Number(el.dataset.depth),
-            parent: el.dataset.parent ?? null,
-            collapsed: el.classList.contains('collapsed'),
-            merged: el.classList.contains('merged'),
-            lead: el.querySelector('.lead.schedule') ? 'schedule' : el.querySelector('.lead.dream') ? 'dream' : null,
-            indicator: el.querySelector('.trail-meta .spinner') ? 'running' : el.querySelector('.status-dot.attention') ? 'attention' : el.querySelector('.status-dot.unread') ? 'unread' : el.querySelector('.trail-meta.family') ? 'family' : el.querySelector('.trail-meta.kind') ? 'kind' : null,
-            count: el.querySelector('.family-count')?.textContent ?? null,
-          };
-        });
-        return { search: searchOpen ? query() : null, has: { ...has }, rows: out };
+        return { search: searchOpen ? query() : null, has: { ...has }, rows: describeRows(list) };
       },
       resetCollapse() {
         groupState = {};

@@ -44,7 +44,7 @@ const js = (v) => JSON.stringify(v);
     let d = await dbg();
     check('a fresh profile: one page tab, "New tab", active, and no tool tabs', s.length === 1 && s[0].tab.startsWith('page:') && s[0].title === 'New tab' && s[0].active && d.tools.length === 0, { s, tools: d.tools });
     check('… the blank tab shows the New tab page, with no native view over it', d.newTab.shown && d.visible === false, { newTab: d.newTab, visible: d.visible });
-    check('the New tab page lists the tools: Terminal and Diff with their shortcuts, then the mods\' panes', js(d.newTab.rows.slice(0, 2).map((r) => [r.tool, r.name, r.kbd])) === js([['terminal', 'Terminal', '⌘⇧T'], ['diff', 'Diff', '⌘⇧D']]) && d.newTab.rows.slice(2).every((r) => r.tool.startsWith('mod:') && !r.kbd), d.newTab.rows);
+    check('the New tab page lists the tools: Terminal, Diff and Flow with their shortcuts, then the mods\' panes', js(d.newTab.rows.slice(0, 3).map((r) => [r.tool, r.name, r.kbd])) === js([['terminal', 'Terminal', '⌘⇧T'], ['diff', 'Diff', '⌘⇧D'], ['flow', 'Flow', '⌘⇧F']]) && d.newTab.rows.slice(3).every((r) => r.tool.startsWith('mod:') && !r.kbd), d.newTab.rows);
     check('… under one heading and nothing else', (await ev(`document.querySelector('#new-tab-page').innerText.split('\\n').filter((l) => l.trim())[0]`)) === 'Tools' && (await ev(`document.querySelectorAll('#new-tab-page h2, #new-tab-page p').length`)) === 1);
 
     // ---------- One strip, level with the top bar ----------

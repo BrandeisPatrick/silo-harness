@@ -8,7 +8,11 @@ import type { AgentEvent } from './events';
 import type { AppConfig } from './config';
 import type { RpcEvents, RpcMethods } from './rpc';
 
-/** The API the preload script exposes to the renderer as window.oc */
+/**
+ * The API the preload script exposes to the renderer as window.oc. A call about a conversation names its session, read
+ * before anything is waited for: the user may have gone on to another one by the time the call goes out, and the main
+ * process never guesses (it refuses a session that is gone).
+ */
 export interface SiloHarnessApi {
   /** The user's home folder: what "~" stands for in the paths the window shows */
   homeDir: string;
@@ -25,10 +29,10 @@ export interface SiloHarnessApi {
   /** Absolute path of a File dropped onto the window (Electron's webUtils) */
   pathForFile(file: File): string;
   /**
-   * Starts a run with the message (and images). While a run is in progress the message is queued instead and
+   * Starts a run in the session with the message (and images). While a run is in progress the message is queued instead and
    * delivered to the model before its next turn; the result then has queued=true and the queue id.
    */
-  send(text: string, attachments?: ImageAttachment[]): Promise<SendResult>;
+  send(session: string, text: string, attachments?: ImageAttachment[]): Promise<SendResult>;
   /** Removes a queued message before it is delivered; false when it was already delivered or unknown */
   unqueue(id: string): Promise<boolean>;
   /**
@@ -37,17 +41,17 @@ export interface SiloHarnessApi {
    */
   sendNow(id: string): Promise<boolean>;
   /** Messages still waiting to be delivered (for restoring the queue after a reload) */
-  queue(): Promise<QueuedMessage[]>;
+  queue(session: string): Promise<QueuedMessage[]>;
   /** Whether the configured model accepts images and tools (cached per provider+model) */
   modelCapabilities(): Promise<ModelCapabilities>;
-  abort(): Promise<void>;
+  abort(session: string): Promise<void>;
   /**
    * /compact: summarises the conversation so far into a brief and continues from it. `focus` is what the summary
    * should keep in detail. Fails while a run is in progress or when there is nothing to compact.
    */
-  compact(focus?: string): Promise<{ ok: boolean; error?: string }>;
+  compact(session: string, focus?: string): Promise<{ ok: boolean; error?: string }>;
   /** The current context estimate (also arrives as 'context' events) */
-  context(): Promise<ContextInfo>;
+  context(session: string): Promise<ContextInfo>;
   mcp: McpApi;
   /**
    * ok=false denies. always=true means "and don't ask again for this kind of action": with scope 'session' (default)

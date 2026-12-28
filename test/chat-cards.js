@@ -47,9 +47,9 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
   // ---------- 3. Documents the agent wrote ----------
   const cwd = '/Users/ada/proj';
   const wrote = (p, opts = {}) => m.toolDocument(opts.name ?? 'write_file', { path: p, content: 'x' }, opts.result ?? 'Wrote 1 line to x', opts.ok ?? true, cwd, '/Users/ada');
-  check('3: notes/trend-log.md → "Trend log", MD, its absolute path', JSON.stringify(wrote('notes/trend-log.md')) === JSON.stringify({ path: '/Users/ada/proj/notes/trend-log.md', title: 'Trend log', label: 'MD' }), wrote('notes/trend-log.md'));
+  check('3: notes/trend-log.md → its name, MD, its absolute path', JSON.stringify(wrote('notes/trend-log.md')) === JSON.stringify({ path: '/Users/ada/proj/notes/trend-log.md', title: 'trend-log.md', label: 'MD' }), wrote('notes/trend-log.md'));
   check('3: HTML, PDF and plain text are documents', wrote('report.html').label === 'HTML' && wrote('out/a.htm').label === 'HTML' && wrote('/tmp/x.pdf').label === 'PDF' && wrote('todo.txt').label === 'TXT' && wrote('a.markdown').label === 'MD');
-  check('3: a name with capitals or spaces keeps them', wrote('NOTES.md').title === 'NOTES' && wrote('Q3 Plan.md').title === 'Q3 Plan' && wrote('my_notes.txt').title === 'My notes');
+  check('3: the title is the file name, so that offer.docx and offer.pdf are told apart', wrote('NOTES.md').title === 'NOTES.md' && wrote('a/Q3 Plan.md').title === 'Q3 Plan.md' && wrote('my_notes.txt').title === 'my_notes.txt');
   check('3: a project file the agent keeps up to date is not a card, however it is spelled', ['README.md', 'readme.txt', 'README.ja.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'LICENSE.txt', 'CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', 'docs/SECURITY.md', 'CODE_OF_CONDUCT.md'].every((p) => !wrote(p)) && Boolean(wrote('docs/readme-notes.md')) && Boolean(wrote('changelog-draft.md')));
   check('3: ~ and .. are resolved', wrote('~/Desktop/n.md').path === '/Users/ada/Desktop/n.md' && wrote('../other/./n.md').path === '/Users/ada/other/n.md');
   check('3: code, config and tool input are not documents', !wrote('src/a.ts') && !wrote('package.json') && !wrote('requirements.txt') && !wrote('requirements-dev.txt') && !wrote('robots.txt') && !wrote('CMakeLists.txt') && !wrote('LICENSE.txt'));
@@ -76,7 +76,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
   // ---------- 5. The main process: the URL check and gh's arguments ----------
   check('5: the canonical URL', JSON.stringify(pr.parsePullRequestUrl(`${U(3)}/files?w=1`)) === JSON.stringify(ref) && pr.parsePullRequestUrl('http://www.github.com/BrandeisPatrick/tcg/pull/3').url === U(3));
   check('5: anything else is refused', ['', 'https://github.com/a/b/issues/3', 'https://github.com/a/b/pull/0', 'https://github.com/a/b/pull/3 && rm -rf /', 'https://github.com/-a/b/pull/3', 'https://github.com/a/../pull/3', 'https://evil.com/github.com/a/b/pull/3', 'file:///etc/passwd', 'https://github.com/a/b.git/pull/3', null].every((u) => pr.parsePullRequestUrl(u) === null));
-  check('5: gh pr view <url> --json with the fields the card shows', JSON.stringify(pr.ghArgs(ref)) === JSON.stringify(['pr', 'view', U(3), '--json', 'number,title,state,isDraft,author,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,statusCheckRollup,reviewDecision,mergeable']));
+  check('5: gh pr view <url> --json with the fields the card shows', JSON.stringify(pr.ghArgs(ref)) === JSON.stringify(['pr', 'view', U(3), '--json', 'number,title,state,isDraft,author,createdAt,mergedAt,closedAt,additions,deletions,changedFiles,statusCheckRollup,reviewDecision,mergeable,headRefOid,isCrossRepository']));
 
   // ---------- 6. gh's JSON mapped ----------
   const gh = {
@@ -90,7 +90,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
     reviewDecision: 'APPROVED', mergeable: 'MERGEABLE',
   };
   const open = pr.pullRequestFromGh(gh, ref, NOW);
-  check('6: an open pull request', JSON.stringify(open) === JSON.stringify({ ref, found: true, title: 'Deck game, hero rebuild', state: 'open', author: 'BrandeisPatrick', at: Date.parse('2026-11-09T11:40:00Z'), files: 198, additions: 12349, deletions: 8032, checks: { state: 'passing', total: 3, passed: 3, failed: 0, pending: 0 }, review: 'approved', conflicts: false, fetchedAt: NOW }), open);
+  check('6: an open pull request', JSON.stringify(open) === JSON.stringify({ ref, found: true, title: 'Deck game, hero rebuild', state: 'open', author: 'BrandeisPatrick', at: Date.parse('2026-11-09T11:40:00Z'), files: 198, additions: 12349, deletions: 8032, checks: { state: 'passing', total: 3, passed: 3, failed: 0, pending: 0, broken: 0 }, review: 'approved', conflicts: false, fetchedAt: NOW }), open);
   check('6: a draft', pr.pullRequestFromGh({ ...gh, isDraft: true }, ref, NOW).state === 'draft');
   const merged = pr.pullRequestFromGh({ ...gh, state: 'MERGED', mergedAt: '2026-11-09T10:00:00Z', closedAt: '2026-11-09T10:00:00Z', mergeable: 'CONFLICTING' }, ref, NOW);
   check('6: merged: dated by its merge, never in conflict', merged.state === 'merged' && merged.at === Date.parse('2026-11-09T10:00:00Z') && merged.conflicts === false);
@@ -108,7 +108,7 @@ const docs = require(path.join(projectDir, 'dist/main/outputs/chat-cards/documen
     { __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'NEUTRAL' },
     'junk',
   ]);
-  check('6: the checks counted: failed, running, passed', JSON.stringify(checks) === JSON.stringify({ state: 'failing', total: 7, passed: 1, failed: 3, pending: 3 }), checks);
+  check('6: the checks counted: failed, running, passed', JSON.stringify(checks) === JSON.stringify({ state: 'failing', total: 7, passed: 1, failed: 3, pending: 3, broken: 3 }), checks);
   check('6: running only: pending; none: null', pr.checksOf([{ status: 'IN_PROGRESS' }]).state === 'pending' && pr.checksOf([]) === null && pr.checksOf(null) === null);
   const sparse = pr.pullRequestFromGh({ state: 'OPEN', title: 'T' }, ref, NOW);
   check('6: what gh leaves out stays out', JSON.stringify(sparse) === JSON.stringify({ ref, found: true, title: 'T', state: 'open', checks: null, review: null, conflicts: false, fetchedAt: NOW }), sparse);

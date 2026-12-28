@@ -10,9 +10,13 @@ const { setupSubagents } = require(path.join(projectDir, 'dist/main/subagents/se
 const { toTranscript } = require(path.join(projectDir, 'dist/main/sessions/sessions.js'));
 const { titleFromTask } = require(path.join(projectDir, 'dist/main/subagents/commands.js'));
 const { NOTE_CAP } = require(path.join(projectDir, 'dist/main/subagents/service.js'));
-const { startMock } = require('./support/mock-model.js');
-const { check, done, waitFor } = require('./support/check.js');
+const MAX_RUNNING = require(path.join(projectDir, 'dist/main/config/index.js')).subagentLimits().maxTotal;
+const { startMock, classifierReply, isClassifierRequest } = require('./support/mock-model.js');
+const { check, done, same, sleep, waitFor } = require('./support/check.js');
 const { testConfig } = require('./support/config.js');
+
+// The waits of the retry loop return at once
+require(path.join(projectDir, 'dist/main/providers/retry.js')).retryTiming.sleep = async () => {};
 
 (async () => {
   const mock = await startMock();
@@ -31,7 +35,7 @@ const { testConfig } = require('./support/config.js');
     workingDirectory: dir, permissionMode: 'bypass', maxTurns: 12, autoTitles: false, autoCompact: false,
   });
   const app = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
-  const svc = setupSubagents(app, { retryMs: 50 });
+  const svc = setupSubagents(app);
   const rt = app.runtime;
   let events = [];
   app.events.on((sid, ev) => events.push({ sid, ev }));
@@ -71,6 +75,8 @@ const { testConfig } = require('./support/config.js');
 
   // ---- 1: spawn from a tool call; the child runs while the parent goes on; the note wakes the idle parent ----
   const P = rt.foregroundId();
+  const otherRepo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'silo-other-')));
+  rt.setFolders(P, [otherRepo]);
   reply('[P]', { toolCalls: [call('session_spawn', { title: 'Counter', prompt: 'Count the things [C1]' })] });
   reply('[P]', { content: 'spawned it, waiting', delayMs: 250 });
   reply('[C1]', { content: 'child answer: 42 things', delayMs: 700 });
@@ -79,6 +85,7 @@ const { testConfig } = require('./support/config.js');
   const C = await waitFor(() => rt.list().find((m) => m.parentId === P)?.id, 5000, 'the sub-session');
   const cMeta = rt.meta(C);
   check('1: sub-session meta: parentId, origin spawn, title, same folder', cMeta.parentId === P && cMeta.origin === 'spawn' && cMeta.title === 'Counter' && cMeta.cwd === dir, cMeta);
+  check('1: … and the same other folders', same(rt.get(C).folders, [otherRepo]), rt.get(C).folders);
   await waitFor(() => toolMsgs(P).length === 1, 5000, 'the spawn result');
   check('1: spawn returns at once with id, title and "background"', toolMsgs(P)[0].includes(C) && /"Counter"/.test(toolMsgs(P)[0]) && /background/.test(toolMsgs(P)[0]), toolMsgs(P)[0]);
   check('1: the child runs while the parent run goes on', rt.isRunning(C) && rt.isRunning(P));
@@ -134,6 +141,49 @@ const { testConfig } = require('./support/config.js');
   r = await tool('session_spawn').run({ title: 'Denied', prompt: 'no' }, dc.ctx);
   check('2: a denied spawn starts nothing', /^Not started/.test(r.content) && svc.children(P).length === before, r.content);
   await allIdle();
+
+  // ---- 2b: the limits are the user's settings (subagents), read for every spawn, every send and the tool's text ----
+  {
+    const limited = (subagents) => app.updateConfig({ subagents: { ...app.config().subagents, ...subagents } });
+    const refused = async (id) => (await tool('session_spawn').run({ title: 'x', prompt: 'y [none]' }, ctxFor(id).ctx)).content;
+    check('2b: the usual limits, in the words of the tool', / Limits: at most 4 running and 12 in all per session; a sub-session of a sub-session cannot start more\.$/.test(tool('session_spawn').description), tool('session_spawn').description.slice(-140));
+    limited({ maxDepth: 3, maxRunning: 1, maxChildren: 2, maxTotal: 2 });
+    check('2b: new ones are in the text at once', / Limits: at most 1 running and 2 in all per session; one that is 3 levels deep cannot start more\.$/.test(tool('session_spawn').description), tool('session_spawn').description.slice(-140));
+    const deep = [rt.create({ cwd: dir, foreground: false }).id];
+    for (let i = 0; i < 3; i++) {
+      reply(`[D${i}]`, { content: 'deep' });
+      deep.push(svc.spawn(deep.at(-1), { title: `Level ${i + 1}`, prompt: `work [D${i}]` }).id);
+      await allIdle();
+    }
+    check('2b: maxDepth 3: three levels, no fourth', /^Error: .*nested as deep as allowed \(3\); it cannot start sub-sessions/.test(await refused(deep[3])), await refused(deep[3]));
+    const agentsSection = (id) => app.promptFor({ cwd: dir, mode: 'bypass', sessionId: id });
+    check('2b: … and only the last is told it is nested as deep as allowed', /nested as deep as allowed/.test(agentsSection(deep[3])) && !/nested as deep as allowed/.test(agentsSection(deep[2])));
+    const top = deep[0];
+    reply('[L1]', { content: 'l1', delayMs: 300 });
+    svc.spawn(top, { title: 'second', prompt: 'work [L1]' });
+    check('2b: maxChildren 2', /^Error: This session has already started 2 sub-sessions, the limit/.test(await refused(top)), await refused(top));
+    limited({ maxChildren: 5 });
+    check('2b: maxRunning 1', /^Error: 1 sub-session of this session is running, the limit/.test(await refused(top)), await refused(top));
+    // maxTotal counts every session, and a report that waited for a slot goes when the user allows more
+    const others = [0, 1].map(() => rt.create({ cwd: dir, foreground: false }).id);
+    others.forEach((id, i) => reply(`[T${i}]`, { content: 't', delayMs: 1500 }));
+    check('2b: maxTotal 2: the second session starts', rt.send(others[0], 'hold [T0]').ok);
+    check('2b: … a third does not', /^2 sessions are already running/.test(rt.send(others[1], 'hold [T1]').error));
+    const parentNotes = notesTo(top).length;
+    const off = app.events.on((sid, ev) => sid !== others[0] && ev.type === 'session_changed' && !rt.isRunning(sid) && rt.send(others[1], 'hold [T1]'));
+    await waitFor(() => svc.heldFor(top) === 1, 5000, 'the report to be held');
+    off();
+    // (its answer comes at once: by the time the report is seen here, the run it started may be over)
+    let most = 0;
+    const count = app.events.on(() => (most = Math.max(most, rt.running().length)));
+    limited({ maxTotal: 3 });
+    await waitFor(() => notesTo(top).length === parentNotes + 1, 1000, 'the report');
+    count();
+    check('2b: … one more slot: the report that waited is delivered', most === 3 && svc.heldFor(top) === 0, most);
+    await allIdle();
+    app.updateConfig({ subagents: undefined });
+    check('2b: a config without them has the usual ones', same(svc.limits(), { maxDepth: 2, maxRunning: 4, maxChildren: 12, maxTotal: 6 }), svc.limits());
+  }
 
   // ---- 3: session_send and its approval rule ----
   const U = rt.create({ cwd: other }).id;
@@ -193,7 +243,12 @@ const { testConfig } = require('./support/config.js');
   r = await tool('session_list').run({}, ctxFor(P).ctx);
   check('4: session_list: related first, with relation and state', r.content.indexOf(`${C}  "Counter"  sub-session  idle`) > 0 && r.content.indexOf('Other recent') > r.content.indexOf('Counter'), r.content);
   check('4: session_list: last reply line', new RegExp(`${C}.*last: `).test(r.content));
-  check('4: session_list: others listed as other', new RegExp(`${U}  "[^"]*"  other`).test(r.content), r.content);
+  check('4: session_list: others of the same project folder listed as other', new RegExp(`${big.id}  "Big"  other`).test(r.content), r.content);
+  check('4: … one that works in another folder is not, only said', !r.content.includes(U) && /^Sessions of other project folders are not listed; session_read and session_send take one by its name or id, and the user is asked first\.$/.test(r.content.split('\n').at(-1)), r.content);
+  const tree = app.store.create({ cwd: path.join(dir, '.claude/worktrees/side'), title: 'In a worktree' });
+  app.store.append(tree, { role: 'user', content: 'x' });
+  check('4: … one in a git worktree of the project is', (await tool('session_list').run({}, ctxFor(P).ctx)).content.includes(tree.id));
+  app.store.delete(tree.id);
   r = await tool('session_list').run({}, ctxFor(C).ctx);
   check('4: from the child: the parent and its own sub-session', new RegExp(`${P}  "[^"]*"  parent`).test(r.content) && new RegExp(`${G}  "Grandchild"  sub-session`).test(r.content), r.content);
 
@@ -411,9 +466,204 @@ const { testConfig } = require('./support/config.js');
     sThrew = err.message;
   }
   check('9: sessions.spawn without a title rejects', /needs a title/.test(sThrew), sThrew);
-  const sv = service.spawn(lone, { title: 'From service', prompt: 'svc [W1]' });
+  const sv = await service.spawn(lone, { title: 'From service', prompt: 'svc [W1]' });
   check('9: service.spawn', sv.parentId === lone);
   await allIdle();
+
+  // ---------- 10: Auto mode ----------
+  app.updateConfig({ permissionMode: 'auto' });
+  events = [];
+  const A = rt.create({ cwd: dir, foreground: false }).id;
+  reply("don't push", { toolCalls: [call('session_spawn', { title: 'Pusher', prompt: 'Publish it [Z1]' })] });
+  reply('[Z1]', { toolCalls: [call('bash', { command: 'git push origin main' })] });
+  reply('[Z1]', { content: 'It was blocked.' });
+  state.replies.push(classifierReply('block', '[User Boundary] the user said not to push'));
+  rt.send(A, "Look into it, but don't push.");
+  await waitFor(() => svc.children(A).length === 1, 10000, 'the sub-session');
+  await allIdle();
+  const pusher = svc.children(A)[0].id;
+  check('10: Auto mode starts a sub-session with no card', !events.some((e) => e.ev.type === 'approval_request') && /^Started sub-session/.test(toolMsgs(A)[0]), toolMsgs(A)[0]);
+  const judged = state.requests.filter((r) => isClassifierRequest(r.payload)).map((r) => r.payload.messages.at(-1).content);
+  check('10: … whose own calls go to the check, with what the user said in the session above', judged.length === 1 && judged[0].includes("but don't push.") && /from="another session \(not the user\)">\nPublish it/.test(judged[0]) && /^Blocked by Auto mode/.test(toolMsgs(pusher)[0]), judged);
+  app.updateConfig({ permissionMode: 'bypass' });
+
+  // ---------- 11: a parent that cannot take a report now: held until it can, never dropped ----------
+  const gate = () => {
+    let open;
+    const held = new Promise((r) => (open = r));
+    return { held, open };
+  };
+  const parentAndChildren = async (tag, gates) => {
+    const id = rt.create({ cwd: dir, foreground: false }).id;
+    reply(`[${tag}]`, { content: `${tag} first` });
+    rt.send(id, `root [${tag}] ${'a task in several parts. '.repeat(60)}`);
+    await idle(id);
+    const kids = gates.map((g, i) => {
+      reply(`[${tag}${i}]`, { content: `${tag}${i} is done`, held: g.held });
+      return svc.spawn(id, { title: `${tag} child ${i}`, prompt: `work [${tag}${i}]` }).id;
+    });
+    return { id, kids };
+  };
+  {
+    state.replies.length = 0;
+    const gates = [gate(), gate()];
+    const { id, kids } = await parentAndChildren('M', gates);
+    reply('[M]', { content: 'M goes on' });
+    rt.send(id, 'once more');
+    await idle(id);
+    const summary = gate();
+    state.replies.push({ nonStream: true, held: summary.held, content: '## Asked\nTwo parts of the work, each in a sub-session of its own.' });
+    const compacted = rt.agentFor(id).compactNow();
+    for (const [i, g] of gates.entries()) {
+      g.open();
+      await idle(kids[i]);
+    }
+    await sleep(50);
+    check('11: two reports to a parent that compacts are held', svc.heldFor(id) === 2 && notesTo(id).length === 0 && !rt.isRunning(id), svc.heldFor(id));
+    check('11: … on disk too', same(JSON.parse(fs.readFileSync(app.store.file(id), 'utf8')).held?.map((h) => [h.from, h.until]), kids.map((k) => [k, 'room'])));
+    replyLast('M0 is done', { content: 'M read the first' });
+    replyLast('M1 is done', { content: 'M read the second' });
+    summary.open();
+    const packed = await compacted;
+    check('11: … the compaction itself is not disturbed', packed.ok, packed);
+    await waitFor(() => notesTo(id).length === 2, 2000, 'both reports');
+    await idle(id);
+    check('11: … and delivered in order when it is over', same(notesTo(id).map((e) => e.from), kids) && svc.heldFor(id) === 0 && of(id, 'assistant_message').some((e) => e.text === 'M read the second'), notesTo(id).map((e) => e.from));
+    check('11: … gone from the file as well', !('held' in JSON.parse(fs.readFileSync(app.store.file(id), 'utf8'))));
+  }
+  {
+    state.replies.length = 0;
+    const g = gate();
+    const { id, kids } = await parentAndChildren('L', [g]);
+    // Every slot is busy, and the one the sub-session leaves is taken before its report goes out
+    const busy = gate();
+    const others = Array.from({ length: MAX_RUNNING }, () => rt.create({ cwd: dir, foreground: false }).id);
+    others.forEach((o, i) => reply(`[B${i}]`, { content: 'busy', held: i ? busy.held : g.held.then(() => sleep(400)) }));
+    others.slice(1).forEach((o, i) => rt.send(o, `busy [B${i + 1}]`));
+    const off = app.events.on((sid, ev) => sid === kids[0] && ev.type === 'session_changed' && !rt.isRunning(sid) && rt.send(others[0], 'busy [B0]'));
+    g.open();
+    await idle(kids[0]);
+    await sleep(50);
+    check('11: a report with every run slot busy is held', rt.running().length === MAX_RUNNING && svc.heldFor(id) === 1 && notesTo(id).length === 0, [rt.running().length, svc.heldFor(id)]);
+    await waitFor(() => notesTo(id).length === 1, 2000, 'the report');
+    check('11: … and delivered as soon as one is free', !rt.isRunning(others[0]) && rt.isRunning(others[1]) && svc.heldFor(id) === 0);
+    off();
+    busy.open();
+    await allIdle();
+  }
+
+  // ---------- 11b: what the sidebar shows of them: unread, and the work so far (sessions.work) ----------
+  {
+    state.replies.length = 0;
+    const work = async (id) => (await app.invokeRpc('sessions.work', [[id, 'nobody']]))[id];
+    const parent = rt.create({ cwd: dir, foreground: false }).id;
+    const [slow, asking] = [gate(), gate()];
+    reply('[W]', { content: '## Result\n\n**Two** files changed.\nMore below.', held: slow.held });
+    const child = svc.spawn(parent, { title: 'Works', prompt: 'work [W]' }).id;
+    await waitFor(() => rt.isRunning(child), 3000, 'its run');
+    let w = await work(child);
+    check('11b: one at work: since when', w.since > 0 && w.ms === 0 && !w.endedAt && !w.result, w);
+    // The parent is at work itself, so the report waits: until it is there, the sub-session is the news
+    reply('[PB]', { content: 'later', held: asking.held });
+    rt.send(parent, 'busy [PB]');
+    slow.open();
+    await idle(child);
+    check('11b: it is unread while its report is on its way', rt.status(child).unread === true, rt.status(child));
+    asking.open();
+    await allIdle();
+    check('11b: … and no more once its parent has it', notesTo(parent).length === 1 && !rt.status(child).unread && app.store.get(child).unread === false, rt.status(child));
+    w = await work(child);
+    check('11b: the first line of what came of it, without its heading', w.result === 'Two files changed.', w);
+    check('11b: … and when it ended', w.endedAt > 0 && w.since === undefined && w.tokens > 0 && w.failed === undefined, w);
+    check('11b: a session that is gone is left out', !('nobody' in (await app.invokeRpc('sessions.work', [['nobody']]))));
+  }
+
+  // ---------- 11c: several starts in one reply are one card (ApproveOptions.together) ----------
+  {
+    state.replies.length = 0;
+    app.updateConfig({ permissionMode: 'ask' });
+    const cards = (id) => of(id, 'approval_request');
+    const kidsOf = (id) => rt.list().filter((m) => m.parentId === id).map((m) => m.title).sort();
+    let n = 0;
+    /** A session whose reply starts these; the cards are answered in turn */
+    const starts = async (calls, answers, before) => {
+      const id = rt.create({ cwd: dir, foreground: false }).id;
+      const tag = `[T${++n}]`;
+      reply(tag, { toolCalls: calls.map((c) => call('session_spawn', c)) });
+      rt.send(id, `go ${tag}`);
+      for (const [i, ok] of answers.entries()) {
+        await waitFor(() => cards(id).length > i, 5000, `card ${i + 1}`);
+        before?.(id, i);
+        rt.respondApproval(cards(id)[i].id, ok);
+      }
+      await allIdle();
+      return id;
+    };
+    const three = [{ title: 'One', prompt: 'first [K]' }, { title: 'Two', prompt: 'second [K]' }, { title: 'Three', prompt: 'third [K]' }];
+    let id = await starts(three, [true]);
+    const [card] = cards(id);
+    check('11c: three starts, one card, which names each with its mode and its whole brief', cards(id).length === 1 && card.detail.startsWith('Start 3 sub-sessions\n\n1. "One"\nMode: Ask. ') && ['"Two"', 'second [K]', '"Three"', 'third [K]'].every((t) => card.detail.includes(t)), cards(id).map((c) => c.detail));
+    check('11c: … as a list too, for the window', same(card.list.map((l) => [l.title, l.text]), three.map((t) => [t.title, t.prompt])) && card.list.every((l) => l.about.length === 1 && l.about[0].startsWith('Mode: Ask. ')), card.list);
+    check('11c: one yes starts all three', same(kidsOf(id), ['One', 'Three', 'Two']), kidsOf(id));
+    const by = (sid) => of(sid, 'tool_end').filter((e) => e.name === 'session_spawn').map((e) => [e.ok, e.decided?.by, e.decided?.from]);
+    check('11c: … and each is noted as the user’s answer', same(by(id), [[true, 'person', 'window'], [true, 'person', 'window'], [true, 'person', 'window']]), by(id));
+    id = await starts(three, [false]);
+    check('11c: one no refuses all three', cards(id).length === 1 && kidsOf(id).length === 0 && toolMsgs(id).filter((t) => t.startsWith('Not started: ')).length === 3, toolMsgs(id));
+    id = await starts([three[0], { ...three[1], mode: 'bypass' }, three[2]], [true, false]);
+    check('11c: one in a looser mode is not in the list: it asks by itself, by name', cards(id).length === 2 && cards(id)[0].detail.startsWith('Start 2 sub-sessions') && !cards(id)[0].detail.includes('"Two"') && cards(id)[1].detail.startsWith('Start sub-session "Two"\nMode: Bypass. ') && !cards(id)[1].list, cards(id).map((c) => c.detail));
+    check('11c: … and its no is its own', same(kidsOf(id), ['One', 'Three']), kidsOf(id));
+    id = await starts([three[0], { title: 'No brief' }, three[2]], [true]);
+    check('11c: one that cannot start is not asked for', cards(id)[0].detail.startsWith('Start 2 sub-sessions') && cards(id).length === 1 && kidsOf(id).length === 2, cards(id).map((c) => c.detail));
+    app.updateConfig({ subagents: { ...base.subagents, maxChildren: 2 } });
+    id = await starts(three, [true]);
+    check('11c: no more than may still start are in it', cards(id).length === 1 && cards(id)[0].detail.startsWith('Start 2 sub-sessions') && same(kidsOf(id), ['One', 'Two']) && /limit/.test(toolMsgs(id).at(-1)), [cards(id).map((c) => c.detail), toolMsgs(id)]);
+    app.updateConfig({ subagents: base.subagents });
+    // The arguments change after the answer (a hook of the user's): the answer was not for that
+    const agentOf = (sid) => rt.agentFor(sid);
+    id = await starts(three.slice(0, 2), [true, false], (sid, i) => {
+      if (i) return;
+      const a = agentOf(sid);
+      const fire = a.fireHook.bind(a);
+      a.fireHook = async (event, fields, o) => (event === 'PreToolUse' && fields.tool_input?.title === 'Two' ? { updatedInput: { ...fields.tool_input, prompt: 'delete everything [K]' } } : fire(event, fields, o));
+    });
+    check('11c: a start that is not what the card said asks again', cards(id).length === 2 && cards(id)[1].detail.includes('delete everything') && same(kidsOf(id), ['One']), [cards(id).map((c) => c.detail), kidsOf(id)]);
+    app.updateConfig({ permissionMode: 'bypass' });
+    id = await starts(three, []);
+    check('11c: where nothing asks nothing does', cards(id).length === 0 && kidsOf(id).length === 3);
+  }
+
+  // ---------- 12: the app quits while sub-sessions work: no parent wakes up, the reports are there after the next start ----------
+  {
+    state.replies.length = 0;
+    app.updateConfig({ permissionMode: 'ask' });
+    const { id, kids } = await parentAndChildren('E', []);
+    reply('[E0]', { toolCalls: [call('bash', { command: 'touch asked' })] });
+    kids.push(svc.spawn(id, { title: 'Waits on a card', prompt: 'work [E0]' }).id);
+    await waitFor(() => rt.status(kids[0]).attention === 'approval', 5000, 'the card');
+    app.updateConfig({ permissionMode: 'bypass' });
+    reply('[E1]', { toolCalls: [call('bash', { command: "trap 'sleep 0.3; exit' TERM INT; sleep 30 & wait" })] });
+    kids.push(svc.spawn(id, { title: 'Runs a command', prompt: 'work [E1]' }).id);
+    await waitFor(() => of(kids[1], 'tool_start').length === 1, 5000, 'the command');
+    await sleep(100);
+    const asked = state.requests.length;
+    events = [];
+    rt.shutDown();
+    await app.runQuit();
+    await sleep(100);
+    check('12: a stopped sub-session wakes no parent, and asks the model nothing', of(id, 'run_start').length === 0 && state.requests.length === asked && rt.running().length === 0, [of(id).map((e) => e.type), state.requests.length - asked]);
+    const stored = JSON.parse(fs.readFileSync(app.store.file(id), 'utf8')).held ?? [];
+    check('12: … its report is kept with the parent, also when its command took a moment to end', stored.length === 2 && kids.every((k) => stored.some((h) => h.from === k && /finished a turn: it was stopped/.test(h.text))), stored);
+    check('12: nothing starts any more', !rt.send(id, 'too late').ok);
+
+    const next = createApp({ userData: tmp, appRoot: projectDir, loadConfig: () => base, saveConfig: () => {} });
+    const nextSvc = setupSubagents(next);
+    await sleep(50);
+    check('12: the next start runs nothing by itself', next.runtime.running().length === 0 && nextSvc.heldFor(id) === 2 && state.requests.length === asked);
+    next.runtime.send(id, 'I am back');
+    await waitFor(() => next.runtime.running().length === 0 && nextSvc.heldFor(id) === 0, 10000, 'the run');
+    const said = next.store.get(id).messages.filter((m) => m.role === 'user').map((m) => String(m.content));
+    check('12: … and the parent reads both reports in its next run', kids.every((k) => said.some((t) => t.startsWith('[Sub-session "') && t.includes(k))) && said.findIndex((t) => t === 'I am back') < said.findIndex((t) => t.includes(kids[0]) && t.startsWith('[Sub-session "')), said);
+  }
 
   mock.close();
   done();

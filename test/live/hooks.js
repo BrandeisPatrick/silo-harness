@@ -1,7 +1,7 @@
 // Live check of hooks in the real window, with the mock model scripted to call tools: a PreToolUse command hook that
 // blocks rm (a notice in the transcript, the file survives), a PostToolUse hook that appends to a log file (with a
 // statusMessage in the status line while it runs), a UserPromptSubmit hook whose stdout reaches the model, a Stop hook
-// that sends the run back once, the fixture mod (test/fixtures/hooks-mod) whose worker view asks before every read
+// that sends the run back once, Stop while a UserPromptSubmit hook runs (the message is back in the composer), the fixture mod (test/fixtures/hooks-mod) whose worker view asks before every read
 // (the approval card appears, even in bypass mode), and Settings → Developer → Hooks listing them and their runs.
 // Screenshots (light and dark, scale 2): Settings → Developer → Hooks and the hook notice in the transcript, into $SHOTS.
 // Run: npm run build && node test/live/hooks.js
@@ -52,7 +52,7 @@ function setUp() {
     hooks: {
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', if: 'Bash(rm *)', command: blockRm, timeout: 30 }] }],
       PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: logCall, statusMessage: 'Logging the call…' }] }],
-      UserPromptSubmit: [{ hooks: [{ type: 'command', command: "echo 'Hook note: the codename is MARMOT'" }] }],
+      UserPromptSubmit: [{ hooks: [{ type: 'command', command: "grep -q '\\[slow\\]' && sleep 20; echo 'Hook note: the codename is MARMOT'" }] }],
       Stop: [{ hooks: [{ type: 'command', command: stopOnce }] }],
     },
   };
@@ -97,13 +97,13 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     check('PreToolUse: the model reads Claude Code\'s wording', toolMsg && /^PreToolUse:Bash hook error: \[.*block-rm\.sh\]: Blocked: rm is not allowed in this project$/.test(toolMsg.content), toolMsg?.content);
     const n1 = await notices(app);
     check('the transcript shows a quiet notice that a hook blocked the call', n1.some((t) => t === 'A PreToolUse hook blocked bash: Blocked: rm is not allowed in this project'), n1);
-    // The blocked call reads as denied: one line "Denied a command"; opened, its row says denied with the hook's words
+    // The blocked call reads as denied: one line with the command and "denied"; opened, its row says denied with the hook's words
     const blocked = await app.evaluate(`(() => {
       const row = [...document.querySelectorAll('#messages .tool[data-tool="bash"]')].find((r) => /rm victim\\.txt/.test(r.querySelector('.tool-arg')?.textContent ?? ''));
       const g = row?.closest('.tool-group');
-      return row ? { line: g?.querySelector(':scope > summary .group-verb').textContent, meta: row.querySelector('.tool-meta').textContent, body: row.querySelector('.tool-body').textContent, denied: row.classList.contains('denied') } : null;
+      return row ? { line: ['.group-verb', '.group-arg', '.group-meta'].map((q) => g?.querySelector(':scope > summary ' + q)?.textContent.trim()).filter(Boolean).join(' '), meta: row.querySelector('.tool-meta').textContent, body: row.querySelector('.tool-body').textContent, denied: row.classList.contains('denied') } : null;
     })()`).catch(() => null);
-    check('the blocked call reads as denied: one line "Denied a command", its row denied with the hook\'s words', blocked && blocked.line === 'Denied a command' && blocked.denied && /^denied/.test(blocked.meta) && /hook error/.test(blocked.body) && /Blocked: rm is not allowed/.test(blocked.body), blocked);
+    check('the blocked call reads as denied: one line that names it, its row denied with the hook\'s words', blocked && blocked.line === 'rm victim.txt denied' && blocked.denied && /^denied/.test(blocked.meta) && /hook error/.test(blocked.body) && /Blocked: rm is not allowed/.test(blocked.body), blocked);
     check('Stop (exit 2) sent the run back once with the reason', requests.some((r) => lastHas('Say DONE-AGAIN')(r.payload)) && n1.some((t) => t === 'A Stop hook sent the model back to work: Say DONE-AGAIN before you stop'), n1);
     check('… and the run ended after that (no second round)', requests.filter((r) => lastHas('Say DONE-AGAIN')(r.payload)).length === 1);
     check('UserPromptSubmit: the hook\'s stdout reached the model', requests.some((r) => JSON.stringify(r.payload.messages).includes('the codename is MARMOT')));
@@ -141,19 +141,29 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     const n3 = await notices(app);
     check('the mod\'s PostToolUse systemMessage is a notice', n3.some((t) => /Hooks fixture saw Read/.test(t)), n3);
 
-    // 4. Settings → Developer → Hooks (the old 'hooks' page id lands there)
+    // 3b. Stop while the UserPromptSubmit hook runs: the message is in no conversation yet, so it is back in the composer
+    const before = await app.evaluate(`document.querySelectorAll('#messages .msg.user').length`);
+    await app.send('Words worth keeping [slow]');
+    await app.waitFor(`document.getElementById('send-btn').classList.contains('stop')`, 5_000, 'the run to start');
+    await sleep(300);
+    await app.evaluate(`document.getElementById('send-btn').click()`);
+    await app.waitIdle(5_000);
+    const returned = await app.evaluate(`({ text: document.getElementById('input').value, bubbles: document.querySelectorAll('#messages .msg.user').length, last: [...document.querySelectorAll('#messages .msg.system')].pop()?.innerText.trim() })`);
+    check('Stop during a UserPromptSubmit hook: the message is back in the composer, not in the chat', returned.text === 'Words worth keeping [slow]' && returned.bubbles === before && returned.last === 'Interrupted.', returned);
+    await app.evaluate(`document.getElementById('input').value = ''`);
+
+    // 4. Settings → Hooks
     await app.evaluate(`window.__oc_debug.settings.open('hooks')`);
-    await app.waitFor(`document.querySelector('#sp-sec-developer.current') && document.querySelectorAll('#sp-sec-developer .sp-hook-run').length > 0 && document.querySelectorAll('#sp-sec-developer .sp-hook').length >= 5`, 10_000, 'the Hooks card');
+    await app.waitFor(`document.querySelector('#sp-sec-hooks.current') && document.querySelectorAll('#sp-sec-hooks .sp-hook-run').length > 0 && document.querySelectorAll('#sp-sec-hooks .sp-hook').length >= 5`, 10_000, 'the Hooks page');
     const page = await app.evaluate(`(() => {
-      const sec = document.querySelector('#sp-sec-developer');
+      const sec = document.querySelector('#sp-sec-hooks');
       return { events: [...sec.querySelectorAll('.sp-hook .sp-row-desc')].map((e) => e.textContent.split(' · ')[0]), hooks: [...sec.querySelectorAll('.sp-hook')].map((e) => e.innerText.replace(/\\s+/g, ' ')), runs: [...sec.querySelectorAll('.sp-hook-run')].map((e) => e.innerText.replace(/\\s+/g, ' ')) };
     })()`);
-    const ORDER = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact', 'SessionEnd'];
-    check('Settings → Developer → Hooks lists the hooks in event order, each naming its event', ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'].every((g) => page.events.includes(g)) && page.events.every((e, i) => i === 0 || ORDER.indexOf(page.events[i - 1]) <= ORDER.indexOf(e)), page.events);
-    check('… each with its matcher, type and file', page.hooks.some((t) => /block-rm\.sh/.test(t) && /matcher Bash/.test(t) && /if Bash\(rm \*\)/.test(t) && /settings\.json/.test(t)), page.hooks);
+    const ORDER = await app.evaluate(`(() => { document.querySelector('#hooks-add').click(); const l = [...document.querySelectorAll('#hook-event option')].map((o) => o.textContent.replace(/ \\(\\w+\\)$/, '')); [...document.querySelectorAll('#hook-form button')].find((b) => b.textContent === 'Cancel').click(); return l; })()`);
+    check('Settings → Hooks lists the hooks in the order of the form, each in its words', ['You send a message', 'Before a tool runs', 'After a tool ran', 'It has finished'].every((g) => page.events.includes(g)) && page.events.every((e, i) => i === 0 || ORDER.indexOf(page.events[i - 1]) <= ORDER.indexOf(e)), page.events);
+    check('… each with its matcher, file and last run', page.hooks.some((t) => /block-rm\.sh/.test(t) && /for Bash/.test(t) && /Last run: stopped it, just now/.test(t) && /if Bash\(rm \*\)/.test(t) && /settings\.json/.test(t)), page.hooks);
     check('… and the mod\'s hooks with the mod\'s name as the source', page.hooks.some((t) => /Hooks fixture/.test(t) && /Mod/.test(t)), page.hooks);
-    check('the recent runs: event, tool, exit code or decision, duration, first stderr line', page.runs.some((t) => /PreToolUse · Bash/.test(t) && /exit 2/.test(t) && /block/.test(t) && /Blocked: rm is not allowed/.test(t)) && page.runs.some((t) => /PreToolUse · Read/.test(t) && /ask/.test(t)), page.runs.slice(0, 6));
-    await app.evaluate(`document.querySelector('#sp-sec-developer .sp-hooks-wrap')?.scrollIntoView({ block: 'start' })`).catch(() => undefined);
+    check('the recent runs: event, tool, exit code or decision, duration, first stderr line', page.runs.some((t) => /Before a tool runs · Bash/.test(t) && /exit 2/.test(t) && /block/.test(t) && /Blocked: rm is not allowed/.test(t)) && page.runs.some((t) => /Before a tool runs · Read/.test(t) && /ask/.test(t)), page.runs.slice(0, 6));
     // The dialog fades in: shoot it once it has
     await app.waitFor(`!document.querySelector('#settings').getAnimations({ subtree: true }).some((a) => a.playState === 'running')`, 3000, 'Settings to finish opening').catch(() => undefined);
     await sleep(300);
@@ -162,14 +172,14 @@ const notices = (app) => app.evaluate(`[...document.querySelectorAll('#messages 
     await sleep(400);
     await app.screenshot(path.join(SHOTS, 'settings-hooks-dark.png'));
     await app.setTheme('light');
-    // The hooks are cards of Developer now: its scroller does not scroll sideways, and no hook or run (long paths)
+    // Its scroller does not scroll sideways, and no hook or run (long paths)
     // spills out of its card. (A card head's icon button reaches 2 px past the section by design, into the padding.)
-    const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-developer .sp-hooks-wrap .sp-card')]; return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
+    const overflow = await app.evaluate(`(() => { const body = document.querySelector('#settings-body'); const cards = [...document.querySelectorAll('#sp-sec-hooks .sp-card')].filter((c) => c.offsetParent); return { body: body.scrollWidth - body.clientWidth, cards: cards.map((c) => c.scrollWidth - c.clientWidth) }; })()`);
     check('the Hooks cards do not overflow sideways', overflow.body <= 0 && overflow.cards.length === 2 && overflow.cards.every((n) => n <= 0), overflow);
     // Clear: the trash button in the head of the Recent hook runs card
     await app.evaluate(`document.querySelector('.sp-hook-run').closest('.sp-card-group').querySelector('.sp-card-head button[aria-label="Clear the runs"]').click()`);
     await app.waitFor(`document.querySelectorAll('.sp-hook-run').length === 0`, 5_000, 'the runs to clear');
-    check('Clear empties the recent runs, and their card hides', await app.evaluate(`[...document.querySelectorAll('#sp-sec-developer .sp-hooks-wrap .sp-card-group')].find((g) => /Recent hook runs/.test(g.querySelector('.sp-card-title')?.textContent || ''))?.hidden === true`));
+    check('Clear empties the recent runs, and their card hides', await app.evaluate(`[...document.querySelectorAll('#sp-sec-hooks .sp-card-group')].find((g) => /Recent hook runs/.test(g.querySelector('.sp-card-title')?.textContent || ''))?.hidden === true`));
     const errs = app.errors().filter((l) => !/favicon/.test(l));
     check('no renderer errors', errs.length === 0, errs.slice(0, 3));
   } catch (err) {

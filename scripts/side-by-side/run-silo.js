@@ -327,7 +327,7 @@ async function main() {
     run.idleAt = Date.now();
     run.wallMs = run.idleAt - run.sentAt;
     if (run.stoppedOn || run.timedOut) {
-      await app.evaluate(`oc.abort()`).catch(() => undefined);
+      await app.evaluate(`oc.sessions.current().then((s) => oc.abort(s.id))`).catch(() => undefined);
       await app.waitFor(`!(${BUSY})`, 20_000, 'the run to stop').catch(() => undefined);
       if (run.timedOut) console.error(`the run went past ${timeoutMs / 60_000} minutes and was stopped`);
       else console.error(`the run stopped on ${run.stoppedOn === 'question' ? 'a question card' : 'an approval card'}`);

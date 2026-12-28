@@ -2,10 +2,11 @@
 // the row's feedback (an inline problem, the "Saved" tick, the lock of a field settings.json sets), the cards rows
 // sit in and the disclosures (a page's Advanced, Models' Connection).
 
+import type { SettingOwner } from '../../shared/settings-info';
 import { escapeHtml, h } from '../dom.js';
 import { icon, type IconName } from '../icons.js';
 import { tilde } from '../home.js';
-import { cutMiddle } from './model.js';
+import { cutMiddle, firstSentence } from './model.js';
 
 export interface RowOptions {
   /** Unique on the page; the row is #sp-row-<id> */
@@ -55,6 +56,12 @@ export function row(opts: RowOptions, control?: HTMLElement | null): Row {
   if (control) ctl.append(control);
   el.append(text, ctl);
   if (control) labelControls(control, titleId, descId);
+  // A line that is cut shows all of it when hovered, unless its row has more to say there
+  let whole = '';
+  descEl.addEventListener('pointerenter', () => {
+    if (descEl.title !== whole) return;
+    descEl.title = whole = descEl.scrollWidth > descEl.clientWidth || descEl.childElementCount ? (descEl.textContent ?? '') : '';
+  });
   let savedTimer = 0;
   return {
     el,
@@ -64,6 +71,7 @@ export function row(opts: RowOptions, control?: HTMLElement | null): Row {
     setDesc(t) {
       descEl.textContent = t;
       descEl.hidden = !t;
+      if (descEl.title === whole) descEl.title = whole = '';
       el.dataset.search = [opts.title, t, opts.keywords ?? '', opts.pill ?? ''].join(' ');
     },
     problem(message) {
@@ -82,6 +90,18 @@ export function row(opts: RowOptions, control?: HTMLElement | null): Row {
       savedTimer = window.setTimeout(() => savedEl.classList.remove('show'), 1600);
     },
   };
+}
+
+/** Draws a list anew. The focus stays where it was: on what went back in, or on the same control of the row made anew. */
+export function redraw(list: HTMLElement, draw: () => void): void {
+  const at = document.activeElement;
+  if (!(at instanceof HTMLElement) || !list.contains(at)) return draw();
+  const controls = (r: Element): HTMLElement[] => [...r.querySelectorAll<HTMLElement>('button, input, select, textarea')];
+  const inRow = at.closest<HTMLElement>('[data-row]');
+  const nth = controls(inRow ?? list).indexOf(at);
+  draw();
+  const now = list.contains(at) ? at : controls((inRow && list.querySelector(`[data-row="${CSS.escape(inRow.dataset.row!)}"]`)) ?? list)[nth];
+  if (now && now !== document.activeElement) now.focus({ preventScroll: true });
 }
 
 /** Gives every control in `root` the row's title as its name and the description as its description. */
@@ -112,6 +132,18 @@ export function group(title: string | null, ...rows: (Row | HTMLElement | null |
 
 export function note(text: string, cls = ''): HTMLElement {
   return h('p', { class: `sp-note${cls ? ` ${cls}` : ''}` }, text);
+}
+
+export type OffNote = HTMLElement & { show(why: string | null | undefined): void };
+
+/** The line at the top of a page an organisation turned off, with the reason; hidden while there is none */
+export function offNote(): OffNote {
+  const el = h('p', { class: 'sp-note sp-off-note', hidden: true }) as unknown as OffNote;
+  el.show = (why) => {
+    el.hidden = !why;
+    el.innerHTML = why ? `${icon('lock', 13)}<span>${escapeHtml(why)}</span>` : '';
+  };
+  return el;
 }
 
 // ---------- Cards and disclosures ----------
@@ -199,11 +231,22 @@ export function uncoverDisclosures(el: HTMLElement): void {
   for (let d = el.closest<HTMLElement>('.sp-advanced'); d; d = d.parentElement?.closest<HTMLElement>('.sp-advanced') ?? null) d.dispatchEvent(new CustomEvent('sp-open'));
 }
 
-/** The lock on a control a settings.json file sets: its tooltip says so; a click opens the file's row. */
-export function lockButton(path: string, onClick: () => void): HTMLButtonElement {
-  const b = h('button', { type: 'button', class: 'sp-lock', title: 'Set in settings.json', 'aria-label': `Set in settings.json${path ? ` (${path})` : ''}`, html: icon('lock', 13) });
+/** What a lock says of the file that sets a field */
+export const ownerWords = (owner: SettingOwner): string => (owner === 'managed' ? 'Set by your organisation' : 'Set in settings.json');
+
+/** The lock on a control a settings file sets: `words` is its tooltip; a click opens the file's row. */
+export function lockButton(words: string, path: string, onClick: () => void): HTMLButtonElement {
+  const b = h('button', { type: 'button', class: 'sp-lock', title: words, 'aria-label': `${words}${path ? ` (${path})` : ''}`, html: icon('lock', 13) });
   b.addEventListener('click', onClick);
   return b;
+}
+
+/** The description of something in a list: its first sentence shows, and a screen reader and the tooltip have the rest */
+export function listDesc(r: Row, whole: string): void {
+  const text = String(whole ?? '').replace(/\s+/g, ' ').trim();
+  const first = firstSentence(text);
+  r.setDesc(first);
+  if (first !== text) r.descEl.append(h('span', { class: 'sp-unseen' }, text.slice(first.length)));
 }
 
 /** Characters of a path a row's description shows before it is cut in the middle */
@@ -236,9 +279,16 @@ export interface Choice<T extends string | number> {
 let groupSeq = 0;
 
 /** A two- or three-way segmented control (radio buttons). */
-export function segmented<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void): HTMLElement & { set(v: T): void; disable(on: boolean): void } {
+export type Segmented<T> = HTMLElement & {
+  set(v: T): void;
+  disable(on: boolean): void;
+  /** Greys the choices that are not allowed, each with why */
+  refuse(why: Partial<Record<string, string>>): void;
+};
+
+export function segmented<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void): Segmented<T> {
   const name = `sp-seg-${++groupSeq}`;
-  const root = h('div', { class: 'segmented sp-seg', role: 'radiogroup' }) as unknown as HTMLElement & { set(v: T): void; disable(on: boolean): void };
+  const root = h('div', { class: 'segmented sp-seg', role: 'radiogroup' }) as unknown as Segmented<T>;
   const inputs: HTMLInputElement[] = [];
   for (const c of choices) {
     const input = h('input', { type: 'radio', name, value: String(c.value) });
@@ -250,12 +300,35 @@ export function segmented<T extends string | number>(choices: Choice<T>[], value
     root.append(h('label', {}, input, h('span', {}, c.label)));
   }
   root.set = (v) => inputs.forEach((i, n) => (i.checked = choices[n].value === v));
-  root.disable = (on) => inputs.forEach((i) => (i.disabled = on));
+  let refused: Partial<Record<string, string>> = {};
+  let off = false;
+  const show = () =>
+    inputs.forEach((i) => {
+      const why = refused[i.value];
+      i.disabled = off || !!why;
+      i.parentElement!.classList.toggle('refused', !!why);
+      i.parentElement!.title = why ?? '';
+    });
+  root.disable = (on) => {
+    off = on;
+    show();
+  };
+  root.refuse = (why) => {
+    refused = why;
+    show();
+  };
   return root;
 }
 
+export type SelectControl<T> = HTMLElement & {
+  select: HTMLSelectElement;
+  set(v: T): void;
+  /** Choices nobody may take, each with the reason */
+  refuse(why: Partial<Record<string, string>>): void;
+};
+
 /** A select with the app's chevron. */
-export function selectControl<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void, width = 220): HTMLElement & { select: HTMLSelectElement; set(v: T): void } {
+export function selectControl<T extends string | number>(choices: Choice<T>[], value: T, onChange: (v: T) => void, width = 220): SelectControl<T> {
   const select = h('select', {});
   for (const c of choices) select.append(h('option', { value: String(c.value) }, c.label));
   select.value = String(value);
@@ -263,12 +336,17 @@ export function selectControl<T extends string | number>(choices: Choice<T>[], v
     const c = choices.find((x) => String(x.value) === select.value);
     if (c) onChange(c.value);
   });
-  const wrap = h('span', { class: 'select sp-select', style: `width:${width}px` }, select, h('span', { class: 'select-chev', html: icon('chevron-down', 14) })) as unknown as HTMLElement & {
-    select: HTMLSelectElement;
-    set(v: T): void;
-  };
+  const wrap = h('span', { class: 'select sp-select', style: `width:${width}px` }, select, h('span', { class: 'select-chev', html: icon('chevron-down', 14) })) as unknown as SelectControl<T>;
   wrap.select = select;
   wrap.set = (v) => (select.value = String(v));
+  wrap.refuse = (why) => {
+    [...select.options].forEach((o, i) => {
+      const no = why[o.value];
+      o.disabled = !!no;
+      o.title = no ?? '';
+      o.textContent = no ? `${choices[i].label} (not allowed)` : choices[i].label;
+    });
+  };
   return wrap;
 }
 
@@ -281,8 +359,11 @@ export interface TextOptions {
   mono?: boolean;
   id?: string;
   multiline?: boolean;
-  /** Called when the value is committed (Enter, ⌘Enter in a multi-line field, or leaving it) and differs from the last one */
-  onCommit: (text: string) => void | Promise<void>;
+  /**
+   * Called when the value is committed (Enter, ⌘Enter in a multi-line field, or leaving it) and differs from the last one.
+   * Absent: the field is one of a form, whose keys hold in it (formKeys)
+   */
+  onCommit?: (text: string) => void | Promise<void>;
 }
 
 export type TextControl = HTMLElement & { input: HTMLInputElement | HTMLTextAreaElement; set(v: string): void; committed(v: string): void };
@@ -297,11 +378,11 @@ export function textControl(opts: TextOptions): TextControl {
   input.className = `sp-input${opts.mono ? ' mono' : ''}`;
   input.value = opts.value;
   let last = opts.value;
+  const { onCommit } = opts;
   const commit = () => {
-    if (input.value === last) return;
-    void opts.onCommit(input.value);
+    if (input.value !== last) void onCommit?.(input.value);
   };
-  input.addEventListener('keydown', (e) => {
+  if (onCommit) input.addEventListener('keydown', (e) => {
     const ke = e as KeyboardEvent;
     if (ke.key === 'Enter' && (!multiline || ke.metaKey || ke.ctrlKey)) {
       e.preventDefault();
@@ -311,7 +392,7 @@ export function textControl(opts: TextOptions): TextControl {
       e.preventDefault();
       e.stopPropagation();
       input.value = last;
-      void opts.onCommit(last);
+      void onCommit(last);
     }
   });
   input.addEventListener('blur', commit);
@@ -378,6 +459,8 @@ export function dropdown(btn: HTMLButtonElement, wrap: HTMLElement, items: () =>
       const b = h('button', { type: 'button', class: `sp-menu-item${it.danger ? ' danger' : ''}`, role: 'menuitem', html: `${icon(it.icon, 14)}<span>${escapeHtml(it.label)}</span>` });
       b.addEventListener('click', () => {
         close();
+        // (what it opens takes the focus; what does not leaves it where it was)
+        btn.focus();
         it.run();
       });
       menu.append(b);
@@ -393,7 +476,7 @@ export function dropdown(btn: HTMLButtonElement, wrap: HTMLElement, items: () =>
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus();
-      }
+      } else if (e.key === 'Tab') close();
     });
     wrap.append(menu);
     btn.setAttribute('aria-expanded', 'true');
@@ -423,6 +506,9 @@ export function chip(label: string, tone: 'neutral' | 'warn' | 'danger' | 'ok' =
   return h('span', { class: `sp-chip ${tone}` }, label);
 }
 
+/** Beside what an update brings: "New", or "Changed" where it was there with another value; null for the rest */
+export const newChip = (x: { isNew?: boolean; changed?: boolean }): HTMLElement | null => (x.isNew ? chip(x.changed ? 'Changed' : 'New', 'warn') : null);
+
 /** Runs an action with the button busy; a failure shows under the row (or is returned). */
 export async function busy<T>(btn: HTMLButtonElement | null, fn: () => Promise<T>): Promise<T> {
   if (btn) {
@@ -441,4 +527,17 @@ export async function busy<T>(btn: HTMLButtonElement | null, fn: () => Promise<T
 
 export function nextId(prefix: string): string {
   return `${prefix}-${++uid}`;
+}
+
+/** Greys a row's controls and says why, with a lock that `show`s where it comes from; '': as it was before */
+export function refuseRow(r: Row, why: string | null | undefined, show: () => void): void {
+  const was = r.el.classList.contains('refused');
+  if (!why && !was) return;
+  if (!was) r.el.dataset.desc = r.descEl.textContent ?? '';
+  r.el.classList.toggle('refused', Boolean(why));
+  r.el.classList.toggle('owned', Boolean(why));
+  for (const c of r.control.querySelectorAll<HTMLInputElement>('input, select, textarea, button:not(.sp-lock)')) c.disabled = Boolean(why);
+  r.control.querySelector(':scope > .sp-lock')?.remove();
+  if (why) r.control.querySelector('.sp-saved')!.after(lockButton(why, '', show));
+  r.setDesc(why || (r.el.dataset.desc ?? ''));
 }

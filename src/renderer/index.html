@@ -15,6 +15,8 @@
   <link rel="stylesheet" href="pages.css">
   <link rel="stylesheet" href="session-messages.css">
   <link rel="stylesheet" href="auto-blocked.css">
+  <link rel="stylesheet" href="flows.css">
+  <link rel="stylesheet" href="turn-changes.css">
 </head>
 <body>
   <div id="mod-background" class="mod-background" aria-hidden="true" hidden></div>
@@ -50,7 +52,8 @@
         <header class="topbar drag">
           <div class="title-block">
             <div class="session-title" id="session-title" tabindex="0" role="textbox" aria-label="Session title" data-tip="Rename" data-tip-kbd="F2" spellcheck="false">New session</div>
-            <button id="cwd-btn" class="cwd-btn" data-tip="Change working directory"><span data-icon="folder" data-icon-size="12"></span><span id="cwd-label">~</span></button>
+            <button id="cwd-btn" class="cwd-btn" aria-haspopup="menu" aria-expanded="false" data-tip="Folders"><span data-icon="folder" data-icon-size="12"></span><span id="cwd-label">~</span><span id="cwd-more" hidden></span></button>
+            <span id="worktree-label" class="worktree-label" hidden><span data-icon="git-branch" data-icon-size="12"></span><span class="worktree-name"></span></span>
           </div>
           <span class="spacer"></span>
           <div class="topbar-actions">
@@ -66,6 +69,7 @@
                 <h1 class="empty-title">What should we build?</h1>
                 <div id="setup-strip" class="setup-strip" role="list" aria-label="Finish setting up" hidden></div>
                 <div id="folder-row" class="folder-row" role="group" aria-label="Working folder" hidden></div>
+                <button type="button" id="coming-from" class="coming-from" data-tip="Opens in your browser" hidden>Coming from Claude Code or Codex?</button>
               </div>
               <div id="task-list" class="task-list" role="region" aria-label="Task list" hidden></div>
             </div>
@@ -83,17 +87,20 @@
               <div id="status-line" class="status-line" hidden>
                 <span class="spinner" aria-hidden="true"></span>
                 <span id="status-icon" class="status-icon" data-icon="clipboard" data-icon-size="14" aria-hidden="true"></span>
+                <span class="status-dot attention" aria-hidden="true"></span>
                 <span id="status-text" class="status-text">Working…</span>
                 <span id="status-time" class="status-time"></span>
                 <span class="spacer"></span>
                 <span id="status-tokens" class="status-tokens" hidden></span>
                 <span id="status-cost" class="status-tokens status-cost" data-tip="Estimated from list prices" hidden></span>
                 <button id="stop-btn" class="stop-hint" data-tip="Stop the run"><kbd>esc</kbd><span>to interrupt</span></button>
-                <span id="status-hint" class="status-hint"><kbd>↵</kbd><span>build</span><kbd>esc</kbd><span>keep planning</span></span>
+                <span id="status-hint" class="status-hint"></span>
               </div>
               <div id="status-flash" class="status-flash" role="status" aria-live="polite"></div>
               <div id="slash-menu" class="slash-menu" role="listbox" hidden></div>
               <div id="mention-menu" class="slash-menu mention-menu" role="listbox" aria-label="Files" hidden></div>
+              <div id="child-cards" class="child-cards" role="region" hidden></div>
+              <div id="goal-strip" class="goal-strip" role="region" aria-label="Goal" hidden></div>
               <div id="mod-strip" class="mod-strip" role="region" aria-label="Mod strip" hidden></div>
               <div class="chatbar" id="chatbar">
                 <div class="composer" id="composer">
@@ -103,6 +110,8 @@
                     <button type="button" id="attach-btn" class="icon-btn composer-plus" aria-label="Attach image" data-tip="Attach image" data-icon="plus-lg"></button>
                     <input type="file" id="attach-input" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden tabindex="-1" aria-hidden="true">
                     <textarea id="input" rows="1" placeholder="Describe a task, / for skills, @ for files, ⇧Tab to change mode" spellcheck="true" aria-label="Message"></textarea>
+                    <span id="voice-live" class="voice-live" hidden></span>
+                    <button type="button" id="voice-btn" class="icon-btn composer-voice" hidden></button>
                     <button id="send-btn" class="send" aria-label="Send" data-tip="Send" data-tip-kbd="↵" disabled></button>
                   </div>
                 </div>
@@ -131,6 +140,7 @@
           <div id="pane-tabs" class="pane-tabs" role="tablist" aria-label="Side pane tabs">
             <button type="button" id="pane-tab-diff" class="pane-tab strip-tab" role="tab" aria-label="Diff" aria-selected="false" aria-controls="diff-pane" data-tab="diff" data-tip="Diff" data-tip-kbd="⌘ ⇧ D" tabindex="-1" hidden><span class="tab-icon" data-icon="file-diff"></span><span class="tab-title">Diff</span><span id="pane-diff-count" class="count-badge" hidden>0</span><span class="tab-close" aria-hidden="true" data-tip="Close Diff" data-icon="x" data-icon-size="14"></span></button>
             <button type="button" id="pane-tab-terminal" class="pane-tab strip-tab" role="tab" aria-label="Terminal" aria-selected="false" aria-controls="terminal-pane" data-tab="terminal" data-tip="Terminal" data-tip-kbd="⌘ ⇧ T" tabindex="-1" hidden><span class="tab-icon" data-icon="terminal"></span><span class="tab-title">Terminal</span><span id="pane-terminal-busy" class="busy-dot" hidden></span><span class="tab-close" aria-hidden="true" data-tip="Close Terminal" data-icon="x" data-icon-size="14"></span></button>
+            <button type="button" id="pane-tab-flow" class="pane-tab strip-tab" role="tab" aria-label="Flow" aria-selected="false" aria-controls="flow-pane" data-tab="flow" data-tip="Flow" data-tip-kbd="⌘ ⇧ F" tabindex="-1" hidden><span class="tab-icon" data-icon="flow"></span><span class="tab-title">Flow</span><span class="busy-dot waits" hidden></span><span class="tab-close" aria-hidden="true" data-tip="Close Flow" data-icon="x" data-icon-size="14"></span></button>
           </div>
           <button type="button" id="browser-tab-new" class="icon-btn chrome-btn strip-new" aria-label="New tab" data-tip="New tab" data-tip-kbd="⌘ ⇧ N" data-icon="plus"></button>
         </div>
@@ -205,6 +215,9 @@
           <div id="terminal-host" class="term-host"></div>
           <div id="terminal-empty" class="term-empty" hidden></div>
         </section>
+
+        <!-- Agents at work together: a flow's run, a flow before it starts, or the sub-sessions (src/renderer/flows) -->
+        <section class="flow-pane" id="flow-pane" role="tabpanel" aria-label="Flow" hidden></section>
       </section>
 
       <!-- At the window's top-right corner, over the strip or the top bar: the ⋯ menu and the pane's one toggle -->
@@ -254,7 +267,35 @@
             </div>
             <p id="rules-add-error" class="rules-status" role="alert" hidden></p>
             <p class="hint rules-format"><a href="https://github.com/BrandeisPatrick/silo-harness/blob/main/docs/reference.md#permission-rules" target="_blank" rel="noopener" title="Claude Code's rule format, e.g. Edit(src/**), mcp__github">Rule format</a></p>
-            <p id="rules-global-for" class="rules-for" hidden>Every project, from <span id="rules-global-file" class="rules-cwd">settings.json</span></p>
+            <p id="rules-managed-only" class="hint rules-managed-only" hidden></p>
+            <p id="rules-managed-for" class="rules-for rules-from" hidden>Your organisation, from <span id="rules-managed-file" class="rules-cwd">managed-settings.json</span></p>
+            <div id="rules-managed" class="rules-list" hidden>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="check" data-icon-size="14"></span><span>Allow</span></span>
+                <div data-list="allow" class="rules-chips" role="list" aria-label="Allow rules from your organisation"></div>
+              </div>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="circle-help" data-icon-size="14"></span><span>Ask</span></span>
+                <div data-list="ask" class="rules-chips" role="list" aria-label="Ask rules from your organisation"></div>
+              </div>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="circle-x" data-icon-size="14"></span><span>Deny</span></span>
+                <div data-list="deny" class="rules-chips" role="list" aria-label="Deny rules from your organisation"></div>
+              </div>
+            </div>
+            <p id="rules-file-for" class="rules-for rules-from" hidden>This project, from <span id="rules-file-name" class="rules-cwd">settings.json</span></p>
+            <div id="rules-file" class="rules-list" hidden>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="circle-help" data-icon-size="14"></span><span>Ask</span></span>
+                <div data-list="ask" class="rules-chips" role="list" aria-label="Ask rules from this project's settings.json"></div>
+              </div>
+              <div class="rules-row" hidden>
+                <span class="rules-label"><span data-icon="circle-x" data-icon-size="14"></span><span>Deny</span></span>
+                <div data-list="deny" class="rules-chips" role="list" aria-label="Deny rules from this project's settings.json"></div>
+              </div>
+            </div>
+            <div id="rules-claude"></div>
+            <p id="rules-global-for" class="rules-for rules-from" hidden>Every project, from <span id="rules-global-file" class="rules-cwd">settings.json</span></p>
             <div id="rules-global" class="rules-list" hidden>
               <div class="rules-row" hidden>
                 <span class="rules-label"><span data-icon="check" data-icon-size="14"></span><span>Allow</span></span>
@@ -269,13 +310,11 @@
                 <div data-list="deny" class="rules-chips" role="list" aria-label="Deny rules from settings.json"></div>
               </div>
             </div>
+            <div id="rules-plugins"></div>
             <p id="rules-ignored" class="hint rules-ignored" hidden></p>
             <p id="rules-status" class="rules-status" role="alert" hidden></p>
           </div>
           <div id="mcp-section" class="mcp-panel">
-            <div class="mcp-head"><button type="button" id="mcp-add-open" class="btn sm" aria-expanded="false" aria-controls="mcp-add"><span data-icon="plus" data-icon-size="14"></span><span>Add server</span></button></div>
-            <div id="mcp-list" class="mcp-list" role="list" aria-label="MCP servers"></div>
-            <p id="mcp-status" class="mcp-status" role="alert" hidden></p>
             <div id="mcp-add" class="mcp-add" role="group" aria-label="Add a server" hidden>
               <label class="field"><span class="field-label">Config</span><textarea id="mcp-spec" class="mono" rows="3" spellcheck="false" autocomplete="off" autocapitalize="off" placeholder="npx -y @modelcontextprotocol/server-filesystem ~/Documents&#10;https://mcp.example.com/mcp&#10;{&quot;mcpServers&quot;: { … }}"></textarea></label>
               <p id="mcp-understood" class="hint mcp-understood">A command, a URL or JSON from the server's README.</p>
@@ -292,6 +331,9 @@
                 <button type="button" id="mcp-add-btn" class="btn primary"><span>Add</span></button>
               </div>
             </div>
+            <p id="mcp-status" class="mcp-status" role="alert" hidden></p>
+            <div id="mcp-list" class="mcp-list"></div>
+            <input type="file" id="mcp-import-file" accept=".json,application/json" hidden>
           </div>
           <div id="settings-empty" class="sp-empty" hidden><span data-icon="search"></span><p class="sp-empty-text"></p></div>
         </div>
@@ -318,15 +360,17 @@
           <figcaption id="confirm-quote-label" class="confirm-quote-label" hidden></figcaption>
           <blockquote id="confirm-quote-text" class="confirm-quote-text"></blockquote>
         </figure>
+        <div id="confirm-ways" class="confirm-ways" role="radiogroup" aria-labelledby="confirm-title" hidden></div>
         <p id="confirm-desc" hidden></p>
         <ul id="confirm-list" class="confirm-list" hidden></ul>
+        <div id="confirm-more" hidden></div>
         <label id="confirm-check" class="confirm-check" hidden><input type="checkbox" id="confirm-check-input"><span id="confirm-check-label"></span></label>
       </div>
     </div>
     <footer class="dialog-foot">
       <span class="spacer"></span>
       <button type="button" id="confirm-cancel" class="btn">Cancel</button>
-      <button type="button" id="confirm-ok" class="btn danger">Revert</button>
+      <button type="button" id="confirm-ok" class="btn danger">OK</button>
     </footer>
   </dialog>
 

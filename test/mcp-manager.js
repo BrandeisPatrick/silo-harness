@@ -5,7 +5,8 @@ const os = require('node:os');
 const projectDir = process.argv[2] || path.join(__dirname, '..');
 const { McpManager } = require(path.join(projectDir, 'dist/main/mcp/manager.js'));
 const { parseServerSpec, expandEnvRefs, readProjectServers, normalizeServerConfig } = require(path.join(projectDir, 'dist/main/mcp/config.js'));
-const { contentToResult, approvalDetail, spillResult, cleanOldResults, isConnectionLoss } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
+const { contentToResult, approvalDetail, spillResult, isConnectionLoss } = require(path.join(projectDir, 'dist/main/mcp/results.js'));
+const { cleanSavedOutput, saveOutput } = require(path.join(projectDir, 'dist/main/tools/saved-output.js'));
 const { startMock } = require('./support/mock-oauth.js');
 const { check, done, sleep, eventually } = require('./support/check.js');
 const TEST_SERVER = path.join(__dirname, 'support', 'test-mcp-server.js');
@@ -130,6 +131,8 @@ const rejectsWith = async (p, re) => { try { await p; return false; } catch (e) 
   await m.reload();
   res = await m.call('mcp__test__env', { name: 'EXTRA' });
   check('changed config reconnects with the new env', res.content === '1');
+  res = await m.call('mcp__test__env', { name: 'SILO_AGENT_SESSION' });
+  check('a server can tell that it works for an agent', /mcp:test/.test(JSON.stringify(res)), res);
   check('…and the edited server keeps its place: the tools in the same order', JSON.stringify(m.tools().map((t) => t.name)) === JSON.stringify(order0) && order0.some((n) => n.startsWith('mcp__test__')) && !order0[order0.length - 1].startsWith('mcp__test__'), order0);
 
   await m.close();
@@ -157,18 +160,24 @@ async function robustness() {
   // spill helpers
   const spillDir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'oc-spill-')), 'mcp-results');
   const small = spillResult({ content: 'x'.repeat(100000) }, { dir: spillDir, sessionId: 's', server: 'a', tool: 'b' });
-  check('spill: 100,000 characters stay inline', small.content.length === 100000 && !fs.existsSync(spillDir));
+  check('spill: 100,000 characters stay inline', !small.whole && small.content.length === 100000 && !fs.existsSync(spillDir));
   const oldDir = path.join(spillDir, 'old-session');
   fs.mkdirSync(oldDir, { recursive: true });
   fs.writeFileSync(path.join(oldDir, 'old.txt'), 'old');
   fs.writeFileSync(path.join(oldDir, 'new.txt'), 'new');
   const twoDaysAgo = new Date(Date.now() - 2 * 24 * 3600_000);
   fs.utimesSync(path.join(oldDir, 'old.txt'), twoDaysAgo, twoDaysAgo);
-  await cleanOldResults(spillDir);
+  await cleanSavedOutput(spillDir);
   check('spill cleanup: files older than a day removed, newer kept', !fs.existsSync(path.join(oldDir, 'old.txt')) && fs.existsSync(path.join(oldDir, 'new.txt')));
   fs.utimesSync(path.join(oldDir, 'new.txt'), twoDaysAgo, twoDaysAgo);
-  await cleanOldResults(spillDir);
+  await cleanSavedOutput(spillDir);
   check('spill cleanup: an emptied session folder is removed', !fs.existsSync(oldDir));
+  // A link where the session's folder goes (a sandboxed command may write in the temp folder) is not followed
+  const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'oc-spill-else-'));
+  fs.mkdirSync(spillDir, { recursive: true });
+  fs.symlinkSync(elsewhere, path.join(spillDir, 'linked'));
+  const viaLink = { content: spillResult({ content: 'x'.repeat(100001) }, { dir: spillDir, sessionId: 'linked', server: 'a', tool: 'b' }).whole.keep() };
+  check('spill: never through a link', fs.readdirSync(elsewhere).length === 0 && /could not be saved to a file/.test(viaLink.content) && /not a folder/.test(throwsMsg(() => saveOutput('x', { dir: spillDir, sessionId: 'linked', name: 'n' }))), viaLink.content.slice(0, 120));
   check('connection-loss classifier', isConnectionLoss(new TypeError('fetch failed')) && isConnectionLoss({ code: 404, message: 'x' }) && !isConnectionLoss(new Error('Invalid arguments')));
 
   // a stdio server with the extra tools
@@ -230,6 +239,8 @@ async function robustness() {
 
   // big results
   res = await m.call('mcp__x__big', { chars: 250000 }, undefined, 'sess-1');
+  check('big result: in no file before the hooks have seen it', !fs.existsSync(path.join(resultsDir, 'sess-1')) && !res.content.includes('saved in') && res.whole.text.length === 250000, res.content.slice(0, 200));
+  res = { content: res.whole.keep() };
   const fileMatch = /saved in (\S+?); read it in parts/.exec(res.content);
   const spilled = fileMatch && fileMatch[1];
   check('big result: note with the path first', !!spilled && res.content.startsWith('[The full result (250,000 characters) is saved in '), res.content.slice(0, 200));
@@ -246,7 +257,9 @@ async function robustness() {
   await m.call('mcp__x__exit', {});
   check('an exited stdio server: error, tools still offered', await eventually(() => by().x.status === 'error', 8000) && /restarts on the next tool call/.test(by().x.error) && m.tools().some((t) => t.name === 'mcp__x__pid'), by().x);
   check('…and its line and notes stay in the prompt text', promptText() === text0 && /^- x \(/m.test(m.describe()), [text0, promptText()]);
-  const pid2 = (await m.call('mcp__x__pid', {})).content;
+  // Two calls at once, as read-only ones of one reply are: both wait for the one new process
+  const [pid2, pid2b] = (await Promise.all([m.call('mcp__x__pid', {}), m.call('mcp__x__pid', {})])).map((r) => r.content);
+  check('respawn: two calls at once start one process, and both are answered', pid2 === pid2b && /^\d+$/.test(pid2), [pid2, pid2b]);
   check('the next call respawns it', pid2 !== pid1 && /^\d+$/.test(pid2) && by().x.status === 'connected', [pid1, pid2]);
   check('…the prompt text the same after the respawn', promptText() === text0);
   await m.call('mcp__x__exit', {});
@@ -263,7 +276,7 @@ async function robustness() {
 
   // the default spill folder
   const md = new McpManager({ getConfig: () => ({ mcpServers: {}, mcpTrusted: {} }), saveConfig: () => {}, cwd: () => cwd2 });
-  const r2 = spillResult({ content: 'z'.repeat(100001) }, { dir: md.resultsDir, sessionId: 'abc', server: 's', tool: 't' });
+  const r2 = { content: spillResult({ content: 'z'.repeat(100001) }, { dir: md.resultsDir, sessionId: 'abc', server: 's', tool: 't' }).whole.keep() };
   check('default spill folder is <os tmp>/silo-harness/mcp-results/<session id>/', r2.content.includes(path.join(os.tmpdir(), 'silo-harness', 'mcp-results', 'abc') + path.sep), r2.content.slice(0, 200));
   await md.close();
 
@@ -297,16 +310,16 @@ async function robustness() {
   check('…and the prompt text is the same after it', remoteText() === rtext0);
   check('backoff 1 s, 2 s, 4 s …', delays.slice(0, 3).join(',') === '1000,2000,4000', delays);
 
-  // give up after 5 tries
+  // after 5 quick tries it goes on slowly (test/mcp-away.js)
   delays.length = 0;
-  onSleep = null;
+  onSleep = (n) => (n > 5 ? new Promise(() => {}) : null);
   await mock.stopMcp();
   await rejectsWith(rm.call('mcp__remote__whoami', {}), /reconnecting/);
-  check('gives up after 5 tries with an error', await eventually(() => rs().status === 'error', 8000) && /Could not reconnect after 5 tries/.test(rs().error) && delays.join(',') === '1000,2000,4000,8000,16000', [rs().status, rs().error, delays]);
-  check('…and the tools are gone', !rm.tools().some((t) => t.name === 'mcp__remote__whoami'));
+  check('after 5 tries it says so and tries once a minute', await eventually(() => rs().status === 'error', 8000) && /^Could not reach 127\.0\.0\.1:\d+: nothing answers there \(ECONNREFUSED\)\. Check the address, and that the server is running\. Silo keeps trying\.$/.test(rs().error) && delays.join(',') === '1000,2000,4000,8000,16000,60000', [rs().status, rs().error, delays]);
+  check('…with its tools offered', rm.tools().some((t) => t.name === 'mcp__remote__whoami') && remoteText() === rtext0);
   await mock.startMcp();
   await rm.reconnect('remote', 'user');
-  check('manual Reconnect after giving up', rs().status === 'connected');
+  check('manual Reconnect meanwhile', rs().status === 'connected');
   await rm.close();
 
   // cap at 30 s; a waiting call times out; disabling stops the loop
@@ -332,13 +345,13 @@ async function robustness() {
   check('disabling during reconnect stops the loop', rm2.list()[0].status === 'disabled' && mock.state.mcpRequests === before && delays.length === 2, [rm2.list()[0].status, delays]);
   await rm2.close();
   const capDelays = [];
-  const rm3 = new McpManager({ getConfig: () => ({ mcpServers: { remote: { type: 'http', url: mock.mcpUrl } }, mcpTrusted: {} }), saveConfig: () => {}, cwd: () => cwd2, connectTimeoutMs: 400, reconnect: { tries: 7 }, sleep: async (ms) => { capDelays.push(ms); } });
+  const rm3 = new McpManager({ getConfig: () => ({ mcpServers: { remote: { type: 'http', url: mock.mcpUrl } }, mcpTrusted: {} }), saveConfig: () => {}, cwd: () => cwd2, connectTimeoutMs: 400, reconnect: { tries: 7 }, sleep: async (ms) => { capDelays.push(ms); if (ms > 30_000) await new Promise(() => {}); } });
   await mock.startMcp();
   await rm3.reload();
   await mock.stopMcp();
   await rejectsWith(rm3.call('mcp__remote__whoami', {}), /reconnecting/);
   await eventually(() => rm3.list()[0].status === 'error', 8000);
-  check('backoff doubles to a 30 s cap', capDelays.join(',') === '1000,2000,4000,8000,16000,30000,30000', capDelays);
+  check('backoff doubles to a 30 s cap', capDelays.join(',') === '1000,2000,4000,8000,16000,30000,30000,60000', capDelays);
   await rm3.close();
   await mock.close();
 }

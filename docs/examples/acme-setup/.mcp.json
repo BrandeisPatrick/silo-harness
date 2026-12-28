@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "tickets": {
+      "type": "http",
+      "url": "https://tickets.acme.example/mcp",
+      "headers": { "Authorization": "Bearer ${user_config.token}" }
+    }
+  }
+}

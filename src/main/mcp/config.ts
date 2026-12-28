@@ -1,12 +1,11 @@
-import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { McpOAuthConfig, McpServerConfig } from '../../shared/types';
 import { words } from '../permissions';
-import { expandEnvRefs } from '../platform';
-import { headerVarName, maskedConfig, VAR_REF } from '../platform';
+import { editJsonFile, expandEnvRefs, isRecord, parseJson } from '../platform';
+import { commandLine, headerVarName, maskedConfig, VAR_REF } from '../platform';
 import { scrub } from '../platform';
 
 export const PROJECT_FILE = '.mcp.json';
@@ -29,7 +28,7 @@ export function transportOf(c: McpServerConfig): 'stdio' | 'http' | 'sse' {
 export function targetOf(c: McpServerConfig): string {
   if ('url' in c && c.url) return c.url;
   const s = c as { command: string; args?: string[] };
-  return [s.command, ...(s.args ?? [])].map((w) => (/\s/.test(w) ? JSON.stringify(w) : w)).join(' ');
+  return commandLine([s.command, ...(s.args ?? [])]);
 }
 
 /** Checks and trims a raw config object (from settings, .mcp.json or a pasted snippet). Throws on an unusable one. */
@@ -211,7 +210,7 @@ export function readProjectServers(cwd: string): { servers: Record<string, McpSe
   if (!fs.existsSync(file)) return { servers, invalid, fingerprints };
   let raw: unknown;
   try {
-    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    raw = parseJson(fs.readFileSync(file, 'utf8'));
   } catch (err) {
     return { servers, invalid, fingerprints, fileError: `${PROJECT_FILE} could not be read: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -296,42 +295,9 @@ export function projectKeys(cwd: string): string[] {
 }
 
 export function writeProjectServers(cwd: string, update: (map: Record<string, unknown>) => void): void {
-  const file = path.join(cwd, PROJECT_FILE);
-  let root: Record<string, unknown> = {};
-  if (fs.existsSync(file)) {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown; // throws on a malformed file: do not clobber it
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${PROJECT_FILE} is not a JSON object`);
-    root = parsed as Record<string, unknown>;
-  }
-  const map = root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers) ? (root.mcpServers as Record<string, unknown>) : {};
-  update(map);
-  root.mcpServers = map;
-  fs.writeFileSync(file, JSON.stringify(root, null, 2) + '\n');
-}
-
-const COMMON_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin', '~/.local/bin', '~/.cargo/bin', '~/.bun/bin', '~/.deno/bin', '~/go/bin'];
-
-let loginPathPromise: Promise<string> | null = null;
-
-/**
- * PATH as the user's login shell sets it. An app launched from the Dock inherits only the system PATH, so
- * "npx"/"uvx" installed through Homebrew, nvm or uv would not be found without this.
- */
-export function loginPath(): Promise<string> {
-  loginPathPromise ??= new Promise((resolve) => {
-    const shell = process.env.SHELL || '/bin/zsh';
-    const done = (raw: string) => {
-      const line = raw.split('\n').reverse().find((l) => l.startsWith('__OC_PATH__'));
-      const found = line ? line.slice('__OC_PATH__'.length).trim() : '';
-      const parts = (found || process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin').split(':').filter(Boolean);
-      for (const dir of COMMON_BIN_DIRS.map(expandHome)) if (!parts.includes(dir) && fs.existsSync(dir)) parts.push(dir);
-      resolve(parts.join(':'));
-    };
-    try {
-      execFile(shell, ['-ilc', 'echo "__OC_PATH__$PATH"'], { timeout: 6000, env: { ...process.env, DISABLE_AUTO_UPDATE: 'true' } }, (_err, stdout) => done(String(stdout ?? '')));
-    } catch {
-      done('');
-    }
-  });
-  return loginPathPromise;
+  const change = (root: Record<string, unknown>) => {
+    if (!isRecord(root.mcpServers)) root.mcpServers = {};
+    update(root.mcpServers as Record<string, unknown>);
+  };
+  editJsonFile(path.join(cwd, PROJECT_FILE), change, { what: `The ${PROJECT_FILE} of ${path.basename(cwd)}`, within: cwd });
 }

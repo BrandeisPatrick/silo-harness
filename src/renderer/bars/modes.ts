@@ -6,9 +6,8 @@ import type { IconName } from '../icons.js';
 export type ModeTone = 'neutral' | 'accent' | 'success' | 'danger';
 
 export interface ModeInfo {
+  /** Its one name, wherever a mode is shown (main/permissions/modes.ts has the same) */
   label: string;
-  /** The word under the chat bar */
-  short: string;
   /** One line under the label in the mode menu, also the chip's tooltip */
   desc: string;
   /** Second sentence of the "Permission mode: …" notice */
@@ -21,8 +20,7 @@ export interface ModeInfo {
 
 export const MODES: Record<PermissionMode, ModeInfo> = {
   ask: {
-    label: 'Ask before actions',
-    short: 'Ask',
+    label: 'Ask',
     desc: 'Approve commands, writes and edits',
     hint: 'Commands and edits ask first',
     icon: 'shield-check',
@@ -31,7 +29,6 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
   acceptEdits: {
     label: 'Accept edits',
-    short: 'Accept edits',
     desc: 'Edits run; commands still ask',
     hint: 'Edits in the working folder run without asking; commands still ask',
     icon: 'file-check',
@@ -40,16 +37,14 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
   auto: {
     label: 'Auto',
-    short: 'Auto',
-    desc: 'Runs on its own; risky actions still ask',
-    hint: 'Only risky actions ask first',
+    desc: 'Runs on its own; a safety check blocks risky actions',
+    hint: 'A safety check blocks risky actions; you can allow them',
     icon: 'zap',
     tone: 'accent',
     chipClass: 'auto',
   },
   plan: {
     label: 'Plan',
-    short: 'Plan',
     desc: 'Read-only; propose a plan to approve',
     hint: 'Read-only until you approve a plan',
     icon: 'clipboard',
@@ -57,8 +52,7 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
     chipClass: 'plan',
   },
   bypass: {
-    label: 'Bypass permissions',
-    short: 'Bypass',
+    label: 'Bypass',
     desc: 'Runs everything without asking',
     hint: 'Everything runs without asking, risky actions too',
     icon: 'shield-off',
@@ -67,6 +61,8 @@ export const MODES: Record<PermissionMode, ModeInfo> = {
   },
 };
 
+/** The order every list of them has */
+export const MODE_ORDER = Object.keys(MODES) as PermissionMode[];
 /** ⇧Tab cycles these; Bypass is only reachable from the menu. */
 export const MODE_CYCLE: PermissionMode[] = ['ask', 'acceptEdits', 'auto', 'plan'];
 export const MODE_CHIP_CLASSES = Object.values(MODES)
@@ -77,11 +73,15 @@ export function isMode(m: unknown): m is PermissionMode {
   return typeof m === 'string' && Object.prototype.hasOwnProperty.call(MODES, m);
 }
 
-/** The config's mode; unknown strings (e.g. the retired "readonly") fall back to ask. */
-export function modeOf(config: Pick<AppConfig, 'permissionMode'> | undefined): PermissionMode {
-  return config && isMode(config.permissionMode) ? config.permissionMode : 'ask';
+/** The mode of the session on screen: its own, else what new sessions start in; unknown strings (e.g. the retired "readonly") fall back to ask. */
+export function modeOf(config: Pick<AppConfig, 'permissionMode' | 'sessionMode'> | undefined): PermissionMode {
+  const mode = config?.sessionMode ?? config?.permissionMode;
+  return isMode(mode) ? mode : 'ask';
 }
 
-export function nextMode(mode: PermissionMode): PermissionMode {
-  return MODE_CYCLE[(MODE_CYCLE.indexOf(mode) + 1) % MODE_CYCLE.length];
+/** `refused`: the modes an organisation does not allow; they are passed over */
+export function nextMode(mode: PermissionMode, refused: Partial<Record<PermissionMode, string>> = {}): PermissionMode {
+  const at = MODE_CYCLE.indexOf(mode);
+  const round = [...MODE_CYCLE.slice(at + 1), ...MODE_CYCLE.slice(0, at + 1)];
+  return round.find((m) => !refused[m]) ?? mode;
 }

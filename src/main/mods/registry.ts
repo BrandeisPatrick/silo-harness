@@ -26,6 +26,8 @@ export interface RegistryOptions {
   projectDir: () => string;
   /** <project>/.silo-harness/mods for a project folder */
   projectRoot: (projectDir: string) => string;
+  /** The mods folders of the plugins that are on; `owner` names the installation, so what one was granted is not the next one's */
+  pluginRoots?: () => { plugin: string; owner: string; dir: string }[];
   mods: () => ModsConfig;
   /** The list changed (after a scan that found a difference) */
   onChange?: (list: ModInfo[]) => void;
@@ -38,6 +40,7 @@ interface Entry {
   key: string;
   id: string;
   scope: ModScope;
+  plugin?: string;
   dir: string;
   label: string;
   /** The last manifest that validated in this app run */
@@ -51,12 +54,15 @@ export function projectHash(dir: string): string {
   return createHash('sha256').update(path.resolve(dir)).digest('hex').slice(0, 8);
 }
 
-export function modLabel(id: string, scope: ModScope, projectDir?: string): string {
-  return scope === 'project' ? `${id}.p-${projectHash(projectDir ?? '')}` : `${id}.${scope}`;
+/** `owner`: the folder of a project's mod, the installed plugin of a plugin's */
+export function modLabel(id: string, scope: ModScope, owner?: string): string {
+  if (scope === 'plugin') return `${id}.x-${createHash('sha256').update(owner ?? '').digest('hex').slice(0, 8)}`;
+  return scope === 'project' ? `${id}.p-${projectHash(owner ?? '')}` : `${id}.${scope}`;
 }
 
-export function modKey(id: string, scope: ModScope, projectDir?: string): string {
-  return scope === 'project' ? `${id}@${path.resolve(projectDir ?? '')}` : id;
+export function modKey(id: string, scope: ModScope, owner?: string): string {
+  if (scope === 'plugin') return `${id}@plugin:${owner ?? ''}`;
+  return scope === 'project' ? `${id}@${path.resolve(owner ?? '')}` : id;
 }
 
 /**
@@ -116,16 +122,17 @@ export class ModRegistry {
 
   constructor(private readonly opts: RegistryOptions) {}
 
-  /** The three roots, in the order mods override each other's listing (bundled is hidden by a user mod with its id) */
-  roots(): { scope: ModScope; dir: string }[] {
+  /** The roots, in the order mods override each other's listing (bundled is hidden by a user mod with its id), then one for each plugin with mods */
+  roots(): { scope: ModScope; dir: string; plugin?: string; owner?: string }[] {
     const project = this.opts.projectDir();
-    const out: { scope: ModScope; dir: string }[] = [
+    const out: { scope: ModScope; dir: string; plugin?: string; owner?: string }[] = [
       { scope: 'bundled', dir: this.opts.bundledRoot },
       { scope: 'user', dir: this.opts.userRoot() },
     ];
     // With the home folder as the working directory the project's .silo-harness is the user folder: list those mods once.
     const projectRoot = project ? this.opts.projectRoot(project) : '';
     if (projectRoot && path.resolve(projectRoot) !== path.resolve(out[1].dir)) out.push({ scope: 'project', dir: projectRoot });
+    for (const p of this.opts.pluginRoots?.() ?? []) out.push({ scope: 'plugin', ...p });
     return out;
   }
 
@@ -181,16 +188,17 @@ export class ModRegistry {
           continue;
         }
         const id = d.name;
-        const key = modKey(id, root.scope, project);
+        const owner = root.owner ?? project;
+        const key = modKey(id, root.scope, owner);
         if (root.scope === 'user' && seen.get(key)?.scope === 'bundled') seen.delete(key); // the user's copy replaces it
         const prev = this.entries.get(key);
-        const label = modLabel(id, root.scope, project);
+        const label = modLabel(id, root.scope, owner);
         const r = readManifest(dir, id);
         const keepPrev = prev && prev.dir === dir && prev.scope === root.scope;
         // A broken edit keeps the last manifest that validated, so a half-written mod.json does not blank a panel.
         const manifest = r.manifest ?? (keepPrev ? prev.manifest : null);
         const problems = MOD_ID_RE.test(id) || r.problems.length ? r.problems : [{ kind: 'manifest' as const, message: `the folder name "${id}" is not a valid mod id` }];
-        seen.set(key, { key, id, scope: root.scope, dir, label, manifest, problems, rev: modRev(dir) });
+        seen.set(key, { key, id, scope: root.scope, ...(root.plugin ? { plugin: root.plugin } : {}), dir, label, manifest, problems, rev: modRev(dir) });
       }
     }
     for (const k of this.runtime.keys()) if (!seen.has(k)) this.runtime.delete(k);
@@ -205,7 +213,7 @@ export class ModRegistry {
     const infos: ModInfo[] = [];
     const bundledIds = new Set([...this.entries.values()].filter((e) => e.scope === 'bundled').map((e) => e.id));
     for (const e of this.entries.values()) infos.push(this.info(e, cfg, e.scope === 'user' && this.hadBundled(e.id, bundledIds)));
-    const order: Record<ModScope, number> = { bundled: 0, user: 1, project: 2 };
+    const order: Record<ModScope, number> = { bundled: 0, user: 1, plugin: 2, project: 3 };
     infos.sort((a, b) => order[a.scope] - order[b.scope] || a.id.localeCompare(b.id));
     this.infos = infos;
     this.offers(cfg);
@@ -281,6 +289,7 @@ export class ModRegistry {
       key: e.key,
       id: e.id,
       scope: e.scope,
+      ...(e.plugin ? { plugin: e.plugin } : {}),
       dir: e.dir,
       manifest: m,
       state,

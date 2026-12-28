@@ -2,14 +2,15 @@
 // release of BrandeisPatrick/silo-harness from GitHub's API (no auth, 10 s, failures silent), and when its version
 // is newer than the running one, tell the window, which shows one dismissible line with a Download button that opens
 // the release page in the default browser. Nothing is downloaded or installed (the build is ad-hoc signed), and
-// there is no system notification. Off with Settings → General → Check for updates (AppConfig.checkForUpdates), and
-// skipped in development and tests (an unpackaged app) unless SILO_HARNESS_CHECK_UPDATES=1.
+// there is no system notification. Off with Settings → General → Check for updates (AppConfig.checkForUpdates) and
+// with network.offline, and skipped in development and tests (an unpackaged app) unless SILO_HARNESS_CHECK_UPDATES=1.
 //
 // The logic (parse, compare, schedule) is free of Electron: UpdateChecker takes its fetch and clock, so tests drive
 // it headless. setupUpdates is the wiring: one line in index.ts.
 
 import type { App } from './app';
 import type { UpdateState } from '../../shared/updates';
+import { isOffline } from '../platform';
 import { deadline, request } from '../web';
 
 export const RELEASES_API = 'https://api.github.com/repos/BrandeisPatrick/silo-harness/releases/latest';
@@ -165,7 +166,7 @@ export class UpdateChecker {
 // ---------- The wiring ----------
 
 /** GET the API through the checked fetcher, as `SiloHarness`, within 10 s. */
-async function githubJson(url: string): Promise<unknown> {
+export async function githubJson(url: string): Promise<unknown> {
   const dl = deadline(CHECK_TIMEOUT_MS);
   try {
     const res = await request(new URL(url), { signal: dl.signal, headers: { 'User-Agent': 'SiloHarness', Accept: 'application/vnd.github+json' }, hooks: { maxBytes: 1024 * 1024 } });
@@ -185,7 +186,7 @@ export function setupUpdates(app: App): void {
   const checker = new UpdateChecker({
     currentVersion: electron.app.getVersion(),
     fetchJson: githubJson,
-    enabled: () => app.config().checkForUpdates !== false,
+    enabled: () => app.config().checkForUpdates !== false && !isOffline(),
     onChange: (s) => app.push('updates:changed', s),
   });
   app.rpc.handle('updates.state', () => checker.state());
@@ -196,7 +197,7 @@ export function setupUpdates(app: App): void {
   if (!active) return;
   checker.start();
   app.onConfig((next, prev) => {
-    if (next.checkForUpdates === false && prev.checkForUpdates !== false) checker.disabled();
+    if ((next.checkForUpdates === false && prev.checkForUpdates !== false) || (next.network?.offline && !prev.network?.offline)) checker.disabled();
   });
   app.onQuit(() => checker.stop());
 }
